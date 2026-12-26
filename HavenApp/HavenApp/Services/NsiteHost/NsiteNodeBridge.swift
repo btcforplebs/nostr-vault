@@ -5,7 +5,8 @@ import Foundation
 /// This device's FIPS Node bridge on 127.0.0.1:4240, for hosting sites
 /// (fips-apple docs/BRIDGE_CONTRACT.md: `status`, `listen`, `unlisten`). The
 /// Mac's node opens only a port that is already served on its mesh address;
-/// on iPhone any app may `listen` on 1024–16383.
+/// on iPhone any app may `listen` on 1024–16383. `status` is unsigned: only
+/// the iPhone uses it here, the Mac goes by `FipsNodeLink`.
 enum NsiteNodeBridge {
     /// One datagram and its reply (1 s; no reply means FIPS Node is not running).
     static func ask(_ request: String) async -> Data? {

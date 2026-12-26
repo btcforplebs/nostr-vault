@@ -22,6 +22,9 @@
 .src-chip.failed span, .src-chip.failed svg { color: #ff9f0a; }
 .src-chip .nv-spin { width: 10px; height: 10px; }
 .see-all { display: block; min-height: 32px; margin: 0 var(--gutter) 6px; padding: 0; border: 0; background: none; cursor: pointer; font: var(--t-foot); font-weight: 600; color: var(--accent-text); }
+/* Only your own notes match: "3 in your Vault", a tap opens them there (net/vault-search-open.js). */
+.search-in-vault { width: calc(100% - 2 * var(--gutter)); margin: 4px var(--gutter) 10px; background: var(--s1); border: 1px solid var(--hair); border-radius: var(--radius); text-align: left; cursor: pointer; }
+.search-in-vault .small { color: var(--accent-text); font-weight: 600; }
 /* Recent wears the iPhone's clock.arrow.circlepath; Trending is tinted like a topic, as SearchView+EmptyState draws them. */
 .search .chip.recent svg { color: var(--text-2); }
 .search .chips .chip.topic { background: var(--accent-pale); color: var(--accent-text); border-color: transparent; font-weight: 600; }

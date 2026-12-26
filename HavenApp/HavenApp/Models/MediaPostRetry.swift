@@ -53,12 +53,24 @@ extension QueuedMediaPost {
     var refusalLine: String? {
         guard let status = refusedStatus else { return nil }
         let why = refusedReason.map { ": \($0)" } ?? ""
-        return "Your media servers refused this file (HTTP \(status)\(why)). Change servers below, then tap Try sending now."
+        return "Your media servers refused this file (HTTP \(status)\(why)). Change your media servers in Settings, then tap Try sending now."
+    }
+
+    /// What that page says about a post that is waiting or has stopped.
+    var waitingLine: String {
+        if fileGone == true {
+            return "A photo or video in this post is no longer on this device, so it can't be sent. Discard it and write the post again."
+        }
+        if let refusalLine { return refusalLine }
+        if needsUser { return "Stopped trying after \(attempts) tries. Tap Try sending now." }
+        let since = "Waiting for a media server since \(createdAt.formatted(date: .abbreviated, time: .shortened))"
+        guard attempts > 0, let next = nextAttempt else { return since }
+        return since + ". Next try \(next.formatted(date: .omitted, time: .shortened))."
     }
 
     /// The post stopped trying by itself and waits for the user.
     var needsUser: Bool {
-        refusedStatus != nil || attempts >= MediaPostRetry.maxAutomaticAttempts
+        fileGone == true || refusedStatus != nil || attempts >= MediaPostRetry.maxAutomaticAttempts
     }
 
     /// When the next automatic try may run; nil when there is none.
@@ -78,5 +90,6 @@ extension QueuedMediaPost {
         attempts = 0
         refusedStatus = nil
         refusedReason = nil
+        fileGone = nil
     }
 }

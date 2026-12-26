@@ -55,13 +55,43 @@ enum ZapReceiptMatch {
     }
 }
 
-/// Zaps still waiting on a receipt, by what they zap, so a second tap asks before paying again
-/// (the 2x 1,000 sats to the same address 26 s apart on 2026-11-19).
-struct ZapPendingGuard {
-    /// A pending zap stops counting after this, receipt or not.
-    static let window: TimeInterval = 600
+/// The account a payment is locked to when Send is tapped. Looking up the address, signing and the
+/// invoice take seconds, long enough to switch accounts: the rest would then be signed by, and paid
+/// from, an account nobody picked.
+enum PayingAccount {
+    static let changed = "You switched accounts, so this wasn't sent."
 
-    private var started: [String: Date] = [:]
+    /// Checked before signing, on the signed request (`signer`), and before paying.
+    static func holds(_ atTap: String, activeNow: String, signer: String? = nil) -> Bool {
+        let locked = atTap.lowercased()
+        return activeNow.lowercased() == locked && (signer.map { $0.lowercased() == locked } ?? true)
+    }
+}
+
+/// Payments still on their way, by what they pay, so a second tap asks before paying again
+/// (the 2x 1,000 sats to the same address 26 s apart on 2026-11-19). A payment counts from the
+/// tap, not from when the invoice is paid: looking up the address, signing and the invoice can
+/// take many seconds. Each payment has its own id, so a second one that fails before paying
+/// never clears a first one that may still settle.
+struct ZapPendingGuard: Codable, Equatable {
+    /// A payment still being prepared stops counting after this.
+    static let window: TimeInterval = 600
+    /// One that was handed to a wallet and never got a clear answer keeps asking this long,
+    /// also after the app is restarted.
+    static let unclearWindow: TimeInterval = 86_400
+
+    private struct Entry: Codable, Equatable {
+        let id: UUID
+        var at: Date
+        /// Handed to the wallet: it may settle even if the app stops now.
+        var paying = false
+
+        func counts(_ now: Date) -> Bool {
+            now.timeIntervalSince(at) < (paying ? ZapPendingGuard.unclearWindow : ZapPendingGuard.window)
+        }
+    }
+
+    private var started: [String: [Entry]] = [:]
 
     /// One key per zapped thing: the note, else the stream or article address, else the person.
     static func key(noteId: String, address: String?, pubkey: String) -> String {
@@ -71,13 +101,83 @@ struct ZapPendingGuard {
     }
 
     func isPending(_ key: String, now: Date = Date()) -> Bool {
-        guard let at = started[key] else { return false }
-        return now.timeIntervalSince(at) < Self.window
+        (started[key] ?? []).contains { $0.counts(now) }
     }
 
-    mutating func begin(_ key: String, now: Date = Date()) { started[key] = now }
+    /// The tap. Returns the payment's id for `paying` and `end`.
+    mutating func begin(_ key: String, now: Date = Date()) -> UUID {
+        let entry = Entry(id: UUID(), at: now)
+        started[key, default: []].append(entry)
+        return entry.id
+    }
 
-    mutating func end(_ key: String) { started[key] = nil }
+    /// The invoice goes to the wallet now.
+    mutating func paying(_ key: String, _ id: UUID, now: Date = Date()) {
+        guard let i = started[key]?.firstIndex(where: { $0.id == id }) else { return }
+        started[key]?[i].at = now
+        started[key]?[i].paying = true
+    }
+
+    /// Paid, or it definitely won't be.
+    mutating func end(_ key: String, _ id: UUID) {
+        started[key]?.removeAll { $0.id == id }
+        if started[key]?.isEmpty == true { started[key] = nil }
+    }
+
+    /// What outlives the app: payments a wallet may still settle.
+    func unclear(now: Date = Date()) -> ZapPendingGuard {
+        var kept = ZapPendingGuard()
+        kept.started = started.compactMapValues { entries in
+            let open = entries.filter { $0.paying && $0.counts(now) }
+            return open.isEmpty ? nil : open
+        }
+        return kept
+    }
+}
+
+/// The app's one `ZapPendingGuard`. Payments a wallet may still settle are kept on this device,
+/// so the app being closed during a payment (opening Zeus, for example) doesn't forget them.
+@MainActor
+final class PendingPayments {
+    static let shared = PendingPayments()
+    private static let storeKey = "payments.unclear"
+
+    private var state: ZapPendingGuard
+    private let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        state = defaults.data(forKey: Self.storeKey)
+            .flatMap { try? JSONDecoder().decode(ZapPendingGuard.self, from: $0) }?.unclear() ?? ZapPendingGuard()
+    }
+
+    func isPending(_ key: String) -> Bool { state.isPending(key) }
+
+    /// Counts a payment from this tap on. When one is already on its way, `askAgain` decides;
+    /// nil means it said no.
+    func claim(_ key: String, askAgain: () async -> Bool) async -> UUID? {
+        if state.isPending(key) {
+            guard await askAgain() else { return nil }
+        }
+        return state.begin(key)
+    }
+
+    /// A payment made of several parts (a boost): pending until `work` comes back with nothing
+    /// unclear in it, whether or not the screen that started it is still open.
+    func run<Out>(_ key: String, unclear: (Out) -> Bool, work: () async -> Out) async -> Out {
+        let id = state.begin(key)
+        paying(key, id)
+        let out = await work()
+        if !unclear(out) { end(key, id) }
+        return out
+    }
+
+    func paying(_ key: String, _ id: UUID) { state.paying(key, id); save() }
+    func end(_ key: String, _ id: UUID) { state.end(key, id); save() }
+
+    private func save() {
+        defaults.set(try? JSONEncoder().encode(state.unclear()), forKey: Self.storeKey)
+    }
 }
 
 /// "Zap:" and "NWC:" lines are also written to relay.log, so a zap that looked failed can be

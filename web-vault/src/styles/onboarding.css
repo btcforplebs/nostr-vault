@@ -1,4 +1,4 @@
-/* Create an account (src/screens/CreateAccount.jsx): one centred column, the iPhone wizard's glass cards, step dots. */
+/* A new person's first steps (src/screens/new-person): one centred column, the iPhone wizard's glass cards, step dots. */
 .onboard { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; align-items: center; box-sizing: border-box;
   padding: max(16px, env(safe-area-inset-top)) 20px max(24px, env(safe-area-inset-bottom));
   background: radial-gradient(120% 50% at 50% 0%, rgb(var(--accent-rgb) / .12), transparent 60%), var(--bg); }

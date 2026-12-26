@@ -43,7 +43,6 @@ extension ComposeView {
         let lockedRawNpub = configService.config.activeAccountNpub
         let lockedNpub = PostingAccount.resolve(active: lockedRawNpub, owner: configService.config.ownerNpub)
         let lockedHex = configService.activeAccountHexPubkey
-        note.postTapped = true
 
         // Durably persist the current text to disk BEFORE the (potentially long) post
         // begins, so an unexpected crash during upload/mining/broadcast can't lose it.
@@ -51,16 +50,7 @@ extension ComposeView {
         // so a cancel or crash in the pending window leaves it recoverable.
         let trimmedForDraft = content.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmedForDraft.isEmpty || !attachments.isEmpty {
-            let id = draftId ?? UUID().uuidString
-            draftId = id
-            DraftService.shared.saveDraftLocally(
-                draftId: id,
-                content: convertMentionsToNostr(content),
-                replyTo: effectiveReplyTo,
-                quoteTo: effectiveQuoteTo,
-                taggedPubkeys: taggedPubkeys,
-                authorPubkey: lockedHex
-            )
+            keepDraft(durable: true, author: lockedHex)
         }
 
         Task {
@@ -75,16 +65,31 @@ extension ComposeView {
             #endif
 
             // 1. Media. Each attachment began uploading when it was picked;
-            // wait only for the ones still going (ComposeView+Uploads).
+            // wait only for the ones still going (ComposeView+Uploads), after
+            // any photo still being read (from iCloud, say) has joined them.
+            if note.picks.open > 0 {
+                isUploading = true
+                guard await note.picks.allArrived() else {
+                    // The alert already says which one couldn't be read.
+                    isUploading = false
+                    isPosting = false
+                    return
+                }
+            }
             if attachments.contains(where: { $0.upload != .hosted }) { isUploading = true }
             let uploadFailure = await finishUploadsForPost(lockedHex: lockedHex)
             isUploading = false
+            guard !note.cancelled else {
+                isPosting = false
+                return
+            }
             if let uploadFailure {
                 error = uploadFailure
                 isPosting = false
                 return
             }
-            cleanupAttachmentTempFiles()
+            // The picked videos stay on disk until the composer closes: after a
+            // failed signing, a post from another account uploads them again.
 
             // The text with mentions as `nostr:` references and each hosted
             // link where the author put it; links never placed go at the end.
@@ -184,11 +189,18 @@ extension ComposeView {
                     quoteSuffix: quoteSuffix,
                     baseTags: tags,
                     kind: eventKind,
+                    targetRelays: effectiveTargetRelays,
                     powDifficulty: powSnap.noteEnabled ? powSnap.noteDifficulty : 0
                 )
                 let macHost = URL(string: configService.config.macRelayHttpsURL)?.host
                 let hosts = unreachableServers.compactMap { URL(string: $0)?.host }
                 await MainActor.run {
+                    // Cancelled while it was put together.
+                    guard !note.cancelled else {
+                        isPosting = false
+                        return
+                    }
+                    note.handedOff = true
                     MediaPostQueue.shared.enqueue(queued)
                     // The queue now holds the post on disk; a draft too would
                     // offer to post it a second time.
@@ -220,6 +232,10 @@ extension ComposeView {
             // upload: that would ask the new account's signer to sign this note.
             let accountUnchanged = await MainActor.run {
                 PostingAccount.resolve(active: configService.config.activeAccountNpub, owner: configService.config.ownerNpub) == lockedNpub
+            }
+            guard !note.cancelled else {
+                isPosting = false
+                return
             }
             guard accountUnchanged else {
                 await MainActor.run {
@@ -257,6 +273,11 @@ extension ComposeView {
             }
 
             DispatchQueue.main.async {
+                // Cancelled while it was signed.
+                guard !note.cancelled else {
+                    isPosting = false
+                    return
+                }
                 // Checked here, in the same main-queue turn that hands the note to
                 // PendingPostManager (which cancels on any later switch), so no
                 // switch can slip in between the check and the hand-off.
@@ -285,7 +306,7 @@ extension ComposeView {
                     tags: event.tags,
                     kind: event.kind
                 )
-                if self.targetRelays == nil {
+                if self.effectiveTargetRelays == nil {
                     FeedService.shared.addNote(feedNote)
                     // Your profile too, not only the feed (meshign#33).
                     NotificationCenter.default.post(name: .havenOwnNotePosted, object: feedNote)
@@ -294,6 +315,7 @@ extension ComposeView {
                 // Hand to PendingPostManager — it will broadcast after countdown and then
                 // delete the backing draft. We keep the draft alive until broadcast so a
                 // crash/cancel during the pending window stays recoverable.
+                note.handedOff = true
                 PendingPostManager.shared.startPost(
                     event: event,
                     content: finalContent,
@@ -301,7 +323,7 @@ extension ComposeView {
                     quoteTo: self.effectiveQuoteTo,
                     nostrService: self.nostrService,
                     draftId: self.draftId,
-                    targetRelays: self.targetRelays
+                    targetRelays: self.effectiveTargetRelays
                 )
 
                 // Mark content as "saved" so performDismiss won't re-save the draft

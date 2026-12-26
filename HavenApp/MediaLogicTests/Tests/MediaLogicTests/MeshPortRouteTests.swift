@@ -10,7 +10,7 @@ final class MeshPortRouteTests: XCTestCase {
     private func url(_ s: String) -> URL { URL(string: s)! }
 
     func testOnlyTheNpubsOwnAddressIsDialed() {
-        XCTAssertEqual(MeshPortRoute.fipsAddress(npub: real), own, "FIPS Node's DNS answered this on 2026-12-20")
+        XCTAssertEqual(FipsNodeRouteLogic.fipsAddress(npub: real), own, "FIPS Node's DNS answered this on 2026-12-20")
         XCTAssertEqual(MeshPortRoute.verifiedAddress(npub: real, answers: [own]), own)
         XCTAssertEqual(MeshPortRoute.verifiedAddress(npub: real, answers: ["2001:db8::1", own]), own)
         XCTAssertNil(MeshPortRoute.verifiedAddress(npub: real, answers: []), "no answer, no load")

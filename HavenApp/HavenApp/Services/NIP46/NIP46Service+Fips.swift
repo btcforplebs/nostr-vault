@@ -4,13 +4,15 @@ extension NIP46Service {
     /// Rewrites a FIPS signer link to the mesh path Go logs in with
     /// (`FipsSignerLink`); a relay link is left alone. `pathChanged` is true
     /// when a live session must not be reused (its loopback port is gone).
+    /// A FIPS failure throws and never falls back to a relay.
     func resolveFipsLink(_ link: inout String) async throws -> (isFips: Bool, pathChanged: Bool) {
         // namesFips, not parse: a broken FIPS link must fail here, not go on as a relay link.
         guard BunkerURI.namesFips(link) else { return (false, false) }
         let original = link
+        let installed = FipsNodeBridgeClient.fipsNodeInstalled
         do {
             let out = try await Task.detached(priority: .userInitiated) {
-                try FipsSignerLink.goLink(for: original)
+                try FipsSignerLink.goLink(for: original, installed: installed)
             }.value
             link = out.link
             RelayProcessManager.shared.addLog("NIP-46: signer reached over FIPS (no relay)", level: "INFO")

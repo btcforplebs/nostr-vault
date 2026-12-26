@@ -1,4 +1,5 @@
-// The Vault's search (iPhone VaultSearchBar + VaultSearchLogic), over your own things only: every word typed has to be
+// The Vault's search (iPhone VaultSearchBar + VaultSearchLogic), over your own things only, in every account signed in
+// on this browser (Logen 2026-12-25; net/vault-search-session.js): every word typed has to be
 // in a note's text or its title/summary/subject tags. It reads only this browser's relay (Haven's
 // NIP-50 search, haven-go/search.go) and re-checks each hit here, as the phone does with its own stores.
 
@@ -86,39 +87,80 @@ export function links(notes) {
   return out
 }
 
-/**
- * Search your own things in this browser's relay (Logen 12-02: the Vault search covers only your own stuff): your
- * posts, replies, articles and media (asked by author with Haven's NIP-50 search, haven-go/search.go), then the notes
- * you reposted, liked and bookmarked (`mine`, vault-mine.js loadMine, matched here). Other added accounts don't count.
- * -> { posts, replies, articles, media, reposts, likes, bookmarks, hashtags, links, cut }, each newest first; blocked
- * authors are left out of what you reposted, liked or bookmarked.
- */
-export async function searchVault(stores, query, { me, blocked = new Set(), limit = 500, mine = null } = {}) {
-  const words = terms(query)
-  const empty = Object.fromEntries([...SECTIONS.map(s => [s.id, []]), ["cut", false]])
-  if (!words || !me) return empty
-  const search = words.join(" ")
-  let cut = false // a store gave back a full page: there may be more than is shown
+/** One account's own posts, replies, articles and media that match, newest first (Haven's NIP-50 search,
+ *  haven-go/search.go, each hit re-checked here). -> { notes, cut, failed } (`cut`: a store gave back a full page;
+ *  `failed`: a store didn't answer) */
+export async function ownMatches(stores, words, me, limit = 500) {
+  let cut = false, failed = false
   const found = (await Promise.all(stores.map(async s => {
-    const evs = await s.query({ kinds: NOTE_KINDS, authors: [me], search, limit }).catch(() => [])
+    const evs = await s.query({ kinds: NOTE_KINDS, authors: [me], search: words.join(" "), limit }).catch(() => { failed = true; return [] })
     if (evs.length >= limit) cut = true
     return evs
   }))).flat()
   const byId = new Map()
   for (const ev of found) if (NOTE_KINDS.includes(ev?.kind) && ev.pubkey === me && matchesNote(words, ev)) byId.set(ev.id, ev)
-  const own = [...byId.values()].sort((a, b) => b.created_at - a.created_at)
-  const theirs = list => (list ?? []).filter(ev => NOTE_KINDS.includes(ev?.kind) && !blocked.has(ev.pubkey) && matchesNote(words, ev))
-  const reposts = theirs(mine?.reposts), likes = theirs(mine?.likes), bookmarks = theirs(mine?.bookmarks)
-  const all = [...own, ...reposts, ...likes, ...bookmarks]
-  const seen = new Set(), notes = all.filter(e => !seen.has(e.id) && seen.add(e.id))
-  return {
-    posts: own.filter(e => sectionOf(e.kind) === "notes" && !isReply(e)),
-    replies: own.filter(e => sectionOf(e.kind) === "notes" && isReply(e)),
-    articles: own.filter(e => sectionOf(e.kind) === "articles"),
-    media: own.filter(e => sectionOf(e.kind) === "media"),
-    reposts, likes, bookmarks,
-    hashtags: hashtags(notes, query),
-    links: links(notes),
-    cut,
+  return { notes: [...byId.values()].sort(newestFirst), cut, failed }
+}
+const newestFirst = (a, b) => b.created_at - a.created_at
+
+/**
+ * What the page draws, from each account's own matches and the notes it reposted, liked and bookmarked:
+ * `accounts`: [{ pubkey, own: [event], cut, mine: { reposts, likes, bookmarks } | null }], the account in use first.
+ * -> { posts, replies, articles, media, reposts, likes, bookmarks, hashtags, links, cut, who }. Your own notes are
+ * newest first across the accounts; the rest keeps each account's order. Blocked authors are left out of what was
+ * reposted, liked or bookmarked. `who`: section -> Map(note id, tag or URL -> [pubkey]), whose result each one is.
+ */
+export function shapeVault(accounts, query, blocked = new Set()) {
+  const words = terms(query)
+  const out = { ...Object.fromEntries(SECTIONS.map(s => [s.id, []])), cut: false, who: Object.fromEntries(SECTIONS.map(s => [s.id, new Map()])) }
+  if (!words) return out
+  const add = (section, key, pk) => { const m = out.who[section], had = m.get(key); if (!had) m.set(key, [pk]); else if (!had.includes(pk)) had.push(pk); return !had }
+  const all = new Map() // note id -> { ev, pks }
+  const count = (ev, pk) => { const had = all.get(ev.id); if (had) had.pks.add(pk); else all.set(ev.id, { ev, pks: new Set([pk]) }) }
+  for (const a of accounts) {
+    if (a.cut) out.cut = true
+    for (const ev of a.own ?? []) {
+      const kind = sectionOf(ev.kind), section = kind !== "notes" ? kind : isReply(ev) ? "replies" : "posts"
+      if (add(section, ev.id, a.pubkey)) out[section].push(ev)
+      count(ev, a.pubkey)
+    }
   }
+  if (accounts.length > 1) for (const s of ["posts", "replies", "articles", "media"]) out[s].sort(newestFirst)
+  for (const section of ["reposts", "likes", "bookmarks"]) for (const a of accounts) for (const ev of a.mine?.[section] ?? []) {
+    if (!NOTE_KINDS.includes(ev?.kind) || blocked.has(ev.pubkey) || !matchesNote(words, ev)) continue
+    if (add(section, ev.id, a.pubkey)) out[section].push(ev)
+    count(ev, a.pubkey)
+  }
+  const notes = [...all.values()].map(x => x.ev)
+  out.hashtags = hashtags(notes, query)
+  out.links = links(notes)
+  if (accounts.length > 1) for (const { ev, pks } of all.values()) for (const pk of pks) {
+    for (const t of hashtags([ev], query)) add("hashtags", t, pk)
+    for (const l of links([ev])) add("links", l.url, pk)
+  }
+  return out
+}
+
+const keyOf = item => item.id ?? item.url ?? item
+/** `next` (shapeVault) with what `shown` already had in its old order and what is new after it, sections too, so rows
+ *  on screen stay where they are when more of your posts arrive. `next.order`: the sections as shown. */
+export function keepOrder(shown, next) {
+  const out = { ...next }
+  for (const { id } of SECTIONS) {
+    const at = new Map(shown[id].map((item, i) => [keyOf(item), i])), place = item => at.get(keyOf(item)) ?? Infinity
+    out[id] = [...next[id]].sort((a, b) => { const x = place(a), y = place(b); return x === y ? 0 : x - y }) // stable: new ones keep theirs
+  }
+  const had = sectionsOf(shown).filter(s => shown[s.id].length).map(s => s.id)
+  out.order = [...had, ...SECTIONS.map(s => s.id).filter(id => !had.includes(id))]
+  return out
+}
+/** SECTIONS in the order `found` shows them. */
+export const sectionsOf = found => found?.order ? found.order.map(id => SECTIONS.find(s => s.id === id)) : SECTIONS
+
+/** One account's Vault searched in one go: ownMatches and shapeVault. `mine`: { reposts, likes, bookmarks }. */
+export async function searchVault(stores, query, { me, blocked = new Set(), limit = 500, mine = null } = {}) {
+  const words = terms(query)
+  if (!words || !me) return shapeVault([], "")
+  const { notes, cut } = await ownMatches(stores, words, me, limit)
+  return shapeVault([{ pubkey: me, own: notes, cut, mine }], query, blocked)
 }

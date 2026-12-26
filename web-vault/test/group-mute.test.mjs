@@ -176,7 +176,7 @@ test("wired: notices, count, Groups tab dot, dock rows, row and info controls al
   assert.match(src("components/useUnreadTotal.js"), /onGroupMute\(bump\)/)
   assert.match(src("components/DockTabMenu.jsx"), /loudGroups\(unreadGroups\(g\), groupMutes\(g\.me\)\)/)
   for (const f of ["screens/MessagesScreen.jsx", "napplet/MessagesPane.jsx"]) {
-    assert.match(src(f), /useLoudUnreadGroups\(useGroups\(\)\)/, f)
+    assert.match(src(f), /useLoudUnreadGroups\((useGroups\(\)|g)\)/, f)
     assert.doesNotMatch(src(f), /useUnreadGroups\(/, f)
   }
   const row = src("components/GroupsSection.jsx")

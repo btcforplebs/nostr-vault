@@ -33,6 +33,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.nostrvault.ui.components.DiscardPrompt
+import com.nostrvault.ui.components.rememberDiscardGuard
 import com.nostrvault.ui.theme.LocalNostrVaultColors
 import kotlinx.coroutines.launch
 import java.io.File
@@ -50,10 +52,12 @@ fun MemeSheet(onDismiss: () -> Unit, onAttach: (File, String) -> Unit) {
     var template by remember { mutableStateOf<MemeTemplate?>(null) }
     var editor by remember { mutableStateOf(MemeEditorState()) }
     val painter = remember { MemeCaptionPainter.of(context) }
+    val guard = rememberDiscardGuard()
 
     fun back() {
         if (editor.exporting) return
-        if (template != null) { template = null; editor = MemeEditorState() } else onDismiss()
+        guard.changed = template != null && editor.changed
+        guard.leave { if (template != null) { template = null; editor = MemeEditorState() } else onDismiss() }
     }
 
     fun attach() {
@@ -82,6 +86,7 @@ fun MemeSheet(onDismiss: () -> Unit, onAttach: (File, String) -> Unit) {
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
         BackHandler(onBack = ::back)
+        DiscardPrompt(guard, "meme")
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
                 Row(

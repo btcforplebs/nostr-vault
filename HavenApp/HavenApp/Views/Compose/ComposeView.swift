@@ -101,8 +101,9 @@ struct ComposeView: View {
     @State var showingMediaPicker = false
     @State var showingMemeEditor = false
     @State var isFetchingGif = false
-    /// A pasted video is copied to disk before it attaches, and one from
-    /// another device over Universal Clipboard is still in transit.
+    /// A pasted video is copied to disk before it attaches (one from another
+    /// device over Universal Clipboard is still in transit), and a pasted
+    /// link is downloaded.
     @State var isPastingVideo = false
     @State var showingDiscardConfirm = false
     @StateObject var draftService = DraftService.shared
@@ -117,6 +118,8 @@ struct ComposeView: View {
     @State var draftQuoteTo: FeedNote? = nil
     /// A saved draft was picked: its reply/quote targets win, nil included.
     @State var draftLoaded = false
+    /// The loaded draft's own "Posting only to…" relays (DraftRelays).
+    @State var draftTargetRelays: [String]? = nil
 
     /// The editor's text size: 16 points scaled like `Font.appSystem(size: 16)`.
     static var editorFontSize: CGFloat {
@@ -150,6 +153,7 @@ struct ComposeView: View {
     /// Started from the Relays feed: the post goes to exactly these relays
     /// and nowhere else (StrictRelayPost). nil is the normal fan-out.
     var targetRelays: [String]? = nil
+    var effectiveTargetRelays: [String]? { DraftRelays.effective(draft: draftTargetRelays, composer: targetRelays) }
     /// The account this note is for (npub), when it isn't simply whichever is
     /// active: a reply from a note opened as another account. nil = active.
     var postAs: String? = nil
@@ -170,8 +174,11 @@ struct ComposeView: View {
         var isUploaded: Bool = false
         var thumbnail: PlatformImage?
         /// For relay-picked media: the blob in the local Blossom directory,
-        /// read only for `imeta` dimensions and size. Never uploaded or deleted.
+        /// read for `imeta` dimensions and size, and sent up (as a copy) when
+        /// its link opens for nobody else. Never deleted.
         var relayBlobFile: URL? = nil
+        /// Just picked from the vault: its link is checked first (`VaultPick`).
+        var pickedFromVault = false
 
         /// Where its upload has got to; it starts when the attachment is picked.
         var upload: ComposerUploadState = .waiting
@@ -246,8 +253,8 @@ struct ComposeView: View {
                 UploadServersLink()
             }
 
-            if let targetRelays {
-                PostingOnlyToLine(relays: targetRelays)
+            if let relays = effectiveTargetRelays {
+                PostingOnlyToLine(relays: relays)
             }
 
             footer
@@ -321,9 +328,11 @@ struct ComposeView: View {
                 isPresented: $showingDiscardConfirm,
                 titleVisibility: .visible
             ) {
-                Button("Save Draft") { performDismiss() }
+                Button("Save Draft") { saveDraftAndDismiss() }
                 Button("Discard", role: .destructive) { discardDraftAndDismiss() }
                 Button("Keep Editing", role: .cancel) { }
+            } message: {
+                if note.picks.open > 0 { Text("A photo or video is still loading and won't be in the draft yet.") }
             }
             // A switch while this is open (the account switcher, a
             // notification tap) moves the note to the new account: the typed
@@ -344,6 +353,7 @@ struct ComposeView: View {
             .overlay { AccountSwitchFlashLayer() }
             #endif
             .onAppear {
+                note.picks.reopen()
                 // A reply for another account's note: be that account before
                 // anything is typed, so the avatar, the signer and a remote
                 // signer's connection are all that account's.
@@ -380,6 +390,8 @@ struct ComposeView: View {
             }
             .onDisappear {
                 // performDismiss already handles auto-save cancellation and final save.
+                keepDraftIfSwipedAway()
+                note.picks.close()
                 cleanupAttachmentTempFiles()
             }
             .sheet(isPresented: $showBlossomPicker) {
@@ -460,6 +472,7 @@ struct ComposeView: View {
                                 isFocused: $isEditorFocused,
                                 fontSize: ComposeView.editorFontSize,
                                 minHeight: 200,
+                                isLocked: isPosting,
                                 onPasteMedia: isPosting ? nil : { handlePasteFromClipboard() }
                             )
                                 #if os(iOS)

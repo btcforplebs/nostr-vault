@@ -2,6 +2,8 @@ package com.nostrvault.data.local
 
 import android.content.Context
 import com.nostrvault.relay.HavenBridge
+import com.nostrvault.service.audio.ValueStreamSwitches
+import com.nostrvault.service.groups.FakePrefs
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.async
@@ -24,7 +26,11 @@ import java.nio.file.Files
 class ConfigStoreSaveTest {
 
     private val filesDir: File = Files.createTempDirectory("config-save").toFile()
-    private val context = mockk<Context> { every { filesDir } returns this@ConfigStoreSaveTest.filesDir }
+    private val streamPrefs = FakePrefs()
+    private val context = mockk<Context> {
+        every { filesDir } returns this@ConfigStoreSaveTest.filesDir
+        every { getSharedPreferences(ValueStreamSwitches.PREFS, any()) } returns streamPrefs
+    }
     private val configFile = File(filesDir, "nostrvault_config.json")
 
     private val owner = "npub1sg6plzptd64u62a878hep2kev88swjh3tw00gjsfl8f237lmu63q0uf63m"
@@ -86,6 +92,27 @@ class ConfigStoreSaveTest {
         val aside = filesDir.listFiles()!!.filter { it.name.startsWith("nostrvault_config.json.unreadable-") }
         assertEquals(1, aside.size)
         assertEquals(damaged, aside[0].readText())
+    }
+
+    /** The switch is converted as the config loads, so an account added before the first song starts off. */
+    @Test
+    fun `only the accounts there at the update keep the old streaming switch`() = runBlocking {
+        val (raw, added) = "a1".repeat(32) to "b2".repeat(32)
+        streamPrefs.map["settings"] = """{"enabled":true}"""
+        configFile.writeText("""{"ownerNpub":"$owner","hasCompletedSetup":true,"accountNpubs":["$raw"]}""")
+
+        store().updateAsync { it.copy(accountNpubs = it.accountNpubs + HavenBridge.encodeNpub(added)!!) }
+        store()
+
+        assertEquals(mapOf(ownerHex to true, raw to true), ValueStreamSwitches.saved(streamPrefs)?.on)
+    }
+
+    @Test
+    fun `an unreadable config leaves streaming off for whoever is set up next`() {
+        streamPrefs.map["settings"] = """{"enabled":true}"""
+        configFile.writeText("{broken")
+        store()
+        assertEquals(ValueStreamSwitches(), ValueStreamSwitches.saved(streamPrefs))
     }
 
     @Test

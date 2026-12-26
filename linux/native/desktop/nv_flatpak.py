@@ -5,6 +5,8 @@ here the window runs the vault itself, while someone is logged in:
   - settings: $XDG_CONFIG_HOME/nostr-vault/vault.env (the same KEY=value lines; an npub, a port and a path, no secrets)
   - data:     $XDG_DATA_HOME/nostr-vault (inside the sandbox: ~/.var/app/app.nostrvault.Desktop/data/nostr-vault)
   - log:      $XDG_STATE_HOME/nostr-vault/havend.log
+  - the window holds the vault's port itself, from its start to its end, and hands it to havend each time it starts it:
+    while havend is down, nobody else on the computer can answer on that port (nv_port.py checks).
   - havend runs as a child, started again when it exits (supervise.sh's backoff: 1 s doubling to 30 s, back to 1 s
     once it ran a minute). When the app ends, the sandbox's pid namespace ends with it, so no havend is left behind.
   - start at login: the Background portal (asked once; the portal writes the autostart entry).
@@ -22,10 +24,15 @@ APP_ID = "app.nostrvault.Desktop"
 BUS_NAME = APP_ID + ".Flatpak"  # GApplication's name on the session bus: the .deb's window has APP_ID
 APP = os.environ.get("NV_FLATPAK_PREFIX", "/app")
 HAVEND = os.path.join(APP, "lib", "nostr-vault", "havend")
+SIGNER = os.path.join(APP, "lib", "nostr-vault", "nv-signer")
 ENGINE = os.path.join(APP, "lib", "nostr-vault", "haven-engine")
 WEB = os.path.join(APP, "share", "nostr-vault", "web")
 NPUB = re.compile(r"^npub1[02-9ac-hj-np-z]{58}$")
 LOG_MAX = 5 * 1024 * 1024
+# havend, asked to stop (SIGTERM) when the app ends in whatever way (1: PR_SET_PDEATHSIG): the sandbox can outlive the app,
+# and a vault still running in it kept the port from the next one.
+WITH_APP = ("/usr/bin/python3", "-I", "-c", "import ctypes, os, sys\nctypes.CDLL(None).prctl(1, 15)\n"
+            "if os.getppid() == int(sys.argv[1]): os.execv(sys.argv[2], sys.argv[2:])")
 
 
 def wayland_app_id(win, log):
@@ -177,6 +184,25 @@ def request_background(on_done=None):
              Gio.DBusCallFlags.NONE, -1, None, sent)
 
 
+def open_port(port):
+    """The vault's port, open on every address as havend opens it. Raises OSError when someone has it."""
+    try:
+        s = socket.socket(socket.AF_INET6, socket.SOCK_STREAM)
+        s.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
+        address = ("::", port)
+    except OSError:  # no IPv6 here
+        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        address = ("0.0.0.0", port)
+    try:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        s.bind(address)
+        s.listen(512)
+    except OSError:
+        s.close()
+        raise
+    return s
+
+
 class Supervisor:
     """Runs havend and starts it again when it exits, as supervise.sh does in the container."""
 
@@ -187,6 +213,7 @@ class Supervisor:
         self.wait_s = 1
         self.started = 0
         self.timer = 0
+        self.port = None  # the open port, kept until the app ends
 
     def state(self):
         return self.state_word
@@ -218,19 +245,32 @@ class Supervisor:
         except OSError:
             pass
         port = int(env.get("NV_PORT", "8080"))
+        try:
+            if self.port is None or self.port.getsockname()[1] != port:
+                if self.port is not None:
+                    self.port.close()
+                    self.port = None
+                self.port = open_port(port)
+        except OSError as e:
+            self.state_word = "failed"
+            self._again(f"couldn't open port {port}: {e.strerror}")
+            return
         launcher = Gio.SubprocessLauncher.new(Gio.SubprocessFlags.STDERR_MERGE)
         for k, v in {
             "NV_OWNER": env["NV_OWNER"], "NV_DATA_DIR": env["NV_DATA_DIR"], "NV_PORT": str(port),
             "NV_MESH_DOOR_PORT": str(port + 1), "HAVEN_MESH_PLAIN_PORT": str(port + 1),
             "NV_ENGINE_PORT": str(engine_port()), "NV_ENGINE_BIN": ENGINE, "NV_WEB_DIR": WEB,
+            "NV_PORT_HANDED": "parent",  # as fd 3, below
+            "NV_NEWS_FILE": os.path.join(env["NV_DATA_DIR"], "news.json"),  # nv_alerts.py reads it
         }.items():
             launcher.setenv(k, v, True)
         for k in ("NV_UPDATE_HOOK", "NV_MOVE_ROOT"):  # updates come from Flatpak; no moving out of the sandbox in v1
             launcher.unsetenv(k)
         fd = os.open(log, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_CLOEXEC, 0o600)
         launcher.take_stdout_fd(fd)
+        launcher.take_fd(os.dup(self.port.fileno()), 3)
         try:
-            self.proc = launcher.spawnv([HAVEND])
+            self.proc = launcher.spawnv([*WITH_APP, str(os.getpid()), HAVEND])
         except GLib.Error as e:
             self.proc = None
             self.state_word = "failed"

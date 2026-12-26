@@ -297,9 +297,29 @@ private fun DMInboxList(
     }
     com.nostrvault.ui.navigation.MessagesDockRequestEffect(land)
     val onGroups = tab == MessagesTab.GROUPS && !inRequests
-    val shownGroups = if (searchingNow) {
-        groupEntries.filter { com.nostrvault.ui.screens.groups.GroupsViewModel.displayName(it, groupStates[it.ref]).contains(query.trim(), ignoreCase = true) }
-    } else groupEntries
+    // Both tabs' search finds joined groups, by name and by the messages already here (GroupSearch).
+    val typed = if (searching) query.trim() else ""
+    val found = com.nostrvault.ui.screens.groups.groupsFound(typed)
+    // Only groups still listed: another account's never show after a switch.
+    val groupHits = found.hits.filter { it.entry in groupEntries }.associateBy { it.entry.ref }
+    val shownGroups = if (searchingNow) groupHits.values.map { it.entry } else groupEntries
+    val groupRows: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {
+        groupInboxSection(
+            entries = shownGroups,
+            states = groupStates,
+            relayStates = groupRelays,
+            profiles = profiles,
+            memberName = groups::memberName,
+            onFetchProfiles = groups::fetchProfiles,
+            onGroupClick = openGroup,
+            unread = unreadGroups,
+            muted = mutedGroups,
+            muteSettings = muteSettings,
+            onSetMute = groups.mute::set,
+            foldOf = { m -> com.nostrvault.data.model.groups.GroupWebFold.fold(m, foldTrusted, foldBlocked, foldOwn, emptySet()) },
+            hits = groupHits,
+        )
+    }
     // The last request answered or blocked: Requests closes, so a new one
     // arriving later doesn't throw you back into it (B7).
     LaunchedEffect(showingRequests, requests.isEmpty()) {
@@ -379,37 +399,24 @@ private fun DMInboxList(
                         createGroupRow(onCreateGroup)
                         if (!searchingNow) groupRequestsSection(groupRequests, groupStates, groups.allowLoopback, onGroupPreview)
                         when {
-                            searchingNow && shownGroups.isEmpty() -> groupsEmptyRow("No groups match \u201C${query.trim()}\u201D.")
+                            searchingNow && shownGroups.isEmpty() -> if (found.query == typed) groupsEmptyRow("No group names or messages on this phone match \u201C$typed\u201D.")
                             shownGroups.isEmpty() && groupRequests.isNotEmpty() -> Unit
                             shownGroups.isEmpty() -> groupsEmptyRow("No groups yet. Join one with its link, or create one.")
-                            else -> groupInboxSection(
-                                entries = shownGroups,
-                                states = groupStates,
-                                relayStates = groupRelays,
-                                profiles = profiles,
-                                memberName = groups::memberName,
-                                onFetchProfiles = groups::fetchProfiles,
-                                onGroupClick = openGroup,
-                                unread = unreadGroups,
-                                muted = mutedGroups,
-                                muteSettings = muteSettings,
-                                onSetMute = groups.mute::set,
-                                foldOf = { m -> com.nostrvault.data.model.groups.GroupWebFold.fold(m, foldTrusted, foldBlocked, foldOwn, emptySet()) },
-                            )
+                            else -> groupRows()
                         }
                     }
-                } else if (blocked != null && conversations.isEmpty() && requests.isEmpty()) {
+                } else if (blocked != null && conversations.isEmpty() && requests.isEmpty() && groupHits.isEmpty()) {
                     // A watch-only account has no key here, so the inbox can
                     // only ever be empty: say that instead of "no messages yet".
                     DMUnavailableNotice(blocked)
-                } else if (searchingNow && conversations.isEmpty()) {
-                    Text(
+                } else if (searchingNow && conversations.isEmpty() && groupHits.isEmpty()) {
+                    if (found.query == typed) Text(
                         "No names or messages match \u201C${query.trim()}\u201D.",
                         color = SecondaryText,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.fillMaxWidth().padding(24.dp),
                     )
-                } else if (conversations.isEmpty() && requests.isEmpty() && muted.isEmpty()) {
+                } else if (!searchingNow && conversations.isEmpty() && requests.isEmpty() && muted.isEmpty()) {
                     DMInboxEmptyState()
                 } else if (dmInboxOnlyRequests(conversations.isEmpty(), requests.size, inRequests, searchingNow)) {
                     DMRequestsOnlyNotice(requests.size) { viewModel.showRequests(true) }
@@ -439,6 +446,7 @@ private fun DMInboxList(
                                 onClick = { onConversationClick(conversation.id) },
                             )
                         }
+                        if (searchingNow) groupRows()
                         if (muted.isNotEmpty() && !inRequests && !searchingNow) {
                             item(key = "muted-row") { DMMutedRow(muted.size, showingMuted, viewModel::toggleMuted) }
                         }

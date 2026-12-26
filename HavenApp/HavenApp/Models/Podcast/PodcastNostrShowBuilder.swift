@@ -4,6 +4,15 @@ import Foundation
 /// own events, for a show the user subscribed to. Discovery judges people by
 /// the WoT gate; a show you subscribed to is shown because you chose it.
 enum PodcastNostrShowBuilder {
+    /// What a reload shows. When the 10154 didn't come back (offline, or its
+    /// relay is down) the copy already here keeps its details, and its
+    /// episodes too when none came.
+    static func reloaded(_ old: DiscoveredNostrShow?, _ new: DiscoveredNostrShow, readDetails: Bool) -> DiscoveredNostrShow {
+        guard !readDetails, var kept = old else { return new }
+        if !new.episodes.isEmpty { kept.episodes = new.episodes }
+        return kept
+    }
+
     /// `events` may carry the hosts' 10064/10164 lists; a 10154 `p` host
     /// is verified only when its own newest list names the show.
     static func show(pubkey: String, events: [PodcastDiscoveryEvent]) -> DiscoveredNostrShow {

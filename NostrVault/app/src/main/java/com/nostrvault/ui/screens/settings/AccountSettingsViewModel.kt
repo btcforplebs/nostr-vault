@@ -28,6 +28,8 @@ class AccountSettingsViewModel @Inject constructor(
     private val configStore: ConfigStore,
     private val credentialStore: CredentialStore,
     private val nostrService: NostrService,
+    private val groups: com.nostrvault.service.groups.GroupService,
+    private val stream: dagger.Lazy<com.nostrvault.service.audio.ValueStreamService>,
 ) : ViewModel() {
     val config: StateFlow<HavenConfig> = configStore.config
     val profiles: StateFlow<Map<String, FeedProfile>> = nostrService.profiles
@@ -187,6 +189,8 @@ class AccountSettingsViewModel @Inject constructor(
         if (npub == config.value.ownerNpub) return@launch
         val hex = hexFor(npub)
         configStore.removeAccount(npub)
+        groups.forgetAccount(hex)
+        if (hex.isNotEmpty()) stream.get().forgetAccount(hex)
         credentialStore.deleteCredentialHexKey(npub)
         if (hex.isNotEmpty()) credentialStore.deleteNsec(hex)
         // The profiles it opened, kept on disk for quick reopening, go with it.

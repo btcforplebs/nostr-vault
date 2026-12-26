@@ -24,6 +24,8 @@
 //	                    update answers managed
 //	NV_DATA_DIR         data dir, default /data
 //	NV_PORT             the box's port, default 8080
+//	NV_PORT_HANDED      "systemd" or "parent": the port comes already open from
+//	                    whoever keeps it (port.go); unset = havend opens it
 //	NV_WEB_DIR          built web app; unset = the vault's own page at /
 //	NV_ENGINE_BIN       vault engine, default /usr/local/bin/haven-engine
 //	NV_ENGINE_PORT      engine's loopback port, default 3355
@@ -49,6 +51,9 @@
 // `havend device` prints the box's npub (the mesh's, from mesh/npub) and
 // exits: the npub the owner adds in My Devices. It fails until nv-mesh has
 // made the key on its first start.
+//
+// `havend pair`, `havend devices` and `havend unpair <npub>`, as root on the
+// box, ask the running vault over its local socket (local_cmd.go).
 package main
 
 import (
@@ -57,7 +62,6 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -73,6 +77,9 @@ import (
 var version = ""
 
 func main() {
+	if len(os.Args) > 1 && isLocalCommand(os.Args[1]) {
+		os.Exit(localCommand(os.Args[1:]))
+	}
 	log.SetFlags(log.LstdFlags | log.LUTC)
 	log.SetOutput(io.MultiWriter(os.Stderr, box.BoxLog.Writer("box"))) // the box's log (GET /api/box/logs)
 	if err := run(os.Args[1:]); err != nil {
@@ -105,15 +112,20 @@ func run(args []string) error {
 			fmt.Println(npub)
 			return nil
 		default:
-			return fmt.Errorf("unknown command %q (commands: device)", args[0])
+			return fmt.Errorf("unknown command %q (commands: device, pair, devices, unpair)", args[0])
 		}
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
 
+	port, err := openBoxPort(cfg)
+	if err != nil {
+		return err
+	}
+
 	if cfg.Archy {
-		ln, err := net.Listen("tcp", net.JoinHostPort("", strconv.Itoa(cfg.Port)))
+		ln, err := port.listen()
 		if err != nil {
 			return err
 		}
@@ -121,7 +133,14 @@ func run(args []string) error {
 	}
 
 	if cfg.Claiming() {
-		if err := serveClaim(ctx, cfg); err != nil {
+		// The box's terminal is told there is no owner yet.
+		if err := box.PrepareControlDir(&cfg); err != nil {
+			log.Printf("box: runtime dir: %v", err)
+		}
+		stopLocal := startLocalSocket(ctx, cfg, nil)
+		err := serveClaim(ctx, cfg, port)
+		stopLocal()
+		if err != nil {
 			return err
 		}
 		if ctx.Err() != nil {
@@ -258,9 +277,10 @@ func run(args []string) error {
 			}
 		}()
 	}
-	// Remove in the box UI: hand the engine the set without the device now,
-	// so its copy tokens go at once (box/devices_paired.go).
-	api.Devices.Removed = func() {
+	// A device added or removed, in the box UI or its terminal: hand the
+	// engine the set now, so a removed one's copy tokens go at once
+	// (box/devices_paired.go).
+	api.Devices.Changed = func() {
 		if _, err := engineDevices.Sync(); err != nil {
 			log.Printf("box: engine devices: %v", err)
 		}
@@ -269,10 +289,11 @@ func run(args []string) error {
 	go api.Sync.Run(ctx)
 	go accountsWatch.Run(ctx, 5*time.Second)
 
+	defer startLocalSocket(ctx, cfg, api)()
+
 	front := &box.Front{API: api, Engine: box.EngineProxy(cfg.EnginePort), Web: web}
 
 	srv := &http.Server{
-		Addr:              net.JoinHostPort("", strconv.Itoa(cfg.Port)),
 		Handler:           front,
 		ReadHeaderTimeout: 15 * time.Second,
 	}
@@ -283,8 +304,13 @@ func run(args []string) error {
 	log.Printf("havend %s: owner %s, box %s, vault %s, listening on :%d, mesh door on 127.0.0.1:%d",
 		cfg.Version, cfg.OwnerNpub, boxNpub, vaultDir, cfg.Port, cfg.MeshDoorPort)
 
+	ln, err := port.listen()
+	if err != nil {
+		engine.Stop()
+		return err
+	}
 	errc := make(chan error, 1)
-	go func() { errc <- srv.ListenAndServe() }()
+	go func() { errc <- srv.Serve(ln) }()
 	select {
 	case err := <-errc:
 		engine.Stop()
@@ -301,18 +327,32 @@ func run(args []string) error {
 	return nil
 }
 
+// startLocalSocket serves the box's own terminal (box/local_socket.go); api
+// is nil in claim mode. The vault runs without it: a failure is only logged.
+func startLocalSocket(ctx context.Context, cfg box.Config, api *box.API) (stop func()) {
+	stop, err := (&box.LocalSocket{Path: cfg.LocalSocketPath(), API: api}).Start(ctx)
+	if err != nil {
+		log.Printf("box: local socket: %v; pairing from the terminal is off", err)
+		return func() {}
+	}
+	return stop
+}
+
 // serveClaim runs claim mode on NV_PORT until the box is claimed or stopped:
 // only the setup page, no engine and no box API (box/claim.go).
-func serveClaim(ctx context.Context, cfg box.Config) error {
+func serveClaim(ctx context.Context, cfg box.Config, port *boxPort) error {
 	claim := box.NewClaim(cfg)
 	srv := &http.Server{
-		Addr:              net.JoinHostPort("", strconv.Itoa(cfg.Port)),
 		Handler:           claim,
 		ReadHeaderTimeout: 15 * time.Second,
 	}
 	log.Printf("havend %s: no owner yet, claim mode on :%d (open it and enter your npub with the setup code)", cfg.Version, cfg.Port)
+	ln, err := port.listen()
+	if err != nil {
+		return err
+	}
 	errc := make(chan error, 1)
-	go func() { errc <- srv.ListenAndServe() }()
+	go func() { errc <- srv.Serve(ln) }()
 	select {
 	case err := <-errc:
 		return err

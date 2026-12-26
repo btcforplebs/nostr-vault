@@ -25,6 +25,8 @@ import com.nostrvault.data.model.FeedNote
 import com.nostrvault.data.model.VaultSearchLogic
 import com.nostrvault.service.FeedService
 import com.nostrvault.service.NostrService
+import com.nostrvault.ui.navigation.VaultSearchRequest
+import kotlinx.coroutines.flow.filterNotNull
 
 /**
  * Opens the Vault's search, provided by the Vault tab so its toolbars can show
@@ -50,7 +52,7 @@ internal fun VaultSearchScreen(
     val scope = rememberCoroutineScope()
     val bookmarks = com.nostrvault.ui.components.rememberBookmarkService()
     val model = remember(nostrService, feedService) {
-        VaultSearchModel(scope, nostrService, feedService, VaultOwnEngaged(nostrService, feedService, bookmarks))
+        VaultSearchModel(scope, nostrService, feedService, VaultOwnEngaged(scope, nostrService, feedService, bookmarks))
     }
     DisposableEffect(model) { onDispose { model.cancel() } }
     var text by rememberSaveable { mutableStateOf("") }
@@ -60,7 +62,14 @@ internal fun VaultSearchScreen(
     val profiles by nostrService.profiles.collectAsState()
     // Back from a note or profile the results opened: the field kept its text,
     // so search it again rather than show an empty list under it.
-    LaunchedEffect(model) { if (text.isNotEmpty()) model.search(text, now = true) }
+    // Another page's request (VaultSearchRequest) replaces it.
+    LaunchedEffect(model) {
+        if (VaultSearchRequest.pending.value == null && text.isNotEmpty()) model.search(text, now = true)
+        VaultSearchRequest.pending.filterNotNull().collect {
+            text = VaultSearchRequest.take() ?: return@collect
+            model.search(text, now = true)
+        }
+    }
     var closing by remember { mutableStateOf(false) }
     val close = {
         model.cancel()

@@ -249,7 +249,12 @@ object DMFileLoader {
      */
     class Fetcher(private val link: String, private val options: Options) : coil.fetch.Fetcher {
         override suspend fun fetch(): FetchResult {
-            val max = if (options.parameters.value<Boolean>(FULL) == true) DMFile.MAX_FILE else AUTO_SHOW_MAX
+            // Low data: a photo in a thread opens by itself only up to 5 MB (MediaPolicy); bigger waits for a tap.
+            val max = when {
+                options.parameters.value<Boolean>(FULL) == true -> DMFile.MAX_FILE
+                com.nostrvault.service.LowData.isOn -> com.nostrvault.data.model.MediaPolicy.LOW_DATA_PHOTO_CAP
+                else -> AUTO_SHOW_MAX
+            }
             val (plain, mime) = open(options.context, link, max)
             return SourceResult(
                 // Read straight from the opened bytes: no second copy of a big photo.

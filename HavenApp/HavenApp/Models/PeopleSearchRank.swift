@@ -302,6 +302,41 @@ enum PeopleSearchRank {
         person.names.map(\.count).min() ?? Int.max
     }
 
+    /// Whether every word of `query` is in this person's name, display name
+    /// or name@site, in any order, or it is the start of their key. False
+    /// for someone only their bio (or a search relay's own index) matched.
+    static func nameMatches(_ query: String, _ person: Person) -> Bool {
+        let folded = fold(query)
+        guard !folded.isEmpty else { return false }
+        if let m = match(folded, person), m < Match.aboutOnly { return true }
+        if folded.count >= 8, person.pubkey.lowercased().hasPrefix(folded) { return true }
+        let words = folded.split(whereSeparator: \.isWhitespace).map { queryBytes(String($0)) }
+        guard words.count > 1 else { return false }
+        let held = memo.folded(person)
+        return held.bytes.withUnsafeBufferPointer { text in
+            words.allSatisfy { word in
+                word.withUnsafeBufferPointer { needle in
+                    var i = 0
+                    while i < held.spans.count {
+                        if contains(text, Int(held.spans[i]), Int(held.spans[i + 1]), needle) { return true }
+                        i += 3 + 2 * Int(held.spans[i + 2])
+                    }
+                    return false
+                }
+            }
+        }
+    }
+
+    /// `items` split into people found by name and the rest, whom a page
+    /// lists below its notes (Logen 2026-12-25). Order holds on both sides.
+    static func byName<T>(_ items: [T], query: String, person: (T) -> Person) -> (named: [T], others: [T]) {
+        var named: [T] = [], others: [T] = []
+        for item in items {
+            if nameMatches(query, person(item)) { named.append(item) } else { others.append(item) }
+        }
+        return (named, others)
+    }
+
     // MARK: Ranking
 
     /// `items` in rank order, blocked people dropped, each pubkey once.

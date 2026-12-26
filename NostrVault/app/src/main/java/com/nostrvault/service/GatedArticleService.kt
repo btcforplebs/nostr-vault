@@ -6,6 +6,7 @@ import android.util.Log
 import com.nostrvault.data.local.ConfigStore
 import com.nostrvault.data.model.FeedNote
 import com.nostrvault.data.model.GatedArticle
+import com.nostrvault.data.model.PostingAccount
 import com.nostrvault.data.model.NIP10Thread
 import com.nostrvault.di.ApplicationScope
 import com.nostrvault.relay.HavenBridge
@@ -162,10 +163,11 @@ class GatedArticleService @Inject constructor(
     suspend fun pay(note: FeedNote, gated: GatedArticle) {
         if (!gated.isFanfares) throw UnlockError.NotUnlockable
         if (!gated.payableInApp) throw UnlockError.TooManyShares
-        appScope.async { paying.withLock { payShares(note, gated) } }.await()
+        val lock = nostrService.lockPostingAccount()
+        appScope.async { paying.withLock { payShares(note, gated, lock) } }.await()
     }
 
-    private suspend fun payShares(note: FeedNote, gated: GatedArticle) {
+    private suspend fun payShares(note: FeedNote, gated: GatedArticle, lock: PostingAccount.Lock) {
         if (!gated.isFanfares) throw UnlockError.NotUnlockable
         if (!gated.payableInApp) throw UnlockError.TooManyShares
         if (nostrService.activeHexPubkey.isEmpty()) throw UnlockError.NotSignedIn
@@ -176,6 +178,8 @@ class GatedArticleService @Inject constructor(
             if (!hasLightningAddress(share.pubkey)) throw UnlockError.NoLightningAddress
         }
         for (share in due) {
+            // Every share is zapped as the account that tapped Unlock, not one switched to between shares.
+            if (nostrService.lockPostingAccount() != lock) throw ZapSendService.ZapError.AccountChanged()
             val key = shareKey(note, share) ?: throw UnlockError.Undecryptable
             record(key, paid = true)
             val result = try {
@@ -332,6 +336,7 @@ class GatedArticleService @Inject constructor(
             is ZapSendService.ZapError.InvoiceFailed,
             is ZapSendService.ZapError.WrongInvoiceAmount,
             is ZapSendService.ZapError.SignFailed,
+            is ZapSendService.ZapError.AccountChanged,
             is ZapSendService.ZapError.NoWallet,
             // Held to ask before zapping a note again: the wallet was never asked.
             is ZapSendService.ZapError.StillPending -> true

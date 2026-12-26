@@ -531,7 +531,7 @@ function receive(ev, s) {
     }
     // A chip on the message it names (msg-reactions.js), never a message of its own.
     case GROUP_KINDS.reaction: {
-      const r = chatRole(s) && groupReaction(ev, ref)
+      const r = chatRole(s) && keptReaction(ev, ref)
       if (!r || g.reactions.has(r.id)) return
       g.reactions.set(r.id, r)
       break
@@ -575,12 +575,12 @@ function receive(ev, s) {
 
 /** Signs as the account the action started under; null if the signer declined or the account changed meanwhile.
  *  `startGen`: the account generation the action began in; a switch since then signs nothing (Tron #3017 MUST). */
-async function sign(kind, content, tags, startGen = S.gen) {
+async function sign(kind, content, tags, startGen = S.gen, opts) {
   if (startGen !== S.gen) return null
   const me = S.me, gen = S.gen, ctx = S.ctx
   const template = { kind, content, tags, created_at: now() }
   try {
-    const ev = checkSigned(await ctx.signer.signEvent(template), template, me)
+    const ev = checkSigned(await ctx.signer.signEvent(template, opts), template, me)
     return gen === S.gen && S.ctx?.session?.pubkey === me ? ev : null
   } catch { return null }
 }
@@ -655,13 +655,19 @@ export async function reactInGroup(ref, m, emoji, { custom = null } = {}) {
   if (!canSign()) return READ_ONLY
   if (!m?.id || !m.from || !emoji) return NOT_SIGNED
   const ev = await sign(GROUP_KINDS.reaction, emoji, reactionTags(ref, m, emoji, custom))
-  return ev ? quietSend(ref, ev, g => g.reactions, groupReaction) : NOT_SIGNED
+  return ev ? quietSend(ref, ev, g => g.reactions, keptReaction) : NOT_SIGNED
+}
+/** A reaction as the chat keeps it; yours with its whole event, which a signer may want to see when it is taken back. */
+function keptReaction(ev, ref) {
+  const r = groupReaction(ev, ref)
+  return r && ev.pubkey === S.me ? { ...r, event: ev } : r
 }
 export async function removeGroupReaction(ref, ids) {
   if (!canSign()) return READ_ONLY
   const list = [...new Set(ids ?? [])].filter(id => /^[0-9a-f]{64}$/.test(id))
   if (!list.length) return null
-  const ev = await sign(GROUP_KINDS.deletion, "", reactionDeleteTags(ref, list))
+  const deleted = list.map(id => group(ref).reactions.get(id)?.event).filter(Boolean)
+  const ev = await sign(GROUP_KINDS.deletion, "", reactionDeleteTags(ref, list), S.gen, { deleted })
   return ev ? quietSend(ref, ev, g => g.reactionDeletes, groupDeletion) : NOT_SIGNED
 }
 async function quietSend(ref, ev, mapOf, parse) {

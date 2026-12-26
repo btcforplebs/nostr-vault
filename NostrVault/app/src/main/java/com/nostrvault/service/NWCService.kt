@@ -128,7 +128,9 @@ class NWCService @Inject constructor(
         val params = parts[1].split("&").associate { param ->
             val kv = param.split("=", limit = 2)
             if (kv.size == 2) {
-                URLDecoder.decode(kv[0], "UTF-8") to URLDecoder.decode(kv[1], "UTF-8")
+                // A cut-off or mistyped link can end in a broken %: then it isn't a wallet link.
+                val value = runCatching { URLDecoder.decode(kv[1], "UTF-8") }.getOrNull() ?: return null
+                kv[0] to value
             } else {
                 kv[0] to ""
             }

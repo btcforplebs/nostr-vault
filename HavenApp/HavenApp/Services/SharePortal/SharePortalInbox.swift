@@ -16,6 +16,14 @@ final class SharePortalInbox: ObservableObject {
     /// The one the review sheet shows.
     @Published var presented: NVShareIntent?
 
+    /// What the cards are publishing; Discard stops it.
+    let work = ShareCardWork { sha256, fresh in
+        guard let servers = UploadDeleteRule.deleteTargets(
+            sha256: sha256, fresh: fresh, otherHashes: [], handedOff: false,
+            activeHex: NostrService.shared.activeHexPubkey) else { return }
+        await BlossomService(configService: .shared, nostrService: .shared).takeBack(sha256: sha256, servers: servers)
+    }
+
     private let claimed: NVShareQueue
 
     init(claimed: NVShareQueue = SharePortalInbox.defaultClaimed) {
@@ -53,6 +61,7 @@ final class SharePortalInbox: ObservableObject {
     /// Posted or discarded: the intent and its files are deleted, and the
     /// next one (if any) is shown.
     func finish(_ intent: NVShareIntent) {
+        work.stop(intent.id)
         claimed.remove(id: intent.id)
         presented = nil
         reload(present: false)

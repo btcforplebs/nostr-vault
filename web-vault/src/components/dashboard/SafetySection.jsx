@@ -7,6 +7,7 @@ import { relative } from "../../net/vault-history.js"
 export function keyRow(method) {
   if (method === "nip46" || method === "nip07") return { title: "Your key is in a signer app", detail: "Nostr Vault asks it to sign.", done: true }
   if (method === "local") return { title: "Your key is on this device", detail: "Encrypted with your password.", done: true }
+  if (method === "app") return { title: "Your key is on this computer", detail: "Locked with your password. This page never sees it.", done: true }
   return { title: "No key on this device", detail: "You can read, but not post or sign.", done: false }
 }
 

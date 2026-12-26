@@ -1,0 +1,4 @@
+https://download.samplelib.com/mp4/sample-5s.mp4 2848208 video/mp4
+https://download.samplelib.com/mp4/sample-10s.mp4 5485935 video/mp4
+https://download.samplelib.com/mp4/sample-15s.mp4 11916526 video/mp4
+https://download.samplelib.com/mp4/sample-30s.mp4 21657943 video/mp4

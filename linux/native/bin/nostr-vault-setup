@@ -4,6 +4,9 @@
 #   nostr-vault-setup --owner npub1… [--data /path] [--port 8080] [--sd-ok] [--new-ok]
 #   nostr-vault-setup --show      the current settings, as KEY=value lines
 #   nostr-vault-setup --suggest   where the vault should live: the drive with the most free space
+#   nostr-vault-setup --pair      add a phone: shows a code to scan, then asks you to check four words
+#   nostr-vault-setup --devices   the devices this box lets in
+#   nostr-vault-setup --unpair npub1…   remove one of them
 # It writes /etc/nostr-vault/vault.env (no secrets in it: an npub and paths), lets the vault write to the data dir,
 # and enables the vault and its mesh (so they start on boot) and starts them.
 set -eu
@@ -28,6 +31,12 @@ suggest() {
   printf '%s\n' "$s"
 }
 
+local_vault() { # local_vault <pair|devices|unpair> [npub]: ask the running vault, as root; no setting is read or changed
+  [ "$(id -u)" = 0 ] || die "run as root (sudo nostr-vault-setup …)"
+  [ -r "$ENV" ] || die "this box isn't set up yet; first: nostr-vault-setup --owner npub1…"
+  NV_DATA_DIR=$(old NV_DATA_DIR) NV_BOX_RUN_DIR=$(old NV_BOX_RUN_DIR) exec /usr/lib/nostr-vault/havend "$@"
+}
+
 owner="" data="" port="" sd_ok=0 new_ok=0
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -38,7 +47,11 @@ while [ $# -gt 0 ]; do
     --new-ok) new_ok=1; shift ;;
     --show) [ -r "$ENV" ] && grep -E '^NV_(OWNER|DATA_DIR|PORT)=' "$ENV"; exit 0 ;;
     --suggest) suggest; exit 0 ;;
-    -h|--help) sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    # Before the settings below: these must never rewrite vault.env or restart the vault.
+    --pair) local_vault pair ;;
+    --devices) local_vault devices ;;
+    --unpair) [ -n "${2:-}" ] || die "--unpair needs the device's npub (--devices shows them)"; local_vault unpair "$2" ;;
+    -h|--help) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) die "unknown option $1 (see --help)" ;;
   esac
 done
@@ -78,15 +91,23 @@ port=${port:-$(old NV_PORT)}; port=${port:-8080}
 if ! printf '%s' "$port" | grep -Eq '^[0-9]+$' || [ "$port" -lt 1024 ] || [ "$port" -gt 65534 ]; then die "--port must be 1024 to 65534"; fi
 if [ "$port" = 3355 ] || [ "$port" = 3354 ]; then die "port 3355 is the engine's"; fi
 door=$((port + 1))
-if ! systemctl -q is-active nostr-vault.service 2>/dev/null; then
-  for p in "$port" "$door" 3355; do
-    if command -v ss >/dev/null 2>&1 && ss -Hltn "sport = :$p" 2>/dev/null | grep -q .; then
-      die "port $p is in use on this machine (ss -ltnp shows by what)"
-    fi
-  done
-fi
+# Before anything is changed or stopped: a port someone else has leaves the vault as it is, running too.
+mine=""; has=$(old NV_PORT); has=${has:-8080}
+if systemctl -q is-active nostr-vault.service 2>/dev/null; then mine=" $has $((has + 1)) 3355 "
+elif systemctl -q is-active nostr-vault-port.socket 2>/dev/null; then mine=" $has "; fi # held for a stopped vault
+for p in "$port" "$door" 3355; do
+  case "$mine" in *" $p "*) continue ;; esac
+  if cat /proc/net/tcp /proc/net/tcp6 2>/dev/null | awk -v p=":$(printf %04X "$p")" '$4 == "0A" && substr($2, length($2) - 4) == p { f = 1 } END { exit !f }'; then
+    die "port $p is in use on this machine (ss -ltnp shows by what)"
+  fi
+done
 
 install -d -m 755 "$ETC"
+# The copies made on the way to a new vault.env go however this ends, and so do an earlier run's that was killed.
+tmp="" before=""
+tidy() { rm -f ${tmp:+"$tmp"} ${before:+"$before"}; }
+trap tidy EXIT; trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM
+rm -f "$ETC"/.vault.env.??????
 tmp=$(mktemp "$ETC/.vault.env.XXXXXX")
 {
   echo "# Nostr Vault: written by nostr-vault-setup (run it again to change these)."
@@ -98,7 +119,19 @@ tmp=$(mktemp "$ETC/.vault.env.XXXXXX")
   # Anything else that was set by hand stays.
   if [ -r "$ENV" ]; then grep -vE '^(#|NV_OWNER=|NV_DATA_DIR=|NV_PORT=|NV_MESH_DOOR_PORT=|HAVEN_MESH_PLAIN_PORT=)' "$ENV" | grep . || true; fi
 } >"$tmp"
-chmod 644 "$tmp" && mv -f "$tmp" "$ENV"
+chmod 644 "$tmp"
+if [ -r "$ENV" ]; then before=$(mktemp "$ETC/.vault.env.XXXXXX"); cp -p "$ENV" "$before"; fi
+ran=0; if systemctl -q is-active nostr-vault.service 2>/dev/null; then ran=1; fi
+mv -f "$tmp" "$ENV"
+if ! /usr/lib/nostr-vault/hold-port; then
+  # Someone took it since the check above: the vault goes on as it was.
+  if [ -n "$before" ]; then
+    mv -f "$before" "$ENV"; /usr/lib/nostr-vault/hold-port || true
+    [ "$ran" = 0 ] || systemctl start nostr-vault.service nostr-vault-mesh.service || true
+  fi
+  die "couldn't take port $port for the vault"
+fi
+tidy; before=""
 
 # The services may write only their own folders; a data dir elsewhere is added to each one's list.
 for unit in nostr-vault nostr-vault-mesh; do
@@ -119,7 +152,7 @@ systemctl enable -q nostr-vault.service nostr-vault-mesh.service
 systemctl restart nostr-vault-prepare.service nostr-vault.service nostr-vault-mesh.service
 
 i=0
-until [ "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/" 2>/dev/null || true)" != 000 ]; do
+until [ "$(curl -s -m 2 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/" 2>/dev/null || true)" != 000 ]; do
   i=$((i + 1))
   if [ $i -gt 60 ]; then
     journalctl -u nostr-vault.service -n 20 --no-pager >&2 || true

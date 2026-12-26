@@ -13,7 +13,7 @@ final class NsiteHostLogicTests: XCTestCase {
         XCTAssertNil(NsiteHostLogic.link(nodeNpub: "npub1abc/../x", port: 8080))
     }
 
-    // A real pair, as in MeshPortRouteTests.
+    // A real pair.
     private let npub = "npub1690jjwlmcpj0up5qtacx05sxl86ec5d6tflpyhjxr25hqenl7pls9keeq0"
     private let address = "fd33:1e92:fecc:90ef:1c96:ae8c:463a:fe6e"
 

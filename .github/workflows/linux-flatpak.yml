@@ -17,6 +17,11 @@ on:
       - "linux/native/test/mic-test.sh"
       - "linux/native/test/mic-probe.py"
       - "linux/native/test/voice-handoff-probe.py"
+      - "linux/native/test/key-window-*"
+      - "linux/native/test/key-first-*"
+      - "linux/native/test/port-thief.py"
+      - "haven-go/cmd/havend/port.go"
+      - "haven-go/cmd/nv-signer/**"
       - ".github/workflows/linux-flatpak.yml"
 
 # Read-only token: the build runs npm and Go tooling.
@@ -90,6 +95,11 @@ jobs:
           for m in x11 wayland; do NV_WT_CMD="flatpak run app.nostrvault.Desktop" NV_WT_CONTROL=0 \
             NV_WT_BIN=/app/bin/nostr-vault-desktop sh ../native/test/window-test.sh $m blank "$RUNNER_TEMP/window" || r=1; done
           xvfb-run -a flatpak run --env=NV_TEST_NPUB="$npub" --command=python3 app.nostrvault.Desktop -I - < test/smoke.py
+          # The tray's alert goes through the notification portal here, and a click comes back that way (nv_alerts.py).
+          sudo apt-get install -y -q --no-install-recommends python3-gi # for the stand-in portal, on the runner
+          NV_WT_CMD="flatpak run app.nostrvault.Desktop" NV_WT_CONTROL=0 \
+            NV_WT_PY="flatpak run --command=python3 app.nostrvault.Desktop -I" NV_WT_BIN=/app/bin/nostr-vault-desktop \
+            sh ../native/test/window-test.sh x11 alerts "$RUNNER_TEMP/window" || r=1
           # The runtime's WebKitGTK (Tron, beta 6: not checked). 2.54.0 and 2.54.1 crash on a paste with an empty
           # clipboard: there the window's paste guard must be on. Read with the window's own code (webkit_version,
           # PASTE_GUARD) inside the Flatpak.
@@ -113,6 +123,22 @@ jobs:
         run: |
           sudo apt-get install -y -q --no-install-recommends pulseaudio pulseaudio-utils
           NV_MT_FLATPAK=1 sh ../native/test/mic-test.sh "$RUNNER_TEMP/window"
+      - name: The account key in the real window, the port, a crash, a copy saved outside the sandbox, and the first start
+        working-directory: linux/flatpak
+        run: |
+          # Installed for everyone: the test runs it as throwaway users.
+          sudo apt-get install -y -q --no-install-recommends xdg-desktop-portal xdg-desktop-portal-gtk dbus-daemon fuse3 openbox xdotool xauth iproute2
+          sudo sysctl -w kernel.core_pattern=core
+          sudo flatpak remote-add --system --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          sudo flatpak install --system -y --noninteractive "$PWD"/nostr-vault-*.flatpak
+          # (Its throwaway users can't write in the runner's home, where RUNNER_TEMP is.)
+          r=0
+          for t in probe port crash backup; do
+            sudo sh ../native/test/key-window-flatpak.sh $t "$RUNNER_TEMP/keytool" /tmp/nv-key-window || r=1; done
+          sudo sh ../native/test/key-first-test.sh flatpak /tmp/nv-key-first || r=1
+          sudo chown -R "$USER" /tmp/nv-key-window /tmp/nv-key-first
+          cp -r /tmp/nv-key-window "$RUNNER_TEMP/window/key-window"; cp -r /tmp/nv-key-first "$RUNNER_TEMP/window/key-first"
+          exit $r
       - uses: actions/upload-artifact@v4
         if: always()
         with:

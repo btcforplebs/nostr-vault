@@ -61,8 +61,8 @@ android {
         applicationId = "com.nostrvault.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 158
-        versionName = "3.3.4"
+        versionCode = 166
+        versionName = "3.5.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -134,6 +134,8 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+        // org.fips.IFipsNode, the FIPS app's node service (vendored from upstream).
+        aidl = true
     }
 
     // Translate post's language-ID model is already compressed; stored as is

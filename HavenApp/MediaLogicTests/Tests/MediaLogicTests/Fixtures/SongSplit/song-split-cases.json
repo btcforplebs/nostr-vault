@@ -1,0 +1,774 @@
+{
+ "author": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+ "cases": [
+  {
+   "name": "no zap tag pays the author",
+   "tags": [
+    [
+     "title",
+     "x"
+    ]
+   ],
+   "lud16": {
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": "author@ln.example",
+    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": "bea@ln.example",
+    "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc": "cal@ln.example"
+   },
+   "sats": 1000,
+   "boost": {
+    "author@ln.example": 1000
+   },
+   "streamHour": {
+    "author@ln.example": 600000
+   }
+  },
+  {
+   "name": "a split pays only the people it names",
+   "tags": [
+    [
+     "zap",
+     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "",
+     "3"
+    ],
+    [
+     "zap",
+     "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+     "",
+     "1"
+    ]
+   ],
+   "lud16": {
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": "author@ln.example",
+    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": "bea@ln.example",
+    "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc": "cal@ln.example"
+   },
+   "sats": 1000,
+   "boost": {
+    "bea@ln.example": 750,
+    "cal@ln.example": 250
+   },
+   "streamHour": {
+    "bea@ln.example": 450000,
+    "cal@ln.example": 150000
+   }
+  },
+  {
+   "name": "the author can be one of them",
+   "tags": [
+    [
+     "zap",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "",
+     "1"
+    ],
+    [
+     "zap",
+     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "",
+     "1"
+    ]
+   ],
+   "lud16": {
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": "author@ln.example",
+    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": "bea@ln.example",
+    "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc": "cal@ln.example"
+   },
+   "sats": 1000,
+   "boost": {
+    "author@ln.example": 500,
+    "bea@ln.example": 500
+   },
+   "streamHour": {
+    "author@ln.example": 300000,
+    "bea@ln.example": 300000
+   }
+  },
+  {
+   "name": "no weights at all share equally",
+   "tags": [
+    [
+     "zap",
+     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    ],
+    [
+     "zap",
+     "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    ]
+   ],
+   "lud16": {
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": "author@ln.example",
+    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": "bea@ln.example",
+    "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc": "cal@ln.example"
+   },
+   "sats": 1000,
+   "boost": {
+    "bea@ln.example": 500,
+    "cal@ln.example": 500
+   },
+   "streamHour": {
+    "bea@ln.example": 300000,
+    "cal@ln.example": 300000
+   }
+  },
+  {
+   "name": "only some weights: the rest get nothing",
+   "tags": [
+    [
+     "zap",
+     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "",
+     "2"
+    ],
+    [
+     "zap",
+     "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    ]
+   ],
+   "lud16": {
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": "author@ln.example",
+    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": "bea@ln.example",
+    "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc": "cal@ln.example"
+   },
+   "sats": 1000,
+   "boost": {
+    "bea@ln.example": 1000
+   },
+   "streamHour": {
+    "bea@ln.example": 600000
+   }
+  },
+  {
+   "name": "a weight of 0 gets nothing",
+   "tags": [
+    [
+     "zap",
+     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "",
+     "0"
+    ],
+    [
+     "zap",
+     "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+     "",
+     "5"
+    ]
+   ],
+   "lud16": {
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": "author@ln.example",
+    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": "bea@ln.example",
+    "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc": "cal@ln.example"
+   },
+   "sats": 1000,
+   "boost": {
+    "cal@ln.example": 1000
+   },
+   "streamHour": {
+    "cal@ln.example": 600000
+   }
+  },
+  {
+   "name": "a repeat adds its weight",
+   "tags": [
+    [
+     "zap",
+     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "",
+     "1"
+    ],
+    [
+     "zap",
+     "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+     "",
+     "2"
+    ],
+    [
+     "zap",
+     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "",
+     "1"
+    ]
+   ],
+   "lud16": {
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": "author@ln.example",
+    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": "bea@ln.example",
+    "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc": "cal@ln.example"
+   },
+   "sats": 1000,
+   "boost": {
+    "bea@ln.example": 500,
+    "cal@ln.example": 500
+   },
+   "streamHour": {
+    "bea@ln.example": 300000,
+    "cal@ln.example": 300000
+   }
+  },
+  {
+   "name": "decimals count",
+   "tags": [
+    [
+     "zap",
+     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "",
+     "1.5"
+    ],
+    [
+     "zap",
+     "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+     "",
+     "0.5"
+    ]
+   ],
+   "lud16": {
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": "author@ln.example",
+    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": "bea@ln.example",
+    "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc": "cal@ln.example"
+   },
+   "sats": 1000,
+   "boost": {
+    "bea@ln.example": 750,
+    "cal@ln.example": 250
+   },
+   "streamHour": {
+    "bea@ln.example": 450000,
+    "cal@ln.example": 150000
+   }
+  },
+  {
+   "name": "thirds never add up to more",
+   "tags": [
+    [
+     "zap",
+     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "",
+     "33.3333"
+    ],
+    [
+     "zap",
+     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "",
+     "33.3333"
+    ],
+    [
+     "zap",
+     "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+     "",
+     "33.3333"
+    ]
+   ],
+   "lud16": {
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": "author@ln.example",
+    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": "bea@ln.example",
+    "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc": "cal@ln.example"
+   },
+   "sats": 100,
+   "boost": {
+    "author@ln.example": 33,
+    "bea@ln.example": 33,
+    "cal@ln.example": 33
+   },
+   "streamHour": {
+    "author@ln.example": 200000,
+    "bea@ln.example": 200000,
+    "cal@ln.example": 200000
+   }
+  },
+  {
+   "name": "very large weights",
+   "tags": [
+    [
+     "zap",
+     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "",
+     "999999999"
+    ],
+    [
+     "zap",
+     "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+     "",
+     "999999999"
+    ]
+   ],
+   "lud16": {
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": "author@ln.example",
+    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": "bea@ln.example",
+    "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc": "cal@ln.example"
+   },
+   "sats": 1000,
+   "boost": {
+    "bea@ln.example": 500,
+    "cal@ln.example": 500
+   },
+   "streamHour": {
+    "bea@ln.example": 300000,
+    "cal@ln.example": 300000
+   }
+  },
+  {
+   "name": "a small share is dropped, not moved",
+   "tags": [
+    [
+     "zap",
+     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "",
+     "999"
+    ],
+    [
+     "zap",
+     "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+     "",
+     "1"
+    ]
+   ],
+   "lud16": {
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": "author@ln.example",
+    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": "bea@ln.example",
+    "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc": "cal@ln.example"
+   },
+   "sats": 100,
+   "boost": {
+    "bea@ln.example": 99
+   },
+   "streamHour": {
+    "bea@ln.example": 599400,
+    "cal@ln.example": 600
+   }
+  },
+  {
+   "name": "someone with no lightning address: their part isn't sent",
+   "tags": [
+    [
+     "zap",
+     "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+     "",
+     "99"
+    ],
+    [
+     "zap",
+     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "",
+     "1"
+    ]
+   ],
+   "lud16": {
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": "author@ln.example",
+    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": "bea@ln.example",
+    "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc": "cal@ln.example"
+   },
+   "sats": 1000,
+   "boost": {
+    "bea@ln.example": 10
+   },
+   "streamHour": {
+    "bea@ln.example": 6000
+   }
+  },
+  {
+   "name": "nobody with a lightning address: nothing is sent",
+   "tags": [
+    [
+     "zap",
+     "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+     "",
+     "1"
+    ]
+   ],
+   "lud16": {
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": "author@ln.example",
+    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": "bea@ln.example",
+    "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc": "cal@ln.example"
+   },
+   "sats": 1000,
+   "boost": {},
+   "streamHour": {}
+  },
+  {
+   "name": "two people at one address are paid once",
+   "tags": [
+    [
+     "zap",
+     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "",
+     "1"
+    ],
+    [
+     "zap",
+     "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+     "",
+     "1"
+    ]
+   ],
+   "lud16": {
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": "author@ln.example",
+    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": "bea@ln.example",
+    "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc": "bea@ln.example"
+   },
+   "sats": 1000,
+   "boost": {
+    "bea@ln.example": 1000
+   },
+   "streamHour": {
+    "bea@ln.example": 600000
+   }
+  },
+  {
+   "name": "upper case keys",
+   "tags": [
+    [
+     "zap",
+     "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+     "",
+     "1"
+    ]
+   ],
+   "lud16": {
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": "author@ln.example",
+    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": "bea@ln.example",
+    "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc": "cal@ln.example"
+   },
+   "sats": 1000,
+   "boost": {
+    "bea@ln.example": 1000
+   },
+   "streamHour": {
+    "bea@ln.example": 600000
+   }
+  },
+  {
+   "name": "a bad key spoils the split",
+   "tags": [
+    [
+     "zap",
+     "nothex",
+     "",
+     "1"
+    ],
+    [
+     "zap",
+     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "",
+     "1"
+    ]
+   ],
+   "lud16": {
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": "author@ln.example",
+    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": "bea@ln.example",
+    "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc": "cal@ln.example"
+   },
+   "sats": 1000,
+   "boost": {
+    "author@ln.example": 1000
+   },
+   "streamHour": {
+    "author@ln.example": 600000
+   }
+  },
+  {
+   "name": "a missing key spoils the split",
+   "tags": [
+    [
+     "zap"
+    ],
+    [
+     "zap",
+     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "",
+     "1"
+    ]
+   ],
+   "lud16": {
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": "author@ln.example",
+    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": "bea@ln.example",
+    "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc": "cal@ln.example"
+   },
+   "sats": 1000,
+   "boost": {
+    "author@ln.example": 1000
+   },
+   "streamHour": {
+    "author@ln.example": 600000
+   }
+  },
+  {
+   "name": "a weight that isn't a number spoils the split",
+   "tags": [
+    [
+     "zap",
+     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "",
+     "lots"
+    ],
+    [
+     "zap",
+     "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+     "",
+     "1"
+    ]
+   ],
+   "lud16": {
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": "author@ln.example",
+    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": "bea@ln.example",
+    "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc": "cal@ln.example"
+   },
+   "sats": 1000,
+   "boost": {
+    "author@ln.example": 1000
+   },
+   "streamHour": {
+    "author@ln.example": 600000
+   }
+  },
+  {
+   "name": "a negative weight spoils the split",
+   "tags": [
+    [
+     "zap",
+     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "",
+     "-1"
+    ],
+    [
+     "zap",
+     "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+     "",
+     "1"
+    ]
+   ],
+   "lud16": {
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": "author@ln.example",
+    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": "bea@ln.example",
+    "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc": "cal@ln.example"
+   },
+   "sats": 1000,
+   "boost": {
+    "author@ln.example": 1000
+   },
+   "streamHour": {
+    "author@ln.example": 600000
+   }
+  },
+  {
+   "name": "an infinite weight spoils the split",
+   "tags": [
+    [
+     "zap",
+     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "",
+     "inf"
+    ],
+    [
+     "zap",
+     "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+     "",
+     "1"
+    ]
+   ],
+   "lud16": {
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": "author@ln.example",
+    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": "bea@ln.example",
+    "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc": "cal@ln.example"
+   },
+   "sats": 1000,
+   "boost": {
+    "author@ln.example": 1000
+   },
+   "streamHour": {
+    "author@ln.example": 600000
+   }
+  },
+  {
+   "name": "an exponent spoils the split",
+   "tags": [
+    [
+     "zap",
+     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "",
+     "1e9"
+    ],
+    [
+     "zap",
+     "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+     "",
+     "1"
+    ]
+   ],
+   "lud16": {
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": "author@ln.example",
+    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": "bea@ln.example",
+    "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc": "cal@ln.example"
+   },
+   "sats": 1000,
+   "boost": {
+    "author@ln.example": 1000
+   },
+   "streamHour": {
+    "author@ln.example": 600000
+   }
+  },
+  {
+   "name": "a weight too large to read spoils the split",
+   "tags": [
+    [
+     "zap",
+     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "",
+     "1000000000000"
+    ],
+    [
+     "zap",
+     "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+     "",
+     "1"
+    ]
+   ],
+   "lud16": {
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": "author@ln.example",
+    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": "bea@ln.example",
+    "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc": "cal@ln.example"
+   },
+   "sats": 1000,
+   "boost": {
+    "author@ln.example": 1000
+   },
+   "streamHour": {
+    "author@ln.example": 600000
+   }
+  },
+  {
+   "name": "a weight too large for the rest spoils the split",
+   "tags": [
+    [
+     "zap",
+     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "",
+     "999999999.999999"
+    ],
+    [
+     "zap",
+     "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+     "",
+     "0.000001"
+    ]
+   ],
+   "lud16": {
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": "author@ln.example",
+    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": "bea@ln.example",
+    "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc": "cal@ln.example"
+   },
+   "sats": 1000,
+   "boost": {
+    "author@ln.example": 1000
+   },
+   "streamHour": {
+    "author@ln.example": 600000
+   }
+  },
+  {
+   "name": "all weights 0 is an empty split",
+   "tags": [
+    [
+     "zap",
+     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "",
+     "0"
+    ],
+    [
+     "zap",
+     "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+     "",
+     "0"
+    ]
+   ],
+   "lud16": {
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": "author@ln.example",
+    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": "bea@ln.example",
+    "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc": "cal@ln.example"
+   },
+   "sats": 1000,
+   "boost": {
+    "author@ln.example": 1000
+   },
+   "streamHour": {
+    "author@ln.example": 600000
+   }
+  },
+  {
+   "name": "a bad split and an author with no address: nothing is sent",
+   "tags": [
+    [
+     "zap",
+     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "",
+     "-1"
+    ]
+   ],
+   "lud16": {
+    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": "bea@ln.example"
+   },
+   "sats": 1000,
+   "boost": {},
+   "streamHour": {}
+  },
+  {
+   "name": "a line break or space around a key or weight is ignored",
+   "tags": [
+    [
+     "zap",
+     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n",
+     "",
+     "3\r\n"
+    ],
+    [
+     "zap",
+     " cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+     "",
+     "\n\t1 "
+    ]
+   ],
+   "lud16": {
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": "author@ln.example",
+    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": "bea@ln.example",
+    "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc": "cal@ln.example"
+   },
+   "sats": 1000,
+   "boost": {
+    "bea@ln.example": 750,
+    "cal@ln.example": 250
+   },
+   "streamHour": {
+    "bea@ln.example": 450000,
+    "cal@ln.example": 150000
+   }
+  },
+  {
+   "name": "any other blank spoils the split",
+   "tags": [
+    [
+     "zap",
+     "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "",
+     "3\u00a0"
+    ],
+    [
+     "zap",
+     "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+     "",
+     "1"
+    ]
+   ],
+   "lud16": {
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": "author@ln.example",
+    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": "bea@ln.example",
+    "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc": "cal@ln.example"
+   },
+   "sats": 1000,
+   "boost": {
+    "author@ln.example": 1000
+   },
+   "streamHour": {
+    "author@ln.example": 600000
+   }
+  }
+ ]
+}

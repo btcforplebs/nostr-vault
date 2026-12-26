@@ -96,6 +96,17 @@ struct DMPickedMedia: Identifiable {
 final class DMAttachmentTray {
     private(set) var items: [DMPickedMedia] = []
 
+    /// Picks still being copied in (a video from iCloud can take a while).
+    /// Send waits for them: the message used to go without the photo.
+    private var reads = 0
+    var isReading: Bool { reads > 0 }
+
+    func reading(_ work: () async -> Void) async {
+        reads += 1
+        defer { reads -= 1 }
+        await work()
+    }
+
     var isEmpty: Bool { items.isEmpty }
     var failedCount: Int { items.filter { $0.failure != nil }.count }
     func room(nip04: Bool) -> Int { DMMultiAttach.room(current: items.count, nip04: nip04) }
@@ -132,6 +143,21 @@ final class DMAttachmentTray {
         for index in items.indices { items[index].failure = nil }
     }
 
+    /// Hands the items over, files and all, marked with why they didn't go
+    /// (`reason` nil: they weren't being sent).
+    func takeAll(reason: String?) -> [DMPickedMedia] {
+        defer { items.removeAll() }
+        guard let reason else { return items }
+        return items.map { var item = $0; item.failure = reason; return item }
+    }
+
+    /// Puts back items held while the chat was closed; returns the ones that don't fit.
+    func putBack(_ held: [DMPickedMedia]) -> [DMPickedMedia] {
+        let fits = held.prefix(max(0, DMMultiAttach.room(current: items.count, nip04: false)))
+        items += fits
+        return Array(held.dropFirst(fits.count))
+    }
+
     func discardAll() {
         items.forEach { $0.discard() }
         items.removeAll()
@@ -162,6 +188,24 @@ final class DMAttachmentTray {
             return .failure(.either)
         }
     }
+
+    /// What's on the clipboard: a video, else a photo. nil when neither.
+    static func pasted() async -> Result<DMPickedMedia, PickError>? {
+        guard PlatformClipboard.hasVideo() else { return PlatformClipboard.getImageData().map(photo) }
+        guard var file = await PlatformClipboard.copyVideoToTemporaryFile() else { return .failure(.video) }
+        // The tray deletes its file when done, so it is never the one you copied.
+        let temporary = FileManager.default.temporaryDirectory
+        if !file.standardizedFileURL.path.hasPrefix(temporary.standardizedFileURL.path) {
+            let copy = temporary.appendingPathComponent("pasted-video-\(UUID().uuidString.prefix(8))")
+                .appendingPathExtension(file.pathExtension)
+            guard (try? FileManager.default.copyItem(at: file, to: copy)) != nil else { return .failure(.video) }
+            file = copy
+        }
+        let video = DMVideoAttachment(file: file, type: UTType(filenameExtension: file.pathExtension) ?? .mpeg4Movie)
+        return .success(DMPickedMedia(source: .video(video), preview: await video.poster()))
+    }
+
+    static let nothingToPaste = "There's no photo or video on the clipboard."
 
     /// Pasted or dropped bytes. Over 50 MB is refused here, while you are
     /// still looking, rather than when it sends.

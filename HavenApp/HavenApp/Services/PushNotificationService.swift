@@ -17,6 +17,26 @@ class PushNotificationService: ObservableObject {
     static let shared = PushNotificationService()
 
     @Published var isRegistered: Bool = false
+    /// The person said no in the system's prompt or settings, so the app's
+    /// own switch can't bring any notification.
+    @Published private(set) var isDenied = false
+
+    /// Reads the system's answer again; never prompts.
+    func refreshDenied() {
+        Task { @MainActor [weak self] in
+            let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+            self?.isDenied = status == .denied
+        }
+    }
+
+    /// This app's page in the system's notification settings.
+    static var systemSettingsURL: URL? {
+        #if os(iOS)
+        URL(string: UIApplication.openNotificationSettingsURLString)
+        #else
+        URL(string: "x-apple.systempreferences:com.apple.preference.notifications")
+        #endif
+    }
     @Published var lastError: String?
 
     private init() {
@@ -131,6 +151,7 @@ class PushNotificationService: ObservableObject {
             let granted = (try? await center.requestAuthorization(options: [.alert, .badge, .sound])) ?? false
             await MainActor.run {
                 self.isRegistered = granted
+                self.refreshDenied()
             }
             if granted {
                 print("PushNotificationService: Notification permission granted ✓")

@@ -27,6 +27,9 @@ enum PodcastEventBuilder {
         var guid: String
         var categories: [String] = []
         var language: String?
+        /// An edit of a show already out: its own events, so the save changes
+        /// only the edited fields. nil for a new show.
+        var original: PodcastShowOriginal? = nil
     }
 
     struct Episode: Equatable, Sendable {
@@ -46,6 +49,7 @@ enum PodcastEventBuilder {
     // MARK: - Show key
 
     static func show(_ s: Show) -> AudioEventTemplate {
+        if let original = s.original { return original.showTemplate(s) }
         var tags: [[String]] = [["title", s.title]]
         if let image = s.image, !image.isEmpty { tags.append(["image", image]) }
         if !s.description.isEmpty { tags.append(["description", s.description]) }
@@ -78,6 +82,7 @@ enum PodcastEventBuilder {
     /// for outside clients only: our payer and RSS bridge never pay a
     /// show-signed `lud16` (Tron M1).
     static func profile(_ s: Show, lud16: String? = nil) -> AudioEventTemplate {
+        if let kept = s.original?.profileTemplate(s) { return kept }
         var body: [String: String] = ["name": s.title]
         if !s.description.isEmpty { body["about"] = s.description }
         if let image = s.image, !image.isEmpty { body["picture"] = image }

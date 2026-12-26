@@ -8,7 +8,9 @@
 //   PR 1309: three forged 9735s around one "gm" request gave three rows at 10,000,000 sats each);
 // - a message shows at most MAX_MEDIA pictures or videos, and any further links stay as text.
 import { verifyEvent } from "nostr-tools/pure"
-import { naddrEncode, npubEncode } from "nostr-tools/nip19"
+import { npubEncode } from "nostr-tools/nip19"
+import { naddrOf } from "./naddr.js"
+import { LAST_DATE } from "./longform.js"
 import { zapSats } from "../net/notifications.js"
 import { mediaType } from "../net/media.js"
 import { CHAT_KIND, LIVE_KIND, STREAM_RELAY } from "./live.js"
@@ -54,13 +56,13 @@ export function chatRow(ev, address, publishers = new Map()) {
   if (!ev?.id || !forStream(ev.tags, address) || !signed(ev)) return null
   if (ev.kind === CHAT_KIND) {
     const text = String(ev.content ?? "").trim()
-    return text ? { id: ev.id, who: ev.pubkey, at: ev.created_at, text, sats: 0, zap: false, request: null, event: ev } : null
+    return text ? { id: ev.id, who: ev.pubkey, at: Math.min(ev.created_at, LAST_DATE), text, sats: 0, zap: false, request: null, event: ev } : null
   }
   if (ev.kind !== 9735) return null
   const raw = requestIn(ev)
   const publisher = publishers.get(payeeOf(ev))
   const req = publisher && publisher === ev.pubkey ? payerRequest(ev, address) : null
-  return { id: ev.id, who: req?.pubkey ?? null, at: ev.created_at, text: String(raw?.content ?? "").trim(), sats: zapSats(ev), zap: true,
+  return { id: ev.id, who: req?.pubkey ?? null, at: Math.min(ev.created_at, LAST_DATE), text: String(raw?.content ?? "").trim(), sats: zapSats(ev), zap: true,
     request: typeof raw?.id === "string" ? raw.id : null, event: ev }
 }
 
@@ -101,11 +103,12 @@ export function splitMedia(text) {
 export const chatTemplate = (address, text, now = Math.floor(Date.now() / 1000)) =>
   ({ kind: CHAT_KIND, created_at: now, tags: [["a", address, STREAM_RELAY]], content: String(text).trim() })
 
-/** The stream's naddr, by whoever signed it (a service such as zap.stream signs for the host), with its relays as hints. */
-export const streamNaddr = s => naddrEncode({ kind: LIVE_KIND, pubkey: s.author, identifier: s.identifier, relays: s.chatRelays.filter(r => /^wss?:\/\//.test(r)).slice(0, 2) })
+/** The stream's naddr, by whoever signed it (a service such as zap.stream signs for the host), with its relays as hints.
+ *  null when it has none (naddr.js). */
+export const streamNaddr = s => naddrOf({ kind: LIVE_KIND, pubkey: s.author, identifier: s.identifier, relays: s.chatRelays.filter(r => /^wss?:\/\//.test(r)).slice(0, 2) })
 
-/** nostrvault.app/thread/<naddr>: the public post page reads an naddr as well as a nevent. */
-export const streamShareLink = s => `${SITE}/thread/${streamNaddr(s)}`
+/** nostrvault.app/thread/<naddr>: the public post page reads an naddr as well as a nevent. The host's page when it has none. */
+export const streamShareLink = s => { const naddr = streamNaddr(s); return naddr ? `${SITE}/thread/${naddr}` : profileShareLink(s.host) }
 
 /** The host's public profile page. */
 export const profileShareLink = pubkey => `${SITE}/p/${npubEncode(pubkey)}`

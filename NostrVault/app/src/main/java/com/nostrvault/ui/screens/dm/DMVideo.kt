@@ -93,9 +93,10 @@ internal fun dmVideoSize(bytes: Long): String =
 
 /**
  * A locked video (kind 15, [com.nostrvault.service.DMFile]) in a thread: its size, then a progress
- * ring while it arrives and opens, then the video itself, playing silently in the bubble. A small
- * one loads by itself; a bigger one (over [com.nostrvault.service.DMFileLoader.AUTO_SHOW_MAX], or of
- * unknown size) waits for a tap. Once playing, a tap opens the full-screen player ([onOpen]).
+ * ring while it arrives and opens, then the video on its first frame. It never plays by itself
+ * (MediaPolicy): a tap plays it silently in the bubble, and a tap while playing opens the
+ * full-screen player ([onOpen]). One up to [MediaPolicy.VIDEO_PRELOAD_CAP] loads ahead; a bigger
+ * one, one of unknown size, or any in Low data waits for a tap.
  */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
@@ -103,7 +104,12 @@ internal fun DMLockedVideoTile(link: String, size: Dp, onOpen: () -> Unit) {
     val context = LocalContext.current
     val app = context.applicationContext
     val total = remember(link) { com.nostrvault.service.DMFile.parseFileLink(link)?.size }
-    val auto = total != null && total <= com.nostrvault.service.DMFileLoader.AUTO_SHOW_MAX
+    val lowData = com.nostrvault.service.rememberLowData()
+    val auto = remember(link, lowData) {
+        com.nostrvault.data.model.MediaPolicy.videoPlan(total, lowData) == com.nostrvault.data.model.MediaPolicy.VideoPlan.PRELOAD &&
+            total != null && total <= com.nostrvault.service.DMFileLoader.AUTO_SHOW_MAX
+    }
+    var playing by androidx.compose.runtime.remember(link) { androidx.compose.runtime.mutableStateOf(false) }
     var state by androidx.compose.runtime.remember(link) { androidx.compose.runtime.mutableStateOf<LockedVideoState>(LockedVideoState.Waiting) }
     // Each tap to load (or try again) is a new try; a small video's first try is its own.
     var tries by androidx.compose.runtime.remember(link) { androidx.compose.runtime.mutableIntStateOf(if (auto) 1 else 0) }
@@ -141,9 +147,11 @@ internal fun DMLockedVideoTile(link: String, size: Dp, onOpen: () -> Unit) {
             .background(Color.Black.copy(alpha = 0.85f))
             .clickable {
                 when (state) {
-                    is LockedVideoState.Ready -> onOpen()
+                    is LockedVideoState.Ready -> if (playing) onOpen() else playing = true
                     LockedVideoState.Waiting, LockedVideoState.Failed, LockedVideoState.Bigger -> {
                         tapped = true
+                        // A tap is the ask to play: it plays once it has loaded.
+                        playing = true
                         tries++
                     }
                     is LockedVideoState.Loading -> Unit
@@ -154,14 +162,16 @@ internal fun DMLockedVideoTile(link: String, size: Dp, onOpen: () -> Unit) {
         when (val s = state) {
             is LockedVideoState.Ready -> {
                 val player = remember(s) {
-                    com.nostrvault.ui.components.buildBytesExoPlayer(app, s.bytes, playWhenReady = true).apply { volume = 0f }
+                    com.nostrvault.ui.components.buildBytesExoPlayer(app, s.bytes, playWhenReady = false).apply { volume = 0f }
                 }
+                androidx.compose.runtime.LaunchedEffect(player, playing) { player.playWhenReady = playing }
                 androidx.compose.runtime.DisposableEffect(player) { onDispose { player.release() } }
                 com.nostrvault.ui.components.VideoSurface(
                     player = player,
                     modifier = Modifier.matchParentSize(),
                     resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM,
                 )
+                if (!playing) Icon(Icons.Filled.PlayCircle, contentDescription = null, tint = Color.White, modifier = Modifier.size(44.dp))
             }
             is LockedVideoState.Loading -> {
                 androidx.compose.foundation.layout.Column(horizontalAlignment = Alignment.CenterHorizontally) {

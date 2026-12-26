@@ -529,6 +529,9 @@ The app calls the engine when a linked device comes into reach. The engine then:
    - On a Linux box the same answer also goes to `vault_status.json` in the vault folder every 15 s
      (`haven-go/vault_status_file.go`); havend serves it to signed-in accounts as `GET /api/box/vault-status`
      (`{status, writtenAt}`) for the box dashboard's Trust ranking card. Not over the mesh.
+   - The ranking itself goes to the box's own web app as `GET /api/box/trust-rank?since=<builtAt>`
+     (`haven-go/internal/box/routes_trust_rank.go`): first account only, for that account only, cut at the same
+     floor as a device's copy (`trustrank.HandoffFloor`). Not over the mesh.
 
 Before the notes, **accounts** (§3.4): B `GET /copy/v2/sync/accounts` and takes A's, then `PUT`s its own, which A
 takes the same way. Each side **offers** the other's list to its app (copy-accounts.json) only when the lists share an

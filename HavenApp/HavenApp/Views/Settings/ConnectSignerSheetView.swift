@@ -11,11 +11,19 @@ struct ConnectSignerSheetView: View {
     @State private var bunkerURI: String = ""
     @State private var isConnecting = false
     @State private var errorMessage: String? = nil
+    /// Cancel, or a newer try, ends the one still running (`SignerLinkSwitch`).
+    @State private var link = SignerLinkSwitch()
     #if os(iOS)
     @State private var showQRScanner = false
     #endif
 
     var body: some View {
+        content
+            .onDisappear { stop() }
+    }
+
+    @ViewBuilder
+    private var content: some View {
         #if os(macOS)
         VStack(spacing: 0) {
             HStack {
@@ -167,18 +175,16 @@ struct ConnectSignerSheetView: View {
             clientSecretKey: request.clientSecretKey,
             clientPubkey: request.clientPubkey
         )
-        configService.setBunkerConfig(bunkerConfig, forNpub: npub)
-        configService.setSigningMode("nip46", forNpub: npub)
-        let activeNpub = configService.config.activeAccountNpub.isEmpty ? configService.config.ownerNpub : configService.config.activeAccountNpub
-        do {
-            if npub == activeNpub {
-                try await NIP46Service.shared.waitForConnection()
-            }
-        } catch {
-            configService.removeBunkerConfig(forNpub: npub)
-            throw error
-        }
+        try await connect(bunkerConfig)
         performDismiss()
+    }
+
+    private func connect(_ bunkerConfig: AccountBunkerConfig) async throws {
+        // `setSigningMode` starts the connect: wait on that one handshake
+        // rather than start a second that would re-send the single-use secret.
+        try await link.connect(bunkerConfig, npub: npub, store: configService) {
+            _ = try await NIP46Service.shared.waitForConnection()
+        }
     }
 
     private func connectBunker() {
@@ -207,29 +213,28 @@ struct ConnectSignerSheetView: View {
                     }
                 }
 
-                configService.setBunkerConfig(bunkerConfig, forNpub: npub)
-                // Set signing mode to nip46 for this account
-                configService.setSigningMode("nip46", forNpub: npub)
-
-                // If this is the active account, setSigningMode already started
-                // the connect: wait on that one handshake rather than starting a
-                // second that would re-send the single-use secret.
-                let activeNpub = configService.config.activeAccountNpub.isEmpty ? configService.config.ownerNpub : configService.config.activeAccountNpub
-                if npub == activeNpub {
-                    try await NIP46Service.shared.waitForConnection()
-                }
-
+                try await connect(bunkerConfig)
                 isConnecting = false
                 performDismiss()
+            } catch is CancellationError {
+                isConnecting = false
             } catch {
                 errorMessage = error.localizedDescription
                 isConnecting = false
-                configService.removeBunkerConfig(forNpub: npub)
             }
         }
     }
 
+    /// The sheet is going: a try still running is undone, and one that
+    /// finished stays.
+    private func stop() {
+        link.cancel()
+        // An approval still open in Meshign has no one left to take it.
+        MeshignSignIn.shared.cancel()
+    }
+
     private func performDismiss() {
+        stop()
         onDismiss?()
         dismiss()
     }

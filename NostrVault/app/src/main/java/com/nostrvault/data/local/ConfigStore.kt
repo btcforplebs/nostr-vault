@@ -23,6 +23,7 @@ import com.nostrvault.service.ListWipeWatcher
 import com.nostrvault.service.OwnListEdits
 import com.nostrvault.service.NIP46Service
 import com.nostrvault.service.SignerRouting
+import com.nostrvault.service.audio.ValueStreamSwitches
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -322,6 +323,8 @@ class ConfigStore @Inject constructor(
         val vaultsTaken = withVaults != loaded
         loaded = withVaults
         setConfig(loaded)
+        // Only the accounts there now keep the old streaming switch.
+        ValueStreamSwitches.convertOnce(context, loaded)
         if (vaultsTaken || removedStarterPicks || droppedDamus || droppedSecrets || condensedLayouts != null || repliesBackOn || publicFallbackOn || keyInFile != null || secretsInFile.isNotEmpty()) CoroutineScope(Dispatchers.IO).launch { save() }
 
     }

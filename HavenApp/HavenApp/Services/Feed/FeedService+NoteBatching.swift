@@ -140,17 +140,13 @@ extension FeedService {
         if kind == 9735 || kind == 9734 {
             if let evData = try? JSONSerialization.data(withJSONObject: ev),
                let event = try? JSONDecoder().decode(NostrEvent.self, from: evData) {
-                DispatchQueue.main.async {
-                    if kind == 9735 {
-                        guard let recipientPubkey = tags.first(where: { $0.count >= 2 && $0[0] == "p" })?[1] else { return }
-                        Task {
-                            guard await ZapValidationService.isValidReceipt(pubkey: pubkey, recipientPubkey: recipientPubkey) else { return }
-                            NostrService.shared.injectEvent(event)
-                        }
-                    } else {
-                        NostrService.shared.injectEvent(event)
-                    }
-                }
+                // A receipt that can't be checked is not left out: where zaps
+                // are listed it says so (ZapNotCheckedLabel). One whose own
+                // signature fails was made up by the relay: your Vault never
+                // stores those, and here it would keep the real one, with the
+                // same id, out.
+                if kind == 9735, !ZapReceiptChecks.ownSignatureHolds(event) { return }
+                DispatchQueue.main.async { NostrService.shared.injectEvent(event) }
             }
             return
         }

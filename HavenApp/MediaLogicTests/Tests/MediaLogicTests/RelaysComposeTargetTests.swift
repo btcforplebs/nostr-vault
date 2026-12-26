@@ -30,7 +30,7 @@ final class RelaysComposeTargetTests: XCTestCase {
         let strict = try source("Services/StrictRelayPost.swift")
         XCTAssertFalse(strict.contains("postEvent("), "StrictRelayPost must not use the normal fan-out")
         XCTAssertFalse(strict.contains("extraRelays"), "the defaults-adding broadcast adds the write relays")
-        XCTAssertTrue(strict.contains("broadcastRawEvent(rawDict(event), to: relays)"))
+        XCTAssertTrue(strict.contains("broadcastRawEvent(raw, to: [address])"))
 
         let manager = try source("Services/PendingPostManager.swift")
         let sendOnly = try XCTUnwrap(body(of: "sendOnly", in: manager))
@@ -47,8 +47,8 @@ final class RelaysComposeTargetTests: XCTestCase {
     /// an edit from the countdown pill keeps its relays.
     func testComposerAndEditKeepTheTarget() throws {
         let posting = try source("Views/Compose/ComposeView+Posting.swift")
-        XCTAssertTrue(posting.contains("if self.targetRelays == nil {\n                    FeedService.shared.addNote(feedNote)"))
-        XCTAssertTrue(posting.contains("targetRelays: self.targetRelays"))
+        XCTAssertTrue(posting.contains("if self.effectiveTargetRelays == nil {\n                    FeedService.shared.addNote(feedNote)"))
+        XCTAssertTrue(posting.contains("targetRelays: self.effectiveTargetRelays"))
         let manager = try source("Services/PendingPostManager.swift")
         XCTAssertTrue(manager.contains("targetRelays: pendingTargetRelays"))
     }

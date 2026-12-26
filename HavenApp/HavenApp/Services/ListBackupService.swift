@@ -123,15 +123,23 @@ final class ListBackupService: ObservableObject {
         await load()
         switch await preview(old) {
         case .failure(let error): return error.message
-        case .success(let shown): return await restore(old, preview: shown)
+        case .success(let shown): return await restore(old, preview: shown)?.message
         }
     }
 
     /// Restores `old` after the person confirmed `preview`; nil when done,
-    /// else what to tell them. The versions are read again afterwards.
-    func restore(_ old: ListVersion, preview: NostrService.ListRestorePreview) async -> String? {
+    /// else why not (`.notSent`: no relay took it yet). The versions are read
+    /// again afterwards.
+    func restore(_ old: ListVersion, preview: NostrService.ListRestorePreview) async -> NostrService.ListRestoreError? {
         let error = await NostrService.shared.restoreList(old, shown: preview, vaultVersions: vaultEvents(for: old))
+        // Once the versions are read again: the Blocked page and the blocks
+        // this device keeps follow the restored block list.
+        defer {
+            if error == nil, old.kind == 10000, let restored = vaultEvents(for: old).first {
+                NostrService.shared.applyOwnMuteList(restored)
+            }
+        }
         await load()
-        return error?.message
+        return error
     }
 }

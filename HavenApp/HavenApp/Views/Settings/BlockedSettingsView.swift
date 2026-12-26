@@ -22,8 +22,7 @@ struct BlockedSettingsView: View {
         // Same source as the dashboard's "N people blocked" count
         // (ConfigService.blockedHexPubkeys): the owner's legacy blacklist
         // counts until a per-account list exists, plus the private blocks.
-        let listed = configService.config.blockedNpubsPerAccount[targetNpub]
-            ?? (targetNpub == configService.config.ownerNpub ? configService.config.blacklistedNpubs : [])
+        let listed = configService.config.publicBlocks(of: targetNpub)
         let privateNpubs = ProfileRepository.hexKeysToNpubs(
             MuteListStore.shared.privatePubkeys(forAccount: targetNpub).sorted())
         return BlockedPeople.sections(publicBlocks: listed, privateBlocks: privateNpubs) {

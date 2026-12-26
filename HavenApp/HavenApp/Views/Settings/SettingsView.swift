@@ -593,8 +593,8 @@ struct SettingsView: View {
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
-    /// Opens a page. Leaving the page that holds Media Servers with unsaved
-    /// changes asks Save / Discard first.
+    /// Opens a page. Leaving the page that holds Relays and Media Servers with
+    /// unsaved changes asks first.
     private func selectGroup(_ group: MacGroup, scrollTo tab: SettingsTab? = nil) {
         let go = {
             withAnimation(Motion.control) { macGroup = group }
@@ -604,7 +604,7 @@ struct SettingsView: View {
             if let tab { macScrollTarget = tab }
             return
         }
-        if macGroup.tabs.contains(.blossom) { MediaServersLeaveGuard.shared.requestLeave(go) } else { go() }
+        MediaServersLeaveGuard.leaveSettings(go)
     }
     #endif
 
@@ -855,8 +855,8 @@ struct SettingsView: View {
     }
     
     /// Switches the page beside the sidebar. On the Mac that opens the page
-    /// holding the pane and scrolls to it. Leaving Media Servers with
-    /// unsaved changes asks Save / Discard first.
+    /// holding the pane and scrolls to it. Leaving Relays or Media Servers
+    /// with unsaved changes asks first.
     private func select(_ asked: SettingsTab, animated: Bool = false) {
         // Mesh (and on a phone Desktop Vaults) are Your devices now.
         let tab: SettingsTab = asked == .fipsMesh ? .devices : asked
@@ -871,7 +871,7 @@ struct SettingsView: View {
                 selectedTab = tab
             }
         }
-        if selectedTab == .blossom { MediaServersLeaveGuard.shared.requestLeave(go) } else { go() }
+        MediaServersLeaveGuard.leaveSettings(go)
         #endif
     }
 

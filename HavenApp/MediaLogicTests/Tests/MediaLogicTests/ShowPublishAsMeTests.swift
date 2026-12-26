@@ -21,11 +21,31 @@ final class ShowPublishAsMeTests: XCTestCase {
         XCTAssertEqual(kinds, [PodcastDiscoveryKind.nativeShow, 0, 10002, 10063])
     }
 
+    func testAnEditLeavesTheShowsRelayAndServerListsAlone() throws {
+        let show = PodcastEventBuilder.Show(title: "S", owner: key("a"), guid: "g")
+        let all = ShowPublishFlow.showTemplates(show, signer: .ownKey, writeRelays: ["wss://r"], servers: ["https://s"])
+        var original = PodcastShowOriginal(tags: [["title", "S"]], content: "")
+        func kinds(_ missing: Set<Int>) -> [Int] { ShowPublishFlow.editTemplates(all, of: original, missing: missing).map(\.kind) }
+        XCTAssertEqual(kinds([]), [PodcastDiscoveryKind.nativeShow, 0])
+        XCTAssertEqual(kinds([10063]), [PodcastDiscoveryKind.nativeShow, 0, 10063], "one it never had")
+        original.profileUnread = true
+        XCTAssertEqual(kinds([]), [PodcastDiscoveryKind.nativeShow], "a profile may be out there unseen")
+        // Only an edit of a show that is out: a new one sends all four.
+        let publish = try AppSource.part(of: "Services/Podcast/PodcastPublisher.swift", from: "static func publishShow(", to: "\n    }\n")
+        XCTAssertTrue(publish.contains("if let original = show.original, signer == .ownKey {"))
+        // A show with no list of its own: `own` is then the main account's
+        // relays, and sending there would link another account to it.
+        XCTAssertTrue(publish.contains("if known.listed {"))
+    }
+
     func testAsMeIsTheDefaultOnlyWhileTheSlotIsFree() {
-        XCTAssertEqual(ShowPublishFlow.asMeSlot(found: false, answered: 2), .free)
-        XCTAssertEqual(ShowPublishFlow.asMeSlot(found: true, answered: 1), .taken)
-        // No relay answered: can't know, so never risk replacing a show.
-        XCTAssertEqual(ShowPublishFlow.asMeSlot(found: false, answered: 0), .unknown)
+        typealias Base = ListMerge.EditBase<Int>
+        XCTAssertEqual(ShowPublishFlow.asMeSlot(Base.none, found: false), .free)
+        XCTAssertEqual(ShowPublishFlow.asMeSlot(Base.list(1), found: true), .taken)
+        XCTAssertEqual(ShowPublishFlow.asMeSlot(Base.unknown, found: true), .taken, "seen on one relay is enough to refuse")
+        // Too few relays answered: can't know, so never risk replacing a show.
+        XCTAssertEqual(ShowPublishFlow.asMeSlot(Base.unknown, found: false), .unknown)
+        XCTAssertEqual(ShowPublishFlow.asMeSlot(Base.noRelayList, found: false), .unknown)
         XCTAssertEqual(ShowPublishFlow.defaultSigner(.free), .asMe)
         XCTAssertEqual(ShowPublishFlow.defaultSigner(.taken), .ownKey)
         XCTAssertEqual(ShowPublishFlow.defaultSigner(.unknown), .ownKey)

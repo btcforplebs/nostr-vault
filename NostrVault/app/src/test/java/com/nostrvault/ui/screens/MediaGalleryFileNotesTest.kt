@@ -64,8 +64,9 @@ class MediaGalleryFileNotesTest {
     private fun viewModel(
         live: MutableSharedFlow<JsonObject>,
         emojiHidden: MutableStateFlow<Set<String>> = MutableStateFlow(emptySet()),
+        havenConfig: HavenConfig = HavenConfig(),
     ): MediaGalleryViewModel {
-        val config = mockk<ConfigStore>(relaxed = true) { every { config } returns MutableStateFlow(HavenConfig()) }
+        val config = mockk<ConfigStore>(relaxed = true) { every { config } returns MutableStateFlow(havenConfig) }
         val nostr = mockk<NostrService>(relaxed = true) { every { ownerHexPubkey } returns owner }
         val stats = mockk<StatsService>(relaxed = true) { coEvery { fetchBlobList(any()) } returns emptyList() }
         val index = mockk<BlobNoteIndexStore>(relaxed = true) {
@@ -92,6 +93,12 @@ class MediaGalleryFileNotesTest {
         assertTrue(vm.mediaItems.value.isEmpty())
         hidden.value = emptySet()
         assertEquals(sha, withTimeout(5_000) { vm.mediaItems.first { it.isNotEmpty() } }.single().sha256)
+    }
+
+    @Test
+    fun `a server that didn't answer the load is named`() = runBlocking {
+        val vm = viewModel(MutableSharedFlow(), havenConfig = HavenConfig(blossomMirrors = listOf("https://off.invalid")))
+        assertEquals(listOf("https://off.invalid"), withTimeout(15_000) { vm.serversNotAnswering.first { it.isNotEmpty() } })
     }
 
     @Test

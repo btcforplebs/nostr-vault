@@ -171,4 +171,31 @@ final class PeopleSearchRankTests: XCTestCase {
         XCTAssertEqual(PeopleSearchRank.match("nun", person), PeopleSearchRank.Match.wordPrefix)
         XCTAssertEqual(PeopleSearchRank.match("une", person), PeopleSearchRank.Match.contains)
     }
+
+    // MARK: Found by name, or only by bio (search audit 13)
+
+    func testPeopleFoundByNameComeBeforePeopleFoundByBio() {
+        typealias P = PeopleSearchRank.Person
+        let people = [
+            P(pubkey: "1", name: "Bob", about: "I love my garden"),
+            P(pubkey: "2", displayName: "Zoë Garden"),
+            P(pubkey: "3", name: "x", nip05: "garden@site.org"),
+            P(pubkey: "4", name: "y", nip05: "y@garden.org"),
+            P(pubkey: "5", name: "Somebody a search relay found"),
+        ]
+        let split = PeopleSearchRank.byName(people, query: "Garden", person: { $0 })
+        XCTAssertEqual(split.named.map(\.pubkey), ["2", "3", "4"])
+        XCTAssertEqual(split.others.map(\.pubkey), ["1", "5"])
+    }
+
+    func testNameWordsInAnyOrderAndAccentsCountAsTheName() {
+        typealias P = PeopleSearchRank.Person
+        let zoe = P(pubkey: "abcdef0123", displayName: "Zoë Brook", about: "gardens")
+        XCTAssertTrue(PeopleSearchRank.nameMatches("brook zoe", zoe))
+        XCTAssertFalse(PeopleSearchRank.nameMatches("zoe gardens", zoe), "one word only in the bio")
+        // A pasted key is who you meant; two letters inside a key are not.
+        XCTAssertTrue(PeopleSearchRank.nameMatches("abcdef01", zoe))
+        XCTAssertFalse(PeopleSearchRank.nameMatches("ab", zoe))
+        XCTAssertFalse(PeopleSearchRank.nameMatches(" ", zoe))
+    }
 }

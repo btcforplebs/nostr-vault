@@ -104,11 +104,15 @@ extension FeedView {
                             .frame(height: 1)
                             .id("top")
 
+                        DroppedPostsBanner(account: configService.activeAccountHexPubkey)
+
                         if EveryoneBanner.shows(everyone: configService.config.globalShowsEveryone, globalLike: feedService.isGlobalLikeMode) {
                             EveryoneBannerView { setGlobalShowsEveryone(false) }
                                 .padding(.horizontal, 16)
                                 .padding(.bottom, 8)
                         }
+
+                        WaitingPostsBanner()
 
                         if showsByPerson {
                             byPersonFeedView(proxy)

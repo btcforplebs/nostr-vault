@@ -48,7 +48,7 @@ struct MemePickerSheet: View {
                 }
             }
             .navigationDestination(for: MemeTemplate.self) { template in
-                MemeEditorView(template: template) { meme in
+                MemeEditorView(template: template, onClose: { dismiss() }) { meme in
                     onAttach(meme)
                     dismiss()
                 }

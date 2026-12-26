@@ -86,7 +86,7 @@ class AccountReachTest {
     @Test fun `removing an account drops its value`() = runBlocking {
         val filesDir = Files.createTempDirectory("account-reach").toFile()
         try {
-            val context = mockk<Context> { every { this@mockk.filesDir } returns filesDir }
+            val context = mockk<Context>(relaxed = true) { every { this@mockk.filesDir } returns filesDir }
             val store = ConfigStore(context).apply { reload(); update { config().withReach(AccountReach(1, 0), alt) } }
             store.removeAccount(alt)
             assertNull(store.config.value.reachPerAccount[alt])

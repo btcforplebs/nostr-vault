@@ -13,7 +13,7 @@ struct PostActionNotificationBanner: View {
                     actionType: actionType,
                     timeRemaining: manager.timeRemaining,
                     totalTime: manager.totalTime,
-                    onUndo: { manager.cancel() },
+                    onUndo: { manager.undo() },
                     onEdit: actionType.canEdit ? { manager.requestEdit() } : nil,
                     onDismiss: { manager.dismissBanner() }
                 )
@@ -58,8 +58,8 @@ struct PostConfirmationPill: View {
         case .sending:     return "\(confirmation.actionType.label)…"
         case .confirmed:   return confirmation.actionType.doneLabel
         case .unconfirmed: return "Not posted. None of your relays took it"
-        case .notSent(let draftKept):
-            return draftKept ? "Not sent: you switched accounts. Kept in Drafts" : "Not sent: you switched accounts"
+        case .notSent(let reason, let draftKept):
+            return PendingActionFlush.notSentLabel(reason, draftKept: draftKept)
         }
     }
 

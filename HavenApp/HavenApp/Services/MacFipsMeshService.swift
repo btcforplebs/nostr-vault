@@ -89,6 +89,7 @@ final class MacFipsMeshService: ObservableObject {
         enabled = on
         UserDefaults.standard.set(on, forKey: Self.enabledKey)
         sync()
+        FipsNodeSwitch.shared.meshSwitchChanged()
         // Nothing is listed: this Mac's mesh address goes in the media
         // servers only with its "Media over the Mesh" switch (MacMeshMediaSwitch,
         // Desktop Vaults P8, Beta, off by default).
@@ -154,6 +155,7 @@ final class MacFipsMeshService: ObservableObject {
         stopEngine()
         enabled = false
         storedNpub = nil
+        FipsNodeSwitch.shared.meshSwitchChanged()
     }
 
     private func stopEngine() {
@@ -240,6 +242,9 @@ final class MacFipsMeshService: ObservableObject {
             MeshDiagnostics.log("mesh ingress to \(meshNpub.prefix(12))…: Mesh switch is off")
             return .meshOff
         }
+        // FIPS Node runs: its tunnel reaches the vault (own devices and
+        // strangers alike); the engine stays up only as this Mac's door.
+        if let base = FipsNodeSwitch.ingressBase(meshNpub: meshNpub) { return .ready(base) }
         guard runningKey != nil else {
             MeshDiagnostics.log("mesh ingress to \(meshNpub.prefix(12))…: mesh engine not running\(lastError.map { " (\($0))" } ?? "")")
             return .engineOff

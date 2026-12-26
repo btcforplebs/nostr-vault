@@ -9,8 +9,12 @@ import SwiftUI
 struct WalletCashuSlot: View {
     @State private var balance: CashuBalance?
     @State private var loadError: String?
-    @State private var loaded = false
+    /// The account `balance` was read for; nothing shows for another one.
+    @State private var loadedFor: String?
+    @ObservedObject private var configService = ConfigService.shared
     @ObservedObject private var stream = ValueStreamService.shared
+
+    private var account: String { ZapPayer.activeAccountHex() }
 
     private var shows: Bool {
         loadError != nil || WalletRules.showsBuiltInWallet(total: balance?.total, reserved: balance?.reserved,
@@ -19,14 +23,15 @@ struct WalletCashuSlot: View {
 
     var body: some View {
         Group {
-            if loaded && shows {
+            if loadedFor == account && shows {
                 card
             } else {
-                // Something on screen, or onAppear (the load) never fires.
+                // Something on screen, or the load never runs.
                 Color.clear.frame(width: 0, height: 0)
             }
         }
-        .onAppear { Task { await load() } }
+        // On every appearance, and again for the account switched to.
+        .task(id: account) { await load(account) }
     }
 
     private var card: some View {
@@ -65,7 +70,7 @@ struct WalletCashuSlot: View {
                 .foregroundColor(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             NavigationLink {
-                WalletMoveSatsOutView(balanceSats: balance?.total ?? 0,
+                WalletMoveSatsOutView(accountHex: account, balanceSats: balance?.total ?? 0,
                                       maxPerSend: balance.map(CashuWalletService.largestSend) ?? 0)
             } label: {
                 Label("Move your sats out", systemImage: "arrow.up.right.circle.fill")
@@ -103,14 +108,18 @@ struct WalletCashuSlot: View {
         .walletCard()
     }
 
-    private func load() async {
-        let account = ZapPayer.activeAccountHex()
+    private func load(_ account: String) async {
+        var read: CashuBalance?
+        var problem: String?
         do {
-            balance = try await CashuWalletService.wallet(accountHex: account).settledBalance()
-            loadError = nil
+            read = try await CashuWalletService.wallet(accountHex: account).settledBalance()
         } catch {
-            loadError = "Couldn't read the built-in wallet: \(error.localizedDescription)"
+            problem = "Couldn't read the built-in wallet: \(error.localizedDescription)"
         }
-        loaded = true
+        // A read for the account before a switch is not this one's balance.
+        guard !Task.isCancelled, account == ZapPayer.activeAccountHex() else { return }
+        if let read { balance = read } else if loadedFor != account { balance = nil }
+        loadError = problem
+        loadedFor = account
     }
 }

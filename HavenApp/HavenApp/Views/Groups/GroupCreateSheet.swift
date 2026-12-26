@@ -77,13 +77,15 @@ struct GroupCreateSheet: View {
             }
             .formStyle(.grouped)
             .disabled(creating)
+            .interactiveDismissDisabled(creating)
             .navigationTitle("Create a group")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    // Once Create is tapped the relay is asked at once, so closing can't take it back.
+                    Button("Cancel") { dismiss() }.disabled(creating)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     if creating {
@@ -94,6 +96,8 @@ struct GroupCreateSheet: View {
                 }
             }
         }
+        // Closed while creating, the group was still made.
+        .interactiveDismissDisabled(creating)
     }
 
     private func create() {

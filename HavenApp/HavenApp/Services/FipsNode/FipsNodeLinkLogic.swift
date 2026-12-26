@@ -93,7 +93,7 @@ enum FipsNodeLinkLogic {
         case .tooOld: return .tooOld
         case .notYours(let npub): return .notYours(npub)
         case .node(let npub):
-            guard let own = MeshPortRoute.fipsAddress(npub: npub) else { return .off }
+            guard let own = FipsNodeRouteLogic.fipsAddress(npub: npub) else { return .off }
             let held = interfaces.contains { $0.name.hasPrefix("utun") && sameAddress($0.address, own) }
             return held ? .connected(npub: npub, address: own) : .noTunnel
         }

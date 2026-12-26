@@ -294,12 +294,16 @@ import com.nostrvault.service.NostrService.Companion.TRIM_CACHED_PROFILES
     /**
      * Keep the in-memory profile map bounded. When it exceeds [MAX_CACHED_PROFILES],
      * retain the [TRIM_CACHED_PROFILES] freshest entries (by fetchedAt) plus every
-     * account the switcher shows. Disk converges to the trimmed set on the next
+     * account the switcher shows and everyone in [ProfileKeepers]. Disk converges to the trimmed set on the next
      * throttled save.
      */
     private fun NostrService.trimProfiles(profiles: Map<String, FeedProfile>): Map<String, FeedProfile> {
         if (profiles.size <= MAX_CACHED_PROFILES) return profiles
-        return trimProfileMap(profiles, TRIM_CACHED_PROFILES, switcherAccountHexes())
+        if (!profileKeepers.settled && profiles.size <= ProfileKeepers.STARTUP_MAX) return profiles
+        val always = switcherAccountHexes() + profileKeepers.all()
+        // Only the rest count against the cap, or a long follow list would trim on every batch.
+        if (profiles.keys.count { it !in always } <= MAX_CACHED_PROFILES) return profiles
+        return trimProfileMap(profiles, TRIM_CACHED_PROFILES, always)
     }
 
     /**

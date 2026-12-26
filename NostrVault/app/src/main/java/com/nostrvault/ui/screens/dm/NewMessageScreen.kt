@@ -47,6 +47,7 @@ import com.nostrvault.service.BlossomService
 import com.nostrvault.service.DMService
 import com.nostrvault.service.MediaPrivacy
 import com.nostrvault.service.NostrService
+import com.nostrvault.service.launchDetached
 import com.nostrvault.ui.theme.*
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -60,6 +61,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import javax.inject.Inject
 import com.nostrvault.ui.components.ProseKeyboardOptions
+import com.nostrvault.ui.components.WrittenAs
 
 /**
  * Compose a brand-new DM, picking a recipient by profile search or npub.
@@ -75,6 +77,7 @@ class NewMessageViewModel @Inject constructor(
     private val blossomService: BlossomService,
     private val feedService: com.nostrvault.service.FeedService,
     private val vaultMedia: com.nostrvault.ui.screens.BlossomPickerMedia,
+    private val notificationManager: com.nostrvault.ui.notification.NotificationManager,
 ) : ViewModel() {
 
     /** Optional pre-locked recipient (e.g. opened from a profile). null = free picker. */
@@ -160,7 +163,16 @@ class NewMessageViewModel @Inject constructor(
         if (lockedRecipient == null) _selectedRecipient.value = null
     }
 
-    fun setMessageText(text: String) { _messageText.value = text }
+    /** The account the words and photos in the box were written on (WrittenAs); "" while it is empty. */
+    private var writtenAs = ""
+
+    private fun boxChanged() {
+        writtenAs = WrittenAs.next(
+            writtenAs, nostrService.activeHexPubkey, _messageText.value.isNotBlank() || tray.items.value.isNotEmpty(),
+        )
+    }
+
+    fun setMessageText(text: String) { _messageText.value = text; boxChanged() }
 
     fun attach(uris: List<Uri>) = attachItems(uris.map { GroupMediaSender.Item.Picked(it) })
 
@@ -183,30 +195,48 @@ class NewMessageViewModel @Inject constructor(
     private fun attachItems(items: List<GroupMediaSender.Item>) {
         if (items.isEmpty() || _isSending.value) return
         val added = tray.add(items, nip04 = false)
+        boxChanged()
         if (added < items.size) _sendError.value = "A message holds at most ${DMMultiAttach.MAX_ITEMS} photos or videos, so $added were added."
     }
-    fun removeAttachment(id: Long) = tray.remove(id)
+    fun removeAttachment(id: Long) { tray.remove(id); boxChanged() }
     fun pickRoom() = tray.room(nip04 = false)
 
+    /** The page was closed: a send still finishing has no box to hand anything back to. */
+    private var left = false
+
     override fun onCleared() {
+        left = true
         if (!_isSending.value) tray.discardAll()
     }
+
+    private fun tellLeft(recipient: String, message: (String) -> String) =
+        notificationManager.showError(message(DMRoomNames.name(recipient, nostrService.profiles.value)))
 
     fun send(onSent: (String) -> Unit) {
         val recipient = _selectedRecipient.value ?: return
         val text = _messageText.value.trim()
         val items = tray.items.value
         if ((text.isEmpty() && items.isEmpty()) || _isSending.value) return
+        val account = writtenAs.ifEmpty { nostrService.activeHexPubkey }
+        // Written on another account: nothing goes out, and the box keeps it.
+        if (!WrittenAs.mayGo(account, nostrService.activeHexPubkey)) {
+            _sendError.value = WrittenAs.NOT_SENT
+            return
+        }
 
-        viewModelScope.launch {
+        // Not this page's scope: Back while it goes out must not cancel it (B5, as in a chat).
+        dmService.launchDetached {
             _isSending.value = true
             tray.clearFailures()
+            var wordsLeft = text.isNotEmpty()
             val failed = try {
                 // Words as a kind 14, then each photo or video locked as its own kind 15, in order
                 // (DMMultiSend, as in a chat); one that fails stays on the tray in red, with Retry.
                 DMMultiSend.run(
                     context, text, items, recipient, blossomService, dmService,
-                    onWordsSent = { _messageText.value = "" }, // the words went: a retry must not send them twice
+                    stillOk = { nostrService.activeHexPubkey == account },
+                    writtenAs = account,
+                    onWordsSent = { _messageText.value = ""; wordsLeft = false }, // the words went: a retry must not send them twice
                     onProgress = { _sendStage.value = it },
                     onSent = { tray.sent(it.id); GroupMediaSender.discard(it.media) },
                     onFailed = { item, reason -> tray.markFailed(item.id, reason) },
@@ -214,14 +244,27 @@ class NewMessageViewModel @Inject constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                if (left) tellLeft(recipient) { DMSendFailure.leftChatFailure(it, items.isNotEmpty(), e) }
                 // The words didn't go: they and the photos stay in the box.
                 _sendError.value = DMSendFailure.message(e)
-                return@launch
+                return@launchDetached
             } finally {
                 _sendStage.value = null
                 _isSending.value = false
+                if (left) {
+                    // The words wait in that chat, for the account that wrote them.
+                    if (wordsLeft) DMHeldDrafts.keep(account, recipient, DMHeldDrafts.Held(text))
+                    tray.discardAll()
+                }
             }
-            if (failed == 0) onSent(recipient)
+            if (left) {
+                if (wordsLeft) tellLeft(recipient) { WrittenAs.NOT_SENT }
+                else if (failed > 0) tellLeft(recipient) { DMSendFailure.leftChatMediaFailure(it, failed) }
+                return@launchDetached
+            }
+            // Switched midway: what hadn't gone yet stays in the box.
+            if ((wordsLeft || failed > 0) && nostrService.activeHexPubkey != account) _sendError.value = WrittenAs.NOT_SENT
+            else if (failed == 0) onSent(recipient)
         }
     }
 }

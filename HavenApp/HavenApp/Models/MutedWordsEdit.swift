@@ -51,9 +51,9 @@ enum MutedWordsEdit {
 
     /// The decrypted private part as tags, or nil when it is not exactly a
     /// JSON array of string arrays: writing it back would lose what it holds.
-    /// Empty or blank text is an empty part (`[]`): it holds nothing to lose.
+    /// Blank text is nil too: a signer that answers with nothing hasn't
+    /// opened the part, and an empty one reads "[]".
     static func strictTags(_ plaintext: String) -> [[String]]? {
-        if plaintext.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return [] }
         guard let data = plaintext.data(using: .utf8),
               let array = try? JSONSerialization.jsonObject(with: data) as? [Any] else { return nil }
         var tags: [[String]] = []
@@ -84,7 +84,7 @@ enum MutedWordsEdit {
     /// `add` put in the public tags (`publicly`) or the encrypted part, and
     /// taken out of the other side; `remove` taken out of both. `knownPrivate`:
     /// the words this device read in the private part. When the part can't be
-    /// opened, adding to it fails, and so does removing a word known to be in
+    /// opened (a blank answer counts), adding to it fails, and so does removing a word known to be in
     /// it; anything else keeps the content as it is. A changed part is
     /// encrypted again with the scheme it came in (NIP-04 when it has "?iv=",
     /// else NIP-44; an empty one starts NIP-44) and must open again to the
@@ -118,7 +118,7 @@ enum MutedWordsEdit {
         let plaintext: String
         if ciphertext.isEmpty {
             plaintext = "[]"
-        } else if let opened = try? await decrypt(ciphertext, nip04) {
+        } else if let opened = try? await decrypt(ciphertext, nip04), !ListMerge.isBlank(opened) {
             plaintext = opened
         } else {
             let needed = !privateAdd.isEmpty || privateRemove.contains(where: knownPrivate.contains)

@@ -1,5 +1,13 @@
 package com.nostrvault.ui.components
 
+import com.nostrvault.ui.components.TapToLoadPhoto
+import com.nostrvault.ui.components.isOverReadCap
+import com.nostrvault.ui.components.overCapBytes
+import com.nostrvault.ui.components.rememberPhotoLoad
+import com.nostrvault.ui.components.withReadCap
+import com.nostrvault.data.model.MediaHint
+import com.nostrvault.data.model.MediaPolicy
+import com.nostrvault.service.rememberLowData
 import com.nostrvault.ui.components.MeshMediaStatusOverlay
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
@@ -49,8 +57,12 @@ fun MediaPreviewRow(
     urls: List<String>,
     /** The note's tags, read for NIP-92 `imeta dim` so the box is right first time. */
     tags: List<List<String>> = emptyList(),
-    /** Play videos inline (muted, looping, one at a time) instead of a poster. */
-    autoplayVideos: Boolean = false,
+    /**
+     * Videos play in place after a tap (muted, looping, one at a time), and a
+     * clip up to 10 MB loads ahead; without it a tap opens the viewer. Nothing
+     * plays by itself either way (MediaPolicy.VIDEOS_AUTOPLAY).
+     */
+    inlineVideos: Boolean = false,
     /** The note's author, whose vault may serve this media over the FIPS mesh. */
     author: String? = null,
     modifier: Modifier = Modifier,
@@ -59,11 +71,11 @@ fun MediaPreviewRow(
     // the viewer. iOS: FeedAudioCard.
     val (audio, visual) = remember(urls) { urls.partition(::isAudioUrl) }
     if (audio.isEmpty()) {
-        VisualMediaPreview(visual, tags, autoplayVideos, author, modifier)
+        VisualMediaPreview(visual, tags, inlineVideos, author, modifier)
         return
     }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (visual.isNotEmpty()) VisualMediaPreview(visual, tags, autoplayVideos, author)
+        if (visual.isNotEmpty()) VisualMediaPreview(visual, tags, inlineVideos, author)
         audio.forEach { com.nostrvault.ui.screens.music.AudioFileCard(it) }
     }
 }
@@ -72,13 +84,13 @@ fun MediaPreviewRow(
 private fun VisualMediaPreview(
     urls: List<String>,
     tags: List<List<String>>,
-    autoplay: Boolean,
+    inline: Boolean,
     author: String?,
     modifier: Modifier = Modifier,
 ) {
     // One id per row, so the viewer can find the photo it opened from.
     val origin = remember { MediaZoomSources.newOrigin() }
-    // During the guide and on a slow link: thumbnails only, no autoplay (LiteMedia).
+    // During the guide, on a slow link and in Low data: thumbnails only (LiteMedia).
     val lite = rememberLiteMedia()
     if (urls.size == 1) {
         SingleMediaPreview(
@@ -86,7 +98,7 @@ private fun VisualMediaPreview(
             tags = tags,
             sourceKey = MediaSourceKey(origin, 0),
             onMediaClick = { FullScreenMediaRouter.open(urls, 0, origin, authors = urls.map { author }) },
-            autoplay = autoplay && !lite,
+            inline = inline,
             lite = lite,
             author = author,
             modifier = modifier,
@@ -97,7 +109,7 @@ private fun VisualMediaPreview(
             tags = tags,
             origin = origin,
             onMediaClick = { index -> FullScreenMediaRouter.open(urls, index, origin, authors = urls.map { author }) },
-            autoplay = autoplay && !lite,
+            inline = inline,
             lite = lite,
             author = author,
             modifier = modifier,
@@ -111,15 +123,29 @@ private fun SingleMediaPreview(
     tags: List<List<String>>,
     sourceKey: MediaSourceKey,
     onMediaClick: (String) -> Unit,
-    autoplay: Boolean = false,
+    inline: Boolean = false,
     lite: Boolean = false,
     author: String? = null,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val isVideo = isVideoUrl(url)
+    // Low data: a photo's small copy, the original up to 5 MB, or a tap box (MediaPolicy).
+    val lowData = rememberLowData()
+    val photo = rememberPhotoLoad(url, tags, MediaPolicy.PhotoPurpose.FEED)
+    val lowDataPhoto = lowData && !isVideo
     // Light: a poster or thumbnail, or nothing for a video without a poster.
-    val model = remember(url, tags, lite) { if (lite) LiteMedia.imageModel(tags, url) else feedImageModel(tags, url) }
+    val model = remember(url, tags, lite, lowDataPhoto, photo) {
+        when {
+            lowDataPhoto -> photo.model
+            lite -> LiteMedia.imageModel(tags, url)
+            else -> feedImageModel(tags, url)
+        }
+    }
+
+    // A failed photo tries again after 2, 8 and 30 s, then offers "Try again" (MediaRetry).
+    var errored by remember(url) { mutableStateOf(false) }
+    val retry = rememberMediaRetry(url, errored)
 
     // Size to the media's natural aspect ratio — capped at 400dp landscape /
     // 600dp portrait. Matches iOS FeedMediaView (Fit, no crop).
@@ -133,9 +159,13 @@ private fun SingleMediaPreview(
             .apply { thumbnail?.let { placeholderMemoryCacheKey(it) } }
             .meshAuthor(author)
             .size(if (lite) LiteMedia.PHOTO_DECODE_PX else 800)
+            .withReadCap(if (lowDataPhoto) photo.readCap else 0)
+            .setParameter("retry", retry.key, memoryCacheKey = null)
             .crossfade(100)
             .build(),
     )
+    val overCap = lowDataPhoto && (painter.state as? AsyncImagePainter.State.Error)?.result?.throwable.isOverReadCap()
+    val tapBox = lowDataPhoto && (photo.isTap || overCap)
     val decodedRatio = (painter.state as? AsyncImagePainter.State.Success)?.let {
         val size = painter.intrinsicSize
         if (size.width > 0f && size.height > 0f) size.width / size.height else null
@@ -161,8 +191,9 @@ private fun SingleMediaPreview(
     val loaded = painter.state is AsyncImagePainter.State.Success
     // A photo that failed says so (MediaFailedPlaceholder); a video keeps its play icon.
     // A blossom: video whose file no server had says so as well.
-    val failed = model != null && (!isVideo || BlossomUri.isUri(url)) && painter.state is AsyncImagePainter.State.Error
+    val failed = !tapBox && model != null && (!isVideo || BlossomUri.isUri(url)) && painter.state is AsyncImagePainter.State.Error
     val meshPhases by MeshMediaStatus.phases.collectAsState()
+    LaunchedEffect(failed) { errored = failed }
 
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
         val cap = when {
@@ -214,11 +245,16 @@ private fun SingleMediaPreview(
                 }
                 // A broken photo the mesh isn't answering for (its overlay says so itself).
                 if (failed && MeshMediaStatus.phaseFor(meshPhases, feedImageModel(tags, url)) == null) {
-                    MediaFailedPlaceholder(url = url)
+                    MediaFailedPlaceholder(url = url, onTryAgain = if (retry.gaveUp) retry::tryAgain else null)
                 }
-                if (isVideo && autoplay && !failed) {
+                if (tapBox) {
+                    val label = photo.sizeLabel ?: MediaPolicy.sizeLabel((painter.state as? AsyncImagePainter.State.Error)?.result?.throwable.overCapBytes())
+                    TapToLoadPhoto(url, label, Modifier.matchParentSize())
+                }
+                if (isVideo && inline && !failed) {
                     InlineFeedVideo(
-                        key = sourceKey, url = url, modifier = Modifier.matchParentSize(),
+                        key = sourceKey, url = url, preload = rememberVideoPreload(tags, url, lite),
+                        onOpen = { onMediaClick(url) }, modifier = Modifier.matchParentSize(),
                         onPiP = { onMediaClick(url) },
                     )
                 } else if (isVideo && !failed) {
@@ -235,6 +271,20 @@ private fun SingleMediaPreview(
                 }
             }
         }
+    }
+}
+
+/**
+ * Whether a feed video may load ahead before a tap: up to 10 MB by its imeta
+ * size, not in Low data and not while media is light (MediaPolicy.videoPlan).
+ * A blossom: link never loads ahead: its loader fetches the whole file, and
+ * the size it would trust is the one the poster wrote.
+ */
+@Composable
+internal fun rememberVideoPreload(tags: List<List<String>>, url: String, lite: Boolean): Boolean {
+    val lowData = rememberLowData()
+    return remember(url, tags, lowData, lite) {
+        !lite && !com.nostrvault.data.model.BlossomUri.isUri(url) && MediaPolicy.videoPlan(MediaHint.of(tags, url)?.bytes, lowData) == MediaPolicy.VideoPlan.PRELOAD
     }
 }
 

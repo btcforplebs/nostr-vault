@@ -57,12 +57,17 @@ test("the pill's menu draws these rows: a pick shows a list or opens the group; 
 test("search is behind a magnifier: no field until it is tapped; Cancel clears and closes", () => {
   const ms = src("screens/MessagesScreen.jsx"), toggle = src("screens/MessagesSearchToggle.jsx")
   assert.doesNotMatch(ms, /<MessagesSearch /, "the field is no longer always on screen")
-  assert.match(ms, /\{searching && all\.length > 0 && <MessagesSearchBar /)
+  assert.match(ms, /\{searching && canSearch && searchBar\}/)
   const head = ms.slice(ms.indexOf("<header class={showRequests"), ms.indexOf("</header>"))
   assert.match(head, /<MessagesSearchButton open=\{searching\} onOpen=\{\(\) => setSearching\(true\)\}/, "the magnifier sits in the header, top right")
-  assert.match(head, /!groupsTab && all\.length > 0 && <MessagesSearchButton/, "not over Groups, not over an empty list")
+  assert.match(head, /\{canSearch && <MessagesSearchButton/, "not over an empty list")
   assert.match(toggle, /const close = \(\) => \{ onInput\(""\); onClose\(\) \}/)
   assert.match(toggle, />Cancel<\/button>/)
   assert.match(toggle, /querySelector\("input"\)\?\.focus\(\)/, "focused as it opens")
   assert.match(ms, /const clear = \(\) => \{ setQuery\(""\); setSearching\(false\) \}/, "a dock pick puts it away")
+})
+
+test("the round search button leaves its icon the whole circle: no button padding, no 44px floor", () => {
+  const rule = src("styles/dms.css").match(/^\.dm-requests-btn \{[^}]*\}/m)[0]
+  assert.match(rule, /width: 40px; height: 40px; min-height: 0; padding: 0;/)
 })

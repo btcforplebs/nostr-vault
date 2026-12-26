@@ -1,7 +1,10 @@
 package box
 
 import (
+	"context"
+	"errors"
 	"log"
+	"slices"
 	"time"
 )
 
@@ -68,8 +71,10 @@ func (d *Devices) applyPaired(r *DevicesReport) (bool, error) {
 // screen shows the change at once rather than after the cache's minute.
 // false when the set does not decide (not seeded, or unreadable): nothing
 // is written then, and the cache is dropped so the next Report reads afresh.
+// When the file can't be written the report says so (Unsaved).
 func (d *Devices) PairedChanged() (DevicesReport, bool) {
 	d.wmu.Lock()
+	defer d.wmu.Unlock()
 	npub, pubkey, _ := d.Mesh.Read()
 	r := buildAccountsReport(npub, pubkey, d.counted(), d.lists)
 	paired, err := d.applyPaired(&r)
@@ -78,13 +83,15 @@ func (d *Devices) PairedChanged() (DevicesReport, bool) {
 	}
 	if paired && d.DevicesFile != "" {
 		devices := MeshDevices(r)
-		if changed, err := writeMeshDevices(d.DevicesFile, devices); err != nil {
+		changed, err := writeMeshDevices(d.DevicesFile, devices)
+		d.unsaved = err != nil
+		if err != nil {
 			log.Printf("box: %v", err)
 		} else if changed {
 			log.Printf("box: mesh devices now %d (the box's paired set)", len(devices))
 		}
 	}
-	d.wmu.Unlock()
+	r.Unsaved = d.unsaved
 	d.mu.Lock()
 	if paired {
 		d.cached, d.at = &r, time.Now()
@@ -107,10 +114,72 @@ func (d *Devices) RemoveDevice(npub string) (bool, error) {
 	return d.Paired.Remove(npub)
 }
 
+// stillLetIn: mesh-devices.json names the device.
+func (d *Devices) stillLetIn(npub string) bool {
+	_, npub, err := ParseOwner(npub)
+	return err == nil && d.DevicesFile != "" && slices.Contains(readMeshDevicesList(d.DevicesFile), npub)
+}
+
 // pairedState is the paired set's State; "not seeded" with no set.
 func (d *Devices) pairedState() (bool, error) {
 	if d.Paired == nil {
 		return false, nil
 	}
 	return d.Paired.State()
+}
+
+// ErrNotSeeded: the owner's 10063s still decide, so a remove here would
+// change nothing.
+var ErrNotSeeded = errors.New("this box still follows your media server list: remove the device from My Devices on your phone")
+
+// ErrDeviceNotPaired: Remove named a device the box does not pair.
+var ErrDeviceNotPaired = errors.New("that device is not paired with this box")
+
+// changed hands a new paired set on: mesh-devices.json and the report now
+// (PairedChanged), then the engine's copy (Changed), not at their next tick.
+func (d *Devices) changed() (DevicesReport, bool) {
+	rep, ok := d.PairedChanged()
+	if ok && d.Changed != nil {
+		d.Changed()
+	}
+	return rep, ok
+}
+
+// confirmPairing is the whole add, for the web app and the box's terminal
+// alike: Confirm, then the change handed on. Stored but with no ack taken is
+// a change too (Tron #2505).
+func (a *API) confirmPairing(ctx context.Context, ask PairAsk) (PairStatus, error) {
+	st, err := a.Pairing.Confirm(ctx, ask)
+	if st.State == "linked" && a.Devices != nil {
+		rep, _ := a.Devices.changed()
+		st.Unsaved = rep.Unsaved
+	}
+	return st, err
+}
+
+// removePaired is the whole remove, for both too: the device leaves the set,
+// then the change is handed on, so nv-mesh drops it and the engine revokes
+// its copy tokens. ErrNotSeeded or ErrDeviceNotPaired when nothing was removed.
+// Unsaved in the report: it left the set, but still gets in. Removing it again
+// then tries the write again.
+func (a *API) removePaired(npub string) (DevicesReport, error) {
+	seeded, err := a.Devices.pairedState()
+	if err != nil {
+		return DevicesReport{}, err
+	}
+	if !seeded {
+		return DevicesReport{}, ErrNotSeeded
+	}
+	removed, err := a.Devices.RemoveDevice(npub)
+	if err != nil {
+		return DevicesReport{}, err
+	}
+	if !removed && !a.Devices.stillLetIn(npub) {
+		return DevicesReport{}, ErrDeviceNotPaired
+	}
+	rep, ok := a.Devices.changed()
+	if !ok {
+		return rep, errors.New("the device left the paired set, but the box could not rewrite its mesh device list")
+	}
+	return rep, nil
 }

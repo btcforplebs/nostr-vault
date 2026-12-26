@@ -1,0 +1,680 @@
+{
+ "meta": {
+  "label": "before-wifi",
+  "dataSaver": false,
+  "net": "wifi",
+  "serial": "emulator-5580",
+  "at": "2026-12-12T14:00:05.797Z",
+  "app": "versionCode=158 minSdk=26 targetSdk=36 versionName=3.3.4",
+  "avd": "15 / Physical size: 1080x2400"
+ },
+ "marks": [
+  {
+   "t": 1797084006286,
+   "name": "setup"
+  },
+  {
+   "t": 1797084079471,
+   "name": "setup-done"
+  },
+  {
+   "t": 1797084081245,
+   "name": "feed:launch"
+  },
+  {
+   "t": 1797084122687,
+   "name": "feed:scroll"
+  },
+  {
+   "t": 1797084155690,
+   "name": "feed:end"
+  },
+  {
+   "t": 1797084157277,
+   "name": "profile:launch"
+  },
+  {
+   "t": 1797084198060,
+   "name": "profile:open"
+  },
+  {
+   "t": 1797084213520,
+   "name": "profile:scroll"
+  },
+  {
+   "t": 1797084233268,
+   "name": "profile:end"
+  },
+  {
+   "t": 1797084234856,
+   "name": "media:launch"
+  },
+  {
+   "t": 1797084278697,
+   "name": "media:open"
+  },
+  {
+   "t": 1797084294289,
+   "name": "media:scroll"
+  },
+  {
+   "t": 1797084310353,
+   "name": "media:end"
+  },
+  {
+   "t": 1797084311934,
+   "name": "group:launch"
+  },
+  {
+   "t": 1797084355697,
+   "name": "group:open"
+  },
+  {
+   "t": 1797084381597,
+   "name": "group:scroll"
+  },
+  {
+   "t": 1797084404481,
+   "name": "group:end"
+  }
+ ],
+ "res": {
+  "feed": [
+   {
+    "phase": "launch",
+    "from": 1797084081245,
+    "to": 1797084122687,
+    "ms": 41442,
+    "bytes": {
+     "photo": 1419183,
+     "avatar": 17111,
+     "video": 3277610,
+     "other": 69829
+    },
+    "mediaBytes": 4713904,
+    "firstMediaByteMs": 4943,
+    "lastMediaByteMs": 9907,
+    "tunnelsOpened": {
+     "photo": 6,
+     "avatar": 2,
+     "video": 3,
+     "other": 32
+    },
+    "topHosts": [
+     [
+      "samplelib.com",
+      3271993
+     ],
+     [
+      "r2a.primal.net",
+      759284
+     ],
+     [
+      "image.nostr.build",
+      653813
+     ],
+     [
+      "user.kindpag.es",
+      27659
+     ],
+     [
+      "purplepag.es",
+      20678
+     ],
+     [
+      "wsrv.nl",
+      17111
+     ],
+     [
+      "primus.nostr1.com",
+      12473
+     ],
+     [
+      "index.hzrd149.com",
+      9019
+     ]
+    ]
+   },
+   {
+    "phase": "scroll",
+    "from": 1797084122687,
+    "to": 1797084155690,
+    "ms": 33003,
+    "bytes": {
+     "photo": 5612840,
+     "avatar": 0,
+     "video": 5875342,
+     "other": 603
+    },
+    "mediaBytes": 11488182,
+    "firstMediaByteMs": 241,
+    "lastMediaByteMs": 12394,
+    "tunnelsOpened": {
+     "photo": 1,
+     "avatar": 0,
+     "video": 6,
+     "other": 0
+    },
+    "topHosts": [
+     [
+      "samplelib.com",
+      5872906
+     ],
+     [
+      "r2a.primal.net",
+      4604366
+     ],
+     [
+      "nostr.download",
+      546217
+     ],
+     [
+      "image.nostr.build",
+      457320
+     ],
+     [
+      "blossom.primal.net",
+      4937
+     ],
+     [
+      "download.samplelib.com",
+      2436
+     ],
+     [
+      "purplepag.es",
+      194
+     ],
+     [
+      "user.kindpag.es",
+      171
+     ]
+    ]
+   }
+  ],
+  "profile": [
+   {
+    "phase": "launch",
+    "from": 1797084157277,
+    "to": 1797084198060,
+    "ms": 40783,
+    "bytes": {
+     "photo": 2700912,
+     "avatar": 647070,
+     "video": 6860844,
+     "other": 66177
+    },
+    "mediaBytes": 10208826,
+    "firstMediaByteMs": 1114,
+    "lastMediaByteMs": 2785,
+    "tunnelsOpened": {
+     "photo": 13,
+     "avatar": 5,
+     "video": 7,
+     "other": 36
+    },
+    "topHosts": [
+     [
+      "samplelib.com",
+      6853603
+     ],
+     [
+      "r2a.primal.net",
+      1853517
+     ],
+     [
+      "image.nostr.build",
+      838501
+     ],
+     [
+      "alice51849.github.io",
+      616652
+     ],
+     [
+      "wsrv.nl",
+      30418
+     ],
+     [
+      "user.kindpag.es",
+      25405
+     ],
+     [
+      "purplepag.es",
+      21369
+     ],
+     [
+      "index.hzrd149.com",
+      9804
+     ]
+    ]
+   },
+   {
+    "phase": "open",
+    "from": 1797084198060,
+    "to": 1797084213520,
+    "ms": 15460,
+    "bytes": {
+     "photo": 3995434,
+     "avatar": 0,
+     "video": 0,
+     "other": 131521
+    },
+    "mediaBytes": 3995434,
+    "firstMediaByteMs": 344,
+    "lastMediaByteMs": 302,
+    "tunnelsOpened": {
+     "photo": 1,
+     "avatar": 0,
+     "video": 0,
+     "other": 15
+    },
+    "topHosts": [
+     [
+      "r2a.primal.net",
+      3990910
+     ],
+     [
+      "wavlake.com",
+      83396
+     ],
+     [
+      "user.kindpag.es",
+      5912
+     ],
+     [
+      "relay.snort.social",
+      5470
+     ],
+     [
+      "index.hzrd149.com",
+      5088
+     ],
+     [
+      "primus.nostr1.com",
+      5071
+     ],
+     [
+      "purplepag.es",
+      4891
+     ],
+     [
+      "relay.divine.video",
+      4627
+     ]
+    ]
+   },
+   {
+    "phase": "scroll",
+    "from": 1797084213520,
+    "to": 1797084233268,
+    "ms": 19748,
+    "bytes": {
+     "photo": 120460,
+     "avatar": 0,
+     "video": 1953908,
+     "other": 836
+    },
+    "mediaBytes": 2074368,
+    "firstMediaByteMs": 2925,
+    "lastMediaByteMs": 3782,
+    "tunnelsOpened": {
+     "photo": 1,
+     "avatar": 0,
+     "video": 2,
+     "other": 0
+    },
+    "topHosts": [
+     [
+      "samplelib.com",
+      1953096
+     ],
+     [
+      "nostr.download",
+      106815
+     ],
+     [
+      "image.nostr.build",
+      13645
+     ],
+     [
+      "download.samplelib.com",
+      812
+     ],
+     [
+      "user.kindpag.es",
+      261
+     ],
+     [
+      "purplepag.es",
+      244
+     ],
+     [
+      "primus.nostr1.com",
+      165
+     ],
+     [
+      "index.hzrd149.com",
+      142
+     ]
+    ]
+   }
+  ],
+  "media": [
+   {
+    "phase": "launch",
+    "from": 1797084234856,
+    "to": 1797084278697,
+    "ms": 43841,
+    "bytes": {
+     "photo": 5476969,
+     "avatar": 641992,
+     "video": 2193058,
+     "other": 171569
+    },
+    "mediaBytes": 8312019,
+    "firstMediaByteMs": 751,
+    "lastMediaByteMs": 41373,
+    "tunnelsOpened": {
+     "photo": 9,
+     "avatar": 5,
+     "video": 3,
+     "other": 55
+    },
+    "topHosts": [
+     [
+      "r2a.primal.net",
+      4749848
+     ],
+     [
+      "samplelib.com",
+      2187441
+     ],
+     [
+      "image.nostr.build",
+      657166
+     ],
+     [
+      "alice51849.github.io",
+      617104
+     ],
+     [
+      "relay.primal.net",
+      63418
+     ],
+     [
+      "user.kindpag.es",
+      34954
+     ],
+     [
+      "purplepag.es",
+      29734
+     ],
+     [
+      "wavlake.com",
+      26325
+     ]
+    ]
+   },
+   {
+    "phase": "open",
+    "from": 1797084278697,
+    "to": 1797084294289,
+    "ms": 15592,
+    "bytes": {
+     "photo": 125105,
+     "avatar": 0,
+     "video": 1309070,
+     "other": 52709
+    },
+    "mediaBytes": 1434175,
+    "firstMediaByteMs": 73,
+    "lastMediaByteMs": 12402,
+    "tunnelsOpened": {
+     "photo": 2,
+     "avatar": 0,
+     "video": 2,
+     "other": 0
+    },
+    "topHosts": [
+     [
+      "samplelib.com",
+      1308258
+     ],
+     [
+      "nostr.download",
+      111630
+     ],
+     [
+      "wavlake.com",
+      52093
+     ],
+     [
+      "image.nostr.build",
+      13340
+     ],
+     [
+      "download.samplelib.com",
+      812
+     ],
+     [
+      "purplepag.es",
+      146
+     ],
+     [
+      "relay.primal.net",
+      135
+     ],
+     [
+      "relay.nostr.net",
+      91
+     ]
+    ]
+   },
+   {
+    "phase": "scroll",
+    "from": 1797084294289,
+    "to": 1797084310353,
+    "ms": 16064,
+    "bytes": {
+     "photo": 3381500,
+     "avatar": 0,
+     "video": 1848619,
+     "other": 638
+    },
+    "mediaBytes": 5230119,
+    "firstMediaByteMs": 248,
+    "lastMediaByteMs": 6114,
+    "tunnelsOpened": {
+     "photo": 5,
+     "avatar": 0,
+     "video": 2,
+     "other": 0
+    },
+    "topHosts": [
+     [
+      "r2a.primal.net",
+      3081262
+     ],
+     [
+      "samplelib.com",
+      1847807
+     ],
+     [
+      "nostr.download",
+      263340
+     ],
+     [
+      "image.nostr.build",
+      30025
+     ],
+     [
+      "blossom.primal.net",
+      6873
+     ],
+     [
+      "download.samplelib.com",
+      812
+     ],
+     [
+      "user.kindpag.es",
+      183
+     ],
+     [
+      "primus.nostr1.com",
+      182
+     ]
+    ]
+   }
+  ],
+  "group": [
+   {
+    "phase": "launch",
+    "from": 1797084311934,
+    "to": 1797084355697,
+    "ms": 43763,
+    "bytes": {
+     "photo": 1143030,
+     "avatar": 650723,
+     "video": 2708546,
+     "other": 77406
+    },
+    "mediaBytes": 4502299,
+    "firstMediaByteMs": 808,
+    "lastMediaByteMs": 2013,
+    "tunnelsOpened": {
+     "photo": 7,
+     "avatar": 6,
+     "video": 3,
+     "other": 38
+    },
+    "topHosts": [
+     [
+      "samplelib.com",
+      2702929
+     ],
+     [
+      "r2a.primal.net",
+      759006
+     ],
+     [
+      "alice51849.github.io",
+      616993
+     ],
+     [
+      "image.nostr.build",
+      373981
+     ],
+     [
+      "wsrv.nl",
+      33730
+     ],
+     [
+      "user.kindpag.es",
+      25343
+     ],
+     [
+      "purplepag.es",
+      17848
+     ],
+     [
+      "primus.nostr1.com",
+      13271
+     ]
+    ]
+   },
+   {
+    "phase": "open",
+    "from": 1797084355697,
+    "to": 1797084381597,
+    "ms": 25900,
+    "bytes": {
+     "photo": 301697,
+     "avatar": 0,
+     "video": 2145059,
+     "other": 621
+    },
+    "mediaBytes": 2446756,
+    "firstMediaByteMs": 488,
+    "lastMediaByteMs": 2668,
+    "tunnelsOpened": {
+     "photo": 2,
+     "avatar": 0,
+     "video": 4,
+     "other": 0
+    },
+    "topHosts": [
+     [
+      "samplelib.com",
+      2143435
+     ],
+     [
+      "r2a.primal.net",
+      301248
+     ],
+     [
+      "download.samplelib.com",
+      1624
+     ],
+     [
+      "blossom.primal.net",
+      449
+     ],
+     [
+      "purplepag.es",
+      194
+     ],
+     [
+      "user.kindpag.es",
+      171
+     ],
+     [
+      "index.hzrd149.com",
+      116
+     ],
+     [
+      "primus.nostr1.com",
+      98
+     ]
+    ]
+   },
+   {
+    "phase": "scroll",
+    "from": 1797084381597,
+    "to": 1797084404481,
+    "ms": 22884,
+    "bytes": {
+     "photo": 429745,
+     "avatar": 0,
+     "video": 1399888,
+     "other": 0
+    },
+    "mediaBytes": 1829633,
+    "firstMediaByteMs": 2387,
+    "lastMediaByteMs": 7350,
+    "tunnelsOpened": {
+     "photo": 1,
+     "avatar": 0,
+     "video": 2,
+     "other": 0
+    },
+    "topHosts": [
+     [
+      "samplelib.com",
+      1399482
+     ],
+     [
+      "nostr.download",
+      429721
+     ],
+     [
+      "download.samplelib.com",
+      406
+     ],
+     [
+      "blossom.primal.net",
+      24
+     ]
+    ]
+   }
+  ]
+ }
+}

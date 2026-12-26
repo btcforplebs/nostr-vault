@@ -51,7 +51,7 @@ struct LabelReviewView: View {
         guard let label, let url else { return }
         publishing = true
         error = nil
-        Task {
+        SharePortalInbox.shared.work.start(intent.id) {
             do {
                 try await LabelPublisher.publish(label: label, url: url, comment: comment, for: intent)
                 close()

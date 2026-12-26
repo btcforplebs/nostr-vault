@@ -213,7 +213,6 @@ private fun FeedFullNoteRowContent(
     // amount, long-press picks one; faint, and an explanation on tap, when
     // the author has no lightning address.
     val canZap by viewModel.canZap.collectAsState()
-    val autoplayVideos by viewModel.autoplayVideos.collectAsState()
     val authorProfile = cardProfiles[note.pubkey]
     val hasLightning = com.nostrvault.service.ZapAddress.of(authorProfile) != null
 
@@ -258,7 +257,7 @@ private fun FeedFullNoteRowContent(
         onDelete = { onDelete(note.id) },
         onLongPressLike = onLongPressLike,
         onRetryParent = viewModel::retryMissingNote,
-        autoplayVideos = autoplayVideos,
+        inlineVideos = true,
         avatarMenu = rememberFeedAvatarMenu(viewModel),
         popularRank = popularRank,
         suppressCardStyling = suppressCardStyling,

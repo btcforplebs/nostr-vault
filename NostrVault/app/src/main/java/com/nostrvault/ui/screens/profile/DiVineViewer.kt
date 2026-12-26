@@ -58,7 +58,7 @@ internal fun DiVineViewer(reels: List<com.nostrvault.data.model.Reel>, startInde
         androidx.compose.foundation.pager.VerticalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
             Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
                 // Only the visible page gets a player, to keep memory at one instance.
-                if (page == pagerState.currentPage) {
+                if (page == pagerState.currentPage) com.nostrvault.ui.components.LowDataVideoGate(key = page, opened = page == startIndex) {
                     com.nostrvault.ui.components.VideoPlayer(
                         uri = reels[page].videoUrl,
                         modifier = Modifier.fillMaxSize(),

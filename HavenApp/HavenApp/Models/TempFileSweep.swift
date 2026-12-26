@@ -56,6 +56,8 @@ enum TempFileSweep {
         ("CFNetworkDownload_", .urlSessionDownload),
         ("haven-upload-", .uploadCopy),
         ("queued-", .uploadCopy),
+        ("haven-paste-", .uploadCopy),
+        ("pasted-video-", .uploadCopy),
         ("homevault-", .uploadCopy),
         ("blossom-backup-", .export),
         ("haven-backup-", .export),

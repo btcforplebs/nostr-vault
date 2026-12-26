@@ -113,6 +113,10 @@ class RelayProcessManager: ObservableObject {
     /// servers, the other vault), set while setup is the way in. Non-nil
     /// also means the relay starts with HAVEN_FIRST_RUN=1.
     var firstRunAlsoFrom: [String]?
+    /// First run: the relays switched off in the relay check.
+    var firstRunSkipping: [String] = []
+    /// First run: what its last import read.
+    var firstRunRead: RelayCheck.SetupRead?
     /// Bumped by each `importNotes` call and by Cancel; a held or retried
     /// request from an older call stands down.
     var importRequestGeneration = 0

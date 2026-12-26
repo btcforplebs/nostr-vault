@@ -397,7 +397,9 @@ func (s *copyServer) dropDevice(device string) bool {
 
 // ServeHTTP is /copy/v2/*.
 func (s *copyServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if copyThroughTunnel(r) || !copyFromLoopback(r) {
+	// From this machine (the engine's loopback ingress), or a paired device
+	// admitted by source on the fd port (mesh_fd_listener.go).
+	if copyThroughTunnel(r) || !(copyFromLoopback(r) || meshFdPeer(r) != "") {
 		http.NotFound(w, r)
 		return
 	}

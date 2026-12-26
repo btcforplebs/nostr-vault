@@ -104,6 +104,10 @@ import com.nostrvault.service.BlossomService.UploadSource
 
         var external = mirrorUploadPass(source, mirrors, sha256, contentType, authHeader)
 
+        // Only home-network servers: they have their copy, and no other try gives a link others can open.
+        val outside = mirrors.filterNot { com.nostrvault.relay.isPrivateNetworkURL(it) }
+        if (external == null && outside.isEmpty()) return@withContext UploadAttempt(notHosted(outside), savedLocalUrl)
+
         // A sleeping mirror host (e.g. the Mac relay over LAN/Tailscale) is often
         // woken *by* the first pass's connection attempts (wake-on-network) but
         // isn't up fast enough to serve it. Wait and retry the whole pass once
@@ -120,7 +124,7 @@ import com.nostrvault.service.BlossomService.UploadSource
             if (localOk && toHomeVault && ownerVaultOk) {
                 hostedViaHomeVault(sha256, contentType, mirrors)?.let { return@withContext UploadAttempt(it, savedLocalUrl) }
             }
-            return@withContext UploadAttempt(notHosted(mirrors), savedLocalUrl)
+            return@withContext UploadAttempt(notHosted(outside), savedLocalUrl)
         }
         UploadAttempt(PostUploadOutcome.Hosted(external), savedLocalUrl)
     }

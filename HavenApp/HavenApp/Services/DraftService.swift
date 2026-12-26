@@ -13,6 +13,8 @@ struct Draft: Identifiable, Equatable, Codable {
     var quotePubkey: String?    // quoted author pubkey
     var tags: [[String]]        // full NIP-10 tags preserved for restore
     var updatedAt: Date
+    /// Meant for these relays only (`DraftRelays`); nil for an ordinary note.
+    var targetRelays: [String]? = nil
 
     var preview: String {
         let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -170,31 +172,16 @@ class DraftService: ObservableObject {
 
     // MARK: - Save Draft
 
-    /// Save a draft locally first (guaranteed), then sync to the /private relay.
+    /// Sends a draft saved here (`saveDraftLocally`) to the /private relay.
     /// Because kind 31234 is a parameterized replaceable event, re-publishing with the
     /// same `d` tag automatically replaces the previous version in the relay store.
-    /// `authorPubkey`: the account the composer writes as (hex); nil is the
-    /// active account. A switch while typing must not move the draft.
-    func saveDraft(
-        draftId: String,
-        content: String,
-        replyTo: FeedNote?,
-        quoteTo: FeedNote?,
-        taggedPubkeys: [String],
-        authorPubkey: String? = nil
-    ) async {
-        // 1. Always update local state + disk first (guaranteed persistence)
-        let draft = saveDraftLocally(
-            draftId: draftId,
-            content: content,
-            replyTo: replyTo,
-            quoteTo: quoteTo,
-            taggedPubkeys: taggedPubkeys,
-            authorPubkey: authorPubkey
-        )
-
-        // 2. Attempt relay sync
+    func syncDraft(id draftId: String) async {
+        guard let draft = drafts.first(where: { $0.id == draftId }) else { return }
+        // Only photos that have no link yet: nothing another device could show.
+        guard !draft.content.isEmpty else { return }
         let relayReady = await RelayProcessManager.shared.ensureRelayReady(timeout: 5.0)
+        // Posted or deleted while the relay started.
+        guard drafts.contains(where: { $0.id == draftId }) else { return }
         if relayReady {
             await saveToRelay(draft: draft)
         } else {
@@ -209,6 +196,9 @@ class DraftService: ObservableObject {
     /// crash during mining/broadcast can't lose the user's text. No relay sync.
     /// `durable: false` (the typing autosave) returns before the disk write;
     /// writes still land in order, so the save before a post never loses to it.
+    /// `authorPubkey`: the account the composer writes as (hex); nil is the
+    /// active account. A switch while typing must not move the draft.
+    /// `media`: the `imeta` tags of the hosted photos, whose links are in `content`.
     @discardableResult
     func saveDraftLocally(
         draftId: String,
@@ -216,7 +206,9 @@ class DraftService: ObservableObject {
         replyTo: FeedNote?,
         quoteTo: FeedNote?,
         taggedPubkeys: [String],
+        targetRelays: [String]?,
         authorPubkey: String? = nil,
+        media: [[String]] = [],
         durable: Bool = true
     ) -> Draft {
         // Saving again under a deleted id brings that draft back on purpose.
@@ -228,7 +220,7 @@ class DraftService: ObservableObject {
         var tags: [[String]] = [
             ["d", draftId],
             ["k", "1"]
-        ]
+        ] + DraftRelays.tags(targetRelays) + media
 
         if let parent = replyTo {
             let relayHint = ConfigService.shared.config.replyRelayHint
@@ -277,7 +269,8 @@ class DraftService: ObservableObject {
             quoteId: quoteTo?.id,
             quotePubkey: quoteTo?.pubkey,
             tags: tags,
-            updatedAt: Date()
+            updatedAt: Date(),
+            targetRelays: targetRelays
         )
 
         // Update local state + disk synchronously (guaranteed persistence)
@@ -374,7 +367,8 @@ class DraftService: ObservableObject {
                 quoteId: qTag?[1],
                 quotePubkey: qTag != nil && qTag!.count >= 4 ? qTag![3] : nil,
                 tags: tags,
-                updatedAt: opened.createdAt ?? event.createdAtDate
+                updatedAt: opened.createdAt ?? event.createdAtDate,
+                targetRelays: DraftRelays.read(tags)
             ))
         }
         // Kept for the events the relay still has, so the cache doesn't grow.
@@ -395,7 +389,9 @@ class DraftService: ObservableObject {
         for draft in drafts { merged[draft.id] = draft }
         for draft in live {
             if let existing = merged[draft.id] {
-                merged[draft.id] = draft.updatedAt >= existing.updatedAt ? draft : existing
+                var (newer, older) = draft.updatedAt >= existing.updatedAt ? (draft, existing) : (existing, draft)
+                newer.targetRelays = DraftRelays.merged(newer: newer.targetRelays, older: older.targetRelays)
+                merged[draft.id] = newer
             } else {
                 merged[draft.id] = draft
             }
@@ -432,6 +428,7 @@ class DraftService: ObservableObject {
         drafts.removeAll { $0.id == draftId }
         pendingSaves.removeAll { $0.id == draftId }
         saveToDisk()
+        DraftPhotoStore.shared.delete(draftId: draftId)
 
         // Attempt relay-side deletion
         let relayReady = await RelayProcessManager.shared.ensureRelayReady(timeout: 5.0)

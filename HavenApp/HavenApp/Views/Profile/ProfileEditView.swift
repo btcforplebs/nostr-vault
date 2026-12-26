@@ -20,6 +20,8 @@ struct ProfileEditView: View {
     /// this runs if no relay then accepts it, with what the page showed
     /// before and what was typed.
     var onRefused: ((_ shownBefore: FeedProfile?, _ edited: [String: String]) -> Void)? = nil
+    /// The changes were discarded, `draft` included.
+    var onDiscard: (() -> Void)? = nil
 
     #if os(iOS)
     @State private var pickedPicture: PhotosPickerItem?
@@ -38,7 +40,10 @@ struct ProfileEditView: View {
     @State private var website: String = ""
 
     @State private var isSaving = false
+    /// The save under way, so Cancel stops it too.
+    @State private var saveTask: Task<Void, Never>?
     @State private var errorMessage: String?
+    @State private var confirmingDiscard = false
     /// What the form showed when opened, by kind-0 key: a save applies only fields changed from it.
     @State private var initialFields: [String: String] = [:]
     /// The account that was active when the form loaded. Save refuses to
@@ -53,6 +58,16 @@ struct ProfileEditView: View {
         platformContainer {
             VStack(spacing: 0) {
                 saveHeader
+
+                // Above the scroll view: at the form's end it was out of sight.
+                if let err = errorMessage {
+                    Text(err)
+                        .font(.appSystem(size: 12))
+                        .foregroundColor(.red)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
 
                 ScrollView {
                     VStack(spacing: 0) {
@@ -94,15 +109,6 @@ struct ProfileEditView: View {
                         // screen (WalletLightningAddressCard), Logen 2026-12-14.
                         // Leaving it out of the form keeps the relays' value.
 
-                        if let err = errorMessage {
-                            Text(err)
-                                .font(.appSystem(size: 12))
-                                .foregroundColor(.red)
-                                .padding(.horizontal, 16)
-                                .padding(.top, 16)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-
                         Spacer(minLength: 32)
                     }
                 }
@@ -118,10 +124,14 @@ struct ProfileEditView: View {
             applyFields(ProfileEditView.fields(of: newest))
             initialFields = formFields()
         }
+        // Only Save publishes, so a swipe down asks too while there is
+        // anything to lose.
+        .asksBeforeSwipe(hasChanges || isSaving || uploading != nil, ask: leave)
+        .confirmationDialog("Discard your changes?", isPresented: $confirmingDiscard, titleVisibility: .visible) {
+            Button("Discard", role: .destructive) { onDiscard?(); close() }
+            Button("Keep Editing", role: .cancel) {}
+        }
         #if os(iOS)
-        // Only Save publishes. A swipe down would close the sheet and drop
-        // what was typed, so it is held while there is anything to lose.
-        .interactiveDismissDisabled(hasChanges || isSaving || uploading != nil)
         .onChange(of: pickedPicture) { _, item in upload(item, to: .picture) }
         .onChange(of: pickedBanner) { _, item in upload(item, to: .banner) }
         #endif
@@ -141,7 +151,7 @@ struct ProfileEditView: View {
 
     private var saveHeader: some View {
         HStack {
-            Button("Cancel") { performDismiss() }
+            Button("Cancel", action: leave)
                 .foregroundColor(.secondary)
                 .keyboardShortcut(.cancelAction)
 
@@ -362,7 +372,7 @@ struct ProfileEditView: View {
         let onRefused = onRefused
         let loadedFor = loadedForPubkey
 
-        Task {
+        saveTask = Task {
             switch await ProfileEditView.publish(nostrService: nostrService, existing: existing,
                                                  formLoadedFor: loadedFor,
                                                  initial: initial, edited: edited,
@@ -443,9 +453,13 @@ struct ProfileEditView: View {
         }
         // The tags go too: NIP-39 `i` identities and NIP-30 emoji set in
         // other clients would be dropped by an empty list.
+        // Cancel was tapped during the relay wait or the signature.
+        let cancelled = SaveFailure(message: "Cancelled. Nothing was published.")
+        guard !Task.isCancelled else { return .failure(cancelled) }
         guard let signed = await nostrService.signEventAsync(kind: 0, content: jsonStr, tags: baseTags) else {
             return .failure(SaveFailure(message: "Could not sign event. Check that your key is available."))
         }
+        guard !Task.isCancelled else { return .failure(cancelled) }
         // Whatever signed it, a kind 0 from any key but this profile's own
         // would replace that other account's profile.
         guard ProfileSaveGuard.mayPublish(kind: signed.kind, signedPubkey: signed.pubkey,
@@ -542,11 +556,13 @@ struct ProfileEditView: View {
             }
             do {
                 guard let raw = try await item.loadTransferable(type: Data.self),
-                      let jpeg = ProfileEditView.jpeg(raw, longEdge: target == .picture ? 1024 : 2400) else {
+                      let photo = target == .picture
+                          ? ProfilePicture.keptAsPicked(raw) ?? ProfileEditView.jpeg(raw, longEdge: 1024)
+                          : ProfileEditView.jpeg(raw, longEdge: 2400) else {
                     uploadError = "Couldn't read that photo."
                     return
                 }
-                let blob = try await ModePostPublisher.upload(data: jpeg, mimeType: "image/jpeg",
+                let blob = try await ModePostPublisher.upload(data: photo, mimeType: ProfilePicture.mimeType(of: photo),
                                                               configService: configService, nostrService: nostrService)
                 switch target {
                 case .picture: pictureURL = blob.url.absoluteString
@@ -573,6 +589,17 @@ struct ProfileEditView: View {
         return resized.jpegData(compressionQuality: 0.88)
     }
     #endif
+
+    /// Cancel or a swipe down: closes an untouched form, asks about any other.
+    private func leave() {
+        if hasChanges || uploading != nil { confirmingDiscard = true } else { close() }
+    }
+
+    /// Closes without saving, stopping a save under way.
+    private func close() {
+        saveTask?.cancel()
+        performDismiss()
+    }
 
     private func performDismiss() {
         if let onDismiss = onDismiss {

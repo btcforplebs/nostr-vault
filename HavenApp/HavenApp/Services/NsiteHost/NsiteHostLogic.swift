@@ -59,7 +59,7 @@ enum NsiteHostLogic {
         guard let data, let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               o["op"] as? String == "status", o["ok"] != nil,
               let npub = o["npub"] as? String, let address = o["address"] as? String,
-              MeshPortRoute.fipsAddress(npub: npub) == address.lowercased() else { return nil }
+              FipsNodeRouteLogic.fipsAddress(npub: npub) == address.lowercased() else { return nil }
         return (npub, address, o["run_id"] as? String)
     }
 

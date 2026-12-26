@@ -7,7 +7,8 @@ struct DMSendStatusLine: View {
     let message: DMMessage
     /// Try again is offered (DMService.canResend).
     var canRetry: Bool = false
-    var onRetry: (() -> Void)? = nil
+    /// Returns when that try is over.
+    var onRetry: (() async -> Void)? = nil
     var onRemove: (() -> Void)? = nil
 
     @State private var retrying = false
@@ -29,12 +30,17 @@ struct DMSendStatusLine: View {
                         if canRetry, let onRetry {
                             Button(retrying ? "Sending…" : "Try again") {
                                 retrying = true
-                                onRetry()
+                                Task {
+                                    await onRetry()
+                                    // It may have failed the same way again.
+                                    retrying = false
+                                }
                             }
                             .disabled(retrying)
                         }
                         if let onRemove {
                             Button("Remove", role: .destructive, action: onRemove)
+                                .disabled(retrying)
                         }
                     }
                     .buttonStyle(.borderless)

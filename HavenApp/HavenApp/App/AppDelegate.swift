@@ -75,7 +75,16 @@ class AppDelegate: NSObject, ObservableObject {
 
         // Auto-Mirror runs when the app opens, not only from the Media tab.
         AutoMirrorOnOpen.start()
+
+        // FIPS Node bindings are gone: drop any an older build kept. The
+        // switch stays dark on this release (FipsNodeSwitch).
+        FipsNodeSwitch.forgetOldBindings()
+        FipsNodeSwitch.shared.start()
+        // The one checked link to FIPS Node (signed hello every 30 s).
+        #if os(macOS)
+        FipsNodeLink.shared.start()
         NsiteHost.appOpened()
+        #endif
 
         // A plaintext owner key in config.json is encrypted and scrubbed from
         // its copies, as on iOS. Less than iOS gets: the login keychain keeps
@@ -351,6 +360,14 @@ class AppDelegate: NSObject, ObservableObject {
     }
     
     func openWelcomeWindow() {
+        // Closed or minimised, setup is still where they left it: a second
+        // one would start over and make another key.
+        if let welcomeWindow {
+            if welcomeWindow.isMiniaturized { welcomeWindow.deminiaturize(nil) }
+            welcomeWindow.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            return
+        }
         // Create the window
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 600, height: 700),
@@ -366,7 +383,7 @@ class AppDelegate: NSObject, ObservableObject {
         window.backgroundColor = .windowBackgroundColor
         
         // Prepare the content view with shared environment objects
-        let contentView = SetupWizardView { [weak window] in
+        let contentView = SetupWizardView { [weak self, weak window] in
             // On complete:
             #if DEBUG
             print("Setup complete, starting relay from AppDelegate...")
@@ -375,6 +392,7 @@ class AppDelegate: NSObject, ObservableObject {
                 RelayProcessManager.shared.startRelay(config: ConfigService.shared.config)
             }
             window?.close()
+            self?.welcomeWindow = nil
         }
         .environmentObject(ConfigService.shared)
         .environmentObject(RelayProcessManager.shared)

@@ -23,6 +23,8 @@ struct VaultActivity: Identifiable, Equatable {
         var images: [URL] = []
         /// The first other link: it gets a card and leaves the preview text.
         var link: URL? = nil
+        /// Zap receipts only: the event itself, for checking who signed it.
+        var receipt: NostrEvent? = nil
     }
 
     let id: String
@@ -43,6 +45,8 @@ struct VaultActivity: Identifiable, Equatable {
     var customEmojis: [String: CustomEmoji] = [:]
     /// Zaps only: the total.
     var sats: Int64 = 0
+    /// Zaps only: their receipts, all paid to you, for `ZapNotCheckedLabel`.
+    var receipts: [NostrEvent] = []
     /// The media in the previewed note, in content order: theirs for a
     /// reply, mention or quote; yours when they only reacted to your post.
     /// Pictures, videos and YouTube links (`VaultActivity.media`).
@@ -56,7 +60,7 @@ struct VaultActivity: Identifiable, Equatable {
 
     static func == (a: VaultActivity, b: VaultActivity) -> Bool {
         a.id == b.id && a.actors == b.actors && a.createdAt == b.createdAt && a.sats == b.sats && a.emojis == b.emojis
-            && a.customEmojis == b.customEmojis
+            && a.customEmojis == b.customEmojis && a.receipts.map(ZapReceiptCheck.Key.init) == b.receipts.map(ZapReceiptCheck.Key.init)
     }
 
     /// One zap from a receipt: who made it (the zap request's signer, never
@@ -66,6 +70,7 @@ struct VaultActivity: Identifiable, Equatable {
         let target: String?
         let sats: Int64
         let at: Int64
+        var receipt: NostrEvent? = nil
     }
 
     /// The Zaps list's "on my notes" view: who zapped each of `targets`, and
@@ -77,17 +82,19 @@ struct VaultActivity: Identifiable, Equatable {
         owner: String,
         excludeOwner: Bool,
         isBlocked: (String) -> Bool
-    ) -> (zappers: [String: [(pubkey: String, amount: Int64)]], lastZapAt: [String: Int64]) {
+    ) -> (zappers: [String: [(pubkey: String, amount: Int64)]], lastZapAt: [String: Int64], receipts: [String: [NostrEvent]]) {
         var zappers: [String: [(pubkey: String, amount: Int64)]] = [:]
         var lastZapAt: [String: Int64] = [:]
+        var receipts: [String: [NostrEvent]] = [:]
         for zap in zaps {
             guard let target = zap.target, targets.contains(target) else { continue }
             if excludeOwner && zap.sender == owner { continue }
             if isBlocked(zap.sender) { continue }
             zappers[target, default: []].append((pubkey: zap.sender, amount: zap.sats))
             lastZapAt[target] = max(lastZapAt[target] ?? 0, zap.at)
+            if let receipt = zap.receipt { receipts[target, default: []].append(receipt) }
         }
-        return (zappers, lastZapAt)
+        return (zappers, lastZapAt, receipts)
     }
 
     /// A folded line's id: its kind and the post it is about.
@@ -149,18 +156,19 @@ struct VaultActivity: Identifiable, Equatable {
         var singles: [VaultActivity] = []
         // Folded lines, by kind and target: actors newest first.
         var folds: [String: (kind: Kind, target: String, actors: [String], at: Int64, emojis: [String], sats: Int64,
-                             custom: [String: CustomEmoji])] = [:]
+                             custom: [String: CustomEmoji], receipts: [NostrEvent])] = [:]
         var seen = Set<String>()
 
         func fold(_ kind: Kind, target: String, actor: String, at: Int64, emoji: String? = nil, sats: Int64 = 0,
-                  custom: CustomEmoji? = nil) {
+                  custom: CustomEmoji? = nil, receipt: NostrEvent? = nil) {
             let key = foldId(kind, target: target)
-            var f = folds[key] ?? (kind, target, [], 0, [], 0, [:])
+            var f = folds[key] ?? (kind, target, [], 0, [], 0, [:], [])
             f.actors.append(actor)
             f.at = max(f.at, at)
             if let emoji { f.emojis.append(emoji) }
             if let custom, f.custom[custom.shortcode] == nil { f.custom[custom.shortcode] = custom }
             f.sats += sats
+            if let receipt { f.receipts.append(receipt) }
             folds[key] = f
         }
 
@@ -199,14 +207,15 @@ struct VaultActivity: Identifiable, Equatable {
                 // A receipt is always to you: a note not in memory yet is
                 // yours unless it is known to be someone else's.
                 if let target, comment.isEmpty, myText[target] != nil || authorOf[target] == nil {
-                    fold(.zap, target: target, actor: sender, at: event.createdAt, sats: sats)
+                    fold(.zap, target: target, actor: sender, at: event.createdAt, sats: sats,
+                         receipt: event.receipt)
                 } else {
                     // A zap with words, or on your profile: its own line.
                     singles.append(VaultActivity(
                         id: event.id, kind: .zap, actors: [sender], createdAt: event.createdAt,
                         openId: target.flatMap { myText[$0] != nil ? $0 : nil },
                         preview: comment.isEmpty ? (target.flatMap { myText[$0] } ?? "") : comment,
-                        sats: sats,
+                        sats: sats, receipts: [event.receipt].compactMap { $0 },
                         images: comment.isEmpty ? (target.flatMap { myImages[$0] } ?? []) : [],
                         link: comment.isEmpty ? target.flatMap { myLink[$0] ?? nil } : nil,
                         imagesAuthor: owner, imagesTags: target.flatMap { myTags[$0] } ?? []))
@@ -251,7 +260,7 @@ struct VaultActivity: Identifiable, Equatable {
             VaultActivity(
                 id: key, kind: f.kind, actors: unique(f.actors), createdAt: f.at,
                 openId: f.target, preview: myText[f.target] ?? "",
-                emojis: unique(f.emojis), customEmojis: f.custom, sats: f.sats, images: myImages[f.target] ?? [],
+                emojis: unique(f.emojis), customEmojis: f.custom, sats: f.sats, receipts: f.receipts, images: myImages[f.target] ?? [],
                 link: myLink[f.target] ?? nil,
                 imagesAuthor: owner, imagesTags: myTags[f.target] ?? [])
         }

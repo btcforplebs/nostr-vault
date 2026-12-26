@@ -136,16 +136,10 @@ extension NoteDetailView {
                     perNoteReposts[targetNoteId, default: []].append(event)
                 }
             } else if kind == 9735 {
-                if !(perNoteZaps[targetNoteId]?.contains(where: { $0.id == id }) ?? false),
-                   let recipientPubkey = tags.first(where: { $0.count >= 2 && $0[0] == "p" })?[1] {
-                    Task {
-                        guard await ZapValidationService.isValidReceipt(pubkey: pubkey, recipientPubkey: recipientPubkey) else { return }
-                        stage.whenResting {
-                            if !(self.perNoteZaps[targetNoteId]?.contains(where: { $0.id == id }) ?? false) {
-                                self.perNoteZaps[targetNoteId, default: []].append(event)
-                            }
-                        }
-                    }
+                // Never left out: one that can't be checked says so (ZapNotCheckedLabel).
+                if let zaps = ZapReceiptCheck.adding(event, to: perNoteZaps[targetNoteId] ?? [],
+                                                     signatureHolds: ZapReceiptChecks.ownSignatureHolds) {
+                    perNoteZaps[targetNoteId] = zaps
                 }
             }
 
@@ -204,6 +198,7 @@ extension NoteDetailView {
     
     private func zapNote(lud16: String, amount: Int? = nil) async {
         let amountSats = amount ?? (ConfigService.shared.config.quickZapSats)
+        let account = feedService.loadedSnapshotNpub
 
         do {
             try await ZapService.shared.zapNote(
@@ -213,8 +208,7 @@ extension NoteDetailView {
                 amountSats: amountSats
             )
             await MainActor.run {
-                feedService.zappedEventIds[note.id] = amountSats
-                feedService.saveInteractionState()
+                feedService.recordZap(noteId: note.id, sats: amountSats, account: account)
             }
             // Re-fetch engagement after a delay so the zap receipt has time to propagate
             try? await Task.sleep(nanoseconds: 3_000_000_000)

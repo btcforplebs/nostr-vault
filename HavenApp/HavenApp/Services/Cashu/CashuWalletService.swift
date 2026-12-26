@@ -195,7 +195,10 @@ final class CashuWalletService: @unchecked Sendable {
     /// at once: paying the same invoice from a second mint could pay twice.
     /// `maxFeeShare`: refuse a mint whose fee reserve is more than this
     /// share of the amount (streaming settles, F4 §4c: tiny invoices).
-    func payInvoice(bolt11: String, maxFeeShare: Double? = nil) async throws -> CashuMeltResult {
+    /// `willMelt` hears which quote is about to be paid, before any sats move,
+    /// so the caller can ask the mint about it if the answer never arrives.
+    func payInvoice(bolt11: String, maxFeeShare: Double? = nil,
+                    willMelt: ((CashuMeltQuote) async -> Void)? = nil) async throws -> CashuMeltResult {
         // An earlier payment the mint hasn't settled may be this same invoice
         // (a retry after "may still pay"). Starting another one, at any mint,
         // could pay it twice, so nothing new goes out until recover clears it.
@@ -226,12 +229,31 @@ final class CashuWalletService: @unchecked Sendable {
                 continue
             }
             do {
-                return try await melt(quote)
+                await willMelt?(quote)
+                return try await meltOrPending(quote)
             } catch let error as CashuError where Self.triesNextMint(error.code) {
                 first = first ?? error
             }
         }
         throw first ?? CashuError.notEnough
+    }
+
+    /// `melt`, but an error whose spend is still in the engine's journal is
+    /// `pending`: the engine only closes a spend once it knows the outcome
+    /// (for example a paid melt it then failed to save comes back as "error").
+    private func meltOrPending(_ quote: CashuMeltQuote) async throws -> CashuMeltResult {
+        do {
+            return try await melt(quote)
+        } catch let error as CashuError where !error.mayStillSettle && !Self.triesNextMint(error.code) {
+            let open = try? await pending()
+            guard let open, !open.contains(where: { $0.quote == quote.id }) else {
+                throw CashuError(code: "pending", message: error.message)
+            }
+            throw error
+        } catch let error where !(error is CashuError) {
+            // The engine answered, but the answer couldn't be read.
+            throw CashuError(code: "pending", message: error.localizedDescription)
+        }
     }
 
     /// Mints with sats to spend, biggest first (ties by URL, so the order is fixed).
@@ -324,6 +346,8 @@ struct CashuPendingOp: Decodable, Equatable {
     let kind: String?
     let mint: String?
     let stuck: String?
+    /// The melt quote (NUT-05) an outgoing payment is for.
+    var quote: String? = nil
     var isUnsettled: Bool { (stuck ?? "").isEmpty }
 }
 

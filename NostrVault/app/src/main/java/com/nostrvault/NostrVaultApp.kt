@@ -67,6 +67,9 @@ class NostrVaultApp : Application(), ImageLoaderFactory {
     lateinit var mediaImportAfterMovingIn: com.nostrvault.service.MediaImportAfterMovingIn
 
     @Inject
+    lateinit var unsentPostWatch: com.nostrvault.service.UnsentPostWatch
+
+    @Inject
     lateinit var autoMirrorOnOpen: com.nostrvault.service.AutoMirrorOnOpen
 
     @Inject
@@ -138,6 +141,8 @@ class NostrVaultApp : Application(), ImageLoaderFactory {
         // One Import media when the first Moving in finishes.
         mediaImportAfterMovingIn.start()
         autoMirrorOnOpen.start()
+        // A post the relay gave up on after 7 days: say which one.
+        unsentPostWatch.start()
         // The allowlisted settings file the mesh copy carries and keeps synced (docs/MESH_COPY_V2_CONTRACT.md §5).
         copySettingsSync.start()
         // And the accounts list it carries (§3.4): this device's own kept current, a copy's offered, never added unasked.

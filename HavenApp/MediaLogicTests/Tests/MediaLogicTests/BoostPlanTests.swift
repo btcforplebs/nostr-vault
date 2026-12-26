@@ -47,4 +47,18 @@ final class BoostPlanTests: XCTestCase {
         XCTAssertEqual(r.first?.pubkey, key)
         XCTAssertEqual(ValueRecipients.forSong(authorLud16: "me@ln.example", author: key).first?.pubkey, key)
     }
+
+    /// Hidden bug hunt, pages 11: the sheet followed the song playing now, so a boost written over
+    /// a song change paid the next song's artist. It is built from the track Boost was tapped on,
+    /// and hangs outside `row`, which goes away when the next song has no pill.
+    func testTheSheetKeepsTheTrackItWasOpenedOn() throws {
+        let text = try String(contentsOf: ZapPendingTests.appFile("Views/Audio/StreamPill.swift"), encoding: .utf8)
+        let sheet = try XCTUnwrap(text.range(of: ".sheet(item: $boost)"))
+        let row = try XCTUnwrap(text.range(of: "private var row: some View"))
+        XCTAssertLessThan(sheet.lowerBound, row.lowerBound)
+        XCTAssertTrue(text.contains("BoostTarget(track: track, seconds: MusicPlayerService.shared.elapsed)"))
+        XCTAssertTrue(text.contains("recipients(for: boost.track)"))
+        XCTAssertTrue(text.contains("BoostSheet(track: boost.track"))
+        XCTAssertFalse(text.contains("BoostSheet(track: track"))
+    }
 }

@@ -12,9 +12,9 @@ final class MediaRefusalReasonTests: XCTestCase {
         var p = post()
         XCTAssertNil(p.refusalLine)
         p.refusedStatus = 413
-        XCTAssertEqual(p.refusalLine, "Your media servers refused this file (HTTP 413). Change servers below, then tap Try sending now.")
+        XCTAssertEqual(p.refusalLine, "Your media servers refused this file (HTTP 413). Change your media servers in Settings, then tap Try sending now.")
         p.refusedReason = "file too large, max 50 MB"
-        XCTAssertEqual(p.refusalLine, "Your media servers refused this file (HTTP 413: file too large, max 50 MB). Change servers below, then tap Try sending now.")
+        XCTAssertEqual(p.refusalLine, "Your media servers refused this file (HTTP 413: file too large, max 50 MB). Change your media servers in Settings, then tap Try sending now.")
     }
 
     func testTryAgainForgetsTheReason() {
@@ -35,5 +35,23 @@ final class MediaRefusalReasonTests: XCTestCase {
         let back = try JSONDecoder().decode(QueuedMediaPost.self, from: JSONSerialization.data(withJSONObject: json))
         XCTAssertEqual(back.refusedStatus, 403)
         XCTAssertNil(back.refusedReason)
+    }
+
+    /// Its photo is gone from this device: it stops at once, says so, and
+    /// doesn't offer a try that can't work.
+    func testAMissingFileIsNamed() throws {
+        var p = post()
+        p.attempts = 1
+        p.fileGone = true
+        XCTAssertTrue(p.needsUser)
+        XCTAssertNil(p.nextAttempt)
+        XCTAssertTrue(p.waitingLine.contains("no longer on this device") && p.waitingLine.contains("Discard it"), p.waitingLine)
+        XCTAssertFalse(p.waitingLine.contains("Try sending now"))
+        XCTAssertEqual(try JSONDecoder().decode(QueuedMediaPost.self, from: JSONEncoder().encode(p)).fileGone, true)
+        p.resetForUserRetry()
+        XCTAssertNil(p.fileGone, "Try sending now looks again: the file may be back")
+        XCTAssertTrue(p.waitingLine.hasPrefix("Waiting for a media server since"))
+        p.attempts = MediaPostRetry.maxAutomaticAttempts
+        XCTAssertEqual(p.waitingLine, "Stopped trying after 10 tries. Tap Try sending now.")
     }
 }

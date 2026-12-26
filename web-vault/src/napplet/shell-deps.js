@@ -1,6 +1,7 @@
 // The shell's real pieces, as dispatch.js wants them (`deps`), for the signed-in app's ctx ({ vault, session,
 // signer, account }). Kept apart from dispatch.js so its tests run on fakes. Everything here already exists in the
 // app: Haven's routes, the signer, the pool and its relay rules, the block list, Blossom upload, notices.
+import "../net/chat-unsent.js" // asks before a page with an unsent message is left
 import { removeDmReaction, sendDmReaction } from "../net/dm-react.js"
 import { verifyEvent } from "nostr-tools/pure"
 import { pool, publishRelays, DEFAULT_RELAYS, uniq } from "../net/pool.js"
@@ -124,10 +125,10 @@ export function shellDeps(ctx, { ask, saveGrant, bus, storage = idbNappletStorag
     // A plain copy: nostr-tools caches "verified" under a symbol that a spread copy keeps (reader-intents.js actionNote).
     verify: ev => { try { return !!ev && verifyEvent(JSON.parse(JSON.stringify(ev))) } catch { return false } },
     // dispatch.js already ran signDecision; this is the last stop before the signer, so it says no again on its own.
-    async sign(template) {
+    async sign(template, { deleted } = {}) {
       if (protectedKind(template.kind)) throw new Error(`kind ${template.kind} is never signed for a napplet`)
       if (template.kind === 5 && deletionTargets(template).kinds.some(k => !Number.isInteger(k) || protectedKind(k))) throw new Error("a napplet can't delete an account list")
-      return checkSigned(await ctx.signer.signEvent(template), template, ctx.session.pubkey)
+      return checkSigned(await ctx.signer.signEvent(template, { deleted }), template, ctx.session.pubkey)
     },
     async publish(event) {
       if (protectedKind(event?.kind)) return { ok: false, error: `kind ${event?.kind} is never sent for a napplet` }
@@ -185,7 +186,7 @@ export function shellDeps(ctx, { ask, saveGrant, bus, storage = idbNappletStorag
     blossom: {
       pubkey: ctx.session.pubkey,
       servers: () => mediaServers(ctx),
-      list: (server, pubkey) => listBlobs([server], pubkey, { ctx }),
+      list: async (server, pubkey) => listBlobs([server], pubkey, { ctx, all: await mediaServers(ctx) }),
       mirror: (blob, server) => mirrorBlob(blob, [server], { ctx }),
       remove: (blob, server) => deleteBlob(blob, { ctx, servers: [server] }),
       describe: async url => {

@@ -5,6 +5,8 @@ import android.util.Log
 import dagger.hilt.android.qualifiers.ApplicationContext
 import com.nostrvault.data.local.ConfigStore
 import com.nostrvault.data.model.FeedNote
+import com.nostrvault.ui.notification.ErrorStyle
+import com.nostrvault.ui.notification.NotificationManager
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -25,6 +27,7 @@ import javax.inject.Singleton
 class PendingPostManager @Inject constructor(
     @ApplicationContext context: Context,
     private val configStore: ConfigStore,
+    private val notificationManager: NotificationManager,
 ) {
 
     companion object {
@@ -36,6 +39,8 @@ class PendingPostManager @Inject constructor(
         const val SEND_DELAY_DEFAULT = 5
         private const val PREFS_NAME = "post_preferences"
         private const val KEY_SEND_DELAY = "send_delay_seconds"
+
+        internal fun backInDrafts(noun: String) = "Your $noun wasn't sent, because you did something else first. It's in Drafts."
     }
 
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -100,7 +105,7 @@ class PendingPostManager @Inject constructor(
         // account is active then, so one left running across a switch would
         // go out as the new account (and link the two). Take back whatever
         // is pending instead, as iOS does (PendingPostManager.swift init).
-        scope.launch { configStore.accountSwitches.collect { this@PendingPostManager.cancel() } }
+        scope.launch { configStore.accountSwitches.collect { this@PendingPostManager.replacePending() } }
     }
 
     /**
@@ -196,7 +201,7 @@ class PendingPostManager @Inject constructor(
             replyToId != null -> ActionType.REPLY
             else -> ActionType.NEW_POST
         }
-        cancel()
+        replacePending()
         pendingContent = content
         pendingReplyTo = replyTo
         pendingQuoteTo = quoteTo
@@ -242,12 +247,12 @@ class PendingPostManager @Inject constructor(
     }
 
     fun startRepost(onPublish: () -> Unit) {
-        cancel()
+        replacePending()
         startCountdown(ActionType.REPOST, onPublish)
     }
 
     fun startDelete(onDelete: () -> Unit) {
-        cancel()
+        replacePending()
         startCountdown(ActionType.DELETE, onDelete)
     }
 
@@ -285,16 +290,29 @@ class PendingPostManager @Inject constructor(
     }
 
     /**
+     * Another action (a post, repost, delete or account switch) takes the
+     * place of what is pending. A post goes back to Drafts, and since nobody
+     * tapped Undo a pill says so. Nothing pending: nothing happens.
+     */
+    private fun replacePending() {
+        val noun = if (_actionType.value == ActionType.REPLY) "reply" else "post"
+        if (cancel()) notificationManager.showError(backInDrafts(noun), ErrorStyle.WARNING)
+    }
+
+    /**
      * Cancel on the banner (the undo): the action never runs. A post's draft
      * is left alone (it is the user's text, still in Drafts), and the post
-     * shown in its thread ahead of time is taken out again.
+     * shown in its thread ahead of time is taken out again. True when a post
+     * went back to Drafts.
      */
-    fun cancel() {
+    fun cancel(): Boolean {
+        var kept = false
         countdownJob?.cancel()
         countdownJob = null
         pendingPublishAction = null
         pendingEventId?.let { id ->
             runCatching { pendingOnWithdrawn?.invoke() }
+                .onSuccess { kept = true }
                 .onFailure { Log.e(TAG, "Keeping the draft failed", it) }
             _withdrawn.tryEmit(id)
         }
@@ -304,6 +322,7 @@ class PendingPostManager @Inject constructor(
         _isShowing.value = false
         _actionType.value = null
         _timeRemaining.value = 0f
+        return kept
     }
 
     private fun clearPendingPost() {
@@ -359,7 +378,7 @@ class PendingPostManager @Inject constructor(
             }
 
             if (configStore.activeAccountHexPubkey.value != queuedAccount) {
-                this@PendingPostManager.cancel()
+                this@PendingPostManager.replacePending()
                 return@launch
             }
 

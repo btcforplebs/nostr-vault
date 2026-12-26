@@ -50,21 +50,31 @@ import java.util.Collections
 import kotlin.math.roundToInt
 
 /**
- * Which feed video may play inline. Each candidate reports how much of it is on
- * screen; the most visible one past [AUTOPLAY_MIN_VISIBLE] plays and every
- * other shows its poster. One player at a time, whatever the scroll, so a
- * low-RAM phone never holds a decoder per card. iOS InlineFeedVideoPlayer.
+ * Which feed video holds the one inline player. Each candidate reports how
+ * much of it is on screen. A video someone tapped plays while it is on screen;
+ * otherwise the most visible one past [AUTOPLAY_MIN_VISIBLE] that may load
+ * ahead ([com.nostrvault.data.model.MediaPolicy.VideoPlan.PRELOAD]) gets a
+ * paused player sitting on its first frame. Nothing plays by itself (Logen
+ * 84f52f3e). One player at a time, so a low-RAM phone never holds a decoder
+ * per card. iOS InlineFeedVideoPlayer.
  */
 internal object FeedVideoAutoplay {
     private val visible = mutableStateMapOf<MediaSourceKey, Float>()
+    private val preloads = mutableStateMapOf<MediaSourceKey, Boolean>()
+
+    /** The video someone tapped to play inline; cleared when it leaves the screen. */
+    var tapped by mutableStateOf<MediaSourceKey?>(null)
 
     /** URLs that failed to play this session; they stay on their poster. */
     val failed: MutableSet<String> = Collections.synchronizedSet(mutableSetOf())
 
     /** Read inside composition, so a change of winner recomposes its readers. */
-    val active: MediaSourceKey? get() = pickAutoplay(visible)
+    val active: MediaSourceKey?
+        get() = tapped?.takeIf { (visible[it] ?: 0f) > 0f }
+            ?: pickAutoplay(visible.filterKeys { preloads[it] == true })
 
-    fun report(key: MediaSourceKey, fraction: Float) {
+    fun report(key: MediaSourceKey, fraction: Float, preload: Boolean) {
+        if (preloads[key] != preload) preloads[key] = preload
         // Tenths: a scroll moves the fraction every frame, and each write
         // re-runs the pick for every card that is reading it.
         val q = (fraction.coerceIn(0f, 1f) * 10).roundToInt() / 10f
@@ -73,6 +83,8 @@ internal object FeedVideoAutoplay {
 
     fun remove(key: MediaSourceKey) {
         visible.remove(key)
+        preloads.remove(key)
+        if (tapped == key) tapped = null
     }
 }
 
@@ -97,17 +109,23 @@ internal fun <K> pickAutoplay(fractions: Map<K, Float>, threshold: Float = AUTOP
 }
 
 /**
- * A feed video playing in place: muted and looping while it is the most
- * visible one, paused (and its player released) when it scrolls away, the app
- * leaves the foreground, the screen is navigated away from, or the full-screen
- * viewer opens. Drawn over the poster [content] the caller already shows, so
- * nothing moves when the first frame lands. The speaker button toggles sound;
- * a tap anywhere else falls through to the caller (it opens the viewer).
+ * A feed video in place. It never plays by itself: a clip that may load ahead
+ * ([preload], up to 10 MB) gets a paused player on its first frame while it is
+ * the most visible one, and a tap plays it, with sound and looping from the video
+ * cache. Any other clip loads only after a tap. The player is released when
+ * the video scrolls away, the app leaves the foreground, the screen is
+ * navigated away from, or the full-screen viewer opens. Drawn over the still
+ * the caller already shows, so nothing moves when the first frame lands. The
+ * speaker button toggles sound; a tap on a playing video opens the viewer.
  */
 @Composable
 internal fun InlineFeedVideo(
     key: MediaSourceKey,
     url: String,
+    /** The clip may load ahead before a tap (MediaPolicy.videoPlan is PRELOAD). */
+    preload: Boolean,
+    /** Opens the full-screen viewer. */
+    onOpen: () -> Unit,
     modifier: Modifier = Modifier,
     /** Opens the viewer (the PiP button asks it to go straight into picture-in-picture, PiP plan lane C). */
     onPiP: (() -> Unit)? = null,
@@ -123,6 +141,9 @@ internal fun InlineFeedVideo(
 
     // Fast flings never build a player: it has to stay the winner a moment.
     var settled by remember(key) { mutableStateOf(false) }
+    val isTapped = FeedVideoAutoplay.tapped == key
+    // A tapped video that scrolled away doesn't start again when it comes back.
+    LaunchedEffect(isTapped, isWinner) { if (isTapped && !isWinner) FeedVideoAutoplay.tapped = null }
     val wantsToPlay = isWinner && !viewerOpen && !liveOpen && resumed && !failed
     LaunchedEffect(wantsToPlay) {
         settled = false
@@ -136,7 +157,9 @@ internal fun InlineFeedVideo(
         modifier = modifier.onGloballyPositioned { coords ->
             val height = coords.size.height
             val fraction = if (height > 0) coords.boundsInWindow().height / height else 0f
-            FeedVideoAutoplay.report(key, fraction)
+            FeedVideoAutoplay.report(key, fraction, preload)
+        }.clickable(onClickLabel = if (isTapped) "Open video" else "Play video") {
+            if (isTapped) onOpen() else FeedVideoAutoplay.tapped = key
         },
     ) {
         val playable = if (wantsToPlay && settled) rememberPlayable(url).value else null
@@ -149,6 +172,7 @@ internal fun InlineFeedVideo(
         if (playable is Playable.Ready) {
             ActiveInlineVideo(
                 url = playable.uri,
+                play = isTapped,
                 onFailed = {
                     FeedVideoAutoplay.failed.add(url)
                     failed = true
@@ -174,10 +198,19 @@ private fun PlayBadge(modifier: Modifier) {
 /** The one live player. Leaving composition releases it. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
-private fun ActiveInlineVideo(url: String, onFailed: () -> Unit, onPiP: (() -> Unit)? = null) {
+private fun ActiveInlineVideo(url: String, play: Boolean, onFailed: () -> Unit, onPiP: (() -> Unit)? = null) {
     val context = LocalContext.current
     val player = remember(url) { buildInlinePlayer(context, url) }
     var muted by remember(url) { mutableStateOf(true) }
+    LaunchedEffect(player, play) {
+        // A tap on play is a choice to watch: it plays with sound.
+        if (play) {
+            muted = false
+            player.volume = 1f
+            player.claimSound(true)
+        }
+        player.playWhenReady = play
+    }
     var hasFrame by remember(url) { mutableStateOf(false) }
     var aspect by remember(url) { mutableStateOf(0f) }
 
@@ -228,7 +261,7 @@ private fun ActiveInlineVideo(url: String, onFailed: () -> Unit, onPiP: (() -> U
                 .fillMaxSize()
                 .graphicsLayer { alpha = if (hasFrame) 1f else 0f },
         )
-        if (!hasFrame) PlayBadge(Modifier.align(Alignment.Center))
+        if (!hasFrame || !play) PlayBadge(Modifier.align(Alignment.Center))
 
         if (onPiP != null) {
             VideoPiPChip(onOpenViewer = onPiP, modifier = Modifier.align(Alignment.BottomEnd).padding(end = 44.dp, bottom = 8.dp))
@@ -260,9 +293,9 @@ private fun ActiveInlineVideo(url: String, onFailed: () -> Unit, onPiP: (() -> U
 }
 
 /**
- * A muted, looping player with a small buffer: a feed preview needs a few
- * seconds ahead, not the default fifty, and memory is what a low-end phone is
- * short of.
+ * A muted, looping player with a small buffer, paused until a tap: a feed
+ * preview needs a few seconds ahead, not the default fifty, and memory is
+ * what a low-end phone is short of. Loops replay from [VideoCache].
  */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 private fun buildInlinePlayer(context: Context, url: String): ExoPlayer =
@@ -271,6 +304,9 @@ private fun buildInlinePlayer(context: Context, url: String): ExoPlayer =
         .setLoadControl(
             DefaultLoadControl.Builder()
                 .setBufferDurationsMs(2_000, 8_000, 1_000, 1_000)
+                // Never more than a preloadable clip, whatever its bitrate.
+                .setTargetBufferBytes(com.nostrvault.data.model.MediaPolicy.VIDEO_PRELOAD_CAP.toInt())
+                .setPrioritizeTimeOverSizeThresholds(false)
                 .build(),
         )
         .build()
@@ -279,6 +315,6 @@ private fun buildInlinePlayer(context: Context, url: String): ExoPlayer =
             repeatMode = Player.REPEAT_MODE_ALL
             volume = 0f
             claimSound(false)
-            playWhenReady = true
+            playWhenReady = false
             prepare()
         }

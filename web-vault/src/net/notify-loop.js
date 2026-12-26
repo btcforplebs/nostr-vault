@@ -11,6 +11,7 @@ import {
 import { readTypes, lineWanted } from "./notify-prefs.js"
 import { showNotice, listenNoticeClicks } from "./notify-show.js"
 import { uniq } from "./pool.js"
+import { tellWindow } from "./notify-window.js"
 import { watchMentions, roundWork, roundDone } from "./notify-live.js"
 
 const nameOf = pk => getProfile(pk)?.name ?? ""
@@ -78,6 +79,7 @@ export function startNotifyWatch({ me, relays, live, network }) {
   // A look at the Vault list moves its seen mark: the title's count follows at once.
   const offSeen = onSeen(show)
   const offClicks = listenNoticeClicks()
+  const offWindow = tellWindow()
   addEventListener("hashchange", show)
-  return () => { stopped = true; clearTimeout(timer); mentions.close(); document.removeEventListener("visibilitychange", back); offSeen(); offClicks(); setVaultUnread(0); removeEventListener("hashchange", show); document.title = base }
+  return () => { stopped = true; clearTimeout(timer); mentions.close(); document.removeEventListener("visibilitychange", back); offSeen(); offClicks(); offWindow(); setVaultUnread(0); removeEventListener("hashchange", show); document.title = base }
 }

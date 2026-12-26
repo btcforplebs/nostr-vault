@@ -40,7 +40,7 @@ struct GroupEditSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(saving) }
                 ToolbarItem(placement: .confirmationAction) {
                     if saving {
                         ProgressView()
@@ -52,6 +52,8 @@ struct GroupEditSheet: View {
                 }
             }
         }
+        // Closed while saving, the change still went out.
+        .interactiveDismissDisabled(saving)
     }
 
     private func save() {

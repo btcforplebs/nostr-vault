@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 
 /// How the mesh browser reaches a `.fips` site through FIPS Node's tunnel:
@@ -19,32 +18,15 @@ enum MeshPortRoute {
     /// answer of any other address (a resolver that isn't FIPS Node's) is
     /// never dialed.
     static func verifiedAddress(npub: String, answers: [String]) -> String? {
-        guard let own = fipsAddress(npub: npub) else { return nil }
+        guard let own = FipsNodeRouteLogic.fipsAddress(npub: npub) else { return nil }
         return answers.contains(own) ? own : nil
-    }
-
-    /// The fd address FIPS derives for an npub: fd, then the first 15 bytes
-    /// of SHA-256(the 32-byte x-only key), as upstream FipsAddress::from_node_addr
-    /// (release/v3.5: FipsNodeRouteLogic.fipsAddress). Nil for anything not an npub.
-    static func fipsAddress(npub: String) -> String? {
-        guard Bech32.hasValidChecksum(npub), let decoded = Bech32.decode(npub),
-              decoded.hrp == "npub", decoded.data.count == 32 else { return nil }
-        let digest = Array(SHA256.hash(data: decoded.data))
-        var a = in6_addr()
-        withUnsafeMutableBytes(of: &a) { raw in
-            raw[0] = 0xfd
-            for i in 0..<15 { raw[i + 1] = digest[i] }
-        }
-        var text = [CChar](repeating: 0, count: Int(INET6_ADDRSTRLEN))
-        guard inet_ntop(AF_INET6, &a, &text, socklen_t(text.count)) != nil else { return nil }
-        return String(cString: text)
     }
 
     /// `nvfips://<npub>:<port>/a?b#c` → `http://[<address>]:<port>/a?b`, the
     /// fragment left in the page. Port 80 is left out. Nil for
     /// a URL that is not a viewer URL, and for an address that is not a FIPS one.
     static func requestURL(forViewer url: URL, address: String) -> URL? {
-        guard FipsURL.npub(inViewer: url) != nil, FipsURL.isFipsAddress(address),
+        guard FipsURL.npub(inViewer: url) != nil, FipsNodeRouteLogic.isFipsAddress(address),
               !address.contains("%"),
               var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
         parts.scheme = "http"
