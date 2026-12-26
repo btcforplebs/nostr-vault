@@ -144,7 +144,7 @@ fun GroupChatScreen(
     // A parent that is still folded is quoted as hidden, never its words.
     fun quote(parentId: String?): Pair<String, String>? = parentId?.let { id ->
         byId[id]?.let { p ->
-            val line = if (foldOf(p) == GroupWebFold.Fold.SHOWN) GroupReply.preview(p.content) else GroupWebFold.QUOTE_LINE
+            val line = if (foldOf(p) == GroupWebFold.Fold.SHOWN) GroupReply.preview(p.content, profiles) else GroupWebFold.QUOTE_LINE
             (if (p.isFromMe) "You" else viewModel.memberName(p.senderPubkey, profiles)) to line
         } ?: ("Earlier message" to "Not loaded")
     }
@@ -351,7 +351,7 @@ fun GroupChatScreen(
                             // The sender and anyone the message names, so mentions show as names (item 2).
                             LaunchedEffect(m.id) { viewModel.fetchProfiles(GroupChatMedia.profilesFor(m)) }
                             GroupBubble(
-                                text = m.content, media = m.media, fromMe = m.isFromMe,
+                                text = m.content, emoji = m.emoji, media = m.media, fromMe = m.isFromMe,
                                 sender = if (m.isFromMe) null else m.senderPubkey,
                                 senderName = viewModel.memberName(m.senderPubkey, profiles),
                                 profile = profiles[m.senderPubkey], createdAt = m.createdAt, state = null,
@@ -407,7 +407,7 @@ fun GroupChatScreen(
             replyingTo?.let { p ->
                 if (viewModel.canSign) GroupReplyBar(
                     name = if (p.isFromMe) "yourself" else viewModel.memberName(p.senderPubkey, profiles),
-                    line = GroupReply.preview(p.content),
+                    line = GroupReply.preview(p.content, profiles),
                     onCancel = { replyingTo = null },
                     modifier = Modifier.background(WindowBackground).padding(horizontal = 14.dp),
                 )
@@ -452,6 +452,7 @@ fun GroupChatScreen(
 @Composable
 private fun GroupBubble(
     text: String,
+    emoji: List<com.nostrvault.service.CustomEmoji> = emptyList(),
     /** The message's `imeta` photos and videos (GroupImeta); none for ours still on the way. */
     media: List<com.nostrvault.data.model.groups.GroupImeta> = emptyList(),
     fromMe: Boolean,
@@ -508,7 +509,7 @@ private fun GroupBubble(
                 else Modifier.background(SecondaryGroupedBg, shape)
             // Known people's mentions are tappable names (MessageMentions). Long press: react or copy.
             if (parts.text.isNotEmpty() || (parts.images.isEmpty() && parts.videos.isEmpty())) MessageMentionText(
-                text = parts.text, profiles = profiles, onProfileClick = onProfileClick,
+                text = parts.text, profiles = profiles, onProfileClick = onProfileClick, canPay = true, emoji = emoji,
                 color = if (fromMe) OnAccent else PrimaryText, fontSize = 15.sp,
                 // Ours still on the way (or not sent) is dimmed, as on Apple.
                 modifier = Modifier.alpha(if (state == null) 1f else 0.6f).clip(shape)

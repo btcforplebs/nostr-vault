@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nostrvault.data.model.FeedProfile
+import com.nostrvault.data.model.MessageLine
 import com.nostrvault.data.model.groups.GroupList10009
 import com.nostrvault.data.model.groups.GroupMessage
 import com.nostrvault.data.model.groups.GroupWebFold
@@ -237,7 +238,7 @@ private fun GroupRow(
                         Text(problem, color = SecondaryText, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                     last != null -> Text(
-                        "${memberName(last.senderPubkey, profiles)}: ${lastLine(last, foldOf(last))}",
+                        "${memberName(last.senderPubkey, profiles)}: ${lastLine(last, foldOf(last), profiles)}",
                         color = SecondaryText, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     )
                     state?.loaded == true -> Text("No messages yet", color = SecondaryText, fontSize = 13.sp)
@@ -252,8 +253,8 @@ private fun GroupRow(
 }
 
 /** The inbox row's last line: the words, or the fold label for someone outside your web (Tron #3280). */
-private fun lastLine(m: GroupMessage, fold: GroupWebFold.Fold): String {
-    if (fold == GroupWebFold.Fold.SHOWN) return m.content
+private fun lastLine(m: GroupMessage, fold: GroupWebFold.Fold, profiles: Map<String, FeedProfile>): String {
+    if (fold == GroupWebFold.Fold.SHOWN) return MessageLine.of(m.content, profiles, GroupChatMedia.typed(m.media))
     val parts = GroupChatMedia.parts(m.content, m.media)
     return GroupWebFold.outsideLine(fold, m.content, parts.text.isNotEmpty(), parts.images.size, parts.videos.size)
 }
