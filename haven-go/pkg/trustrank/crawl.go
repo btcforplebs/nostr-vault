@@ -97,10 +97,19 @@ func (c *Crawler) RunPass(ctx context.Context, refresh bool) (*Result, error) {
 		// New weights, no checkpoint, or a checkpoint of the other kind of
 		// pass: start this pass at hop 1.
 		st = State{Account: c.Owner, ParamsVersion: c.ParamsVersion, Hop: 1, Refresh: refresh,
-			FullAt: st.FullAt, RefreshAt: st.RefreshAt, DoneStart: st.DoneStart, GlobeStep: st.GlobeStep}
+			FullAt: st.FullAt, RefreshAt: st.RefreshAt, DoneStart: st.DoneStart, GlobeStep: st.GlobeStep, OwnLists: st.OwnLists}
 	}
 	if st.PassStart == 0 {
 		st.PassStart = c.now().Unix()
+	}
+	if !st.OwnLists {
+		if err := c.seedOwn(st); err != nil {
+			return nil, err
+		}
+		st.OwnLists = true
+		if err := c.Store.Checkpoint(c.Dir, st); err != nil {
+			return nil, err
+		}
 	}
 	var floor int64
 	last := st.DoneStart
@@ -199,24 +208,25 @@ func (c *Crawler) readLists(ctx context.Context, st *State, hop int, readers []s
 		}
 		batch := readers[st.Next:min(len(readers), st.Next+max(1, c.Fetch.Batch(refresh)))]
 		asks := make([]Ask, len(batch))
-		var fresh []string // not stored yet
+		var fresh []string // not in this account's feed
 		for i, pk := range batch {
 			// A full pass reads every list again (a resumed one starts
 			// at the checkpoint's place); a refresh asks only for newer.
+			// A list only another account asked for is read in full: this
+			// account's floor says nothing about when it was last read.
 			asks[i].Pubkey = pk
 			have, stored := c.Store.CreatedAt(pk)
-			if stored && refresh {
+			feed, marked := c.Store.Asked(c.Owner, pk)
+			if stored && refresh && (feed || marked) {
 				asks[i].Since = have + 1
 			}
-			if !stored {
+			if !feed {
 				fresh = append(fresh, pk)
 			}
 		}
-		// Only a list not stored yet is marked (Tron, #2489): a stored one
-		// already counts in the feed (an earlier, deeper feed pass of this
-		// account, or the shared store), so marking it would move feed
-		// scores, and marking the owner's own list would leave the feed
-		// with no owner. A list marked earlier stays marked.
+		// Only a list this account's feed never asked for is marked (Tron,
+		// #2489): one it did (an earlier, deeper feed pass, or the owner's
+		// own) counts in the feed. A list marked earlier stays marked.
 		if globe && len(fresh) > 0 {
 			if err := c.Store.MarkGlobe(c.Owner, fresh); err != nil {
 				c.Store.Checkpoint(c.Dir, *st)
@@ -250,8 +260,8 @@ func (c *Crawler) readLists(ctx context.Context, st *State, hop int, readers []s
 			st.Next++
 		}
 		if !globe {
-			// Read by the feed walk now: these lists count in the feed. A
-			// failed write leaves the mark, the safe side (left out).
+			// Read by the feed walk now: these lists count in the feed.
+			c.Store.AddOwn(c.Owner, readers[from:st.Next])
 			c.Store.UnmarkGlobe(c.Owner, readers[from:st.Next])
 		}
 		if full {

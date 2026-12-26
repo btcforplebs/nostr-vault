@@ -2,6 +2,7 @@ package trustrank
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 )
 
@@ -18,8 +20,9 @@ import (
 // each pubkey once (keys.bin, 32 bytes each, its place is its number) and
 // each list as numbers (lists.bin, append-only, the newest record per rater
 // wins). Lists are public data, so one store serves every account on the
-// device. A record that was half written when the app stopped is cut off on
-// the next open.
+// device; each account is ranked from only the ones it asked for
+// (store_own.go). A record that was half written when the app stopped is cut
+// off on the next open.
 type Store struct {
 	mu       sync.Mutex
 	dir      string
@@ -33,6 +36,7 @@ type Store struct {
 	keysLen  int64
 	dead     int64                  // bytes of records a newer one replaced
 	globe    map[string]*globeMarks // per account: lists read for its globe only (store_globe.go)
+	own      map[string]*ownSet     // per account: lists its feed walk asked for (store_own.go)
 }
 
 type entry struct {
@@ -330,33 +334,52 @@ func (s *Store) Lists() int { s.mu.Lock(); defer s.mu.Unlock(); return len(s.lat
 // Bytes is the store's size on disk.
 func (s *Store) Bytes() int64 { s.mu.Lock(); defer s.mu.Unlock(); return s.keysLen + s.listsLen }
 
-// Graph builds a rank graph from every stored list.
+// Graph builds a rank graph from every stored list, whoever asked for it.
+// No account is ranked from it: see FeedGraph and GlobeGraph (store_own.go).
 func (s *Store) Graph() (*Graph, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	g := &Graph{index: make(map[string]int32, len(s.keys)), keys: make([]string, len(s.keys)),
-		follows: make([][]int32, len(s.keys)), mutes: make([][]int32, len(s.keys)),
-		listed: make(map[int32]bool, len(s.latest))}
-	for i, k := range s.keys {
-		pk := hex.EncodeToString(k[:])
-		g.keys[i] = pk
-		g.index[pk] = int32(i)
+	all := make(map[[32]byte]bool, len(s.latest))
+	for id := range s.latest {
+		all[s.keys[id]] = true
 	}
-	var ids []uint32
-	for rater, e := range s.latest {
-		r := io.NewSectionReader(s.listsF, e.off, e.size)
-		var h [recHeader]byte
-		if _, err := r.ReadAt(h[:], 0); err != nil {
-			return nil, err
-		}
-		nf := binary.LittleEndian.Uint32(h[12:])
-		if _, _, _, ok := readRecord(r, uint32(len(s.keys)), &ids); !ok {
-			return nil, fmt.Errorf("trustrank: damaged list record at %d", e.off)
-		}
-		g.setIDs(int32(rater), ids[:nf], ids[nf:])
-	}
-	return g, nil
+	return s.graphLocked(all)
 }
+
+// newGraph makes a graph of the people in ids, numbered in pubkey order,
+// with each rater's list (store numbers) from lists. s.mu is held.
+func (s *Store) newGraph(ids, raters []uint32, lists func(i int) (follows, mutes []uint32)) *Graph {
+	slices.SortFunc(ids, func(a, b uint32) int { return bytes.Compare(s.keys[a][:], s.keys[b][:]) })
+	g := &Graph{index: make(map[string]int32, len(ids)), keys: make([]string, len(ids)),
+		follows: make([][]int32, len(ids)), mutes: make([][]int32, len(ids)),
+		listed: make(map[int32]bool, len(raters))}
+	num := make([]uint32, len(s.keys)) // store number -> graph number
+	for i, id := range ids {
+		pk := hex.EncodeToString(s.keys[id][:])
+		g.keys[i], g.index[pk], num[id] = pk, int32(i), uint32(i)
+	}
+	for i, r := range raters {
+		follows, mutes := lists(i)
+		for _, l := range [2][]uint32{follows, mutes} {
+			for j := range l {
+				l[j] = num[l[j]]
+			}
+		}
+		g.setIDs(int32(num[r]), follows, mutes)
+	}
+	return g
+}
+
+// followCount reads how many of a record's numbers are follows.
+func followCount(r *io.SectionReader) (uint32, error) {
+	var h [recHeader]byte
+	if _, err := r.ReadAt(h[:], 0); err != nil {
+		return 0, err
+	}
+	return binary.LittleEndian.Uint32(h[12:]), nil
+}
+
+func damaged(e entry) error { return fmt.Errorf("trustrank: damaged list record at %d", e.off) }
 
 // setIDs is SetList for numbers already in the table.
 func (g *Graph) setIDs(r int32, follows, mutes []uint32) {
@@ -451,6 +474,9 @@ func (s *Store) compactLocked() error {
 // power loss dropped would not be read again until the next full pass.
 func (s *Store) Checkpoint(dir string, st State) error {
 	if err := s.Sync(); err != nil {
+		return err
+	}
+	if err := s.saveOwn(st.Account); err != nil {
 		return err
 	}
 	return SaveState(dir, st)

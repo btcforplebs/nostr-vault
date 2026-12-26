@@ -16,8 +16,8 @@ import (
 // Two ranks keep the feed where it was:
 //   - rank A (rankTo, FeedGraph): the lists the feed walk read, as before.
 //     It makes `people`, so the feed, the hop line and "why?" never move.
-//   - rank B (rankGlobe, Graph): every stored list, globe-only ones
-//     included, out to GlobeHop. It makes only `globe`.
+//   - rank B (rankGlobe, GlobeGraph): those plus the globe-only lists, out
+//     to GlobeHop. It makes only `globe`.
 //
 // Globe-only lists are marked in the store before they are stored
 // (store_globe.go), so rank A leaves them out even after a restart.
@@ -84,11 +84,11 @@ func (c *Crawler) globeReaders(ring int) ([]string, error) {
 	return out, nil
 }
 
-// rankGlobe is rank B: every stored list, out to globeHop.
+// rankGlobe is rank B: every list this account asked for, out to globeHop.
 func (c *Crawler) rankGlobe() (*Result, error) {
 	p := c.Params
 	p.MaxHop = c.globeHop()
-	g, err := c.Store.Graph()
+	g, err := c.Store.GlobeGraph(c.Owner)
 	if err != nil {
 		return nil, err
 	}

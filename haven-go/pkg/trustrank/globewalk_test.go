@@ -189,6 +189,10 @@ func TestGlobeMarksSurviveReopen(t *testing.T) {
 	s.Put(pk(1), 1, []string{pk(3)}, nil)
 	s.Put(pk(2), 1, []string{pk(3)}, nil)
 	s.UnmarkGlobe(me, []string{pk(2)})
+	s.AddOwn(me, []string{pk(2)})
+	if err := s.Checkpoint(dir, State{Account: me}); err != nil {
+		t.Fatal(err)
+	}
 	s.Close()
 	s, err = OpenStore(dir, 0)
 	if err != nil {
@@ -206,11 +210,11 @@ func TestGlobeMarksSurviveReopen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if g.listed[g.index[pk(1)]] || !g.listed[g.index[pk(2)]] {
+	if _, in := g.index[pk(1)]; in || !g.listed[g.index[pk(2)]] {
 		t.Fatal("the feed graph must leave out exactly the marked lists")
 	}
-	if full, _ := s.Graph(); !full.listed[full.index[pk(1)]] {
-		t.Fatal("the whole graph keeps every list")
+	if both, _ := s.GlobeGraph(me); !both.listed[both.index[pk(1)]] || !both.listed[both.index[pk(2)]] {
+		t.Fatal("the globe graph has the feed's lists and the marked ones")
 	}
 }
 

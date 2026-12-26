@@ -219,7 +219,7 @@ func TestStoreCutsAListPointingPastKeys(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c := g.index[pk(2)]; len(g.follows[c]) != 0 {
+	if c, ok := g.index[pk(2)]; ok && len(g.follows[c]) != 0 {
 		t.Fatalf("c follows %v; its list was cut", g.follows[c])
 	}
 	if s.Lists() != 1 {

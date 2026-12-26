@@ -11,18 +11,14 @@ import (
 // lists the depth rule did not, to find ring 5 for the globe. Those lists
 // must never move a feed score (their mutes would lower people in rings
 // 1-3), so each one is marked here and the feed's graph is built without
-// them. A list the feed walk reads later loses its mark and counts again.
+// them (store_own.go). A list the feed walk asks for later loses its mark.
 //
-// The store is shared by every account on the device, but marks are each
-// account's own (Tron, #2489): one account's globe step must never take a
-// list out of another account's feed, and one account's feed read must
-// never put another's globe-only list back. They are keyed by pubkey, not
-// by store number, in globe_only_<account>.bin (32 bytes each), written
-// whole through a temp file and a rename; PruneAccounts removes the file
-// when the account signs out. A mark
-// is saved before its list is stored and dropped only after the feed walk
-// has read the list, so a power loss can leave a mark with no list
-// (harmless), never a globe-only list without its mark.
+// Marks are each account's own (Tron, #2489): one account's globe step must
+// never take a list out of another account's feed, and one account's feed
+// read must never put another's globe-only list back. They are keyed by
+// pubkey, not by store number, in globe_only_<account>.bin (32 bytes each),
+// written whole through a temp file and a rename; PruneAccounts removes the
+// file when the account signs out.
 
 func globeMarksFile(owner string) string { return "globe_only_" + owner + ".bin" }
 
@@ -35,14 +31,7 @@ func (s *Store) marksLocked(owner string) *globeMarks {
 	if m := s.globe[owner]; m != nil {
 		return m
 	}
-	m := &globeMarks{set: map[[32]byte]bool{}}
-	if b, err := os.ReadFile(filepath.Join(s.dir, globeMarksFile(owner))); validAccount(owner) && err == nil {
-		for i := 0; i+32 <= len(b); i += 32 {
-			var k [32]byte
-			copy(k[:], b[i:i+32])
-			m.set[k] = true
-		}
-	}
+	m := &globeMarks{set: s.loadSet(owner, globeMarksFile(owner))}
 	if s.globe == nil {
 		s.globe = map[string]*globeMarks{}
 	}
@@ -53,15 +42,19 @@ func (s *Store) marksLocked(owner string) *globeMarks {
 // saveMarksLocked writes owner's marks through a temp file and a rename.
 // s.mu is held.
 func (s *Store) saveMarksLocked(owner string) error {
+	return s.saveSet(owner, globeMarksFile(owner), s.globe[owner].set)
+}
+
+// saveSet writes a file of owner's 32-byte pubkeys whole.
+func (s *Store) saveSet(owner, name string, set map[[32]byte]bool) error {
 	if !validAccount(owner) {
-		return fmt.Errorf("trustrank: globe marks for a bad account %q", owner)
+		return fmt.Errorf("trustrank: %s is for a bad account %q", name, owner)
 	}
-	m := s.globe[owner]
-	buf := make([]byte, 0, len(m.set)*32)
-	for k := range m.set {
+	buf := make([]byte, 0, len(set)*32)
+	for k := range set {
 		buf = append(buf, k[:]...)
 	}
-	path := filepath.Join(s.dir, globeMarksFile(owner))
+	path := filepath.Join(s.dir, name)
 	tmp := path + ".tmp"
 	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 	if err != nil {
@@ -139,24 +132,4 @@ func (s *Store) GlobeMarks(owner string) int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return len(s.marksLocked(owner).set)
-}
-
-// FeedGraph is Graph without owner's globe-only lists: their raters stay in
-// the table (as people others follow) but have no list, exactly as if the
-// lists had never been read.
-func (s *Store) FeedGraph(owner string) (*Graph, error) {
-	g, err := s.Graph()
-	if err != nil {
-		return nil, err
-	}
-	s.mu.Lock()
-	marks := s.marksLocked(owner).set
-	for k := range marks {
-		if id, ok := s.ids[k]; ok {
-			g.follows[id], g.mutes[id] = nil, nil
-			delete(g.listed, int32(id))
-		}
-	}
-	s.mu.Unlock()
-	return g, nil
 }
