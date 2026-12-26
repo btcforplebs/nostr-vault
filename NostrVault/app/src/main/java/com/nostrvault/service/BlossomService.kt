@@ -177,28 +177,6 @@ class BlossomService @Inject constructor(
         }
     }
 
-    /**
-     * No public server took [sha256], but the owner's home vault has it:
-     * publish under the first public server's https URL now, and keep
-     * pushing the copy there. NIP-F1 readers find it on the vault by hash
-     * through the owner's 10063; other apps once the public copy lands.
-     * Never mesh-only (NIP-F1): with no public server there is no URL to
-     * publish, so this is null, as when there is no home vault or the vault
-     * doesn't have it.
-     */
-    internal suspend fun hostedViaHomeVault(sha256: String, contentType: String, mirrors: List<String>): PostUploadOutcome? {
-        homeVault.homeVaultNpub ?: return null
-        // Never under a server that just lost a file: that link would stay dead.
-        val server = com.nostrvault.fips.HomeVaultRules.publicServerFor(mirrors.filterNot(UploadLoadsCheck::lostLast)) {
-            com.nostrvault.relay.isPrivateNetworkURL(it)
-        } ?: return null
-        if (!homeVault.ensureOnVault(sha256)) return null
-        // No queued copy (queue full), no URL: the post waits instead.
-        if (!homeVault.needsPublicCopy(sha256, contentType, server)) return null
-        Log.i(TAG, "${sha256.take(8)}: only on the home vault; publishing under $server, public copy pending")
-        return PostUploadOutcome.Hosted("$server/$sha256")
-    }
-
     // Idle limits (no bytes moving), not totals: a big video keeps uploading
     // as long as bytes flow. 10-15 minutes of silence from a dead server used
     // to hold the post.
@@ -290,7 +268,8 @@ class BlossomService @Inject constructor(
         data class Hosted(val url: String) : PostUploadOutcome()
 
         /**
-         * In this device's relay, but no outside server took it. The post can
+         * In this device's relay (and maybe on the home vault), but no outside
+         * server has it, so there is no link others can open. The post can
          * wait for one (`MediaPostQueue`). [unreachable] is what was tried.
          */
         data class SavedOnDevice(val unreachable: List<String>) : PostUploadOutcome()

@@ -129,7 +129,8 @@ class HomeVaultSenderTest {
                 signerIsLocal = { local }
                 signer = { _, _, tags -> signed += tags; "{}" }
             }
-            s.ensureOnVault("b".repeat(64))  // the mesh is off in a unit test: nothing is reached
+            s.offerBlob("b".repeat(64), "image/png", byteArrayOf(1, 2, 3))
+            s.drain()  // the mesh is off in a unit test: nothing is reached
             // Fail closed (Logen, 2026-11-19): only this phone's mesh key signs a mesh check.
             assertEquals("local=$local", 0, signed.size)
         }
