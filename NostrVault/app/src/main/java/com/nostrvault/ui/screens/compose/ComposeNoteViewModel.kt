@@ -2,8 +2,6 @@ package com.nostrvault.ui.screens
 
 import com.nostrvault.ui.screens.groups.GroupMediaSender
 import com.nostrvault.service.isReadOnlyAccount
-import com.nostrvault.service.readsForeignUri
-import android.content.ClipboardManager
 import android.content.Context
 import android.net.Uri
 import android.util.Log
@@ -35,7 +33,6 @@ import com.nostrvault.ui.components.AccountInfo
 import com.nostrvault.ui.components.buildAccountInfos
 import com.nostrvault.ui.notification.ErrorStyle
 import com.nostrvault.ui.notification.NotificationManager
-import com.nostrvault.ui.screens.compose.PastedMediaUrl
 import com.nostrvault.ui.theme.*
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -66,7 +63,7 @@ class ComposeNoteViewModel @Inject constructor(
     internal val blossomService: BlossomService,
     internal val configStore: ConfigStore,
     private val mediaPostQueue: MediaPostQueue,
-    private val notificationManager: NotificationManager,
+    internal val notificationManager: NotificationManager,
     private val blossomPickerMedia: BlossomPickerMedia,
     internal val emojiPalette: com.nostrvault.data.local.EmojiPaletteStore,
     internal val emojiList: com.nostrvault.service.EmojiListRepository,
@@ -102,7 +99,7 @@ class ComposeNoteViewModel @Inject constructor(
     private val _isPublishing = MutableStateFlow(false)
     val isPublishing = _isPublishing.asStateFlow()
 
-    private val _error = MutableStateFlow<String?>(null)
+    internal val _error = MutableStateFlow<String?>(null)
     val error = _error.asStateFlow()
 
     /** Display name of the author being replied to (for UI hint). */
@@ -535,49 +532,11 @@ class ComposeNoteViewModel @Inject constructor(
         )))
     }
 
-    fun handlePasteFromClipboard() {
-        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        val clipData = clipboard?.primaryClip
-        if (clipData != null && clipData.itemCount > 0) {
-            val item = clipData.getItemAt(0)
-
-            // Try URI first (images copied from gallery)
-            item.uri?.let { uri ->
-                // Another app may have put it there: never one of our own files.
-                if (!context.readsForeignUri(uri)) {
-                    notificationManager.showError(com.nostrvault.service.FOREIGN_URI_REFUSED)
-                    return
-                }
-                if (_attachments.value.size < MAX_ATTACHMENTS) {
-                    addAttachments(listOf(uri))
-                    return
-                }
-            }
-
-            // Try text (could be a media URL)
-            item.text?.toString()?.trim()?.let { text ->
-                if (text.startsWith("http://") || text.startsWith("https://")) {
-                    // Check if it's a media URL
-                    val ext = text.substringAfterLast('.', "").lowercase()
-                    val isMediaUrl = ext in listOf("jpg", "jpeg", "png", "gif", "webp", "mp4", "mov", "webm")
-                    if (isMediaUrl && _attachments.value.size < MAX_ATTACHMENTS) {
-                        // Download and add as attachment
-                        downloadAndAttachUrl(text)
-                        return
-                    }
-                }
-                _error.value = "Clipboard does not contain an image or media URL"
-            }
-        } else {
-            _error.value = "Clipboard is empty"
-        }
-    }
-
     /**
      * Downloads with [fetch] and then runs what it returns, which attaches it. One at a time, and Post waits
      * ([isFetchingGif]), so nothing still on its way is left out of the post without a word.
      */
-    private fun fetchThen(failed: (Exception) -> String, fetch: suspend () -> () -> Unit) {
+    internal fun fetchThen(failed: (Exception) -> String, fetch: suspend () -> () -> Unit) {
         if (_isFetchingGif.value) {
             _error.value = "The last one is still downloading. Try again in a moment."
             return
@@ -594,17 +553,6 @@ class ComposeNoteViewModel @Inject constructor(
                 _isFetchingGif.value = false
             }
         }
-    }
-
-    private fun downloadAndAttachUrl(url: String) = fetchThen({ "Failed to download media from URL: ${it.message}" }) {
-        val tempFile = File.createTempFile("clipboard_", ".tmp", context.cacheDir)
-        val mimeType = try {
-            PastedMediaUrl.download(url, tempFile)
-        } catch (e: Exception) {
-            tempFile.delete()
-            throw e
-        };
-        { attach(listOf(Attachment(uri = Uri.fromFile(tempFile), mimeType = mimeType, isVideo = mimeType.startsWith("video/")))) }
     }
 
     /** The owner's media for the relay picker; see [BlossomPickerMedia]. */
