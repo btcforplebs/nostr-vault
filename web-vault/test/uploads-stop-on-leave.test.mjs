@@ -25,7 +25,7 @@ function setup(t) {
     signer: { method: "nip07", crypto: null, signEvent: async e => { if (e.kind === 24242) { a.asked++; await new Promise(r => { a.answer = r }) } return finalizeEvent(e, sk) } } }
   globalThis.XMLHttpRequest = undefined
   globalThis.fetch = async (url, { method, body } = {}) => {
-    if (method === "HEAD") return { ok: true, status: 200, headers: { get: () => null } }
+    if (method !== "PUT") return { ok: true, status: 200, headers: { get: () => null } }
     a.puts++
     const sha256 = Buffer.from(await crypto.subtle.digest("SHA-256", body)).toString("hex")
     return { ok: true, status: 200, headers: { get: () => null }, json: async () => ({ sha256, url: `https://a.example/${sha256}`, type: "image/png" }) }

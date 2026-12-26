@@ -13,7 +13,7 @@ test("an empty list shows every suggestion", () => {
 
 test("a listed server is hidden even with a slash, case or no scheme", () => {
   assert.ok(!hosts(notYetAdded(["https://Blossom.Primal.net/"])).includes("blossom.primal.net"))
-  assert.ok(!hosts(notYetAdded(["nostr.media"])).includes("nostr.media"))
+  assert.ok(!hosts(notYetAdded(["blossom.jumble.social"])).includes("blossom.jumble.social"))
   assert.equal(notYetAdded(["https://blossom.primal.net"]).length, SUGGESTED_MEDIA_SERVERS.length - 1)
 })
 
@@ -31,7 +31,7 @@ test("every suggestion is an https server uploads use, listed once, with a note"
     assert.equal(serverUrl(s.url), s.url)
     assert.ok(s.url.startsWith("https://") && s.note)
   }
-  assert.deepEqual(hosts(SUGGESTED_MEDIA_SERVERS), ["blossom.primal.net", "blossom.nostr.build", "nostr.media", "blossom.azzamo.media", "blossom.jumble.social", "nostrmedia.com"])
+  assert.deepEqual(hosts(SUGGESTED_MEDIA_SERVERS), ["blossom.primal.net", "blossom.nostr.build", "blossom.azzamo.media", "blossom.jumble.social", "nostrmedia.com"])
 })
 
 test("a server that takes no free upload says it is paid only", () => {
