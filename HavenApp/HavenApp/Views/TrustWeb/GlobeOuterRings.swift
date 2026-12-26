@@ -70,7 +70,7 @@ enum GlobeOuterRings {
     static func drawSpheres(_ outer: TrustMapOuter, in context: inout GraphicsContext, size: CGSize,
                             zoom: Double, phone: Bool, ink: GlobeInk, level: Double,
                             turn: simd_double3x3, pole: SIMD3<Double>, pictures: Set<String>,
-                            focus: String? = nil) {
+                            focus: String? = nil, live: [String: Color] = [:]) {
         GlobeHopSphere.clearTargets()
         guard level > 0.001, !outer.isFaint else { return }
         let base = outline(size: size, zoom: zoom, phone: phone)
@@ -87,7 +87,8 @@ enum GlobeOuterRings {
             let picked = GlobeRingZoom.emphasis(hop: ring.hop, level: level)
             let at = place(ring.hop, level: level, base: base, size: size)
             GlobeHopSphere.draw(ring, centre: at.centre, r: at.r, shown: shown * fadeFor(ring.hop, picked: picked),
-                                picked: picked, turn: turn, pole: pole, pictures: pictures, focus: focus, hole: hole, in: &context, ink: ink)
+                                picked: picked, turn: turn, pole: pole, pictures: pictures, focus: focus, live: live,
+                                hole: hole, in: &context, ink: ink)
         }
     }
 

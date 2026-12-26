@@ -5,7 +5,7 @@ import Foundation
 /// live lists hold `LiveStatusBook.Event`, and `checked()` is how one is made,
 /// so nothing enters a list unchecked. What needs no signature (too old, or
 /// already heard from another relay) is asked first: a check costs far more.
-struct LiveAnnouncement {
+struct LiveAnnouncement: Codable, Equatable {
     static let kind = 30311
 
     let id: String
