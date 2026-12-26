@@ -7,7 +7,6 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 /**
@@ -21,12 +20,6 @@ object UploadLoadsCheck {
 
     /** The longest one ask may take; past it the answer is unknown. */
     private const val ASK_TIMEOUT_MS = 5_000L
-
-    /** Servers whose last checked upload wasn't there, spelled as in the mirror list. In memory only. */
-    private val losing: MutableSet<String> = ConcurrentHashMap.newKeySet()
-
-    /** Whether [server] lost the last file checked there: a link guessed under it would likely be dead too. */
-    fun lostLast(server: String): Boolean = server.trimEnd('/') in losing
 
     internal fun saysMissing(code: Int): Boolean = code == 404 || code == 410
 
@@ -58,12 +51,8 @@ object UploadLoadsCheck {
                 Log.i(TAG, "Couldn't check the upload on $server (${e.message}); taking its word")
                 return true
             }
-            if (!saysMissing(code)) {
-                if (code in 200..299) losing -= server.trimEnd('/')
-                return true
-            }
+            if (!saysMissing(code)) return true
         }
-        losing += server.trimEnd('/')
         return false
     }
 }

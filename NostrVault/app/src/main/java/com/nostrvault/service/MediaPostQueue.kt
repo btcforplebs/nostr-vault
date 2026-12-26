@@ -214,7 +214,7 @@ class MediaPostQueue @Inject constructor(
             if (item.url != null) continue
             val sha256 = item.sha256 ?: continue
             BlossomRefusals.clear(sha256)
-            val url = blossomService.hostWaitingBlob(sha256, item.mimeType ?: "application/octet-stream", signAs = mediaLock)
+            val url = blossomService.hostLocalBlob(sha256, item.mimeType ?: "application/octet-stream", signAs = mediaLock)
             if (url == null) {
                 val reasons = BlossomRefusals.takeReasons(sha256)
                 val statuses = BlossomRefusals.take(sha256)

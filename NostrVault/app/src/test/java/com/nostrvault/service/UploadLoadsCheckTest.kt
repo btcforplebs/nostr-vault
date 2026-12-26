@@ -39,8 +39,8 @@ class UploadLoadsCheckTest {
     private val sha = "c".repeat(64)
     private val stubs = mutableListOf<MockWebServer>()
 
-    /** A media server that takes every upload; [onGet] answers the nth (from 1) ask for the file. */
-    private inner class Server(name: String, onGet: (Int) -> MockResponse) {
+    /** A media server that takes every upload unless [onPut] says otherwise; [onGet] answers the nth (from 1) ask for the file. */
+    private inner class Server(name: String, onPut: () -> MockResponse? = { null }, onGet: (Int) -> MockResponse) {
         val gets: MutableList<RecordedRequest> = Collections.synchronizedList(mutableListOf())
         private val web = MockWebServer().also { stubs += it }
         val url: String
@@ -49,7 +49,7 @@ class UploadLoadsCheckTest {
             lateinit var base: String
             web.dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse = when (request.method) {
-                    "PUT" -> MockResponse().setBody("""{"url":"$base/$sha.jpg","sha256":"$sha"}""")
+                    "PUT" -> onPut() ?: MockResponse().setBody("""{"url":"$base/$sha.jpg","sha256":"$sha"}""")
                     // What a Nostr Vault says to HEAD for a file no note names yet.
                     "HEAD" -> MockResponse().setResponseCode(404)
                     else -> { gets += request; onGet(gets.size) }
@@ -87,9 +87,9 @@ class UploadLoadsCheckTest {
         return s
     }
 
-    private fun post(s: BlossomService): PostUploadOutcome {
+    private fun post(s: BlossomService, skip: Boolean = false): PostUploadOutcome {
         val f = File.createTempFile("loads", ".bin").apply { writeBytes(ByteArray(8)); deleteOnExit() }
-        return runBlocking { s.uploadForPost(f, sha, "image/jpeg") }
+        return runBlocking { s.uploadForPost(f, sha, "image/jpeg", skipOutsideServers = skip) }
     }
 
     @After fun off() {
@@ -129,26 +129,55 @@ class UploadLoadsCheckTest {
         }
     }
 
-    @Test fun `the home vault never lends its link to a server that lost the file`() {
-        val liar = Server("liar") { status(404) }
-        val vault = mockk<HomeVaultSender>(relaxed = true) {
-            every { homeVaultNpub } returns "npub1vault"
-            coEvery { ensureOnVault(any()) } returns true
-            every { needsPublicCopy(any(), any(), any()) } returns true
-        }
-        val s = service(listOf(liar), vault)
-        assertEquals(PostUploadOutcome.SavedOnDevice(listOf(liar.url)), post(s))
+    /** The vault has the photo, but its link would open for nobody else yet. */
+    @Test fun `a photo only the home vault has waits, and goes out once a public server has it`() {
+        var up = false
+        val down = Server("down", onPut = { if (up) null else status(413) }) { status(200) }
+        val s = service(listOf(down), mockk(relaxed = true) { every { homeVaultNpub } returns "npub1vault" })
+        assertEquals(PostUploadOutcome.SavedOnDevice(listOf(down.url)), post(s))
         // A second photo of the same post, which skips the servers.
-        val f = File.createTempFile("loads", ".bin").apply { writeBytes(ByteArray(8)); deleteOnExit() }
-        val second = runBlocking { s.uploadForPost(f, sha, "image/jpeg", skipOutsideServers = true) }
-        assertEquals(PostUploadOutcome.SavedOnDevice(listOf(liar.url)), second)
+        assertEquals(PostUploadOutcome.SavedOnDevice(listOf(down.url)), post(s, skip = true))
+        // What the waiting post asks on each try, reading the photo from this phone's relay.
+        val relay = MockWebServer().also { stubs += it }
+        relay.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) = MockResponse().setBody("photo")
+        }
+        relay.start(InetAddress.getByName("127.0.0.1"), 0)
+        every { s.localBlossomURL() } returns "http://127.0.0.1:${relay.port}"
+        assertNull(runBlocking { s.hostLocalBlob(sha, "image/jpeg") })
+        up = true
+        assertEquals(down.link, runBlocking { s.hostLocalBlob(sha, "image/jpeg") })
+    }
+
+    /** `PUT /mirror`: the server says 200 and gives a link. */
+    private fun mirrorCopy(fileStatus: Int): Pair<MirrorReply, Int> {
+        var asks = 0
+        val s = service(emptyList())
+        every { s.remoteClient } returns OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            val put = request.method == "PUT"
+            if (!put) asks++
+            val body = if (put) """{"url":"https://copy.example.com/$sha.mp3","sha256":"$sha"}""" else ""
+            okhttp3.Response.Builder().request(request).protocol(okhttp3.Protocol.HTTP_1_1).message("x")
+                .code(if (put) 200 else fileStatus).body(okhttp3.ResponseBody.create(null, body)).build()
+        }.build()
+        return runBlocking { s.mirrorRequest("https://copy.example.com", "https://first.example.com/$sha.mp3", sha, "x") } to asks
+    }
+
+    @Test fun `an audio copy that isn't there is left out`() {
+        assertEquals(MirrorReply.Failed, mirrorCopy(404).first)
+    }
+
+    @Test fun `an audio copy that loads, or can't be checked, is kept`() {
+        val kept = MirrorReply.Hosted("https://copy.example.com/$sha.mp3")
+        assertEquals(kept to 1, mirrorCopy(206))
+        assertEquals(kept to 1, mirrorCopy(503))
     }
 
     @Test fun `a slow but honest server is posted once the file shows up`() {
         val slow = Server("slow") { n -> status(if (n < 3) 404 else 200) }
         assertEquals(PostUploadOutcome.Hosted(slow.link), post(service(listOf(slow))))
         assertEquals(3, slow.gets.size)
-        assertFalse(UploadLoadsCheck.lostLast(slow.url))
     }
 
     @Test fun `no answer leaves the upload as it was`() {

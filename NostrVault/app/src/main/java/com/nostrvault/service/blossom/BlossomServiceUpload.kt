@@ -50,9 +50,8 @@ import com.nostrvault.service.BlossomService.UploadSource
         // Amber serializes signing through a single activity and fails on the
         // concurrent requests that per-destination signing would produce.
         val authHeader = createAuthHeader("upload", sha256, signAs = signAs)
-        // The home vault's public copy is published under the owner's server:
-        // never the fallback for a note another account posts.
-        val ownerVaultOk = signAs == null || signAs.hex.equals(nostrService.ownerHexPubkey, ignoreCase = true)
+        // The owner's own server never hosts a note another account posts.
+        val asOwner = signAs == null || signAs.hex.equals(nostrService.ownerHexPubkey, ignoreCase = true)
         if (authHeader.isEmpty()) {
             Log.e(TAG, "Upload aborted: could not create Blossom auth event (signer unavailable)")
             return@withContext UploadAttempt(PostUploadOutcome.NotSavedOnDevice, null)
@@ -82,7 +81,7 @@ import com.nostrvault.service.BlossomService.UploadSource
         // Tailscale address only opens for the owner, so it takes the normal
         // path below, like the built-in relay.
         // The owner's server, so not for a note another account posts: that goes through the mirrors.
-        if (savedLocalUrl != null && !com.nostrvault.relay.isPrivateNetworkURL(savedLocalUrl) && ownerVaultOk) {
+        if (savedLocalUrl != null && !com.nostrvault.relay.isPrivateNetworkURL(savedLocalUrl) && asOwner) {
             if (mirrors.isNotEmpty() && !skipOutsideServers) {
                 scope.launch { mirrorUploadPass(source, mirrors, sha256, contentType, authHeader) }
             }
@@ -97,7 +96,6 @@ import com.nostrvault.service.BlossomService.UploadSource
         // Only skip when the blob is safe here; if the local save failed, an
         // outside server is the only place it can go, so try them anyway.
         if (skipOutsideServers && localOk) {
-            if (toHomeVault && ownerVaultOk) hostedViaHomeVault(sha256, contentType, mirrors)?.let { return@withContext UploadAttempt(it, savedLocalUrl) }
             Log.i(TAG, "Saved ${sha256.take(8)} on this device only — an earlier attachment found every outside server down")
             return@withContext UploadAttempt(PostUploadOutcome.SavedOnDevice(mirrors), savedLocalUrl)
         }
@@ -120,10 +118,6 @@ import com.nostrvault.service.BlossomService.UploadSource
 
         if (external == null) {
             Log.e(TAG, "All Blossom mirror uploads failed for ${sha256.take(8)} (saved on this device: $localOk)")
-            // The public copy is pushed from this phone's relay, so only when it is here.
-            if (localOk && toHomeVault && ownerVaultOk) {
-                hostedViaHomeVault(sha256, contentType, mirrors)?.let { return@withContext UploadAttempt(it, savedLocalUrl) }
-            }
             return@withContext UploadAttempt(notHosted(outside), savedLocalUrl)
         }
         UploadAttempt(PostUploadOutcome.Hosted(external), savedLocalUrl)
