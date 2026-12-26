@@ -14,13 +14,13 @@ struct SuggestedMediaServer: Equatable, Identifiable {
 enum SuggestedMediaServers {
     /// Checked live on 2026-10-28: each answers, keeps files, and the free
     /// ones take uploads from any npub. Left out on purpose: nostr.download and 24242.io
-    /// delete files nobody opens, which is wrong for a vault. Prices and limits
+    /// delete files nobody opens, which is wrong for a vault; nostr.media says it
+    /// stored a photo and keeps nothing (2026-12-25). Prices and limits
     /// drift, so re-check this list before a release.
     /// Android: `SuggestedMediaServers.kt`; web: `suggested-servers.js`.
     static let all: [SuggestedMediaServer] = [
         SuggestedMediaServer(url: "https://blossom.primal.net", note: "Free"),
         SuggestedMediaServer(url: "https://blossom.nostr.build", note: "Free up to 20 MB a file · paid plans from $18 a year"),
-        SuggestedMediaServer(url: "https://nostr.media", note: "Free"),
         SuggestedMediaServer(url: "https://blossom.azzamo.media", note: "Free tier · paid from $3 a month"),
         SuggestedMediaServer(url: "https://blossom.jumble.social", note: "Free up to 20 MB a file"),
         SuggestedMediaServer(url: "https://nostrmedia.com", note: "Paid only · from $2.99 a month"),

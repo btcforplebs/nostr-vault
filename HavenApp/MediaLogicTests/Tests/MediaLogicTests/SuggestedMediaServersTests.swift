@@ -26,6 +26,11 @@ final class SuggestedMediaServersTests: XCTestCase {
         XCTAssertEqual(left, SuggestedMediaServers.all)
     }
 
+    /// It says it stored a photo and keeps nothing (2026-12-25).
+    func testNostrMediaIsNotSuggested() {
+        XCTAssertFalse(SuggestedMediaServers.all.map(\.host).contains("nostr.media"))
+    }
+
     func testEverySuggestionIsAnHttpsServerTheAppUploadsTo() {
         XCTAssertFalse(SuggestedMediaServers.all.isEmpty)
         for server in SuggestedMediaServers.all {
