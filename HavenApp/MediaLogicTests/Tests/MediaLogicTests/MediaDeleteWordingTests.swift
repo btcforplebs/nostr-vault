@@ -51,7 +51,7 @@ final class MirrorsDeleteReportTests: XCTestCase {
 
 /// Mesh settings explain where new photos go instead of offering a picker
 /// whose value nothing read (Logen 2026-11-05). The website's mobile vault help
-/// page carries the same words.
+/// page says the same in fewer words.
 final class MeshPhotoPathTests: XCTestCase {
     func testTheAgreedWords() {
         XCTAssertEqual(MeshPhotoPath.explainer, "New photos are saved on this device first. If you have a mobile vault, a copy goes to it over the mesh, and the mobile vault puts it on your public media server for you. If this device has its own media server, it uploads there itself.")
@@ -62,7 +62,8 @@ final class MeshPhotoPathTests: XCTestCase {
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
         let page = try String(contentsOf: repo.appendingPathComponent("website/docs/_src/mesh/home-vault.html"), encoding: .utf8)
-        XCTAssertTrue(page.contains(MeshPhotoPath.explainer))
+        let words = page.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        XCTAssertTrue(words.contains("New photos are saved on this device first. With a mobile vault, a copy goes to it over the mesh and it uploads to your public media server for you. If this device has its own media server, it uploads there itself."))
         XCTAssertFalse(page.contains("doesn't change anything yet"))
     }
 }

@@ -340,7 +340,11 @@ final class FipsLinkPreviewTests: XCTestCase {
             if text.contains("FipsPreviewStore") || text.contains("FipsLinkPreview") { callers.append(file.lastPathComponent) }
         }
         XCTAssertEqual(callers.sorted(), ["FipsLinkCard.swift", "FipsLinkPreview.swift", "FipsPreviewStore+Live.swift",
-                                          "FipsPreviewStore.swift", "LinkPreviewCard.swift"])
+                                          "FipsPreviewStore.swift", "GroupPageLinksSection.swift", "LinkPreviewCard.swift"])
+        // The group page asks only whether a link is a .fips site, and then asks nothing of it.
+        let links = try String(contentsOf: app.appendingPathComponent("Views/Groups/GroupPageLinksSection.swift"), encoding: .utf8)
+        XCTAssertFalse(links.contains("FipsPreviewStore"))
+        XCTAssertTrue(links.contains("guard loadPreviews, FipsLinkPreview.site(for: link.url) == nil else"))
         let card = try String(contentsOf: app.appendingPathComponent("Views/Components/FipsLinkCard.swift"), encoding: .utf8)
         XCTAssertEqual(card.components(separatedBy: "store.load(").count - 1, 1)
         XCTAssertTrue(card.contains("Button { store.load(url) } label:"))
