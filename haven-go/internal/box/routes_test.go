@@ -28,6 +28,8 @@ func TestRoutesRegistered(t *testing.T) {
 		"GET /api/box/sync",
 		"GET /api/box/trust",
 		"GET /api/box/trust-rank",
+		"GET /api/box/update",
+		"GET /api/box/update/check",
 		"GET /api/box/vault-status",
 		"POST /api/box/accounts/add",
 		"POST /api/box/accounts/code",

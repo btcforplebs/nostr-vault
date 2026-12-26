@@ -44,8 +44,28 @@ type Updater struct {
 	BoxDir string
 	Store  string // NV_UPDATE_VIA; set, it wins over Hook
 
+	checker updateChecker // is there a newer release (update_check.go)
+
 	mu      sync.Mutex
 	running bool
+}
+
+// Check answers how the last check for a newer release went; start begins
+// one first. A box a store updates is never checked, and neither is a
+// container: its version is a commit, so an older release would look newer.
+func (u *Updater) Check(running string, start bool) UpdateCheck {
+	if u.Store != "" {
+		return UpdateCheck{State: UpdateManaged, Running: running, Via: u.Store}
+	}
+	if u.checker.find().Kind == "docker" {
+		return UpdateCheck{State: UpdateDocker, Running: running, System: "docker", Hook: u.Hook != ""}
+	}
+	res := u.checker.state(running)
+	if start {
+		res = u.checker.start(running)
+	}
+	res.Hook = u.Hook != ""
+	return res
 }
 
 var ErrUpdateBusy = errors.New("an update is already running")

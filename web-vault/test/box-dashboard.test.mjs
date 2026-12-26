@@ -130,11 +130,56 @@ test("Move vault to…: asks for a folder, sends it, says what the box answered"
   render(null, el)
 })
 
-test("Update: says updates are manual, never 'started', no rollback promise (audit K2)", async () => {
-  const el = await mount()
-  fire(button(el, "Check for update and install"), "click"); await tick(30)
-  assert.match(el.textContent, /Updates are manual for now\. On the box, install the newer package from https:\/\/github\.com\/btcforplebs\/nostr-vault\/releases/)
-  assert.ok(!/Update started|go back to it|goes back/.test(el.textContent), el.textContent)
+// Taps Check for update and waits for the box's answer (the screen asks every 1.5 s while it's checking).
+async function checkUpdate(el) {
+  fire(button(el, "Check for update"), "click"); await tick(30)
+  assert.match(el.textContent, /Checking…/)
+  for (let i = 0; i < 100 && /Checking…/.test(el.textContent); i++) await tick(50)
+}
+const newer = { state: "available", tag: "v1.2.0-linux", page: "https://github.com/btcforplebs/nostr-vault/releases/tag/v1.2.0-linux", version: "1.2.0+77", notes: "Two fixes\n- one", system: "deb", file: "nostr-vault_1.2.0+77_arm64.deb", size: 34e6, command: "curl … && sudo apt install ./nostr-vault_1.2.0+77_arm64.deb" }
+
+test("Update: a newer signed release shows its version, what's new and the command; nothing is asked before the tap", async () => {
+  const asked = [], box = mockBox({ update: newer })
+  const el = await mount((url, init) => { asked.push(`${init.method} ${new URL(url).pathname}`); return box(url, init) })
+  await tick(30)
+  assert.ok(!asked.includes("GET /api/box/update/check"), "opening the screen starts no check")
+  await checkUpdate(el)
+  const t = el.textContent
+  assert.match(t, /New versionVersion 1\.2\.0\+77/)
+  assert.match(t, /What's newTwo fixes\n- one/)
+  assert.equal(all(el).find(n => n.localName === "pre").textContent, newer.command)
+  assert.match(t, /the package matches \(34\.0 MB\)/)
+  assert.ok(button(el, "Copy command"))
+  assert.ok(!asked.includes("POST /api/box/update"), "and installs nothing")
+  assert.ok(!/Update started/.test(t))
+  render(null, el)
+})
+
+test("Update: without good proof there are words and never a command", async () => {
+  for (const [state, words] of [["current", /You have the newest version/], ["unsigned", /can't check that it's ours, so it gives no command/], ["badSignature", /Don't install version 1\.2\.0\. Its signature isn't ours/],
+    ["badFile", /Don't install version 1\.2\.0\. The package on the release page isn't the one we signed/], ["noPackage", /doesn't know which package this system takes/], ["unreachable", /GitHub didn't answer/]]) {
+    const el = await mount(mockBox({ update: { ...newer, state } }))
+    await checkUpdate(el)
+    assert.match(el.textContent, words, state)
+    assert.ok(!all(el).some(n => n.localName === "pre") && !button(el, "Copy command"), `${state}: no command`)
+    assert.ok(button(el, "Check for update"), `${state}: can ask again`)
+    render(null, el)
+  }
+})
+
+test("Update: in Docker it says it can't check, with no button, version or command", async () => {
+  const el = await mount(mockBox({ update: { ...newer, state: "docker", system: "docker" } }))
+  for (let i = 0; i < 100 && !/in Docker/.test(el.textContent); i++) await tick(20) // the answer to opening the screen
+  assert.match(el.textContent, /Nostr Vault can't check for updates in Docker yet\./)
+  assert.ok(!/New version|1\.2\.0/.test(el.textContent), el.textContent)
+  assert.ok(!button(el, "Check for update") && !button(el, "Copy command") && !all(el).some(n => n.localName === "pre"))
+  render(null, el)
+})
+
+test("Update: a link on the answer that isn't our release page is not used", async () => {
+  const el = await mount(mockBox({ update: { ...newer, state: "unsigned", page: "https://evil.example/x" } }))
+  await checkUpdate(el)
+  assert.equal(all(el).find(n => n.localName === "a" && n.textContent === "Release page").attributes.href, "https://github.com/btcforplebs/nostr-vault/releases")
   render(null, el)
 })
 
@@ -156,9 +201,8 @@ for (const [store, words] of [["startos", "the StartOS Marketplace"], ["umbrel",
     const el = await mount(mockBox({ store }))
     assert.ok(!button(el, "Move vault to…"), "no Move on a store box")
     assert.match(el.textContent, /app store manages its disk/)
-    assert.ok(!button(el, "Check for update and install"), "no update button: the store updates it")
+    assert.ok(!button(el, "Check for update"), "no update button: the store updates it")
     assert.ok(el.textContent.includes(`Updates come from ${words}: update Nostr Vault there.`), el.textContent)
-    assert.ok(!/install the newer package/.test(el.textContent))
     render(null, el)
   })
 }
@@ -167,9 +211,9 @@ test("an update answered managed names the store, even when status had no update
   const box = mockBox({ store: "umbrel" })
   const fetchImpl = async (url, init) => url.endsWith("/status") ? new Response(JSON.stringify({ version: "1.0.0" }), { status: 200 }) : box(url, init)
   const el = await mount(fetchImpl)
-  fire(button(el, "Check for update and install"), "click"); await tick(30)
-  assert.match(el.textContent, /Update Nostr Vault from the Umbrel App Store\./)
-  assert.ok(!/Updates are manual for now\. On the box/.test(el.textContent))
+  await tick(30)
+  assert.match(el.textContent, /Updates come from the Umbrel App Store: update Nostr Vault there\./)
+  assert.ok(!button(el, "Check for update"))
   render(null, el)
 })
 
