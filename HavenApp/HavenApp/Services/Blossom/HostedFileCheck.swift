@@ -30,17 +30,25 @@ struct HostedFileCheck {
 
     /// False only when the server says, every time, that it doesn't have the file.
     func keeps(_ link: URL) async -> Bool {
-        guard applies(link) else { return true }
+        await settle(link) != .missing
+    }
+
+    /// The answer once a late file has had its time: `.missing` only when the
+    /// server says so every time, `.unknown` when there is no telling.
+    func settle(_ link: URL) async -> Answer {
+        guard applies(link) else { return .unknown }
         // Never the plain link while the file may only be late: a server's cache
         // would keep that 404 for readers (Azzamo 4 hours, Primal a minute).
-        guard await ask(Self.pastCache(link)) == .missing else { return true }
+        var answer = await ask(Self.pastCache(link))
+        guard answer == .missing else { return answer }
         for pause in pauses {
             try? await Task.sleep(nanoseconds: UInt64(pause * 1_000_000_000))
-            guard !Task.isCancelled else { return true }
-            guard await ask(Self.pastCache(link)) == .missing else { return true }
+            guard !Task.isCancelled else { return .unknown }
+            answer = await ask(Self.pastCache(link))
+            guard answer == .missing else { return answer }
         }
         // For a server that has the file but refuses a query it doesn't know.
-        return await ask(link) != .missing
+        return await ask(link)
     }
 
     func ask(_ link: URL) async -> Answer {

@@ -67,10 +67,11 @@ extension BlossomService {
     /// authorisation from `makeBatchUploadAuth`; without one, or when a server
     /// turns it down, the file is signed on its own, once for all servers.
     /// `run` remembers across files which servers refuse the key outright, so
-    /// they are not sent to the signer again. Every outcome is written to the
-    /// app log.
+    /// they are not sent to the signer again. A server that says it stored the
+    /// file but doesn't serve it has failed (`HostedFileCheck`). Every outcome
+    /// is written to the app log.
     func copyStoredBlob(sha256: String, fileURL: URL, to servers: [String], batchAuth: String? = nil,
-                        run: BlobCopyRun = BlobCopyRun()) async -> [String: BlobCopyOutcome] {
+                        run: BlobCopyRun = BlobCopyRun(), check: HostedFileCheck = HostedFileCheck()) async -> [String: BlobCopyOutcome] {
         let tag = String(sha256.prefix(8))
         guard !servers.isEmpty else { return [:] }
         await BlobsInUse.shared.claim(sha256, by: UUID())
@@ -105,7 +106,10 @@ extension BlossomService {
         func send(_ targets: [String], auth: String) async -> [String: CopyAttempt] {
             await withTaskGroup(of: (String, CopyAttempt).self) { group in
                 for server in targets {
-                    group.addTask { (server, await self.putWithRetry(fileURL: fileURL, size: size, sha256: sha256, contentType: contentType, server: server, auth: auth)) }
+                    group.addTask {
+                        let attempt = await self.putWithRetry(fileURL: fileURL, size: size, sha256: sha256, contentType: contentType, server: server, auth: auth)
+                        return (server, await self.confirmed(attempt, sha256: sha256, server: server, run: run, check: check))
+                    }
                 }
                 var attempts: [String: CopyAttempt] = [:]
                 for await (server, attempt) in group { attempts[server] = attempt }
@@ -138,7 +142,7 @@ extension BlossomService {
                         // Maybe it refuses the key itself: not on its list,
                         // unpaid. Then no more signatures for it this run.
                         await run.noteRefusal(server, hash: sha256, status: attempt.status, reason: reason)
-                    } else if batchAuth != nil, attempt.outcome == .copied {
+                    } else if batchAuth != nil, attempt.link != nil {
                         await run.markWantsSingle(server)
                     }
                 }
@@ -167,6 +171,20 @@ extension BlossomService {
         return await putStoredBlob(fileURL: fileURL, size: size, sha256: sha256, contentType: contentType, server: server, auth: auth)
     }
 
+    /// The same result, unless the server took the file and doesn't have it.
+    /// Stop during the check leaves the file waiting: nothing has shown it is
+    /// there, and the next copy asks again.
+    private func confirmed(_ attempt: CopyAttempt, sha256: String, server: String, run: BlobCopyRun, check: HostedFileCheck) async -> CopyAttempt {
+        guard attempt.outcome == .copied, let link = attempt.link, check.applies(link),
+              await run.asksAfterUpload(server) else { return attempt }
+        let start = Date()
+        let answer = await check.settle(link)
+        if answer != .loads, Task.isCancelled { return CopyAttempt(outcome: .stopped, link: link) }
+        await run.noteCheck(server, hash: sha256, answer: answer, seconds: Date().timeIntervalSince(start))
+        guard answer == .missing else { return attempt }
+        return CopyAttempt(outcome: .failed("The server said it stored this file, but it isn't there."), link: link)
+    }
+
     /// One PUT's result, and whether the failure is the kind that passes.
     struct CopyAttempt {
         let outcome: BlobCopyOutcome
@@ -174,7 +192,8 @@ extension BlossomService {
         var authRefused = false
         /// The HTTP status of a refusal, so the run can tell 401 from 403.
         var status: Int?
-        static let copied = CopyAttempt(outcome: .copied)
+        /// Where the server says it put the file: set whenever it took it.
+        var link: URL?
         static func failed(_ reason: String, retry: Bool = false, authRefused: Bool = false, status: Int? = nil) -> CopyAttempt {
             CopyAttempt(outcome: .failed(reason), worthRetry: retry, authRefused: authRefused, status: status)
         }
@@ -202,10 +221,10 @@ extension BlossomService {
                 // A website that answers every PUT with its home page has not
                 // stored anything (see BlossomUploadReply).
                 let isOnDevice = ["localhost", "127.0.0.1", "0.0.0.0"].contains(serverURL.host?.lowercased() ?? "")
-                guard BlossomUploadReply.hostedURL(body: body, server: serverURL, sha256: sha256, onDeviceRelay: isOnDevice) != nil else {
+                guard let link = BlossomUploadReply.hostedURL(body: body, server: serverURL, sha256: sha256, onDeviceRelay: isOnDevice) else {
                     return .failed("This address answered, but not as a Blossom media server. For nostr.build, use https://blossom.nostr.build.")
                 }
-                return .copied
+                return CopyAttempt(outcome: .copied, link: link)
             }
             let why = http.value(forHTTPHeaderField: "X-Reason")
                 ?? String(data: body.prefix(200), encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines)
