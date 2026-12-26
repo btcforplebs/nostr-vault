@@ -13,9 +13,8 @@ struct GroupPageHeader: View {
     @ObservedObject private var feed = FeedService.shared
     @EnvironmentObject var nostrService: NostrService
 
-    private static let bannerHeight: CGFloat = 176
     /// Where the bar ends, from the top of the page.
-    private static let barHeight: CGFloat = 60
+    static let barHeight: CGFloat = 60
 
     private var state: GroupService.GroupState? { groups.states[ref] }
     private var info: GroupInfo? { state?.info }
@@ -27,7 +26,7 @@ struct GroupPageHeader: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            banner
+            GroupPageBanner(banner: info?.bannerURL, picture: info?.pictureURL)
             VStack(alignment: .leading, spacing: 0) {
                 GroupPicture(url: info?.pictureURL, size: 86)
                     // Solid under a picture-less group's tint, and a ring in the page's colour.
@@ -61,32 +60,6 @@ struct GroupPageHeader: View {
         }
     }
 
-    // MARK: - Banner
-
-    private var banner: some View {
-        Color.havenPurple.opacity(0.25)
-            .frame(height: Self.bannerHeight)
-            .overlay {
-                if let url = info?.bannerURL {
-                    picture(url)
-                } else if let url = info?.pictureURL {
-                    picture(url).blur(radius: 18, opaque: true).scaleEffect(1.25)
-                }
-            }
-            .overlay {
-                // Keeps the bar's buttons and the clock readable on a bright picture.
-                LinearGradient(colors: [.black.opacity(0.42), .black.opacity(0.05), .black.opacity(0.3)],
-                               startPoint: .top, endPoint: .bottom)
-            }
-            .clipped()
-            .accessibilityHidden(true)
-    }
-
-    private func picture(_ url: URL) -> some View {
-        RetryableAsyncImage(url: url, contentMode: .fill, targetSize: CGSize(width: 680, height: Self.bannerHeight * 2),
-                            showsSpinner: false)
-    }
-
     // MARK: - Facts
 
     private var facts: some View {
@@ -116,10 +89,7 @@ struct GroupPageHeader: View {
     }
 
     private func fact(_ text: String, _ systemImage: String) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: systemImage).font(.appSystem(size: 12)).accessibilityHidden(true)
-            Text(text).lineLimit(1)
-        }
+        GroupPageFact(text: text, systemImage: systemImage)
     }
 
     private var followsRow: some View {
