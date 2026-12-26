@@ -11,11 +11,10 @@ import (
 // lists the depth rule did not, to find ring 5 for the globe. Those lists
 // must never move a feed score (their mutes would lower people in rings
 // 1-3), so each one is marked here and the feed's graph is built without
-// them (store_own.go). A list the feed walk asks for later loses its mark.
+// them (store_own.go).
 //
 // Marks are each account's own (Tron, #2489): one account's globe step must
-// never take a list out of another account's feed, and one account's feed
-// read must never put another's globe-only list back. They are keyed by
+// never take a list out of another account's feed. They are keyed by
 // pubkey, not by store number, in globe_only_<account>.bin (32 bytes each),
 // written whole through a temp file and a rename; PruneAccounts removes the
 // file when the account signs out.
@@ -54,13 +53,17 @@ func (s *Store) saveSet(owner, name string, set map[[32]byte]bool) error {
 	for k := range set {
 		buf = append(buf, k[:]...)
 	}
-	path := filepath.Join(s.dir, name)
+	return writeWhole(filepath.Join(s.dir, name), buf)
+}
+
+// writeWhole writes a file through a temp file and a rename.
+func writeWhole(path string, b []byte) error {
 	tmp := path + ".tmp"
 	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 	if err != nil {
 		return err
 	}
-	if _, err = f.Write(buf); err == nil {
+	if _, err = f.Write(b); err == nil {
 		err = f.Sync()
 	}
 	if cerr := f.Close(); err == nil {
@@ -85,32 +88,14 @@ func pubkeyBytes(pk string) ([32]byte, bool) {
 // MarkGlobe marks raters' lists as read for owner's globe only. Call it
 // before their lists are stored.
 func (s *Store) MarkGlobe(owner string, raters []string) error {
-	return s.setMarks(owner, raters, true)
-}
-
-// UnmarkGlobe drops owner's mark from raters owner's feed walk read, so
-// their lists count in owner's feed again. The file is written only when a
-// mark goes.
-func (s *Store) UnmarkGlobe(owner string, raters []string) error {
-	return s.setMarks(owner, raters, false)
-}
-
-func (s *Store) setMarks(owner string, raters []string, on bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	m := s.marksLocked(owner)
 	changed := false
 	for _, pk := range raters {
-		k, ok := pubkeyBytes(pk)
-		if !ok || m.set[k] == on {
-			continue
+		if k, ok := pubkeyBytes(pk); ok && !m.set[k] {
+			m.set[k], changed = true, true
 		}
-		if on {
-			m.set[k] = true
-		} else {
-			delete(m.set, k)
-		}
-		changed = true
 	}
 	if !changed {
 		return nil

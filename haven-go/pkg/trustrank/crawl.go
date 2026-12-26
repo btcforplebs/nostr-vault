@@ -43,8 +43,9 @@ type Fetcher interface {
 // still read its first people at its start). Asking each person since their own stored list
 // (often years old) would read nearly every list again; anything newer than
 // the stored list but older than the floor was there at the last pass, so
-// it was read then. Missed only: a list backdated by over a day, or a person
-// who was not a reader last pass. The weekly full pass reads those.
+// it was read then. Missed only: a list backdated by over a day; one
+// nobody asked about since the last pass is read in full (store_checks.go).
+// The weekly full pass reads the backdated ones.
 const refreshFloor = 24 * time.Hour
 
 // Crawler walks out from one owner, reading only the lists of people who
@@ -102,22 +103,12 @@ func (c *Crawler) RunPass(ctx context.Context, refresh bool) (*Result, error) {
 	if st.PassStart == 0 {
 		st.PassStart = c.now().Unix()
 	}
-	if !st.OwnLists {
-		if err := c.seedOwn(st); err != nil {
-			return nil, err
-		}
-		st.OwnLists = true
-		if err := c.Store.Checkpoint(c.Dir, st); err != nil {
-			return nil, err
-		}
-	}
-	var floor int64
 	last := st.DoneStart
 	if last == 0 {
 		last = max(st.FullAt, st.RefreshAt) // a checkpoint from before DoneStart
 	}
-	if refresh && last > 0 {
-		floor = max(1, last-int64(refreshFloor/time.Second))
+	if err := c.beginOwn(&st, last); err != nil {
+		return nil, err
 	}
 	// Hop 1 reads the owner's own list; hop h reads the lists of the people
 	// at distance h-1 who pass the bar. Ranking out to MaxHop needs lists
@@ -143,7 +134,7 @@ func (c *Crawler) RunPass(ctx context.Context, refresh bool) (*Result, error) {
 			st.Next++
 		}
 		var err2 error
-		if full, err2 = c.readLists(ctx, &st, st.Hop, readers, refresh, false, floor); err2 != nil {
+		if full, err2 = c.readLists(ctx, &st, st.Hop, readers, refresh, false, last); err2 != nil {
 			return nil, err2
 		}
 		c.Store.Sync()
@@ -153,7 +144,7 @@ func (c *Crawler) RunPass(ctx context.Context, refresh bool) (*Result, error) {
 	// capped like a feed walk that filled (Tron, #2489), so the capped
 	// retry compacts before the next pass.
 	if !full {
-		gfull, err := c.walkGlobe(ctx, &st, refresh, floor)
+		gfull, err := c.walkGlobe(ctx, &st, refresh, last)
 		if err != nil {
 			return nil, err
 		}
@@ -191,15 +182,19 @@ func (c *Crawler) RunPass(ctx context.Context, refresh bool) (*Result, error) {
 // readLists reads readers' lists from st.Next on, a batch at a time,
 // keeping st's place (Next, Last) and the checkpoint. hop is what Progress
 // hears. globe: the lists are read for the globe only and are marked so
-// before they are stored (store_globe.go); the owner's feed read drops
-// the owner's mark.
+// before they are stored (store_globe.go). last: when this account's last
+// finished pass started.
 // full: the store reached its cap. ErrStopped: Wait said no or ctx ended,
 // with the place saved.
-func (c *Crawler) readLists(ctx context.Context, st *State, hop int, readers []string, refresh, globe bool, floor int64) (full bool, err error) {
+func (c *Crawler) readLists(ctx context.Context, st *State, hop int, readers []string, refresh, globe bool, last int64) (full bool, err error) {
 	// pause keeps the place: lists on disk first, then the checkpoint.
 	pause := func() error {
 		c.Store.Checkpoint(c.Dir, *st)
 		return ErrStopped
+	}
+	var floor int64
+	if refresh && last > 0 {
+		floor = max(1, last-int64(refreshFloor/time.Second))
 	}
 	lastSave, savedAt := c.now(), st.Next
 	for st.Next < len(readers) {
@@ -208,31 +203,32 @@ func (c *Crawler) readLists(ctx context.Context, st *State, hop int, readers []s
 		}
 		batch := readers[st.Next:min(len(readers), st.Next+max(1, c.Fetch.Batch(refresh)))]
 		asks := make([]Ask, len(batch))
-		var fresh []string // not in this account's feed
+		var fresh []string // not in this pass's feed
 		for i, pk := range batch {
 			// A full pass reads every list again (a resumed one starts
 			// at the checkpoint's place); a refresh asks only for newer.
-			// A list only another account asked for is read in full: this
-			// account's floor says nothing about when it was last read.
+			// A list nobody checked since this account's last pass is
+			// read in full: the floor could hide a change to it.
 			asks[i].Pubkey = pk
 			have, stored := c.Store.CreatedAt(pk)
-			feed, marked := c.Store.Asked(c.Owner, pk)
-			if stored && refresh && (feed || marked) {
+			checked, _ := c.Store.Checked(pk)
+			if stored && refresh && checked > 0 && checked >= last {
 				asks[i].Since = have + 1
 			}
+			feed, _ := c.Store.Asked(c.Owner, pk)
 			if !feed {
 				fresh = append(fresh, pk)
 			}
 		}
-		// Only a list this account's feed never asked for is marked (Tron,
-		// #2489): one it did (an earlier, deeper feed pass, or the owner's
-		// own) counts in the feed. A list marked earlier stays marked.
+		// A list this pass's feed walk asked for (the owner's own is one)
+		// counts in the feed and is never marked (Tron, #2489).
 		if globe && len(fresh) > 0 {
 			if err := c.Store.MarkGlobe(c.Owner, fresh); err != nil {
 				c.Store.Checkpoint(c.Dir, *st)
 				return false, err
 			}
 		}
+		askedAt := c.now().Unix()
 		got, err := c.Fetch.Fetch(ctx, asks, floor)
 		if err != nil {
 			// No answer (no relay reached, or ctx ended) is not "no
@@ -245,16 +241,22 @@ func (c *Crawler) readLists(ctx context.Context, st *State, hop int, readers []s
 			return false, fmt.Errorf("trustrank: lists from %s…: %w", batch[0][:8], err)
 		}
 		from := st.Next
-		for _, pk := range batch {
+		for i, pk := range batch {
+			kept := true
 			if l, found := got[pk]; found {
 				limit := c.now().Add(maxSkew).Unix()
 				l.FollowsAt, l.MutesAt = min(l.FollowsAt, limit), min(l.MutesAt, limit)
 				// Kind by kind: a stale copy of one kind never replaces
 				// a newer stored one, even when the other kind is new.
-				if _, err := c.Store.PutList(pk, l); errors.Is(err, ErrFull) {
+				_, err := c.Store.PutList(pk, l)
+				if errors.Is(err, ErrFull) {
 					full = true // keep what we have and rank it
 					break
 				}
+				kept = err == nil
+			}
+			if kept {
+				c.Store.SetChecked(pk, askedAt, asks[i].Since == 0)
 			}
 			st.Last = pk
 			st.Next++
@@ -262,7 +264,6 @@ func (c *Crawler) readLists(ctx context.Context, st *State, hop int, readers []s
 		if !globe {
 			// Read by the feed walk now: these lists count in the feed.
 			c.Store.AddOwn(c.Owner, readers[from:st.Next])
-			c.Store.UnmarkGlobe(c.Owner, readers[from:st.Next])
 		}
 		if full {
 			return true, nil

@@ -8,16 +8,17 @@ import (
 )
 
 // Own lists: the store is shared by every account on the device, but an
-// account is ranked from only the lists its own walk asked for. Without
-// this, a second account's lists moved the first one's scores (measured
-// 2026-12-26: one extra account put 74 to 403 more people over the 55 bar).
+// account is ranked from only the lists its own walk asked for in the pass
+// under way. Without this, a second account's lists moved the first one's
+// scores (measured 2026-12-26: one extra account put 74 to 403 more people
+// over the 55 bar). Lists from the account's earlier passes do not count
+// either: another account may have read them again since, and a score must
+// not depend on that.
 //
-// Each account has the raters its feed walk asked for in
-// own_lists_<account>.bin, and those its globe step asked for in
-// globe_only_<account>.bin (store_globe.go). A rater is in at most one. The
-// feed's graph is the first set, the globe's is both. A list with no entry
-// is left out, so a lost entry can only leave a list out until it is asked
-// for again; it can never let another account's list in.
+// The raters the feed walk asked for are in own_lists_<account>.bin, those
+// the globe step asked for in globe_only_<account>.bin (store_globe.go); a
+// rater is in at most one. Both are emptied when a pass starts and kept
+// through a pause. The feed's graph is the first set, the globe's is both.
 
 func ownListsFile(owner string) string { return "own_lists_" + owner + ".bin" }
 
@@ -81,7 +82,7 @@ func (s *Store) Asked(owner, rater string) (feed, globe bool) {
 	return s.ownLocked(owner).set[k], s.marksLocked(owner).set[k]
 }
 
-// forgetAsked empties both of owner's sets. The lists stay.
+// forgetAsked empties both of owner's sets, for a new pass. The lists stay.
 func (s *Store) forgetAsked(owner string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

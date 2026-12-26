@@ -445,7 +445,7 @@ The app calls the engine when a linked device comes into reach. The engine then:
      cost the copy its `people` or `globe`. Older engines and apps ignore the field (version stays 2).
    - `globe` comes from its own rank (`globewalk.go`, rank B): after the depth rule ends the feed walk, the Haven
      reads the lists of the last ring's top 300, ring by ring, out to ring 5 (`GlobeHop`), and ranks every list
-     this account asked for out to ring 5. A list only the globe step asked for is marked globe-only for that account
+     that pass asked for out to ring 5. A list only the globe step asked for is marked globe-only for that account
      (each account has its own marks, `wot_deep/globe_only_<account>.bin`) and left out of the rank that makes
      `people` (rank A), which uses only the lists its feed walk asked for (`wot_deep/own_lists_<account>.bin`). The
      list store is shared, but another account's lists never count in either rank. So `people` and every feed score are what

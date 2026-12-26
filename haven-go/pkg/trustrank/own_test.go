@@ -74,10 +74,10 @@ func fileBytes(t *testing.T, dir, owner string) []byte {
 	return b
 }
 
-// changeSome gives 60 people a new list.
+// changeSome gives up to 150 people a new list.
 func changeSome(n *fakeNet, at int64) {
 	r := rand.New(rand.NewSource(at))
-	for i := 0; i < 60; i++ {
+	for i := 0; i < 150; i++ {
 		who := r.Intn(600)
 		n.lists[pk(who)] = webList(r, who, at)
 	}
@@ -103,27 +103,34 @@ func TestOtherAccountsNeverMoveAScore(t *testing.T) {
 		}
 		all(false)
 		full = fileBytes(t, dir, me)
-		changeSome(n, 50)
-		all(true)
-		return full, fileBytes(t, dir, me)
+		// Three rounds of changes: people drop out of this account's walk
+		// while others still read them, and come back later.
+		for i := int64(1); i <= 3; i++ {
+			changeSome(n, 50*i)
+			all(true)
+			refreshed = append(refreshed, fileBytes(t, dir, me)...)
+		}
+		return full, refreshed
 	}
 	for _, meLast := range []bool{false, true} {
 		full, refreshed := run(t, 0, meLast)
-		if bytes.Equal(full, refreshed) {
+		if bytes.HasPrefix(refreshed, full) {
 			t.Fatal("setup: the changed lists must change the rank")
 		}
-		for _, others := range []int{1, 20} {
-			t.Run(fmt.Sprintf("%d others, me last %v", others, meLast), func(t *testing.T) {
-				t.Parallel()
-				f, r := run(t, others, meLast)
-				if !bytes.Equal(f, full) {
-					t.Error("the full pass's result moved")
-				}
-				if !bytes.Equal(r, refreshed) {
-					t.Error("the refresh's result moved")
-				}
-			})
+		others := 1
+		if meLast {
+			others = 20
 		}
+		t.Run(fmt.Sprintf("%d others, me last %v", others, meLast), func(t *testing.T) {
+			t.Parallel()
+			f, r := run(t, others, meLast)
+			if !bytes.Equal(f, full) {
+				t.Error("the full pass's result moved")
+			}
+			if !bytes.Equal(r, refreshed) {
+				t.Error("the refresh's result moved")
+			}
+		})
 	}
 	// The control: ranking from every stored list does move it.
 	n, dir := webNet(), t.TempDir()
@@ -277,5 +284,71 @@ func TestOwnListsSurviveReopenAndGoAtSignOut(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "wot_deep", ownListsFile(other))); err != nil {
 		t.Fatalf("the other account's stay: %v", err)
+	}
+}
+
+// What was checked, and when, survives a reopen, a half-written record and
+// the rewrite of a file that is mostly old records.
+func TestChecksSurviveReopenAndRewrite(t *testing.T) {
+	dir := t.TempDir()
+	s := openWeb(t, dir)
+	for at := int64(1); at <= 10; at++ {
+		for i := 0; i < 200; i++ {
+			s.SetChecked(pk(i), at, at == 3)
+		}
+		if err := s.Checkpoint(dir, State{Account: pk(0)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.Close()
+	path := filepath.Join(dir, "wot_deep", checksFile)
+	b, err := os.ReadFile(path)
+	if err != nil || len(b)%checkRec != 0 || len(b) >= 10*200*checkRec {
+		t.Fatalf("checks file: %d bytes, %v; want it rewritten along the way", len(b), err)
+	}
+	if err := os.WriteFile(path, append(b, 1, 2, 3), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s = openWeb(t, dir)
+	if at, full := s.Checked(pk(7)); at != 10 || full != 3 {
+		t.Fatalf("checked %d, full %d after a reopen", at, full)
+	}
+	s.SetChecked(pk(7), 11, true)
+	if err := s.Checkpoint(dir, State{Account: pk(0)}); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	s = openWeb(t, dir)
+	if at, full := s.Checked(pk(7)); at != 11 || full != 11 {
+		t.Fatalf("checked %d, full %d: the half-written record must be replaced", at, full)
+	}
+	if at, _ := s.Checked(pk(500)); at != 0 {
+		t.Fatal("nobody asked about 500")
+	}
+}
+
+// A refresh reads a list in full when nobody checked it since this account's
+// last pass: another account's old copy may have been replaced before the
+// refresh's floor.
+func TestRefreshReadsAnotherAccountsOldCopyInFull(t *testing.T) {
+	n := &fakeNet{batch: 4, lists: map[string]List{pk(0): list(pk(1)), pk(1): list(pk(2)), pk(5): list(pk(9)), pk(9): list(pk(3))}}
+	dir := t.TempDir()
+	s := openWeb(t, dir)
+	now := webDay
+	crawl := func(owner string, refresh bool) {
+		c := webCrawler(s, dir, owner, n)
+		c.Bar, c.Now = 0, func() time.Time { return now }
+		pass(t, c, refresh)
+	}
+	crawl(pk(5), false) // the other account reads 9
+	now = now.Add(5 * 24 * time.Hour)
+	n.lists[pk(9)] = List{FollowsAt: webDay.Unix() + 60, Follows: []string{pk(4)}} // 9 changes on day 0
+	crawl(pk(0), false)                                                            // me: 9 is not in reach
+	now = now.Add(24 * time.Hour)
+	n.lists[pk(0)] = List{FollowsAt: now.Unix(), Follows: []string{pk(1), pk(9)}}
+	n.since = nil
+	crawl(pk(0), true)
+	if n.since[pk(9)] != 0 || n.since[pk(1)] == 0 {
+		t.Fatalf("9 must be read in full and 1 only if newer: %v", n.since)
 	}
 }

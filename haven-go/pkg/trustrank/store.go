@@ -37,6 +37,10 @@ type Store struct {
 	dead     int64                  // bytes of records a newer one replaced
 	globe    map[string]*globeMarks // per account: lists read for its globe only (store_globe.go)
 	own      map[string]*ownSet     // per account: lists its feed walk asked for (store_own.go)
+
+	checks    map[[32]byte]check // when each list was last checked (store_checks.go)
+	newChecks map[[32]byte]bool  // checks not on disk yet
+	checkRecs int                // records in checks.bin
 }
 
 type entry struct {
@@ -474,6 +478,9 @@ func (s *Store) compactLocked() error {
 // power loss dropped would not be read again until the next full pass.
 func (s *Store) Checkpoint(dir string, st State) error {
 	if err := s.Sync(); err != nil {
+		return err
+	}
+	if err := s.saveChecks(); err != nil {
 		return err
 	}
 	if err := s.saveOwn(st.Account); err != nil {

@@ -52,7 +52,7 @@ func (c *Crawler) walks(res *Result, h int, resumed bool) bool {
 	return h <= SureHop || resumed || ringEarnsWalk(res, h-1, c.OuterBar)
 }
 
-// rankTo ranks the lists this account's feed walk asked for, out to ring maxHop and no further. The
+// rankTo ranks the lists this pass's feed walk asked for, out to ring maxHop and no further. The
 // pass's result uses the ring this pass reached, so lists left in the store
 // by an earlier, deeper pass cannot put people in rings this pass did not
 // walk to. Lists read only for the globe or only for another account are

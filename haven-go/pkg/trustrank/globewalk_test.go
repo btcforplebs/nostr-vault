@@ -180,7 +180,7 @@ func TestGlobeMarksSurviveReopen(t *testing.T) {
 		t.Fatal(err)
 	}
 	me, other := pk(0), pk(9)
-	if err := s.MarkGlobe(me, []string{pk(1), pk(2), "not hex"}); err != nil {
+	if err := s.MarkGlobe(me, []string{pk(1), "not hex"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.MarkGlobe(other, []string{pk(2)}); err != nil {
@@ -188,7 +188,6 @@ func TestGlobeMarksSurviveReopen(t *testing.T) {
 	}
 	s.Put(pk(1), 1, []string{pk(3)}, nil)
 	s.Put(pk(2), 1, []string{pk(3)}, nil)
-	s.UnmarkGlobe(me, []string{pk(2)})
 	s.AddOwn(me, []string{pk(2)})
 	if err := s.Checkpoint(dir, State{Account: me}); err != nil {
 		t.Fatal(err)
@@ -202,7 +201,7 @@ func TestGlobeMarksSurviveReopen(t *testing.T) {
 	if !s.GlobeOnly(me, pk(1)) || s.GlobeOnly(me, pk(2)) || s.GlobeMarks(me) != 1 {
 		t.Fatalf("marks after reopen: 1=%v 2=%v n=%d", s.GlobeOnly(me, pk(1)), s.GlobeOnly(me, pk(2)), s.GlobeMarks(me))
 	}
-	// Each account's marks are its own: me's unmark left other's mark.
+	// Each account's marks are its own: one's say nothing about the other's.
 	if s.GlobeOnly(other, pk(1)) || !s.GlobeOnly(other, pk(2)) || s.GlobeMarks(other) != 1 {
 		t.Fatalf("other's marks: 1=%v 2=%v", s.GlobeOnly(other, pk(1)), s.GlobeOnly(other, pk(2)))
 	}
@@ -332,44 +331,36 @@ func TestAnotherAccountsGlobeStepLeavesAPausedFeedAlone(t *testing.T) {
 	}
 }
 
-// A list this account's own earlier, deeper feed pass stored is never
-// marked when the globe step reads it again (Tron, #2489): it already
-// counts in the feed, so marking it would move feed scores.
-func TestGlobeStepLeavesStoredListsInTheFeed(t *testing.T) {
+// A pass is ranked from what it read itself: after an earlier, deeper feed
+// pass, a feed that stops at ring 3 is what it would be in an empty store.
+// Lists left from the deeper pass do not count, and the globe step's reads
+// of the same lists do not bring them back.
+func TestEarlierDeeperPassLeavesNoTraceInTheFeed(t *testing.T) {
 	n, ring := ringNet()
+	alone, err := globeCrawler(t, n, t.TempDir()).RunPass(context.Background(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
 	dir := t.TempDir()
 	c := globeCrawler(t, n, dir)
 	c.OuterBar = 0 // pass 1: the feed walks every ring
-	if _, err := c.RunPass(context.Background(), false); err != nil {
-		t.Fatal(err)
-	}
-	if !n.called(ring(3, 0)) || c.Store.GlobeOnly(c.Owner, ring(3, 0)) {
-		t.Fatal("setup: pass 1's feed walk reads ring 3")
-	}
-	g, err := c.Store.Graph()
+	deep, err := c.RunPass(context.Background(), false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := c.Params
-	p.MaxHop = 3
-	want, err := Rank(g, c.Owner, nil, p)
-	if err != nil {
-		t.Fatal(err)
+	if c.Store.GlobeOnly(c.Owner, ring(3, 0)) || reflect.DeepEqual(deep.People(), alone.People()) {
+		t.Fatal("setup: pass 1's feed walk reads ring 3, and that moves scores")
 	}
 	c.OuterBar = 101 // pass 2: the feed stops at ring 3, the globe step reads on
-	n.calls = nil
 	got, err := c.RunPass(context.Background(), false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !n.called(ring(3, 0)) {
-		t.Fatal("setup: pass 2's globe step reads ring 3 again")
+	if !c.Store.GlobeOnly(c.Owner, ring(3, 0)) || c.Store.GlobeOnly(c.Owner, c.Owner) {
+		t.Fatal("ring 3 is globe-only now; the owner's own list never is")
 	}
-	if c.Store.GlobeOnly(c.Owner, ring(3, 0)) || c.Store.GlobeMarks(c.Owner) != 0 {
-		t.Fatalf("stored lists marked: %d", c.Store.GlobeMarks(c.Owner))
-	}
-	if !reflect.DeepEqual(got.People(), want.People()) {
-		t.Fatal("feed scores moved: pass 2's feed is not the rank of the stored lists")
+	if !reflect.DeepEqual(got.People(), alone.People()) {
+		t.Fatal("the earlier pass's lists moved a feed score")
 	}
 }
 
