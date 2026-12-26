@@ -19,6 +19,9 @@ extension NIP46Service {
             RelayProcessManager.shared.addLog("NIP-46: signer reached through FIPS Node (no relay)", level: "INFO")
             return (true, out.pathChanged)
         } catch {
+            // Cancelled meanwhile (an account switch, Cancel): the state on
+            // screen belongs to what came after.
+            try Task.checkCancellation()
             connectionState = .error
             RelayProcessManager.shared.addLog("NIP-46: \(error.localizedDescription)", level: "ERROR")
             throw NIP46Error.signerError(error.localizedDescription)

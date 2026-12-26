@@ -124,6 +124,17 @@ final class SignerLinkSwitchTests: XCTestCase {
         XCTAssertFalse(SignerLinkSwitch.closesSession(lateAnswer: "me", clientSecretKey: "good", config: config), "still an account's")
     }
 
+    /// Switching accounts while the FIPS path was being found marked the next
+    /// account's signer as failed.
+    func testACancelledLookupDoesNotMarkTheSignerFailed() throws {
+        let failed = try AppSource.part(of: "Services/NIP46/NIP46Service+Fips.swift", from: "} catch {", to: "throw NIP46Error")
+        let checked = try XCTUnwrap(failed.range(of: "try Task.checkCancellation()"))
+        let marked = try XCTUnwrap(failed.range(of: "connectionState = .error"))
+        XCTAssertLessThan(checked.lowerBound, marked.lowerBound)
+        let auto = try AppSource.part(of: "Services/NIP46Service.swift", from: "func connectFromConfig()", to: "func waitForConnection()")
+        XCTAssertTrue(auto.contains("if connectionState == .connecting, !task.isCancelled { connectionState = .error }"))
+    }
+
     func testTheSheetAndTheConnectStopOnCancel() throws {
         let app = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("HavenApp")

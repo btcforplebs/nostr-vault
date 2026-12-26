@@ -344,7 +344,8 @@ class NIP46Service: ObservableObject {
                 #if DEBUG
                 print("NIP46Service: Auto-connect failed: \(error.localizedDescription)")
                 #endif
-                if connectionState == .connecting { connectionState = .error }
+                // A cancelled one's `.connecting` is the connect that replaced it.
+                if connectionState == .connecting, !task.isCancelled { connectionState = .error }
             }
         }
     }

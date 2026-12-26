@@ -74,9 +74,15 @@ final class InAppLinkWiringTests: XCTestCase {
     }
 
     func testDMLinksAreTappableAndRouted() throws {
-        let src = try source("Views/DMThreadView.swift")
-        XCTAssertTrue(src.contains("ProfileBioLinks.attributed("), "a DM's links are marked")
-        XCTAssertTrue(src.contains("OpenURLAction { InAppBrowser.route($0) }"), "a DM link tap goes to the browser")
+        // `MessageLinks.attributed` marks the links (MessageLinksTests).
+        for (path, marks) in [("Views/DM/MessageBubbleView.swift", "MessageLinks.attributed("),
+                              ("Views/Groups/GroupBubble.swift", "MessageBubbleView.linked(")] {
+            let src = try source(path)
+            XCTAssertTrue(src.contains(marks), "\(path): a message's links are marked")
+            let tap = try XCTUnwrap(src.range(of: "OpenURLAction { url in"), path)
+            XCTAssertTrue(src[tap.upperBound...].prefix(400).contains("return InAppBrowser.route(url)"),
+                          "\(path): a link tap goes to the browser")
+        }
     }
 
     func testOpenLinkUsesTheBrowserRules() throws {
