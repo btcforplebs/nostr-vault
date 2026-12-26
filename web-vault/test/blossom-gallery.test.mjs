@@ -93,11 +93,70 @@ test("delete goes to every server holding the file with a delete auth for its ha
 test("mirror asks only the servers missing the file, and counts a copy only when the hash comes back", async () => {
   const blob = { sha256: H("b"), url: `${A}/${H("b")}`, servers: [A] }
   const asked = []
-  const r = await mirrorBlob(blob, [A, B, C], { ctx, fetch: async (url, opt) => { asked.push(url); assert.deepEqual(JSON.parse(opt.body), { url: blob.url }); assert.deepEqual(authOf(opt.headers.Authorization).tags.slice(0, 2), [["t", "upload"], ["x", H("b")]]); assert.deepEqual(authOf(opt.headers.Authorization).tags.find(t => t[0] === "server"), ["server", new URL(url).hostname]); return url.startsWith(B) ? res(200, { sha256: H("b") }) : res(200, { sha256: H("c") }) } })
+  const r = await mirrorBlob(blob, [A, B, C], { ctx, fetch: async (url, opt) => { if (opt.method === "GET") return res(200); asked.push(url); assert.deepEqual(JSON.parse(opt.body), { url: blob.url }); assert.deepEqual(authOf(opt.headers.Authorization).tags.slice(0, 2), [["t", "upload"], ["x", H("b")]]); assert.deepEqual(authOf(opt.headers.Authorization).tags.find(t => t[0] === "server"), ["server", new URL(url).hostname]); return url.startsWith(B) ? res(200, { sha256: H("b") }) : res(200, { sha256: H("c") }) } })
   assert.deepEqual(asked, [`${B}/mirror`, `${C}/mirror`])
   assert.deepEqual(r.map(x => [x.server, x.ok]), [[B, true], [C, false]])
   assert.match(outcome(r, "Copied"), /^Copied on 1 of 2 servers\. c\.example: didn't confirm/)
   assert.deepEqual(await mirrorBlob({ ...blob, servers: [A, B] }, [A, B], { ctx, fetch: () => assert.fail("asked") }), [])
+})
+
+test("a copy counts only if the server has it when asked: a 404 that stays is a failure, no telling keeps its word", async () => {
+  const sha = H("b"), blob = { sha256: sha, url: `${A}/${sha}.png`, servers: [A] }
+  const waits = []
+  // Each server's answer to PUT /mirror, and what it says when asked for the file (n: how many times so far).
+  const run = async (servers, link, get) => {
+    const gets = {}
+    const fetch = async (url, opt) => {
+      const { origin } = new URL(url)
+      if (opt.method === "PUT") return res(200, { sha256: sha, url: link(origin) })
+      assert.equal(opt.method, "GET")
+      assert.equal(opt.headers, undefined, "no sign-in on the check")
+      ;(gets[origin] ??= []).push(url)
+      return get(origin, gets[origin].length)
+    }
+    const r = await mirrorBlob(blob, servers, { ctx, fetch, wait: async ms => { waits.push(ms) } })
+    return { r, gets }
+  }
+  const own = o => `${o}/${sha}.png`
+
+  const lost = await run([A, B, C], own, o => res(o === B ? 404 : 200))
+  assert.deepEqual(lost.r.map(x => [x.server, x.ok]), [[B, false], [C, true]])
+  assert.equal(outcome(lost.r, "Copied"), "Copied on 1 of 2 servers. b.example: said it copied the file, but the file isn't there")
+  assert.equal(lost.gets[C].length, 1, "one that has it is asked once")
+
+  const late = await run([B], own, (_, n) => res(n < 3 ? 404 : 200))
+  assert.equal(late.r[0].ok, true, "there a moment later")
+
+  for (const get of [() => res(401), () => res(503), () => { throw new TypeError("Failed to fetch") }]) {
+    waits.length = 0
+    assert.equal((await run([B], own, get)).r[0].ok, true)
+    assert.deepEqual(waits, [], "no telling: not asked again")
+  }
+
+  // No link, or one back to the source (which loads): the server itself is asked for the hash.
+  for (const link of [() => undefined, () => blob.url]) {
+    const r = await run([B], link, o => res(o === A ? 200 : 404))
+    assert.equal(r.r[0].ok, false)
+    assert.equal(r.gets[A], undefined)
+    assert.equal(r.gets[B].at(-1), `${B}/${sha}`)
+  }
+})
+
+test("copies are checked side by side: a server that lost the file doesn't hold up the others", async () => {
+  const sha = H("b"), order = []
+  let release
+  const held = new Promise(r => { release = r })
+  const fetch = async (url, opt) => {
+    const { origin } = new URL(url)
+    if (opt.method === "PUT") return res(200, { sha256: sha, url: `${origin}/${sha}` })
+    order.push(origin)
+    if (origin === C) release()
+    return res(origin === B ? 404 : 200)
+  }
+  // B's first wait ends only once C has been asked, so one after another would never finish.
+  const r = await mirrorBlob({ sha256: sha, url: `${A}/${sha}`, servers: [A] }, [B, C], { ctx, fetch, wait: () => held })
+  assert.deepEqual(r.map(x => x.ok), [false, true])
+  assert.ok(order.includes(C))
 })
 
 test("kinds from the type or the extension; filters; day groups keep order", () => {
