@@ -89,7 +89,11 @@ sealed class Screen(val route: String) {
             draftId: String? = null,
             /** Prefilled text (Share a song to Nostr). */
             text: String? = null,
-            /** The Relays feed's picked relays: the post goes only to these (plan §2e). */
+            /**
+             * The Relays feed's picked relays: the post goes only to these (plan §2e).
+             * None picked still goes in the route (as a lone comma), so it can't
+             * come out as an ordinary post.
+             */
             relays: List<String>? = null,
         ): String {
             val params = mutableListOf<String>()
@@ -97,7 +101,7 @@ sealed class Screen(val route: String) {
             quoteToNoteId?.let { params.add("quoteTo=$it") }
             draftId?.let { params.add("draftId=$it") }
             text?.let { params.add("text=${android.net.Uri.encode(it)}") }
-            relays?.takeIf { it.isNotEmpty() }?.let { params.add("relays=${android.net.Uri.encode(it.joinToString(","))}") }
+            relays?.let { params.add("relays=${android.net.Uri.encode(it.joinToString(",").ifEmpty { "," })}") }
             return if (params.isNotEmpty()) "compose?${params.joinToString("&")}" else "compose"
         }
     }
