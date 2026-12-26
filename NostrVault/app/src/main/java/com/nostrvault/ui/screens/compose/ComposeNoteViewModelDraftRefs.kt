@@ -52,6 +52,7 @@ internal fun ComposeNoteViewModel.draftOf(content: String, pubkey: String = ""):
         replyPubkey = replyToNoteId?.let { parent?.pubkey?.takeIf(String::isNotEmpty) ?: saved?.replyPubkey },
         quoteId = cited,
         quotePubkey = cited?.let { quotedPubkey() },
+        targetRelays = chosenRelays(),
     )
 }
 

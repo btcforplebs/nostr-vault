@@ -162,7 +162,8 @@ struct DMThreadView: View {
                                         quote: DMReplyQuoteText.quote(for: message, in: messages, name: senderName),
                                         onQuote: DMReplyQuoteText.parent(of: message, in: messages).map { p in
                                             { withAnimation(Motion.scrollJump) { proxy.scrollTo(p.id, anchor: .center) } }
-                                        }
+                                        },
+                                        mediaWaits: !dmService.isInboxConversation(counterpartyPubkey)
                                     )
                                     .equatable()
                                     .id(message.id)

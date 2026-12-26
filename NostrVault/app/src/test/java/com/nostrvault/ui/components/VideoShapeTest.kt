@@ -51,11 +51,11 @@ class VideoShapeTest {
     fun `the composables use them`() {
         val base = "src/main/java/com/nostrvault/ui/components/"
         val single = File(base + "notecard/MediaPreviewRow.kt").readText()
-        assertTrue(single.contains("if (isVideo) videoBoxRatio(hintedRatio, decodedRatio)"))
+        assertTrue(single.contains("rememberHeldMediaBox(url, tags)"))
         assertTrue(single.contains("feedVideoMaxHeightDp(screenHeightDp)"))
         val carousel = File(base + "notecard/MediaCarousel.kt").readText()
-        assertTrue(carousel.contains("if (isVideoUrl(url)) ContentScale.Fit else ContentScale.Crop"))
-        assertTrue(carousel.contains("videoBoxRatio(firstRatio, firstDecoded)"))
+        assertTrue(carousel.contains("if (isVideoUrl(url) || (page == 0 && box.guessed)) ContentScale.Fit else ContentScale.Crop"))
+        assertTrue(carousel.contains("rememberHeldMediaBox(urls.first(), tags)"))
         assertTrue(carousel.contains("config.screenWidthDp / feedVideoMaxHeightDp(config.screenHeightDp)"))
         val player = File(base + "VideoPlayer.kt").readText()
         val surface = player.substringAfter("internal fun VideoSurface(")

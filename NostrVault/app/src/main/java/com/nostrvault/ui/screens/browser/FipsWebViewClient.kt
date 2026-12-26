@@ -7,6 +7,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import com.nostrvault.fips.FipsUrl
 import com.nostrvault.fips.MeshPage
+import com.nostrvault.fips.MeshPageRules
 import com.nostrvault.fips.MeshSiteFetcher
 import java.io.ByteArrayInputStream
 
@@ -28,11 +29,20 @@ internal class FipsWebViewClient(
      * preconnects could not be stopped.
      */
     private val guardInstalled: Boolean,
+    /** The npubs of the owner's own devices, this one too. */
+    private val ownDevices: () -> Set<String>,
+    /** Whether the reader touched the page since the last question; uses the touch up ([BrowserTouch]). */
+    private val takeTouch: () -> Boolean,
+    private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
 ) : WebViewClient() {
     /** A link this view does not open (another scheme), tapped by the reader. */
     var onExternal: (String) -> Unit = {}
     /** The reader tapped a link from a mesh page to the internet: ask first. */
     var onLeaveMesh: (String) -> Unit = {}
+    /** The reader tapped a link to another `.fips` site (npub or port): ask first. */
+    var onOpenMesh: (String) -> Unit = {}
+    /** The reader tapped a link to another port of one of their own devices: say to type it. */
+    var onMustType: (String) -> Unit = {}
     /** The page on screen changed (main thread). */
     var onPage: (String) -> Unit = {}
     var onFinished: (String) -> Unit = {}
@@ -49,6 +59,27 @@ internal class FipsWebViewClient(
      */
     @Volatile var allowedOnce: String? = null
 
+    /** The page that last came on screen, for [MeshPageRules]; null for our own pages. Not [WebView.getUrl], which may name one still loading. */
+    @Volatile private var onScreen: String? = null
+
+    /** The mesh site the app or the reader's own Back or Forward is opening, and when: one load, from any page. */
+    @Volatile private var allowedMesh: Pair<String, Long>? = null
+
+    /** The mesh load last refused: the page shown in its place has its address, but is ours, not the site's. */
+    @Volatile private var refusedMesh: String? = null
+
+    /** The next load of the mesh site [url] is the app's or the reader's own. Nothing for a web page. */
+    fun allowMesh(url: String) { allowedMesh = FipsUrl.siteUrl(url)?.let { it to clock() } }
+
+    /** Whether a top-level load of [site] may ask it. A script's `history.back()` comes only here, never to [shouldOverrideUrlLoading]. */
+    private fun mayLoad(site: String): Boolean {
+        if (FipsUrl.sameSite(onScreen, site)) return true
+        val (allowed, at) = allowedMesh ?: return false
+        if (!FipsUrl.sameSite(allowed, site)) return false
+        allowedMesh = null
+        return clock() - at <= ALLOWED_MS
+    }
+
     /** The last link taken out of an app's open-in-Safari wrapper: wrapped again, it goes to the system browser. */
     private var lastUnwrapped: String? = null
 
@@ -58,20 +89,26 @@ internal class FipsWebViewClient(
         val fromMesh = FipsUrl.meshNpub(view.url) != null
         // x.com sends in-app browsers to `x-safari-https://…`: open the real link here.
         if (isMain) FipsUrl.unwrapAppRedirect(url)?.let { real ->
-            // A `.fips` link in the wrapper opens over the mesh or is refused: it never leaves for another browser.
-            if (FipsUrl.isFipsHost(FipsUrl.hostOf(real))) FipsUrl.siteUrl(real)?.let { view.loadUrl(it) } ?: showPage(view, MeshPage.Refused, real)
+            // loadUrl never comes back here: a `.fips` link in the wrapper is judged now, and never leaves for another browser.
+            if (FipsUrl.isFipsHost(FipsUrl.hostOf(real))) {
+                FipsUrl.siteUrl(real)?.let { openSite(view, it, request) } ?: showPage(view, MeshPage.Refused, real)
+            }
             else if (real == lastUnwrapped) { lastUnwrapped = null; onExternal(real) }
             else { lastUnwrapped = real; view.loadUrl(real) }
             return true
         }
         return when (val nav = FipsUrl.navigation(url, isMain, fromMesh)) {
             FipsUrl.Navigation.Allow -> {
-                // shouldInterceptRequest is never asked about a redirect's target, so a `.fips` one would go to DNS: load it afresh.
-                val site = if (isMain && request.isRedirect) FipsUrl.siteUrl(url) else null
-                site?.let { view.loadUrl(it) }
-                site != null
+                val site = if (isMain) FipsUrl.siteUrl(url) else null
+                when {
+                    site == null -> false
+                    !mayOpen(site, request) -> true
+                    // shouldInterceptRequest is never asked about a redirect's target, so it would go to DNS: load it afresh.
+                    request.isRedirect -> { view.loadUrl(site); true }
+                    else -> false
+                }
             }
-            is FipsUrl.Navigation.Load -> { view.loadUrl(nav.url); true }
+            is FipsUrl.Navigation.Load -> { openSite(view, nav.url, request); true }
             FipsUrl.Navigation.Refuse -> {
                 if (isMain) showPage(view, MeshPage.Refused, url)
                 true
@@ -89,6 +126,21 @@ internal class FipsWebViewClient(
         }
     }
 
+    /** Whether a page's move to the `.fips` [site] goes ahead now. One the reader must be asked about goes to [onOpenMesh]. */
+    private fun mayOpen(site: String, request: WebResourceRequest): Boolean {
+        val touched = !FipsUrl.sameSite(onScreen, site) && request.hasGesture() && takeTouch()
+        return when (MeshPageRules.verdict(site, onScreen, touched, ownDevices())) {
+            MeshPageRules.Verdict.Open -> true
+            MeshPageRules.Verdict.Ask -> { onOpenMesh(site); false }
+            MeshPageRules.Verdict.MustType -> { onMustType(site); false }
+            MeshPageRules.Verdict.Drop -> false
+        }
+    }
+
+    private fun openSite(view: WebView, site: String, request: WebResourceRequest) {
+        if (mayOpen(site, request)) view.loadUrl(site)
+    }
+
     override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
         val url = request.url.toString()
         val isMain = request.isForMainFrame
@@ -96,6 +148,14 @@ internal class FipsWebViewClient(
         val decision = FipsUrl.request(url, isMain, meshPage, allowed)
         if (isMain) {
             if (allowed) allowedOnce = null
+            if (decision is FipsUrl.Request.Mesh) {
+                if (!mayLoad(decision.site)) {
+                    refusedMesh = decision.site
+                    return html(if (MeshPageRules.needsTyping(decision.site, ownDevices())) MeshPage.html(MeshPage.TypeAddress, decision.site)
+                        else MeshPage.leaveHtml(decision.site))
+                }
+                refusedMesh = null
+            }
             when (decision) {
                 is FipsUrl.Request.Mesh -> { meshPage = decision.site; MeshProxy.set(this, mesh = true, wait = true) }
                 FipsUrl.Request.Pass -> { meshPage = null; MeshProxy.set(this, mesh = false, wait = true) }
@@ -120,8 +180,12 @@ internal class FipsWebViewClient(
     override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) = pageOnScreen(url)
 
     override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
+        onScreen = url.takeUnless { it.startsWith("data:") || it.startsWith("about:") || FipsUrl.sameSite(refusedMesh, it) }
+        // It arrived, maybe from a cache that asked nothing: the leave to load it is used up.
+        if (FipsUrl.sameSite(allowedMesh?.first, url)) allowedMesh = null
         pageOnScreen(url)
-        onArrived(url)
+        // A refused site's page is ours, so there is nothing to save.
+        onArrived(onScreen.orEmpty())
     }
 
     /** Back/forward from the page cache never asks shouldInterceptRequest: the page on screen is the truth. */
@@ -156,5 +220,10 @@ internal class FipsWebViewClient(
 
     private fun reason(status: Int) = when (status) {
         200 -> "OK"; 403 -> "Forbidden"; 405 -> "Method Not Allowed"; 502 -> "Bad Gateway"; else -> "Status $status"
+    }
+
+    private companion object {
+        /** A load starts right after it is allowed; one that never did must not leave the way open. */
+        const val ALLOWED_MS = 10_000L
     }
 }

@@ -1,6 +1,8 @@
 package com.nostrvault.ui.screens.browser
 
 import android.content.Context
+import android.net.Uri
+import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import com.nostrvault.fips.FipsUrl
 import com.nostrvault.fips.MeshPage
@@ -11,6 +13,7 @@ import io.mockk.just
 import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
+import io.mockk.verify
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -256,6 +259,52 @@ class SavedSitesTest {
         }
     }
 
+    /** A saved page of the reader's own device, opened from the list, still opens no other port of theirs. */
+    @Test fun aSavedPageGetsNoNewPowers() {
+        mockkObject(MeshProxy)
+        try {
+            every { MeshProxy.set(any(), any(), any()) } just Runs
+            val saved = "http://$mine.fips:8080/panel"
+            val other = "http://$mine.fips:8081/do"
+            SavedSitesStore(file).run { save(saved, "panel"); save(other, "other") }
+            val read = mutableListOf<String>()
+            val asked = mutableListOf<String>()
+            val mustType = mutableListOf<String>()
+            val arrived = mutableListOf<String>()
+            var touched = false
+            val fetcher = mockk<MeshSiteFetcher> { every { fetch(any(), any(), any(), any(), any(), any()) } answers { read += secondArg<String>(); MeshSiteFetcher.Reply.Page("panel") } }
+            val view = mockk<WebView>(relaxed = true) { every { url } returns saved }
+            val client = FipsWebViewClient(fetcher, guardInstalled = true, ownDevices = { setOf(mine) }, takeTouch = { touched })
+                .apply { onOpenMesh = { asked += it }; onMustType = { mustType += it }; onArrived = { arrived += it } }
+            fun request(to: String, gesture: Boolean) = mockk<WebResourceRequest>(relaxed = true) {
+                val uri = mockk<Uri> { every { this@mockk.toString() } returns to }
+                every { url } returns uri; every { isForMainFrame } returns true; every { hasGesture() } returns gesture; every { method } returns "GET"
+            }
+            client.allowMesh(saved)
+            client.shouldInterceptRequest(view, request(saved, false))
+            client.doUpdateVisitedHistory(view, saved, false)
+            assertEquals(listOf(saved), read)
+            assertEquals(listOf(saved), arrived)
+
+            assertTrue("a script", client.shouldOverrideUrlLoading(view, request(other, false)))
+            assertEquals("not even a question", emptyList<String>(), mustType)
+            touched = true
+            assertTrue("a tapped link, though that address is saved too", client.shouldOverrideUrlLoading(view, request(other, true)))
+            assertEquals(listOf(other), mustType)
+            client.shouldInterceptRequest(view, request(other, true))
+            client.doUpdateVisitedHistory(view, other, false)
+            assertEquals("nothing else was asked for", listOf(saved), read)
+            assertEquals("the star has nothing to save on a refused page", listOf(saved, ""), arrived)
+            assertEquals(emptyList<String>(), asked)
+            verify(exactly = 0) { view.loadUrl(any()) }
+        } finally {
+            unmockkObject(MeshProxy)
+        }
+        val model = source("InAppBrowserModel")
+        assertEquals("only the list's tap passes a saved address", 1, Regex("saved = site\\.address").findAll(model).count())
+        assertEquals(1, Regex("fun openSaved").findAll(model).count())
+    }
+
     /** Before its first page a web view paints over the whole window; clipped, Done and the address bar stay in sight. */
     @Test fun theEmptyPageDoesNotCoverTheAddressBar() {
         assertTrue(Regex("AndroidView\\(factory = \\{ model\\.webView \\}.*clipToBounds\\(\\)").containsMatchIn(source("InAppBrowserScreen")))
@@ -268,7 +317,7 @@ class SavedSitesTest {
             every { MeshProxy.set(any(), any(), any()) } just Runs
             val view = mockk<WebView>(relaxed = true)
             val arrived = mutableListOf<String>()
-            val client = FipsWebViewClient(mockk<MeshSiteFetcher>(relaxed = true), guardInstalled = true).apply { onArrived = { arrived += it } }
+            val client = FipsWebViewClient(mockk<MeshSiteFetcher>(relaxed = true), guardInstalled = true, ownDevices = { emptySet() }, takeTouch = { false }).apply { onArrived = { arrived += it } }
             client.onPageStarted(view, "https://later.example/", null)
             assertEquals(emptyList<String>(), arrived)
             client.doUpdateVisitedHistory(view, "https://example.com/", false)

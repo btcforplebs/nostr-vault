@@ -17,14 +17,15 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nostrvault.data.local.ConfigStore
+import com.nostrvault.di.ApplicationScope
 import com.nostrvault.relay.BlossomArchive
 import com.nostrvault.relay.HavenBridge
 import com.nostrvault.service.RelayImportService
 import com.nostrvault.ui.theme.*
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -40,12 +41,42 @@ class BackupSettingsViewModel @Inject constructor(
     private val vaultHistory: com.nostrvault.data.local.VaultHistoryStore,
     /** A restored file is wanted here again: it comes off "Delete from this device"'s list. */
     private val removedHere: com.nostrvault.service.DeviceRemovedHashes,
+    /** Runs the export or import, so leaving the page doesn't cut it short (a half-made export, a stopped vault). */
+    @ApplicationScope private val appScope: CoroutineScope,
+    private val job: BackupJob,
 ) : ViewModel() {
-    private val _busy = MutableStateFlow(false)
-    val busy = _busy.asStateFlow()
+    val busy = job.busy.asStateFlow()
 
-    private val _status = MutableStateFlow("")
+    private val _status = job.status
     val status = _status.asStateFlow()
+
+    val held = job.kept.asStateFlow()
+
+    init {
+        viewModelScope.launch { job.lookForKept() }
+    }
+
+    /** The result was there to read; the next visit starts clean. */
+    override fun onCleared() {
+        if (!job.busy.value) _status.value = ""
+    }
+
+    fun saveHeld(dest: Uri) {
+        viewModelScope.launch {
+            // The app can have been closed behind the save picker.
+            if (held.value == null) job.lookForKept()
+            val zip = held.value?.zip ?: return@launch
+            run("Saving the old backup…", "Old backup saved", dest = dest, ready = zip, onSuccess = { job.held.discard(zip) }) { 0 }
+        }
+    }
+
+    fun deleteHeld() {
+        val zip = held.value?.zip ?: return
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { job.held.discard(zip) }
+            job.lookForKept()
+        }
+    }
 
     private val blossomDir: String
         get() = File(File(context.filesDir, "relay_data"), "blossom").absolutePath
@@ -99,11 +130,12 @@ class BackupSettingsViewModel @Inject constructor(
         stopRelay: Boolean = false,
         onSuccess: () -> Unit = {},
         failMessage: (Int) -> String = ::exportFailText,
+        /** Already made: copied to [dest] as it is. */
+        ready: File? = null,
         op: (File) -> Int,
     ) {
-        if (_busy.value) return
-        viewModelScope.launch {
-            _busy.value = true
+        if (!job.begin()) return
+        appScope.launch(Dispatchers.Main.immediate) {
             _status.value = working
             try {
                 val tmp = withContext(Dispatchers.IO) {
@@ -126,9 +158,7 @@ class BackupSettingsViewModel @Inject constructor(
                     if (code != 0) error(failMessage(code))
                     if (dest != null) {
                         withContext(Dispatchers.IO) {
-                            context.contentResolver.openOutputStream(dest)?.use { out ->
-                                tmp.inputStream().use { it.copyTo(out) }
-                            } ?: error("Could not write to destination")
+                            ExportFile.of(context, dest, job.held).save(ready ?: tmp)
                         }
                     }
                 } finally {
@@ -137,11 +167,13 @@ class BackupSettingsViewModel @Inject constructor(
                 onSuccess()
                 _status.value = done
             } catch (e: Exception) {
-                // The picker made the file before anything was written: a failed export must not leave it empty.
-                if (dest != null) withContext(Dispatchers.IO) { discardExport(context, dest) }
+                // The picker made a new file before anything was written: a failed export must not leave it empty.
+                // One that was there before the export stays.
+                if (dest != null) withContext(Dispatchers.IO) { ExportFile.of(context, dest, job.held).discardIfEmpty() }
                 _status.value = "Error: ${e.message}"
             } finally {
-                _busy.value = false
+                job.lookForKept()
+                job.busy.value = false
             }
         }
     }
@@ -155,6 +187,7 @@ fun BackupSettingsScreen(
 ) {
     val busy by viewModel.busy.collectAsState()
     val status by viewModel.status.collectAsState()
+    val held by viewModel.held.collectAsState()
 
     val createNotes = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/zip"),
@@ -168,6 +201,10 @@ fun BackupSettingsScreen(
     val openMedia = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
     ) { uri -> uri?.let(viewModel::importMedia) }
+
+    val saveHeld = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/zip"),
+    ) { uri -> uri?.let(viewModel::saveHeld) }
 
     Scaffold(
         topBar = {
@@ -194,6 +231,9 @@ fun BackupSettingsScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp),
         ) {
+            held?.takeIf { !busy }?.let {
+                HeldBackupCard(onSave = { saveHeld.launch(it.name) }, onDelete = viewModel::deleteHeld)
+            }
             SectionLabel("Notes (JSONL)", SettingsHelp.RELAY_BACKUP)
             BackupRow(
                 title = "Export Notes",
@@ -285,15 +325,3 @@ internal fun exportFailText(code: Int): String = when (code) {
     com.nostrvault.service.RelayImportService.BUSY_CODE -> com.nostrvault.service.RelayImportService.BUSY_LINE
     else -> "Export failed (code $code)."
 }
-
-/**
- * Removes the file the save picker created for an export that then failed, so no
- * empty zip is left behind to be mistaken for a backup. Best effort: a provider that
- * refuses both deletes keeps it.
- */
-private fun discardExport(context: Context, dest: Uri) {
-    val deleted = runCatching { android.provider.DocumentsContract.deleteDocument(context.contentResolver, dest) }
-        .getOrDefault(false)
-    if (!deleted) runCatching { context.contentResolver.delete(dest, null, null) }
-}
-

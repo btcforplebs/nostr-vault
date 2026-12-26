@@ -39,7 +39,7 @@ data class DeepLinkTarget(
      */
     val liveAddress: String? = null,
     /**
-     * An in-app notification tap: the Vault tab's main "Vault" list, at its
+     * An in-app notification tap: the Vault tab's main "Recent" list, at its
      * top where the newest is, whatever the notification was about (Logen
      * 01642618). No section, no line, no post.
      */

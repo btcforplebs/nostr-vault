@@ -28,6 +28,14 @@ internal object MeshEnginePlan {
             .filter { MyDevicesRules.isMeshNpub(it) && it != ownNpub && !othersDevice(config, it) }
             .distinct()
 
+    /**
+     * This device and every device set up on it, whichever account linked it: each may trust this device's mesh key,
+     * so the browser opens their other ports only from a typed address ([MeshPageRules.needsTyping]).
+     */
+    fun everyOwnDevice(config: HavenConfig, ownNpub: String?): Set<String> =
+        (config.fipsPeers + config.fipsMesh.devices.map { it.npub } + config.desktopVaults.mapNotNull { it.meshNpub } +
+            listOfNotNull(config.homeVaultNpub, ownNpub)).mapTo(HashSet()) { it.trim() }
+
     /** Linked while another account was active. Unlabelled and older devices ("" linkedBy) stay the owner's. */
     private fun othersDevice(config: HavenConfig, npub: String): Boolean =
         config.fipsMesh.devices.any { it.npub == npub && !MyDevicesRules.isOwners(it.linkedBy, config.ownerNpub) }

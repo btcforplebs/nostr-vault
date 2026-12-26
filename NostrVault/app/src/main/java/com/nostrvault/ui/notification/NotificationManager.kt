@@ -174,8 +174,9 @@ class NotificationManager @Inject constructor() {
 
     // ── Error pills ───────────────────────────────────────────
 
-    fun showError(message: String, style: ErrorStyle = ErrorStyle.ERROR, autoDismissMs: Long? = null) {
-        val notification = ErrorNotification(message = message, style = style)
+    /** [whole]: never cut the message off; for the few that say what to do next. */
+    fun showError(message: String, style: ErrorStyle = ErrorStyle.ERROR, autoDismissMs: Long? = null, whole: Boolean = false) {
+        val notification = ErrorNotification(message = message, style = style, whole = whole)
             .let { if (autoDismissMs != null) it.copy(autoDismissMs = autoDismissMs) else it }
         // An error stays until tapped (addNotification schedules the warning's timer).
         addNotification(notification)

@@ -48,7 +48,15 @@ suspend fun BlossomService.mirrorRequest(server: String, from: String, sha256: S
                     return@withContext reply
                 }
                 val url = BlossomUploadReply.hostedUrl(response.body?.string(), server, sha256, onDeviceRelay = false)
-                if (url != null) MirrorReply.Hosted(url) else MirrorReply.Failed
+                when {
+                    url == null -> MirrorReply.Failed
+                    // "Stored" isn't enough: a copy that isn't there must not go in the post.
+                    UploadLoadsCheck.loads(remoteClient, url, server) -> MirrorReply.Hosted(url)
+                    else -> {
+                        Log.w(TAG, "$server said it mirrored ${sha256.take(8)}, but the file isn't there")
+                        MirrorReply.Failed
+                    }
+                }
             }
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e

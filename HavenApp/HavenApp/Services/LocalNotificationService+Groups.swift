@@ -46,7 +46,8 @@ extension LocalNotificationService {
             let sender = (NostrService.shared.profiles[message.senderPubkey]?.bestName).map(CleanMode.shown)
             let text: String
             if fold == .shown {
-                text = NostrContentFormatter.resolveMentionsPlainText(message.content)
+                text = MessagePreview.text(message.content, replyTo: message.replyTo, types: message.mediaTypes,
+                                           profiles: NostrService.shared.profiles)
             } else {
                 let parts = DMAttachment.split(message.content, withVideos: true, types: message.mediaTypes)
                 text = GroupWebFold.outsideLine(fold, content: message.content, hasText: !parts.text.isEmpty,

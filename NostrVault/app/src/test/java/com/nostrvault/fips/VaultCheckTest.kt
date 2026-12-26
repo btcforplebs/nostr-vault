@@ -19,11 +19,11 @@ class VaultCheckTest {
         assertNull(VaultCheck.request("http://127.0.0.1:4000", sha, null).header("Authorization"))
     }
 
-    /** Both checks in HomeVaultSender go through VaultCheck: no bare HEAD left to send unsigned. */
+    /** The check in HomeVaultSender goes through VaultCheck: no bare HEAD left to send unsigned. */
     @Test
     fun `the sender has no unsigned HEAD`() {
         val src = File("src/main/java/com/nostrvault/fips/HomeVaultSender.kt").readText()
         assertTrue("a bare .head() would skip the signed get", !src.contains(".head()"))
-        assertEquals(2, Regex("""VaultCheck\.request\(""").findAll(src).count())
+        assertEquals(1, Regex("""VaultCheck\.request\(""").findAll(src).count())
     }
 }

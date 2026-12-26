@@ -36,13 +36,6 @@ object BookmarkList {
         }
     }
 
-    /** How a publish went: the new list, the list already said so, or nothing was published ([why], if known). */
-    sealed interface Publish {
-        data class Saved(val event: NostrEvent) : Publish
-        data class Unchanged(val base: NostrEvent?) : Publish
-        data class Failed(val why: String?) : Publish
-    }
-
     /** The entry for an event: its address when it is addressable (30000-39999), else its id. */
     fun entry(id: String, pubkey: String, kind: Int, tags: List<List<String>>): Entry {
         if (kind in 30000..39999) {
@@ -75,9 +68,9 @@ object BookmarkList {
         if (on) { if (contains(tags, entry)) tags else tags + listOf(entry.tag) } else tags.filter { entry(it) != entry }
 
     /**
-     * What a note's bookmark item offers. A note only in the private part shows as bookmarked privately and
-     * offers nothing: a tap would add it to the public tags, making a private bookmark visible to everyone
-     * (Logen 2026-11-02, cd729657). Public wins when it is in both. iOS `BookmarkList.MenuState`.
+     * What a note's bookmark items offer ([BookmarkEdit.Change]). A note only in the private part is [PRIVATELY]: a
+     * plain Bookmark would add it to the public tags, making a private bookmark visible to everyone (Logen
+     * 2026-11-02, cd729657). Public wins when it is in both. iOS `BookmarkList.MenuState`.
      */
     enum class MenuState { ADD, REMOVE, PRIVATELY }
 

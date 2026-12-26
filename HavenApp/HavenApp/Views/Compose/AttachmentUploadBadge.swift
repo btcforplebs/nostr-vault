@@ -28,7 +28,7 @@ struct AttachmentUploadBadge: View {
                 .foregroundColor(.white)
                 .padding(6)
                 .background(Circle().fill(.black.opacity(0.55)))
-                .help("Saved on this device. It goes out when one of your media servers answers.")
+                .help("Saved on this device. No public media server has it yet.")
                 .accessibilityLabel("Saved on this device, waiting for a media server")
         case .failed(let message):
             Button(action: retry) {

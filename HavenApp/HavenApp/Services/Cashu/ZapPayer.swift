@@ -4,7 +4,8 @@ import Foundation
 /// bolt11 calls this instead of `NWCService.payInvoice`, and it pays from the
 /// wallet the account chose in "Pay zaps with" (`PayZapsWith`): NWC by
 /// default, or the built-in Cashu wallet. Callers keep their shape: the
-/// preimage back (empty when a mint gives none), or a throw.
+/// preimage back (empty when a mint gives none), or a throw. One invoice is
+/// paid once (`InvoicePayments`): a repeat throws an `InvoicePayRefusal`.
 enum ZapPayer {
     /// Pays `bolt11` for `accountHex` (the active account when nil). `using`
     /// pins one wallet regardless of the choice: the NWC wallet screen pays
@@ -16,7 +17,15 @@ enum ZapPayer {
                     maxFeeShare: Double? = nil, zapRequestJSON: String? = nil) async throws -> String {
         let account: String
         if let accountHex { account = accountHex } else { account = await activeAccountHex() }
-        switch pinned ?? PayZapsWith.choice(accountHex: account) {
+        return try await InvoicePayments.shared.run(bolt11, unclear: mayStillSettle, words: failureWords) {
+            try await send(bolt11: bolt11, account: account, wallet: pinned ?? PayZapsWith.choice(accountHex: account),
+                           maxFeeShare: maxFeeShare, zapRequestJSON: zapRequestJSON)
+        }
+    }
+
+    private static func send(bolt11: String, account: String, wallet: ZapWallet,
+                             maxFeeShare: Double?, zapRequestJSON: String?) async throws -> String {
+        switch wallet {
         case .nwc:
             return try await NWCService.payInvoice(bolt11: bolt11,
                                                    metadata: WalletAppRules.payMetadata(zapRequestJSON: zapRequestJSON))
@@ -33,11 +42,21 @@ enum ZapPayer {
     }
 
     /// The request went out and may still be paid: wait for the receipt,
-    /// don't call it failed and don't pay again.
+    /// don't call it failed and don't pay again. A refused repeat counts too:
+    /// the earlier payment went through or still may.
     static func mayStillSettle(_ error: Error) -> Bool {
+        if let refusal = error as? InvoicePayRefusal { return refusal.isRepeat }
         if let nwc = error as? NWCService.NWCError { return nwc.mayStillSettle }
         if let cashu = error as? CashuError { return cashu.mayStillSettle }
         return false
+    }
+
+    /// Why nothing was paid, for the invoice's card.
+    static func failureWords(_ error: Error) -> String {
+        if case NWCService.NWCError.notConnected? = error as? NWCService.NWCError {
+            return "Couldn't reach your wallet, so nothing was paid."
+        }
+        return error.localizedDescription
     }
 
     /// The account the app acts as now, as hex ("" when there is none).

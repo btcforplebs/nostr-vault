@@ -93,7 +93,7 @@ private val BarTopPadding = 12.dp
  * (and the mini player), over the Vault tab with its arrow pointing down at
  * it. The screen's floating button (Post) rises clear of it while it shows
  * and settles back as it goes. With no Vault tab on screen it sits at the
- * bottom centre with no arrow. A tap opens the Vault on its "Vault" list. Only DMs and
+ * bottom centre with no arrow. A tap opens the Vault on its "Recent" list. Only DMs and
  * group messages: the envelope, over the Messages tab, and a tap opens the inbox or the
  * one group (Apple #3183).
  * [ReturnPillManager] decides when it shows. Fills the screen; only the pill

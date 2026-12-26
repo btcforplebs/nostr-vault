@@ -276,7 +276,8 @@ extension DMService {
                 content: plaintext,
                 timestamp: Date(timeIntervalSince1970: TimeInterval(event.created_at)),
                 isFromMe: isFromMe,
-                isNIP04: true
+                isNIP04: true,
+                emoji: MessageEmoji.of(plaintext, tags: event.tags)
             )
             // Nor into the thread open on screen (DMUnreadRule).
             let unread = DMUnreadRule.countsAsUnread(

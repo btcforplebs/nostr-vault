@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # build_fips_v2_android.sh
-# Cross-compile the FIPS mesh library (fips-v2-android/, libnvfips.so) for the app.
+# Cross-compile the FIPS libraries for the app: the mesh (fips-v2-android/, libnvfips.so) and
+# the TCP layer for hosting sites through the FIPS Node app (fips-node-client-android/,
+# libnvfipsnode.so; no node in it).
 #
 # Companion to build_haven_android.sh, which does the same for the Go relay.
-# Kotlin reaches it through com.nostrvault.fips.FipsBridge; the JNI exports are
-# in the Rust crate itself, so there is no C shim and no CMake step.
+# Kotlin reaches them through com.nostrvault.fips.FipsBridge and FipsNodePipe; the JNI
+# exports are in the Rust crates themselves, so there is no C shim and no CMake step.
 #
 # Prerequisites:
 #   - cargo-ndk:  cargo install cargo-ndk
@@ -27,7 +29,6 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-CRATE_DIR="${SCRIPT_DIR}/../fips-v2-android"
 JNILIBS="${SCRIPT_DIR}/app/src/main/jniLibs"
 ABIS="${*:-arm64-v8a armeabi-v7a}"
 
@@ -48,12 +49,19 @@ rust_triple() {
     esac
 }
 
-cd "${CRATE_DIR}"
-TARGET_DIR="${CARGO_TARGET_DIR:-${CRATE_DIR}/target}"
-for abi in ${ABIS}; do
-    triple="$(rust_triple "${abi}")"
-    cargo ndk -t "${abi}" --platform 26 build --release --lib
-    mkdir -p "${JNILIBS}/${abi}"
-    cp "${TARGET_DIR}/${triple}/release/libnvfips.so" "${JNILIBS}/${abi}/libnvfips.so"
-    echo "libnvfips.so -> ${JNILIBS}/${abi} ($(wc -c < "${JNILIBS}/${abi}/libnvfips.so") bytes)"
-done
+# build_crate <crate directory> <library>
+build_crate() {
+    local crate="${SCRIPT_DIR}/../$1" lib="$2" target abi triple
+    target="${CARGO_TARGET_DIR:-${crate}/target}"
+    cd "${crate}"
+    for abi in ${ABIS}; do
+        triple="$(rust_triple "${abi}")"
+        cargo ndk -t "${abi}" --platform 26 build --release --lib
+        mkdir -p "${JNILIBS}/${abi}"
+        cp "${target}/${triple}/release/${lib}" "${JNILIBS}/${abi}/${lib}"
+        echo "${lib} -> ${JNILIBS}/${abi} ($(wc -c < "${JNILIBS}/${abi}/${lib}") bytes)"
+    done
+}
+
+build_crate fips-v2-android libnvfips.so
+build_crate fips-node-client-android libnvfipsnode.so

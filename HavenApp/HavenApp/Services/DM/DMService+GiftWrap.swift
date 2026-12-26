@@ -127,7 +127,8 @@ extension DMService {
                 timestamp: timestamp,
                 isFromMe: isFromMe,
                 rumorId: opened.rumorId,
-                replyTo: DMReply.parent(in: rumorTags, kind: opened.kind)
+                replyTo: DMReply.parent(in: rumorTags, kind: opened.kind),
+                emoji: MessageEmoji.of(content, tags: rumorTags)
             )
             // Kept even from a blocked sender (hidden, not lost), but never unread.
             // Nor into the thread open on screen (DMUnreadRule).

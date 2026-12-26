@@ -15,8 +15,12 @@ struct MacVaultStatusCard: View {
     var compact = false
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 30)) { context in
-            content(now: context.date)
+        VStack(alignment: .leading, spacing: 8) {
+            TimelineView(.periodic(from: .now, by: 30)) { context in
+                content(now: context.date)
+            }
+            // Not in the menu bar's panel: nothing there opens a window.
+            if !compact { SaveRankingRow() }
         }
         .onAppear { store.watch() }
         .onDisappear { store.unwatch() }

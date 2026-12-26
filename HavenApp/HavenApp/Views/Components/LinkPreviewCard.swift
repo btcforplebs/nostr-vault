@@ -29,6 +29,9 @@ struct LinkPreviewCard: View {
         } else if let coordinate = QuoteReference.liveStreamCoordinate(in: url) {
             // A stream link plays in place, like a quoted stream does.
             LiveStreamReferenceView(coordinate: coordinate, fallbackURL: url)
+        } else if loadPreviews, FipsLinkPreview.site(for: url) != nil {
+            // A visit shows a .fips site this device's address: only a tap loads it.
+            FipsLinkCard(url: url)
         } else {
             preview
         }
@@ -67,65 +70,13 @@ struct LinkPreviewCard: View {
 
     // MARK: - Card Content
 
-    @ViewBuilder
     private func cardContent(_ meta: LinkPreviewMetadata) -> some View {
-        Button {
-            PlatformURL.openLink(url)
-        } label: {
-            CardSpace(shape: .link, font: Font.card) { HStack(alignment: .top, spacing: 10) {
-                // OG image thumbnail
-                if let imageURL = meta.imageURL {
-                    ogImageView(imageURL)
-                }
-
-                // Text content
-                VStack(alignment: .leading, spacing: 3) {
-                    // Domain first: a long site name can't push it out.
-                    Text(sourceLine(meta))
-                        .font(.appSystem(size: 10, weight: .medium))
-                        .foregroundColor(.secondary.opacity(0.7))
-                        .lineLimit(1)
-
-                    // Title
-                    if let title = meta.title {
-                        Text(CleanMode.shown(title))
-                            .font(.appSystem(size: 13, weight: .semibold))
-                            .foregroundColor(.primary)
-                            .lineLimit(2)
-                            .multilineTextAlignment(.leading)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-
-                    // Description: two lines under a short title, one under
-                    // a long one.
-                    if let desc = meta.description, !desc.isEmpty {
-                        Text(CleanMode.shown(desc))
-                            .font(.appSystem(size: 12, weight: .regular))
-                            .foregroundColor(.secondary)
-                            .lineLimit(2)
-                            .multilineTextAlignment(.leading)
-                            .layoutPriority(-1)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            } }
-            .padding(10)
-            .background(Color.platformTertiaryGroupedBackground)
-            .cornerRadius(8)
-            .overlay(cardBorder)
+        LinkCardContent(url: url, metadata: meta) {
+            // OG image thumbnail
+            if let imageURL = meta.imageURL {
+                ogImageView(imageURL)
+            }
         }
-        .buttonStyle(.plain)
-    }
-
-    private var cardBorder: some View {
-        RoundedRectangle(cornerRadius: 8)
-            // Embedded in a note, so it tracks QuotedNoteView — its
-            // direct peer — rather than sitting fainter than the card
-            // it lives inside.
-            .stroke(
-                Color.havenPurple.opacity(ConfigService.shared.config.useOLED ? 0.30 : 0.15),
-                lineWidth: ConfigService.shared.config.useOLED ? 1.2 : 1
-            )
     }
 
     // MARK: - OG Image
@@ -166,14 +117,7 @@ struct LinkPreviewCard: View {
         .cornerRadius(8)
     }
 
-    // MARK: - Helpers
-
-    /// "example.com · Example News", or the domain alone.
-    private func sourceLine(_ meta: LinkPreviewMetadata) -> String {
-        let domain = LinkFallbackCard.domain(of: url)
-        guard let site = meta.siteName, !site.isEmpty, site.lowercased() != domain.lowercased() else { return domain }
-        return "\(domain) · \(site)"
-    }
+    // MARK: - Loading
 
     private struct LoadKey: Equatable {
         let url: URL
@@ -190,6 +134,82 @@ struct LinkPreviewCard: View {
         withAnimation(Motion.media) {
             loaded = (url, result.map(SavedLinkPreview.found) ?? .failed)
         }
+    }
+}
+
+/// A loaded preview: the picture, the site, its title and description. A tap opens the link.
+struct LinkCardContent<Picture: View>: View {
+    let url: URL
+    let metadata: LinkPreviewMetadata
+    @ViewBuilder let picture: () -> Picture
+
+    var body: some View {
+        Button {
+            PlatformURL.openLink(url)
+        } label: {
+            CardSpace(shape: .link, font: Font.card) { HStack(alignment: .top, spacing: 10) {
+                picture()
+
+                // Text content
+                VStack(alignment: .leading, spacing: 3) {
+                    // Domain first: a long site name can't push it out.
+                    Text(sourceLine)
+                        .font(.appSystem(size: 10, weight: .medium))
+                        .foregroundColor(.secondary.opacity(0.7))
+                        .lineLimit(1)
+
+                    // Title
+                    if let title = metadata.title {
+                        Text(CleanMode.shown(title))
+                            .font(.appSystem(size: 13, weight: .semibold))
+                            .foregroundColor(.primary)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    // Description: two lines under a short title, one under
+                    // a long one.
+                    if let desc = metadata.description, !desc.isEmpty {
+                        Text(CleanMode.shown(desc))
+                            .font(.appSystem(size: 12, weight: .regular))
+                            .foregroundColor(.secondary)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                            .layoutPriority(-1)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } }
+            .linkCardChrome()
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// "example.com · Example News", or the domain alone.
+    private var sourceLine: String {
+        let domain = LinkFallbackCard.domain(of: url)
+        guard let site = metadata.siteName, !site.isEmpty, site.lowercased() != domain.lowercased() else { return domain }
+        return "\(domain) · \(site)"
+    }
+}
+
+extension View {
+    /// The box around a link's card.
+    func linkCardChrome() -> some View {
+        padding(10)
+            .background(Color.platformTertiaryGroupedBackground)
+            .cornerRadius(8)
+            .overlay(
+                RoundedRectangle(cornerRadius: 8)
+                    // Embedded in a note, so it tracks QuotedNoteView — its
+                    // direct peer — rather than sitting fainter than the card
+                    // it lives inside.
+                    .stroke(
+                        Color.havenPurple.opacity(ConfigService.shared.config.useOLED ? 0.30 : 0.15),
+                        lineWidth: ConfigService.shared.config.useOLED ? 1.2 : 1
+                    )
+            )
     }
 }
 
@@ -219,16 +239,7 @@ struct LinkFallbackCard: View {
                     row
                 }
             }
-            .padding(10)
-            .background(Color.platformTertiaryGroupedBackground)
-            .cornerRadius(8)
-            .overlay(
-                RoundedRectangle(cornerRadius: 8)
-                    .stroke(
-                        Color.havenPurple.opacity(ConfigService.shared.config.useOLED ? 0.30 : 0.15),
-                        lineWidth: ConfigService.shared.config.useOLED ? 1.2 : 1
-                    )
-            )
+            .linkCardChrome()
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Text("Link to \(Self.domain(of: url))"))
@@ -252,6 +263,8 @@ struct LinkFallbackCard: View {
 
     static func domain(of url: URL) -> String {
         guard let host = url.host else { return url.absoluteString }
+        // 68 letters would push everything else off the line.
+        if let npub = FipsURL.npub(inFipsHost: host) { return "\(npub.prefix(12))…\(npub.suffix(4)).fips" }
         return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
     }
 }

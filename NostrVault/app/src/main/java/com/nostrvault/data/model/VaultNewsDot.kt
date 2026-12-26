@@ -70,7 +70,7 @@ class VaultNewsDot {
         }
     }
 
-    /** [mode] is on screen: what came into it has been seen. "Vault" sees every list. */
+    /** [mode] is on screen: what came into it has been seen. "Recent" sees every list. */
     @Synchronized
     fun viewed(mode: VaultMode) {
         val next = if (mode == VaultMode.ACTIVITY) emptySet() else _modes.value - mode

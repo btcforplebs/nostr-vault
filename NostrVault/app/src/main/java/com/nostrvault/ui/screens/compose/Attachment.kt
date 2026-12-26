@@ -28,6 +28,8 @@ data class Attachment(
     val localFile: File? = null,
     /** The hosted blob's size, for `imeta size`. */
     val byteCount: Long? = null,
+    /** Servers that refused or lost it a moment ago; Post doesn't send them the file again. */
+    val justRefused: List<com.nostrvault.data.model.ServerRefusal> = emptyList(),
 )
 
 /**

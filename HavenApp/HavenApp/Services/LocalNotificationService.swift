@@ -367,7 +367,7 @@ final class LocalNotificationService {
             await Self.awaitAuthor(sender)
             let name = NostrService.shared.profiles[sender]?.bestName
             let text = NotificationPolicy.dmNotificationText(
-                NostrContentFormatter.resolveMentionsPlainText(DMFile.displayText(opened.message.content)),
+                MessagePreview.text(opened.message.content, replyTo: opened.message.replyTo, profiles: NostrService.shared.profiles),
                 showsText: ConfigService.shared.config.showDMTextInNotifications)
             deliver(id: id, type: type, name: name, preview: text, npub: npub)
         }

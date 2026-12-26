@@ -54,6 +54,10 @@ final class GlobeScene: ObservableObject {
     private var layerDim = 0.0
     /// Faces drawn with a picture last frame, so they keep their seat.
     private var seated: Set<String> = []
+    /// Who is live, and their ring's colour (`WotLiveLens`): a face like any
+    /// other with a still ring round it. `liveFaces` had no face of their own.
+    private var live: [String: Color] = [:]
+    private var liveFaces: [String] = []
     /// Names under faces and stars. The WOT tab's globe has none: they
     /// came and went as it turned (Logen, 10/14). A post's globe keeps them.
     var showsNames = true
@@ -251,9 +255,20 @@ final class GlobeScene: ObservableObject {
         let traced = traceTarget.map { [$0] + traceBridges } ?? []
         for key in traced where !symbols.contains(key) { symbols.append(key) }
         for key in arcKeys.sorted() where !symbols.contains(key) { symbols.append(key) }
-        let pictured = Set([center] + (traceTarget == nil ? [author] + faces : traced))
+        let own = Set([center, author] + faces)
+        liveFaces = live.keys.filter { index[$0] != nil && !own.contains($0) }.sorted()
+        for key in liveFaces where !symbols.contains(key) { symbols.append(key) }
+        let pictured = Set([center] + (traceTarget == nil ? [author] + faces + liveFaces : traced))
         for i in keys.indices { isFace[i] = pictured.contains(keys[i]) }
         if faceKeys != symbols { faceKeys = symbols }
+    }
+
+    /// Rings whoever is live. The clock wakes only for the change.
+    func setLive(_ next: [String: Color]) {
+        guard next != live else { return }
+        live = next
+        seatFaces()
+        wake()
     }
 
     /// Draws the threads from the core to `key` through `bridges`, or drops
@@ -767,7 +782,19 @@ final class GlobeScene: ObservableObject {
                 drawn.append((key, p, accent, 15, false))
             }
         }
+        if traceTarget == nil {
+            for key in liveFaces { if let p = position(key, project) { drawn.append((key, p, ink.ring, 14, false)) } }
+        }
         if let authorP { drawn.append((author, authorP, ink.author, 24, false)) }
+        if !live.isEmpty {
+            // Live: their ring's colour, and never one of the small dim faces.
+            for i in drawn.indices {
+                guard let ring = live[drawn[i].key] else { continue }
+                drawn[i].tint = ring
+                drawn[i].size = max(14, drawn[i].size)
+                drawn[i].dim = false
+            }
+        }
         // Faces the picked layer hides take no seat, so the lit ones get the room.
         drawn = drawn.filter { face in index[face.key].map { alpha[$0] * weight($0) > 0.02 } ?? true }
         drawn.sort { $0.p.depth < $1.p.depth }
@@ -781,7 +808,7 @@ final class GlobeScene: ObservableObject {
                               r: $0.size * k * $0.p.scale * min(zoom, 1.8))
         }
         let dimKeys = Set(drawn.filter(\.dim).map(\.key))
-        let seats = TrustMap.seatFaces(spots, always: [author], kept: seated.subtracting(dimKeys),
+        let seats = TrustMap.seatFaces(spots, always: live.isEmpty ? [author] : Set(live.keys).union([author]), kept: seated.subtracting(dimKeys),
                                        blocked: [TrustMap.FaceSpot(key: center, x: core.point.x, y: core.point.y, r: coreR)])
         seated = seats
 
@@ -804,14 +831,16 @@ final class GlobeScene: ObservableObject {
         var fades = [String: Double](minimumCapacity: drawn.count)
         for face in drawn {
             let seated = seats.contains(face.key)
-            fades[face.key] = GlobeEdge.seat(seatFade[face.key] ?? (seated ? 1 : 0), seated: seated,
+            // Someone who just went live fades in; the rest open as they are.
+            let from = seatFade[face.key] ?? (seated && live[face.key] == nil ? 1 : 0)
+            fades[face.key] = GlobeEdge.seat(from, seated: seated,
                                              dt: lastDt, reduceMotion: reduceMotion)
         }
         facesFading = drawn.contains { fades[$0.key] != (seats.contains($0.key) ? 1 : 0) }
         seatFade = fades
         for face in drawn {
             let a = min(1, alpha[index[face.key] ?? centerIndex] * weight(index[face.key] ?? centerIndex))
-            let faint = layerFaceSet.contains(face.key) && traceTarget == nil ? 1 - (1 - Self.dimFace) * layerDim : 1
+            let faint = layerFaceSet.contains(face.key) && traceTarget == nil && live[face.key] == nil ? 1 - (1 - Self.dimFace) * layerDim : 1
             let dim = (0.35 + 0.65 * face.p.front) * a * faint
             // Rolling toward the rim the face fades and shrinks into the
             // ember it is round the back; losing its seat, into a star.
@@ -852,7 +881,7 @@ final class GlobeScene: ObservableObject {
         }
 
         // The core last: it is always in front of its own shell.
-        drawFace(&context, key: center, at: core.point, r: coreR, tint: center == me ? accent : ink.star,
+        drawFace(&context, key: center, at: core.point, r: coreR, tint: live[center] ?? (center == me ? accent : ink.star),
                  opacity: 1, name: name)
         let label = context.resolve(Text(name(center)).font(.system(size: 13, weight: .bold)).foregroundColor(ink.label))
         context.draw(label, at: CGPoint(x: core.point.x, y: core.point.y + coreR + 11))
@@ -881,9 +910,13 @@ final class GlobeScene: ObservableObject {
         var c = context
         c.opacity = opacity
         let rect = CGRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r)
-        c.fill(Path(ellipseIn: rect.insetBy(dx: -r * 0.9, dy: -r * 0.9)),
-               with: .radialGradient(Gradient(colors: [tint.opacity(0.35), .clear]),
-                                     center: p, startRadius: r * 0.6, endRadius: r * 1.9))
+        let isLive = live[key] != nil
+        // A live ring is plain: no glow.
+        if !isLive {
+            c.fill(Path(ellipseIn: rect.insetBy(dx: -r * 0.9, dy: -r * 0.9)),
+                   with: .radialGradient(Gradient(colors: [tint.opacity(0.35), .clear]),
+                                         center: p, startRadius: r * 0.6, endRadius: r * 1.9))
+        }
         if let picture = c.resolveSymbol(id: key) {
             c.draw(picture, in: rect)
         } else {
@@ -894,7 +927,8 @@ final class GlobeScene: ObservableObject {
                 .font(.system(size: r * 0.95, weight: .bold, design: .rounded)).foregroundColor(.white))
             c.draw(initial, at: p)
         }
-        c.stroke(Path(ellipseIn: rect), with: .color(tint), lineWidth: max(1.2, r * 0.12))
+        c.stroke(Path(ellipseIn: rect), with: .color(tint),
+                 lineWidth: isLive ? WotLiveLens.ringWidth(face: r) : max(1.2, r * 0.12))
     }
 
     private func lerp(_ a: CGPoint, _ b: CGPoint, _ t: Double) -> CGPoint {

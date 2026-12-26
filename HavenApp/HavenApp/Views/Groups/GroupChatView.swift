@@ -186,7 +186,7 @@ struct GroupChatView: View {
         guard m.replyTo != nil else { return nil }
         guard let p = parent(of: m) else { return ("Earlier message", "Not loaded") }
         let name = p.isFromMe ? "You" : groups.memberName(p.senderPubkey, profiles: nostrService.profiles)
-        return (name, fold(p, gate: gate) == .shown ? GroupReply.preview(p.content) : GroupWebFold.quoteLine)
+        return (name, fold(p, gate: gate) == .shown ? GroupReply.preview(p.content, replyTo: p.replyTo) : GroupWebFold.quoteLine)
     }
 
     /// Whether `m` shows, or waits behind Reveal (GroupWebFold).
@@ -358,9 +358,9 @@ struct GroupChatView: View {
                         onReact: { pick in Task { if let why = await groups.react(pick, to: m, in: ref) { sendError = why } } },
                         onUnreact: { r in Task { if let why = await groups.removeReaction(r.id, in: ref) { sendError = why } } },
                         onDelete: groups.isAdmin(ref) && groups.canSign ? { deleting = m } : nil,
-                        mediaTypes: mediaTypes(m), mediaAspects: m.mediaAspects, onOpenMedia: openMedia, mediaZoom: mediaZoom,
+                        mediaTypes: mediaTypes(m), mediaAspects: m.mediaAspects, emoji: m.emoji, onOpenMedia: openMedia, mediaZoom: mediaZoom,
                         onReply: groups.canSign ? { replyingTo = m } : nil,
-                        quote: quote(for: m, gate: gate),
+                        replyTo: m.replyTo, quote: quote(for: m, gate: gate),
                         onQuote: parent(of: m).map { p in {
                             followTracker.left()
                             withAnimation(Motion.scrollJump) { proxy.scrollTo(p.id, anchor: .center) }

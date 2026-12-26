@@ -6,7 +6,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Following Backup's relay scan keeps only the owner's own, validly signed kind 3. */
+/** Scan Relays in List backups keeps only the owner's own, validly signed kind 3. */
 class OwnSignedContactListTest {
 
     private val owner = "a".repeat(64)

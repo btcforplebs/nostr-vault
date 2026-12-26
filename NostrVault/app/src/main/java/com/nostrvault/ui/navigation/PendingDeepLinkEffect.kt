@@ -72,7 +72,7 @@ internal fun PendingDeepLinkEffect(
         if (target.route == Screen.Dashboard.route) {
             val line = target.relayFocus?.takeIf { com.nostrvault.data.model.VaultActivityFocus.opensVaultLine(it.type) }
             when {
-                // A post notification: the "Vault" list, on its line (#3215).
+                // A post notification: the "Recent" list, on its line (#3215).
                 line != null -> VaultSection.showActivity()
                 target.vaultMedia || target.relayFocus != null -> VaultSection.show(media = target.vaultMedia)
                 else -> VaultSection.leaveMedia()

@@ -14,12 +14,12 @@ struct DMReplyQuoteText: Equatable {
 
     /// The quote on `message`; "Earlier message" when its parent isn't here
     /// (sent before this device had the chat, or not opened yet).
-    static func quote(for message: DMMessage, in messages: [DMMessage],
+    @MainActor static func quote(for message: DMMessage, in messages: [DMMessage],
                       name: (DMMessage) -> String) -> DMReplyQuoteText? {
         guard message.replyTo != nil else { return nil }
         guard let p = parent(of: message, in: messages) else {
             return DMReplyQuoteText(name: "Earlier message", line: "Not loaded")
         }
-        return DMReplyQuoteText(name: p.isFromMe ? "You" : name(p), line: DMReply.preview(p.content))
+        return DMReplyQuoteText(name: p.isFromMe ? "You" : name(p), line: DMReply.preview(p.content, replyTo: p.replyTo))
     }
 }

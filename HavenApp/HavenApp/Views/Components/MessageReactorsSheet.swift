@@ -20,7 +20,7 @@ struct MessageReactorsSheet: View {
                         }
                     } header: {
                         HStack(spacing: 6) {
-                            ReactionGlyph(chip.emoji, custom: chip.custom, fontSize: 15)
+                            MessageReactionGlyph(chip, me: me, fontSize: 15)
                             Text("\(chip.count)")
                         }
                     }
@@ -47,7 +47,7 @@ struct MessageReactorsSheet: View {
                 .font(.appSystem(size: 15, weight: isMe ? .semibold : .regular))
                 .lineLimit(1)
             Spacer()
-            ReactionGlyph(chip.emoji, custom: chip.custom, fontSize: 17)
+            MessageReactionGlyph(chip, me: me, fontSize: 17)
         }
         .accessibilityElement(children: .combine)
     }

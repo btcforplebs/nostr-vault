@@ -19,11 +19,17 @@ const res = (status, body) => ({ ok: status >= 200 && status < 300, status, head
 const noDuration = async () => 214
 
 // Servers by origin: "upload" takes PUT /upload, "mirror" also takes PUT /mirror, a number answers that status to both.
-function net(kinds, calls = []) {
+// `gets(host, n)`: the status its nth download gets (200 if left out).
+function net(kinds, calls = [], gets = () => 200) {
+  const asked = {}
   return async (url, init) => {
     const u = new URL(url), kind = kinds[u.origin]
     calls.push(`${init.method} ${u.host}${u.pathname}`)
     if (init.method === "HEAD") return res(200, {})
+    if (init.method === "GET") {
+      assert.equal(init.headers, undefined, "the look isn't signed")
+      return res(gets(u.host, asked[u.host] = (asked[u.host] ?? 0) + 1), {})
+    }
     if (typeof kind === "number") return res(kind, {})
     const sha = await sha256Hex(new Uint8Array(BYTES))
     if (u.pathname === "/upload") return res(200, { url: `${u.origin}/${sha}.mp3`, sha256: sha })
@@ -74,6 +80,50 @@ test("a server answering with another hash or a private link is not used", async
   const sha = await sha256Hex(new Uint8Array(BYTES))
   const lan = async (url, init) => (init.method === "HEAD" ? res(200, {}) : res(200, { url: `https://10.0.0.2/${sha}.mp3`, sha256: sha }))
   await assert.rejects(publishAudio(mp3(), { ctx: ctxFor(), servers: ["https://a.example"], duration: noDuration, fetch: lan }), /no public link/)
+})
+
+const A = "https://a.example", B = "https://b.example", X = "https://x.example"
+const send = (servers, kinds, gets, o = {}) => {
+  const calls = [], waits = []
+  return { calls, waits, out: publishAudio(mp3(), { ctx: ctxFor(), servers, duration: noDuration, wait: async ms => { waits.push(ms) }, fetch: net(kinds, calls, gets), ...o }) }
+}
+
+test("a first server that says yes and has no file: the next one gets the upload, and its link is the one copied", async () => {
+  const { out, calls, waits } = send([X, A, B], { [X]: "mirror", [A]: "mirror", [B]: "mirror" }, host => (host === "x.example" ? 404 : 200))
+  const r = await out
+  assert.deepEqual(r.urls.map(u => new URL(u).origin), [A, B])
+  assert.match(r.rows[X].reason, /link doesn't load/)
+  assert.ok(calls.includes("PUT b.example/mirror") && !calls.includes("PUT x.example/mirror"))
+  assert.equal(waits.reduce((a, b) => a + b, 0), 5000)
+})
+
+test("a copy that isn't there is left out of the event, whether mirrored or uploaded", async () => {
+  for (const kind of ["mirror", "upload"]) {
+    const r = await send([A, B], { [A]: "mirror", [B]: kind }, host => (host === "b.example" ? 410 : 200)).out
+    assert.deepEqual(r.urls.map(u => new URL(u).origin), [A], kind)
+    assert.equal(r.rows[B].state, "failed")
+    assert.ok(!JSON.stringify(songEvent({ d: "s", title: "S", audio: r })).includes("b.example"))
+  }
+})
+
+test("no server has the file: it throws, so there is nothing to publish", async () => {
+  await assert.rejects(send([A, B], { [A]: "mirror", [B]: "mirror" }, () => 404).out, /No media server took it\. a\.example: said it took the file, but the link doesn't load · b\.example: said/)
+})
+
+test("a slow server's file, or no telling (503, blocked): it counts", async () => {
+  const slow = send([A], { [A]: "mirror" }, (_, n) => (n < 3 ? 404 : 200))
+  assert.ok(canPublish((await slow.out).rows)); assert.deepEqual(slow.waits, [1000, 1500])
+  for (const gets of [() => 503, () => { throw new TypeError("Failed to fetch") }]) {
+    const r = send([A], { [A]: "mirror" }, gets)
+    assert.ok(canPublish((await r.out).rows)); assert.deepEqual(r.waits, [])
+  }
+})
+
+test("Stop while the link is asked for ends it", async () => {
+  const stop = new AbortController()
+  const r = send([X, A], { [X]: "mirror", [A]: "mirror" }, () => 404, { signal: stop.signal, wait: async () => stop.abort() })
+  await assert.rejects(r.out, { name: "AbortError" })
+  assert.ok(!r.calls.some(c => c.startsWith("PUT a.example")))
 })
 
 test("plan rules", () => {

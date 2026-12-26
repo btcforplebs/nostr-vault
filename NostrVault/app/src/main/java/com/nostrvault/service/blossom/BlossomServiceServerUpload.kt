@@ -115,8 +115,14 @@ import com.nostrvault.service.BlossomService.UploadSource
                     // An outside server must hand back a BUD-02 blob descriptor;
                     // a bare 200 (a website's home page) is not an upload.
                     val reply = response.use { it.body?.string() }
-                    BlossomUploadReply.hostedUrl(reply, serverUrl, sha256, BlossomUploadReply.isOnDevice(serverUrl))
-                        ?.let { return@withContext it }
+                    val hosted = BlossomUploadReply.hostedUrl(reply, serverUrl, sha256, BlossomUploadReply.isOnDevice(serverUrl))
+                    if (hosted != null) {
+                        // "Stored" isn't enough: the file must be there before a post carries its link.
+                        if (useLocal || UploadLoadsCheck.loads(client, hosted, serverUrl)) return@withContext hosted
+                        Log.w(TAG, "Mirror $serverUrl said it stored ${sha256.take(8)}, but the file isn't there")
+                        BlossomRefusals.record(sha256, serverUrl, 404, lost = true)
+                        return@withContext null
+                    }
                     Log.w(TAG, "Mirror $serverUrl answered HTTP ${response.code} without a blob descriptor " +
                         "(${BlossomUploadReply.describe(reply, response.header("Content-Type"))}) — not a Blossom server address?")
                     return@withContext null

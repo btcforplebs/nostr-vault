@@ -83,6 +83,8 @@ data class ErrorNotification(
     val message: String,
     val style: ErrorStyle = ErrorStyle.ERROR,
     override val autoDismissMs: Long = if (style == ErrorStyle.WARNING) 5_000L else 0L,
+    /** Wrap over as many lines as the message needs, instead of two. */
+    val whole: Boolean = false,
 ) : AppNotification() {
     override val level: PillLevel get() = PillLevel.ERROR
 }

@@ -10,7 +10,11 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.io.IOException
+import java.net.InetAddress
+import java.net.Socket
 import java.util.concurrent.TimeUnit
+import javax.net.SocketFactory
 
 /** A `.fips` page read through a stand-in door: token path, Host, redirects, caps and the reasons a page fails. */
 class MeshSiteFetcherTest {
@@ -52,6 +56,11 @@ class MeshSiteFetcherTest {
         assertTrue(same.contains("url=http://$npub.fips/new"))
         server.enqueue(MockResponse().setResponseCode(301).setHeader("Location", "https://tracker.example/x"))
         val off = fetcher().fetch(npub, site, "GET", isMain = true).html()
+        for (to in listOf("http://$npub.fips:8080/x", "http://${"npub1sn0wdenkukak0d9dfczzeacvhkrgz92ak56egt7vdgzn8pv2wfqqhrjdv9"}.fips/x")) {
+            server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", to))
+            val other = fetcher().fetch(npub, site, "GET", isMain = true).html()
+            assertTrue(to, other.contains("href=\"$to\"") && !other.contains("http-equiv") && !other.contains("internet"))
+        }
         assertTrue("an off-mesh redirect is a page with a link, not a load", off.contains("Open on the web") && !off.contains("http-equiv"))
         server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", "http://site.fips/"))
         assertTrue(fetcher().fetch(npub, site, "GET", isMain = true).html().contains(FipsUrl.htmlEscaped(MeshPage.Refused.title)))
@@ -109,6 +118,48 @@ class MeshSiteFetcherTest {
         assertEquals("each ask opens a fresh door", 3, doors)
         assertTrue(seen.contains("Still reaching this site…"))
         assertNull("the status clears", seen.last())
+    }
+
+    /** Another port: FIPS Node's tunnel, here a plain socket to the stand-in server. */
+    private fun viaNode(sockets: SocketFactory = SocketFactory.getDefault()) = MeshSiteFetcher(
+        { MeshSiteIngress.Failed }, retryWindowMs = 400, retryPauseMs = 20,
+        portRoute = object : MeshSiteFetcher.PortRoute {
+            override fun tunnel() = sockets
+            override fun address(npub: String): InetAddress = InetAddress.getByName("127.0.0.1")
+            override fun forget(npub: String) {}
+        },
+    )
+
+    @Test fun aRequestToAnotherPortIsNeverSentTwice() {
+        val port = "http://$npub.fips:${server.port}/on"
+        val drops = listOf(
+            MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST),
+            MockResponse().setResponseCode(503).setHeader("Retry-After", "0"),
+            MockResponse().setResponseCode(408),
+        )
+        for ((i, drop) in drops.withIndex()) for (isMain in listOf(true, false)) {
+            server.enqueue(drop)
+            val before = server.requestCount
+            val reply = viaNode().fetch(npub, port, "GET", isMain)
+            assertEquals("$i $isMain", 1, server.requestCount - before)
+            if (i == 0 && isMain) assertTrue(reply.html().contains(FipsUrl.htmlEscaped(MeshPage.OtherPort.title)))
+            if (i == 1) assertEquals(503, (reply as Reply.Body).status)
+        }
+    }
+
+    @Test fun anotherPortThatNeverConnectedIsAskedAgain() {
+        var dials = 0
+        val failsTwice = object : SocketFactory() {
+            override fun createSocket(): Socket = if (++dials <= 2) throw IOException("no route yet") else Socket()
+            override fun createSocket(h: String?, p: Int) = throw IOException()
+            override fun createSocket(h: String?, p: Int, l: InetAddress?, lp: Int) = throw IOException()
+            override fun createSocket(h: InetAddress?, p: Int) = throw IOException()
+            override fun createSocket(h: InetAddress?, p: Int, l: InetAddress?, lp: Int) = throw IOException()
+        }
+        server.enqueue(MockResponse().setBody("up"))
+        val reply = viaNode(failsTwice).fetch(npub, "http://$npub.fips:${server.port}/", "GET", isMain = true) as Reply.Body
+        assertEquals("up", reply.stream.readBytes().decodeToString())
+        assertEquals(1, server.requestCount)
     }
 
     @Test fun theRequestTimeoutOutlastsTheLookupAndTheDoorsConnect() {

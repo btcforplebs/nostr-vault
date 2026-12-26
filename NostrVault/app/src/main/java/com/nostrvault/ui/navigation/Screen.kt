@@ -89,7 +89,11 @@ sealed class Screen(val route: String) {
             draftId: String? = null,
             /** Prefilled text (Share a song to Nostr). */
             text: String? = null,
-            /** The Relays feed's picked relays: the post goes only to these (plan §2e). */
+            /**
+             * The Relays feed's picked relays: the post goes only to these (plan §2e).
+             * None picked still goes in the route (as a lone comma), so it can't
+             * come out as an ordinary post.
+             */
             relays: List<String>? = null,
         ): String {
             val params = mutableListOf<String>()
@@ -97,7 +101,7 @@ sealed class Screen(val route: String) {
             quoteToNoteId?.let { params.add("quoteTo=$it") }
             draftId?.let { params.add("draftId=$it") }
             text?.let { params.add("text=${android.net.Uri.encode(it)}") }
-            relays?.takeIf { it.isNotEmpty() }?.let { params.add("relays=${android.net.Uri.encode(it.joinToString(","))}") }
+            relays?.let { params.add("relays=${android.net.Uri.encode(it.joinToString(",").ifEmpty { "," })}") }
             return if (params.isNotEmpty()) "compose?${params.joinToString("&")}" else "compose"
         }
     }
@@ -140,8 +144,9 @@ sealed class Screen(val route: String) {
     data object RelayAccessSettings : Screen("settings/relay_access")
     data object ImportSettings : Screen("settings/import")
     data object BackupSettings : Screen("settings/backup")
-    data object FollowingBackup : Screen("settings/following_backup")
     data object ListBackup : Screen("settings/list_backup")
+    /** List backups, opened at the follow list (the dashboard's "Follow list saved"). */
+    data object FollowListBackup : Screen("settings/list_backup/follows")
     data object NotificationSettings : Screen("settings/notifications")
     /**
      * Your devices (RESEARCH NV_V35_DEVICES_DASHBOARD_FLOW §2): the one page for your devices, the link and this phone,

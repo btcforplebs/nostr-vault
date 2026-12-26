@@ -13,6 +13,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
@@ -43,6 +44,8 @@ internal fun GlobeHopSphereLayer(
     lite: Boolean,
     profiles: Map<String, FeedProfile>,
     focus: String?,
+    /** Who is live and their ring's colour: they show whatever the window, picture in or not. */
+    liveRings: Map<String, Color>,
     onNeedProfiles: (List<String>) -> Unit,
 ) {
     var window by remember { mutableStateOf(emptyList<String>()) }
@@ -56,8 +59,12 @@ internal fun GlobeHopSphereLayer(
         val missing = keys.filter { currentProfiles[it] == null }
         if (missing.isNotEmpty()) onNeedProfiles(missing)
     }
-    val faces = if (layer.hop == null) emptyList() else window.filter { profiles[it]?.pictureURL != null }
-    val pictures = remember(faces) { faces.toHashSet() }
+    val pictured = if (layer.hop == null) emptyList() else window.filter { profiles[it]?.pictureURL != null }
+    val pictures = remember(pictured) { pictured.toHashSet() }
+    val live = remember(ring, liveRings) {
+        if (ring == null || liveRings.isEmpty()) emptySet() else (ring.top + ring.haze).filterTo(LinkedHashSet()) { it in liveRings }
+    }
+    val faces = pictured + (live - pictures)
 
     fun Density.prepare(w: Float, h: Float) {
         val level = scene.ringZoom
@@ -69,8 +76,8 @@ internal fun GlobeHopSphereLayer(
             return
         }
         GlobeHopSphere.prepare(
-            listOf(scene.frame, w, h, pictures, focus, outer, level, zoom),
-            spheres, scene.camera.orientation.matrix(), pole, pictures, focus, hole, density, lite,
+            listOf(scene.frame, w, h, pictures, focus, live, outer, level, zoom),
+            spheres, scene.camera.orientation.matrix(), pole, pictures, focus, hole, density, lite, live,
         )
     }
 
@@ -92,7 +99,8 @@ internal fun GlobeHopSphereLayer(
                         pubkey = key,
                         size = SPHERE_PICTURE_DP.dp,
                         displayName = profile?.bestName,
-                        modifier = Modifier.border(3.dp, RingColor, CircleShape),
+                        modifier = liveRings[key]?.let { Modifier.wotLiveRing(it) } ?: Modifier.border(3.dp, RingColor, CircleShape),
+                        liveRing = false,
                     )
                 }
             }

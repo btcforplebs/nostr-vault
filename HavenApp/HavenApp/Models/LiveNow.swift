@@ -47,6 +47,11 @@ enum LiveNow {
             }
     }
 
+    /// The WOT tab's live button, tapped with nobody on your web live.
+    static func nobodyLine(hasLooked: Bool) -> String {
+        hasLooked ? "Nobody's live right now" : "Checking who's live…"
+    }
+
     /// The calm line drawn when nobody is live.
     static func emptyLine(followsSomeone: Bool) -> String {
         followsSomeone ? "Nobody you follow is live right now." : "Follow people to see when they go live."

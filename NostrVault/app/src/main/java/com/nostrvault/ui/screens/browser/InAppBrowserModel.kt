@@ -6,6 +6,8 @@ import android.content.MutableContextWrapper
 import android.graphics.Color
 import android.os.Handler
 import android.os.Looper
+import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.PermissionRequest
@@ -21,10 +23,12 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.nostrvault.fips.FipsUrl
 import com.nostrvault.fips.MeshPage
+import com.nostrvault.fips.MeshPageRules
 import com.nostrvault.fips.MeshPortRoute
 import com.nostrvault.fips.MeshSiteFetcher
 import com.nostrvault.fips.MeshSiteIngress
 import com.nostrvault.fips.MeshTunnel
+import com.nostrvault.ui.screens.browser.BrowserQuestions.Kind as Kinds
 
 /**
  * One in-app browser: its WebView and what the chrome shows (iOS/Mac: InAppBrowserModel.swift).
@@ -33,8 +37,8 @@ import com.nostrvault.fips.MeshTunnel
  * permissions, [MeshGuardScript] in every frame, and [FipsWebViewClient] deciding every load. Cookies, storage
  * and cache are wiped when it closes.
  */
-@SuppressLint("SetJavaScriptEnabled")
-class InAppBrowserModel(context: Context, door: (String) -> MeshSiteIngress) {
+@SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
+class InAppBrowserModel(context: Context, door: (String) -> MeshSiteIngress, private val ownDevices: () -> Set<String>) {
     enum class Kind { Mesh, Web }
 
     var address by mutableStateOf("")
@@ -57,11 +61,25 @@ class InAppBrowserModel(context: Context, door: (String) -> MeshSiteIngress) {
     /** "Waiting for the mesh…" while a mesh page waits for its tree parent. */
     var meshStatus by mutableStateOf<String?>(null)
         private set
+    private val questions = BrowserQuestions()
+
     /** An internet page the reader tapped from a mesh page, waiting on their yes. */
-    var leavingMesh by mutableStateOf<String?>(null)
+    val leavingMesh: String? get() = questions.url(Kinds.LeaveMesh)
+
+    /** Another `.fips` site the reader tapped a link to, waiting on their yes ([com.nostrvault.fips.MeshPageRules]). */
+    val openingMesh: String? get() = questions.url(Kinds.OpenMesh)
+
+    /** Another port of one of the reader's own devices, from a link: only typing it opens it. */
+    val mustType: String? get() = questions.url(Kinds.MustType)
 
     /** A link for another app (`lightning:`, an unknown scheme…), waiting on the reader's yes ([ExternalLink]). */
-    var confirmingExternal by mutableStateOf<String?>(null)
+    val confirmingExternal: String? get() = questions.url(Kinds.External)
+
+    /** The reader said no, or OK to a question with no yes. */
+    fun dismissQuestion() = questions.dismiss()
+
+    /** The `.fips` site the reader last typed: the one own-device port that opens ([MeshPageRules.needsTyping]). */
+    private var typedSite: String? = null
 
     /** Links the browser does not open (`nostr:`, `mailto:`…), handed back to the app. */
     var onExternal: (String) -> Unit = {}
@@ -70,7 +88,8 @@ class InAppBrowserModel(context: Context, door: (String) -> MeshSiteIngress) {
     private val portRoute = context.applicationContext.let { app -> MeshPortRoute.Live { MeshTunnel.find(app) } }
     private val fetcher = MeshSiteFetcher(door, portRoute = portRoute).apply { onStatus = { s -> main.post { meshStatus = s } } }
     private val guardInstalled = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT) && MeshProxy.isSupported
-    private val client = FipsWebViewClient(fetcher, guardInstalled)
+    private val touch = context.applicationContext.let { app -> BrowserTouch { BrowserTouch.assisted(app) } }
+    private val client = FipsWebViewClient(fetcher, guardInstalled, ownDevices, takeTouch = { touch.take() })
 
     /**
      * The WebView's context: the browser activity while it shows, the application while the page is minimized
@@ -103,6 +122,9 @@ class InAppBrowserModel(context: Context, door: (String) -> MeshSiteIngress) {
         }
         CookieManager.getInstance().setAcceptThirdPartyCookies(this, false)
         webViewClient = client
+        // Only noted, never used up: the page gets them as always.
+        setOnTouchListener { _, event -> if (event.actionMasked == MotionEvent.ACTION_DOWN) touch.note(); false }
+        setOnKeyListener { _, _, event -> if (event.action == KeyEvent.ACTION_DOWN) touch.note(); false }
         webChromeClient = object : WebChromeClient() {
             override fun onProgressChanged(view: WebView, newProgress: Int) {
                 this@InAppBrowserModel.progress = newProgress / 100f
@@ -126,7 +148,9 @@ class InAppBrowserModel(context: Context, door: (String) -> MeshSiteIngress) {
     init {
         com.nostrvault.data.remote.AppOnScreen.addListener(onScreenListener)
         client.onExternal = { handOff(it) }
-        client.onLeaveMesh = { leavingMesh = it }
+        client.onLeaveMesh = { questions.ask(Kinds.LeaveMesh, it) }
+        client.onOpenMesh = { questions.ask(Kinds.OpenMesh, it) }
+        client.onMustType = { questions.ask(Kinds.MustType, it) }
         client.onPage = { url -> pageChanged(url) }
         client.onArrived = { url -> addressToSave = SavedSite.addressFor(url) }
         client.onFinished = { isLoading = false; refreshNav() }
@@ -147,17 +171,24 @@ class InAppBrowserModel(context: Context, door: (String) -> MeshSiteIngress) {
     }
 
     /** Opens [url] here: a `.fips` site over the mesh, an http(s) page on the web. */
-    fun open(url: String) {
+    fun open(url: String) = open(url, saved = null)
+
+    /** [saved] is the address of the saved site the reader tapped, for this one load ([MeshPageRules.opens]). */
+    private fun open(url: String, saved: String?) {
         dropped = null
         when (val route = FipsUrl.route(url, inApp = true)) {
             is FipsUrl.Route.Mesh -> {
                 kind = Kind.Mesh; address = route.url
-                webView.loadUrl(route.url)
+                if (MeshPageRules.opens(route.url, typedSite, ownDevices(), saved)) {
+                    client.allowMesh(route.url)
+                    webView.loadUrl(route.url)
+                } else webView.loadDataWithBaseURL(null, MeshPage.html(MeshPage.TypeAddress, route.url), "text/html", "utf-8", null)
             }
             is FipsUrl.Route.Web -> {
                 kind = Kind.Web; address = route.url
                 // The reader asked for it: allowed even from a mesh page.
                 client.allowedOnce = route.url
+                client.allowMesh(route.url)
                 webView.loadUrl(route.url)
             }
             FipsUrl.Route.RefusedFips -> {
@@ -168,8 +199,8 @@ class InAppBrowserModel(context: Context, door: (String) -> MeshSiteIngress) {
         }
     }
 
-    /** A tap in the reader's own list of saved sites. Only the app's list calls this, never a page. */
-    internal fun openSaved(site: SavedSite) = open(site.address)
+    /** A tap in the reader's own list of saved sites: counts as typing that exact address. Only the app's list calls this, never a page. */
+    internal fun openSaved(site: SavedSite) = open(site.address, saved = site.address)
 
     /** The Mesh browser: no page yet, the address bar ready for a `.fips` site. */
     fun startBlank() { kind = Kind.Mesh }
@@ -180,26 +211,31 @@ class InAppBrowserModel(context: Context, door: (String) -> MeshSiteIngress) {
     /** The address bar's Go. False for text that is not an address. */
     fun submit(text: String): Boolean {
         val url = FipsUrl.typedUrl(text) ?: return false
+        (FipsUrl.route(url, inApp = true) as? FipsUrl.Route.Mesh)?.let { typedSite = it.url }
         open(url)
         return true
     }
 
     /** `mailto:`, `tel:`, `nostr:` go straight to their app; any other scheme asks first. */
     private fun handOff(url: String) {
-        if (ExternalLink.opensDirectly(url)) onExternal(url) else confirmingExternal = url
+        if (ExternalLink.opensDirectly(url)) onExternal(url) else questions.ask(Kinds.External, url)
     }
 
     /** The reader said yes to opening [confirmingExternal] in another app. */
     fun openExternal() {
-        val url = confirmingExternal ?: return
-        confirmingExternal = null
+        val url = questions.accept(Kinds.External) ?: return
         onExternal(url)
     }
 
     /** The reader said yes to leaving the mesh for [leavingMesh]. */
     fun leaveMesh() {
-        val url = leavingMesh ?: return
-        leavingMesh = null
+        val url = questions.accept(Kinds.LeaveMesh) ?: return
+        open(url)
+    }
+
+    /** The reader said yes to opening [openingMesh]. */
+    fun openMesh() {
+        val url = questions.accept(Kinds.OpenMesh) ?: return
         open(url)
     }
 
@@ -214,6 +250,7 @@ class InAppBrowserModel(context: Context, door: (String) -> MeshSiteIngress) {
         val item = list.getItemAtIndex(list.currentIndex + by) ?: return
         if (by > 0 && !BrowserBackgroundDrop.canGoForwardTo(item.url)) return
         client.allowedOnce = item.url
+        client.allowMesh(item.url)
         webView.goBackOrForward(by)
     }
 
@@ -289,6 +326,7 @@ class InAppBrowserModel(context: Context, door: (String) -> MeshSiteIngress) {
         val list = webView.copyBackForwardList()
         val back = list.getItemAtIndex(list.currentIndex - 1)?.url
         client.allowedOnce = page
+        client.allowMesh(page)
         when (val step = BrowserBackgroundDrop.reopen(page, webView.url, back)) {
             BrowserBackgroundDrop.Reopen.GoBack -> webView.goBack()
             is BrowserBackgroundDrop.Reopen.Load -> webView.loadUrl(step.url)

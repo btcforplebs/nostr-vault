@@ -19,7 +19,7 @@ struct MessageReactionChips: View, Equatable {
             ForEach(chips.prefix(Self.shown), id: \.key) { chip in
                 let mine = chip.reactorPubkeys.contains(me.lowercased())
                 HStack(spacing: 2) {
-                    ReactionGlyph(chip.emoji, custom: chip.custom, fontSize: 13)
+                    MessageReactionGlyph(chip, me: me, fontSize: 13)
                     if chip.count > 1 {
                         Text("\(chip.count)")
                             .font(.appSystem(size: 11, weight: .semibold))

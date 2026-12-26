@@ -1,7 +1,5 @@
 package com.nostrvault.ui.components
 
-import com.nostrvault.fips.FipsUrl
-import com.nostrvault.util.findAllOnce
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -24,8 +22,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import android.util.LruCache
 import coil.compose.AsyncImage
+import com.nostrvault.fips.FipsUrl
 import com.nostrvault.ui.theme.*
-import androidx.core.text.HtmlCompat
 import com.nostrvault.util.LinkPreviewPrefs
 import com.nostrvault.util.UrlSafety
 import com.nostrvault.util.YouTubeLink
@@ -74,6 +72,11 @@ fun LinkPreviewCard(
         LinkFallbackCard(url, modifier)
         return
     }
+    // A `.fips` site is read over the mesh, and only once its card is tapped.
+    if (isFipsLink(url)) {
+        FipsLinkCard(url, modifier)
+        return
+    }
     // A Wavlake song plays right here instead of opening a web page.
     com.nostrvault.data.music.WavlakeLink.trackId(url)?.let { trackId ->
         com.nostrvault.ui.screens.music.WavlakeTrackCard(trackId, modifier, fallbackUrl = url)
@@ -84,8 +87,6 @@ fun LinkPreviewCard(
         YouTubePreviewCard(videoId, url, modifier)
         return
     }
-    val colors = LocalNostrVaultColors.current
-    val uriHandler = LocalUriHandler.current
     var metadata by remember(url) { mutableStateOf(ogMetadataCache.get(url)) }
     var fetched by remember(url) { mutableStateOf(ogMetadataCache.get(url) != null) }
 
@@ -106,6 +107,40 @@ fun LinkPreviewCard(
         return
     }
 
+    FilledLinkCard(
+        url = url,
+        title = meta.title,
+        description = meta.description,
+        site = meta.siteName ?: extractDomain(url),
+        picture = meta.imageUrl?.takeIf { it.isNotBlank() }?.let { imageUrl ->
+            { shape ->
+                AsyncImage(
+                    model = imageUrl,
+                    // og:image is another URL the linked page chose: the guarded
+                    // loader refuses it if it reaches a private address.
+                    imageLoader = previewImageLoader(LocalContext.current),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = shape,
+                )
+            }
+        },
+        modifier = modifier,
+    )
+}
+
+/** A link card with the page's own words, and [picture] (given its size and shape) beside them. The tap opens [url]. */
+@Composable
+internal fun FilledLinkCard(
+    url: String,
+    title: String?,
+    description: String?,
+    site: String,
+    picture: (@Composable (Modifier) -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalNostrVaultColors.current
+    val uriHandler = LocalUriHandler.current
     Surface(
         shape = RoundedCornerShape(8.dp),
         color = TertiaryGroupedBg,
@@ -123,34 +158,24 @@ fun LinkPreviewCard(
     ) {
         CardSpace(CardShape.LINK, Modifier.padding(10.dp)) { Row(verticalAlignment = Alignment.Top) {
             // Image thumbnail; none in Low data (MediaPolicy.loadsDecor).
-            if (!meta.imageUrl.isNullOrBlank() && com.nostrvault.data.model.MediaPolicy.loadsDecor(com.nostrvault.service.rememberLowData())) {
-                AsyncImage(
-                    model = meta.imageUrl,
-                    // og:image is another URL the linked page chose: the guarded
-                    // loader refuses it if it reaches a private address.
-                    imageLoader = previewImageLoader(LocalContext.current),
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .size(72.dp)
-                        .clip(RoundedCornerShape(6.dp)),
-                )
+            if (picture != null && com.nostrvault.data.model.MediaPolicy.loadsDecor(com.nostrvault.service.rememberLowData())) {
+                picture(Modifier.size(72.dp).clip(RoundedCornerShape(6.dp)))
                 Spacer(Modifier.width(10.dp))
             }
 
-            val (title, description, site) = CardShape.LINK.lines
+            val (titleLine, descriptionLine, siteLine) = CardShape.LINK.lines
             Column(modifier = Modifier.weight(1f)) {
                 // Title
-                if (!meta.title.isNullOrBlank()) {
-                    CardText(com.nostrvault.util.CleanMode.shown(meta.title!!), title, color = PrimaryText)
+                if (!title.isNullOrBlank()) {
+                    CardText(com.nostrvault.util.CleanMode.shown(title), titleLine, color = PrimaryText)
                 }
 
                 // Description
-                if (!meta.description.isNullOrBlank()) {
-                    if (!meta.title.isNullOrBlank()) Spacer(Modifier.height(2.dp))
+                if (!description.isNullOrBlank()) {
+                    if (!title.isNullOrBlank()) Spacer(Modifier.height(2.dp))
                     CardText(
-                        com.nostrvault.util.CleanMode.shown(meta.description!!),
-                        description,
+                        com.nostrvault.util.CleanMode.shown(description),
+                        descriptionLine,
                         color = SecondaryText,
                         maxLines = 2,
                         // Two lines under a short title, one under a long one.
@@ -160,7 +185,7 @@ fun LinkPreviewCard(
 
                 // Domain
                 Spacer(Modifier.height(2.dp))
-                CardText(meta.siteName ?: extractDomain(url), site, color = TertiaryText)
+                CardText(site, siteLine, color = TertiaryText)
             }
         } }
     }
@@ -343,13 +368,6 @@ private fun LinkFallbackRow(url: String, modifier: Modifier = Modifier) {
 
 // ── OG Metadata ──────────────────────────────────────────────────
 
-data class OgMetadata(
-    val title: String?,
-    val description: String?,
-    val imageUrl: String?,
-    val siteName: String?,
-)
-
 /**
  * Bounded in-memory cache for OG metadata. LruCache is internally synchronized and
  * size-capped, replacing an unbounded HashMap that grew one entry per distinct link
@@ -437,7 +455,7 @@ internal suspend fun fetchOgMetadata(url: String): OgMetadata = withContext(Disp
         var response: Response? = null
         var hops = 0
         while (true) {
-            // The safety check looks the name up, so a `.fips` one stops before it.
+            // A web page may point at a `.fips` name too: the check itself would send it to DNS.
             if (isFipsLink(current) || !UrlSafety.isSafeRemoteUrl(current)) return@withContext empty
             val request = Request.Builder().url(current)
                 .header("User-Agent", "NostrVault/1.0")
@@ -458,87 +476,13 @@ internal suspend fun fetchOgMetadata(url: String): OgMetadata = withContext(Disp
         val activeResp = response ?: return@withContext empty
         val html = activeResp.use { resp ->
             val body = resp.body ?: return@withContext empty
-            body.charStream().buffered().use { reader ->
-                val sb = StringBuilder()
-                val buf = CharArray(4096)
-                var total = 0
-                while (total < 32_768) { // Read max 32KB
-                    val n = reader.read(buf)
-                    if (n < 0) break
-                    sb.append(buf, 0, n)
-                    total += n
-                    // Stop early if we've passed </head>
-                    if (sb.contains("</head>", ignoreCase = true)) break
-                }
-                sb.toString()
-            }
+            body.charStream().buffered().use(::readPageHead)
         }
 
-        val title = decodeEntities(
-            extractMetaContent(html, "og:title")
-                ?: extractMetaContent(html, "twitter:title")
-                ?: extractHtmlTitle(html)
-        )
-        val description = decodeEntities(
-            extractMetaContent(html, "og:description")
-                ?: extractMetaContent(html, "twitter:description")
-        )
-        val rawImageUrl = extractMetaContent(html, "og:image")
-            ?: extractMetaContent(html, "twitter:image")
+        val page = parseOgMetadata(html)
         // Guard the image URL too — it is handed to Coil, a second internal-fetch vector.
-        val imageUrl = rawImageUrl?.takeIf { !isFipsLink(it) && UrlSafety.isSafeRemoteUrl(it) }
-        val siteName = decodeEntities(extractMetaContent(html, "og:site_name"))
-
-        OgMetadata(title, description, imageUrl, siteName)
+        page.copy(imageUrl = page.imageUrl?.takeIf { !isFipsLink(it) && UrlSafety.isSafeRemoteUrl(it) })
     } catch (_: Exception) {
         empty
     }
-}
-
-/**
- * Decode the HTML character references in an OpenGraph value.
- *
- * OpenGraph values are HTML attribute contents, so they arrive encoded
- * ("Bob&#39;s blog"). The platform parser handles both named and numeric forms,
- * so there is no table to keep. It also collapses whitespace and drops any
- * stray markup, which is what a one-line preview wants anyway. Blank after
- * decoding is treated as absent rather than shown as an empty line.
- */
-private fun decodeEntities(value: String?): String? {
-    if (value.isNullOrBlank()) return null
-    return HtmlCompat.fromHtml(value, HtmlCompat.FROM_HTML_MODE_LEGACY)
-        .toString()
-        .trim()
-        .takeIf { it.isNotEmpty() }
-}
-
-private val META_REGEX = Regex(
-    """<meta[^>]*(?:property|name)=["']([^"']+)["'][^>]*content=["']([^"']+)["']""",
-    setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
-)
-private val META_REGEX_REVERSE = Regex(
-    """<meta[^>]*content=["']([^"']+)["'][^>]*(?:property|name)=["']([^"']+)["']""",
-    setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
-)
-private val TITLE_REGEX = Regex(
-    """<title[^>]*>([^<]+)</title>""",
-    RegexOption.IGNORE_CASE,
-)
-
-private fun extractMetaContent(html: String, property: String): String? {
-    for (match in META_REGEX.findAllOnce(html)) {
-        if (match.groupValues[1].equals(property, ignoreCase = true)) {
-            return match.groupValues[2].trim().takeIf { it.isNotBlank() }
-        }
-    }
-    for (match in META_REGEX_REVERSE.findAllOnce(html)) {
-        if (match.groupValues[2].equals(property, ignoreCase = true)) {
-            return match.groupValues[1].trim().takeIf { it.isNotBlank() }
-        }
-    }
-    return null
-}
-
-private fun extractHtmlTitle(html: String): String? {
-    return TITLE_REGEX.find(html)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotBlank() }
 }

@@ -7,7 +7,8 @@ extension VaultView {
     @ViewBuilder
     var leadingToolbarInline: some View {
         if vaultTabHostsMedia {
-            VaultModePill(mode: vaultMode, zapsOnly: configService.config.zapsOnlyMode)
+            VaultModePill(mode: vaultMode, zapsOnly: configService.config.zapsOnlyMode,
+                          listsDashboard: !showsFloatingVaultButton)
         } else {
             leadingIconRow
         }
