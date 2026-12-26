@@ -22,6 +22,8 @@ enum FipsSignerLink {
     nonisolated(unsafe) private static var ownsSeeds = false
     /// The mesh URL Go was last given, per signer session key.
     nonisolated(unsafe) private static var given: [String: String] = [:]
+    /// Sign-ins still finding their signer through this app's engine.
+    nonisolated(unsafe) private static var lookups = 0
 
     enum Failure: Error, LocalizedError {
         case engine(Int32)
@@ -52,9 +54,12 @@ enum FipsSignerLink {
         // FIPS Node running: through its bridge (spec L5). Otherwise this
         // app's own engine, below.
         if let viaNode = try FipsNodeSignerRoute.goLink(for: link, info: info, installed: installed) { return viaNode }
+        lock.lock(); lookups += 1; lock.unlock()
+        defer { lock.lock(); lookups -= 1; lock.unlock() }
         let url = try ingress(node: info.fipsNode, addrs: info.fipsAddrs, port: info.fipsPort)
         guard let ws = websocketURL(base: url),
               let out = BunkerURI.withMeshRelay(link, meshRelay: ws) else { throw Failure.unreachable(-1) }
+        // Given before `lookups` drops: `releaseCancelled` always sees one of them.
         lock.lock(); defer { lock.unlock() }
         // A new path (first sign-in, or the engine restarted): a live session
         // still points at the old loopback port and must log in again.
@@ -85,6 +90,20 @@ enum FipsSignerLink {
         if stop { ownsEngine = false; ownsSeeds = false }
         lock.unlock()
         if stop { NvFipsStop() }
+    }
+
+    /// A sign-in cancelled before it logged in, to a signer nothing here
+    /// uses: as `release`, but another sign-in still finding its signer keeps
+    /// the engine. Stopped under the lock, so a sign-in that starts now waits
+    /// and then starts its own.
+    nonisolated static func releaseCancelled(signer: String) {
+        FipsNodeSignerRoute.release(signer: signer)
+        lock.lock(); defer { lock.unlock() }
+        given.removeValue(forKey: signer)
+        guard ownsEngine, given.isEmpty, lookups == 0 else { return }
+        ownsEngine = false
+        ownsSeeds = false
+        NvFipsStop()
     }
 
     // MARK: - Engine

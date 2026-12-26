@@ -26,6 +26,16 @@ extension NIP46Service {
 }
 
 extension NIP46Service {
+    /// A sign-in cancelled while its FIPS path was being found: the engine
+    /// started for it alone stops, unless an account here signs with that
+    /// signer or is being added with it.
+    func releaseFipsPathIfCancelled(link: String) {
+        guard Task.isCancelled, let info = BunkerURI.parse(link), info.isFips,
+              !ConfigService.shared.config.signsWithSigner(info.signerPubkey),
+              !AccountAdder.isLoggingIn(to: info.signerPubkey) else { return }
+        FipsSignerLink.releaseCancelled(signer: info.signerPubkey)
+    }
+
     /// How long a FIPS sign-in may wait before the screen says the signer is
     /// waking: an awake signer answers in about a second, a locked phone in
     /// about 40 (Go waits 120 for a mesh link, nip46_connect_wait.go).

@@ -144,6 +144,9 @@ struct AccountAdder {
         if Self.loginsRunning[host] == nil, !isSignerInUse(host) { signer.drop(host: host) }
     }
 
+    /// An account is being added with this signer right now.
+    static func isLoggingIn(to host: String) -> Bool { loginsRunning[host] != nil }
+
     // MARK: Rules
 
     /// New, or here as view-only and not the one in use: only those may be

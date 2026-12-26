@@ -124,6 +124,34 @@ final class SignerLinkSwitchTests: XCTestCase {
         XCTAssertFalse(SignerLinkSwitch.closesSession(lateAnswer: "me", clientSecretKey: "good", config: config), "still an account's")
     }
 
+    /// Cancel while the FIPS path was being found left the engine started for
+    /// that signer running. It stays only for an account that signs with it.
+    func testACancelledLookupReleasesOnlyAnUnusedSigner() throws {
+        var config = store("used").config
+        config.hasCompletedSetup = true
+        XCTAssertTrue(config.signsWithSigner("used"))
+        XCTAssertTrue(config.signsWithSigner("USED"))
+        XCTAssertFalse(config.signsWithSigner("tried"))
+        config.accountSigningModes["me"] = "local"
+        XCTAssertFalse(config.signsWithSigner("used"), "the link is kept, the account signs with its key")
+        config.accountBunkerConfigs["other"] = link("used")
+        XCTAssertTrue(config.signsWithSigner("used"), "another account's signer")
+
+        var setup = HavenConfig()
+        setup.signingMode = "nip46"
+        setup.nip46BunkerURI = "bunker://used"
+        XCTAssertTrue(setup.signsWithSigner("used"), "setup keeps its link in the shared fields")
+        setup.hasCompletedSetup = true
+        XCTAssertFalse(setup.signsWithSigner("used"))
+
+        let lookup = try AppSource.part(of: "Services/NIP46Service.swift", from: "fips = try await resolveFipsLink", to: "let clientSK")
+        XCTAssertTrue(lookup.contains("releaseFipsPathIfCancelled(link: link)"))
+        let release = try AppSource.part(of: "Services/NIP46/NIP46Service+Fips.swift", from: "func releaseFipsPathIfCancelled", to: "/// How long")
+        XCTAssertTrue(release.contains("guard Task.isCancelled, "))
+        XCTAssertTrue(release.contains("signsWithSigner(info.signerPubkey)"))
+        XCTAssertTrue(release.contains("FipsSignerLink.releaseCancelled(signer: info.signerPubkey)"))
+    }
+
     func testTheSheetAndTheConnectStopOnCancel() throws {
         let app = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("HavenApp")

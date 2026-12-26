@@ -188,8 +188,15 @@ class NIP46Service: ObservableObject {
         // A FIPS-only signer: Go logs in over the mesh path, never a relay.
         let waking = startWakingHint(link: bunkerURL)
         defer { endWakingHint(waking) }
-        let fips = try await resolveFipsLink(&bunkerURL)
-        try Task.checkCancellation()
+        let link = bunkerURL
+        let fips: (isFips: Bool, pathChanged: Bool)
+        do {
+            fips = try await resolveFipsLink(&bunkerURL)
+            try Task.checkCancellation()
+        } catch {
+            releaseFipsPathIfCancelled(link: link)
+            throw error
+        }
 
         let clientSK = ConfigService.shared.config.nip46ClientSecretKey
 
