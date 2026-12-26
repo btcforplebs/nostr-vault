@@ -31,6 +31,12 @@ final class SuggestedMediaServersTests: XCTestCase {
         XCTAssertFalse(SuggestedMediaServers.all.map(\.host).contains("nostr.media"))
     }
 
+    /// Azzamo has no free tier (2026-12-25).
+    func testAzzamoIsPaidOnly() {
+        let azzamo = SuggestedMediaServers.all.first { $0.host == "blossom.azzamo.media" }
+        XCTAssertEqual(azzamo?.note, "Paid only · from $3 a month")
+    }
+
     func testEverySuggestionIsAnHttpsServerTheAppUploadsTo() {
         XCTAssertFalse(SuggestedMediaServers.all.isEmpty)
         for server in SuggestedMediaServers.all {

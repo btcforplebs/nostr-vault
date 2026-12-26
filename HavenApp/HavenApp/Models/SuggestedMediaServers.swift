@@ -21,7 +21,7 @@ enum SuggestedMediaServers {
     static let all: [SuggestedMediaServer] = [
         SuggestedMediaServer(url: "https://blossom.primal.net", note: "Free"),
         SuggestedMediaServer(url: "https://blossom.nostr.build", note: "Free up to 20 MB a file · paid plans from $18 a year"),
-        SuggestedMediaServer(url: "https://blossom.azzamo.media", note: "Free tier · paid from $3 a month"),
+        SuggestedMediaServer(url: "https://blossom.azzamo.media", note: "Paid only · from $3 a month"),
         SuggestedMediaServer(url: "https://blossom.jumble.social", note: "Free up to 20 MB a file"),
         SuggestedMediaServer(url: "https://nostrmedia.com", note: "Paid only · from $2.99 a month"),
     ]
