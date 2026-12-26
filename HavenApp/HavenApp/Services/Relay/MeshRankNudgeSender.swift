@@ -20,23 +20,12 @@ final class MeshRankNudgeSender {
         let devices = ConfigService.shared.config.meshDevices.map(\.npub)
         guard !devices.isEmpty else { return }
         sending = Task { [weak self] in
-            for npub in devices { await Self.nudge(npub) }
+            for npub in devices {
+                if await MeshCopyNudge.ask(npub) == .asked {
+                    RelayProcessManager.shared.addLog("Mesh: told a device about the new trust rank")
+                }
+            }
             self?.sending = nil
-        }
-    }
-
-    private static func nudge(_ npub: String) async {
-        guard let base = await MacFipsMeshService.shared.ingressURL(meshNpub: npub),
-              let url = MeshRankNudge.nudgeURL(base: base),
-              let tags = MeshRankNudge.tags(base: base, receiver: npub),
-              let auth = MeshKeySigner.authorization(kind: 27235, content: "", tags: tags) else { return }
-        var request = URLRequest(url: url, timeoutInterval: 20)
-        request.httpMethod = "POST"
-        request.setValue("Nostr \(auth)", forHTTPHeaderField: "Authorization")
-        // Never log the URL: its path holds the ingress token.
-        let code = ((try? await URLSession.shared.data(for: request))?.1 as? HTTPURLResponse)?.statusCode ?? 0
-        if code == 204 {
-            RelayProcessManager.shared.addLog("Mesh: told a device about the new trust rank")
         }
     }
 }

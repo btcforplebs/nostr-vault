@@ -45,7 +45,7 @@ enum DevicesPageLogic {
         }
 
         /// Has a copy to show ("Copied 5 min ago", Copy now).
-        var copies: Bool { self == .computer || self == .homeBox || self == .sparePhone }
+        var copies: Bool { self != .browser }
     }
 
     static func kind(role: MeshDeviceRole, vaultKind: DesktopVaultKind?) -> Kind {
@@ -160,6 +160,20 @@ enum DevicesPageLogic {
             .replacingOccurrences(of: "Waiting to sync", with: "Waiting to copy")
             .replacingOccurrences(of: "The last sync didn't finish.", with: "The last copy didn't finish.")
         return "\(state) · \(last)"
+    }
+
+    /// A phone that copies from this one, not this one from it: what its page
+    /// says, before Copy now and after its answer.
+    enum Asked: Equatable { case no, asking, asked, notCopying, unreachable }
+
+    static func askLine(_ asked: Asked, name: String) -> String {
+        switch asked {
+        case .no: return "\(name) copies from this device on its own every 15 minutes, while Nostr Vault is open on both."
+        case .asking: return "Asking \(name)…"
+        case .asked: return "\(name) is copying now."
+        case .notCopying: return "\(name) hasn't finished its first copy from this device. Open Nostr Vault on it."
+        case .unreachable: return "Couldn't reach \(name). Make sure it's on and Nostr Vault is open."
+        }
     }
 
     /// The line under More options › Connect to my devices, in plain words.
