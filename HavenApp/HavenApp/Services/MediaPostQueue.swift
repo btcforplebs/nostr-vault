@@ -90,7 +90,10 @@ final class MediaPostQueue: ObservableObject {
 
     /// The user asked: every post tries now, including ones that stopped.
     func sendNow() {
-        for index in posts.indices { posts[index].resetForUserRetry() }
+        for index in posts.indices {
+            posts[index].resetForUserRetry()
+            posts[index].pendingMedia.compactMap(\.sha256).forEach(BlossomRefusals.shared.clear(sha256:))
+        }
         saveToDisk()
         retryAll(reason: "user")
     }
@@ -149,7 +152,9 @@ final class MediaPostQueue: ObservableObject {
             guard let sha256 = post.media[index].sha256 else { continue }
             // Discarded while the one before it uploaded: put nothing more up.
             guard isWaiting(id) else { return true }
-            BlossomRefusals.shared.clear(sha256: sha256)
+            // The first try comes right after the composer's upload: a server
+            // that just said no isn't sent the file again.
+            if post.attempts > 1 { BlossomRefusals.shared.clear(sha256: sha256) }
             var fileGone = false
             guard let url = await blossom.hostLocalBlob(
                 sha256: sha256,
@@ -161,24 +166,26 @@ final class MediaPostQueue: ObservableObject {
                     stopForMissingFile(post)
                     return true
                 }
-                let reasons = BlossomRefusals.shared.takeReasons(sha256: sha256)
-                let statuses = BlossomRefusals.shared.take(sha256: sha256)
                 // A home server's yes or no doesn't matter here: its link can't go in the post.
                 let mirrors = PublicMediaLink.publicServers(ConfigService.shared.config.activeBlossomMirrors)
-                if MediaPostRetry.allRefused(mirrors: mirrors, statuses: statuses) {
-                    post.refusedStatus = mirrors.compactMap { statuses[$0] }.first
-                    post.refusedReason = mirrors.compactMap { reasons[$0] }.first
-                    log("waiting post \(id.prefix(8)): every media server refused the file (\(statuses)) — stopped, waiting for you", level: "WARN")
+                post.record(BlossomRefusals.shared.justNow(sha256: sha256), from: mirrors)
+                if post.refusedStatus != nil {
+                    log("waiting post \(id.prefix(8)): every media server refused the file (\(ServerRefusal.answers(post.refusals ?? []))) — stopped, waiting for you", level: "WARN")
                 } else if post.needsUser {
                     log("waiting post \(id.prefix(8)): stopped after \(post.attempts) tries — waiting for you", level: "WARN")
                 } else {
                     let next = MediaPostRetry.delay(afterAttempts: post.attempts)
                     log("waiting post \(id.prefix(8)): try \(post.attempts) failed — next in \(Int(next / 60)) min")
                 }
+                // It gave up: take back "will try again by itself".
+                if post.needsUser, let refusals = post.refusals, isWaiting(id) {
+                    ErrorNotificationManager.shared.show(MediaUploadOutcomeMessage.notKept(refusals, triesAgain: false), whole: true)
+                }
                 update(post)
                 return false
             }
             post.media[index].url = url.absoluteString
+            post.refusals = nil
             // Persist each hosted URL at once, so a crash between two
             // attachments doesn't upload the first one again.
             update(post)

@@ -58,6 +58,9 @@ struct QueuedMediaPost: Codable, Identifiable, Equatable {
     var refusedStatus: Int?
     /// The server's own words with that no (`X-Reason`), when it gave any.
     var refusedReason: String?
+    /// Every public server's answer when each of them refused or lost the file
+    /// on the last try; nil when one didn't answer, and in older builds' posts.
+    var refusals: [ServerRefusal]?
     /// A file it still has to upload is no longer on this device, so no try
     /// can send it. Optional so posts queued by older builds still decode.
     var fileGone: Bool?
@@ -128,6 +131,16 @@ enum MediaUploadOutcomeMessage {
     /// The blob never reached this device's own relay.
     static let notSavedOnDevice =
         "Your post wasn't sent: the photo couldn't be saved on this device. Try again in a moment."
+
+    /// Every public server refused or lost the file. Shown whole, until tapped;
+    /// Settings names every server when there are more than three.
+    /// `triesAgain`: the app still retries by itself.
+    static func notKept(_ refusals: [ServerRefusal], triesAgain: Bool) -> String {
+        let hosts = refusals.map(\.host)
+        let names = hosts.count > 3 ? "\(hosts.prefix(2).joined(separator: ", ")) and \(hosts.count - 2) more servers" : ServerRefusal.names(hosts)
+        return "Your post wasn't sent, but it's saved. \(names) didn't keep the file. Try again or add another server in Settings → Media Servers."
+            + (triesAgain ? " The app will also try again by itself." : "")
+    }
 
     /// Saved here, waiting for an outside server. `hosts` are the servers that
     /// did not answer; `macHost` is the Mac vault's host if one is configured.

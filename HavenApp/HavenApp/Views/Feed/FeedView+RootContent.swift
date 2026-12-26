@@ -48,23 +48,23 @@ extension FeedView {
                 } else if relayManager.isImporting && feedService.notes.isEmpty {
                     // The relay is busy importing (I use Nostr's "Keep it
                     // running"), so nothing loads until it's back.
-                    importingFeedView
+                    importingFeedView.waitingPostsOnTop()
                 } else if showLoadingContacts {
-                    loadingContactsView
+                    loadingContactsView.waitingPostsOnTop()
                 } else if feedService.feedMode == .discovery && feedService.isLoadingExtendedNetwork && feedService.notes.isEmpty {
-                    loadingExtendedNetworkView
+                    loadingExtendedNetworkView.waitingPostsOnTop()
                 } else if feedService.feedMode.isLocalDvm && feedService.isLoadingLocalDvm && feedService.notes.isEmpty {
-                    loadingPopularView
+                    loadingPopularView.waitingPostsOnTop()
                 } else if showEmptyState {
-                    emptyStateView
+                    emptyStateView.waitingPostsOnTop()
                 } else if feedService.feedMode == .discovery && feedService.extendedNetworkPubkeys.isEmpty && !feedService.isLoadingFeed && !feedService.isLoadingExtendedNetwork {
-                    emptyDiscoveryStateView
+                    emptyDiscoveryStateView.waitingPostsOnTop()
                 } else if feedService.feedMode.isLocalDvm && feedService.filteredNotes.isEmpty && !feedService.isLoadingFeed && !feedService.isLoadingLocalDvm {
-                    emptyPopularStateView
+                    emptyPopularStateView.waitingPostsOnTop()
                 } else if retryScreen == .loading {
-                    loadingExtendedNetworkView
+                    loadingExtendedNetworkView.waitingPostsOnTop()
                 } else if retryScreen == .retry {
-                    FeedRetryView(feedService: feedService)
+                    FeedRetryView(feedService: feedService).waitingPostsOnTop()
                 } else {
                     feedList
                 }

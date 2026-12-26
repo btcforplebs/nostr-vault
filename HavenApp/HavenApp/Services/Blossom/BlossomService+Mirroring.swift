@@ -144,15 +144,17 @@ extension BlossomService {
         // Step 3: Upload to every server at once and post as soon as ONE that
         // everyone can reach has it. The others keep uploading in the
         // background; a server that fails or hangs can't hold the post.
+        BlossomRefusals.shared.clear(sha256: sha256)
         let copies = PublicMediaLink.Copies()
         var hostedURL = await firstHostingMirror(source: source, sha256: sha256, contentType: contentType, mirrors: mirrors, authBase64: auth, use: use, copies: copies, progress: progress)
 
         // A sleeping mirror host (e.g. the Mac relay over LAN/Tailscale) is often
         // woken *by* the first pass's connection attempts (wake-on-network) but
         // isn't up fast enough to serve it. Wait and ask the ones that didn't
-        // take it once more before handing the post to the queue.
-        let missed = copies.missing(from: mirrors)
-        if hostedURL == nil, !missed.isEmpty, !Task.isCancelled {
+        // take it once more before handing the post to the queue. One that
+        // refused or lost the file is awake and would do the same again.
+        let missed = BlossomRefusals.shared.worthAsking(copies.missing(from: mirrors), sha256: sha256)
+        if hostedURL == nil, MediaPostRetry.worthSecondPass(again: missed, outside: outside), !Task.isCancelled {
             logger.warning("No public link yet — retrying once in 10s in case a sleeping host is still waking")
             appLog("first mirror pass gave no public link; not taken by \(missed) — retrying those once in 10s", level: "WARN")
             try? await Task.sleep(nanoseconds: 10_000_000_000)
