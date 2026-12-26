@@ -71,6 +71,7 @@ fun ComposeNoteScreen(
 ) {
     val content by viewModel.content.collectAsState()
     val drafts by viewModel.drafts.collectAsState()
+    val targetRelays by viewModel.targetRelays.collectAsState()
     val fetchingGif by viewModel.isFetchingGif.collectAsState()
     val isPublishing by viewModel.isPublishing.collectAsState()
     val isUploading by viewModel.isUploading.collectAsState()
@@ -318,7 +319,7 @@ fun ComposeNoteScreen(
                     modifier = Modifier.padding(bottom = 16.dp),
                 )
             }
-            viewModel.targetRelays?.let { ComposeRelaysLine(it, Modifier.padding(bottom = 8.dp)) }
+            targetRelays?.let { ComposeRelaysLine(it, Modifier.padding(bottom = 8.dp)) }
 
             if (previewing) {
                 ComposeNotePreview(viewModel, Modifier.fillMaxWidth().weight(1f))

@@ -200,6 +200,11 @@ internal fun NavGraphBuilder.detailRoutes(
     composable(Screen.Drafts.route) {
         DraftsScreen(
             onResumeDraft = { draftId, _, replyToId, quoteToId ->
+                // An ordinary draft picked in a Relays-feed composer stays on
+                // that composer's relays (DraftRelays.effective).
+                val relays = navController.previousBackStackEntry
+                    ?.takeIf { it.destination.route == Screen.ComposeNote.route }
+                    ?.arguments?.getString("relays")
                 // Replace the composer this was opened from, rather than
                 // stacking a second one behind it (matches iOS, which loads
                 // the draft into the open composer). Popping Drafts as well
@@ -210,6 +215,7 @@ internal fun NavGraphBuilder.detailRoutes(
                         replyToNoteId = replyToId,
                         quoteToNoteId = quoteToId,
                         draftId = draftId,
+                        relays = com.nostrvault.ui.screens.ComposeRelaysTarget.parse(relays),
                     )
                 ) {
                     popUpTo(Screen.ComposeNote.route) { inclusive = true }

@@ -5,6 +5,7 @@ import android.util.Log
 import com.nostrvault.data.local.ConfigStore
 import com.nostrvault.data.model.Draft
 import com.nostrvault.data.model.DraftEvents
+import com.nostrvault.data.model.DraftRelays
 import com.nostrvault.data.model.DraftStore
 import com.nostrvault.data.remote.WebSocketClient
 import com.nostrvault.relay.HavenBridge
@@ -91,18 +92,18 @@ class DraftService @Inject constructor(
      * Persists to disk immediately. [syncToRelay] false keeps it on the device
      * only, unsigned: the composer's typing autosave, which would otherwise
      * ask the signer (an Amber prompt) on every pause. [syncDraft] sends it later.
+     * A save without chosen relays keeps the ones the draft already has ([DraftRelays.merged]).
      */
     fun saveDraft(draft: Draft, syncToRelay: Boolean = true): Draft {
         val owner = draft.pubkey.ifEmpty { configStore.activeAccountHexPubkey.value }
-        val updated = draft.copy(pubkey = owner, updatedAt = System.currentTimeMillis())
-        val current = _drafts.value.toMutableList()
-        val idx = current.indexOfFirst { it.id == updated.id }
-        if (idx >= 0) {
-            current[idx] = updated
-        } else {
-            current.add(0, updated)
+        val stamped = draft.copy(pubkey = owner, updatedAt = System.currentTimeMillis())
+        var updated = stamped
+        // update, not read-then-write: relays a fetch merges in meanwhile are kept.
+        val current = _drafts.updateAndGet { all ->
+            val old = all.firstOrNull { it.id == stamped.id }
+            updated = stamped.copy(targetRelays = DraftRelays.merged(DraftRelays.of(stamped), old?.let(DraftRelays::of)))
+            if (old == null) listOf(updated) + all else all.map { if (it.id == stamped.id) updated else it }
         }
-        _drafts.value = current
         deletedThisRun.remove(updated.id)
         persistToDisk(current)
         pendingSyncQueue.add(updated.id)
@@ -151,11 +152,10 @@ class DraftService @Inject constructor(
      * Delete a draft by ID. Removes from disk and attempts relay deletion.
      */
     fun deleteDraft(draftId: String) {
-        val current = _drafts.value.toMutableList()
-        val owner = current.firstOrNull { it.id == draftId }?.pubkey?.ifEmpty { null }
+        val owner = findDraft(draftId)?.pubkey?.ifEmpty { null }
             ?: configStore.activeAccountHexPubkey.value
-        current.removeAll { it.id == draftId }
-        _drafts.value = current
+        // update, not read-then-write: what a fetch merges into other drafts meanwhile is kept.
+        val current = _drafts.updateAndGet { all -> all.filterNot { it.id == draftId } }
         deletedThisRun.add(draftId)
         pendingSyncQueue.remove(draftId)
         val coordinate = DraftEvents.coordinate(owner, draftId)
@@ -187,7 +187,9 @@ class DraftService @Inject constructor(
             val file = draftsFile()
             if (file.exists()) {
                 val store: DraftStore = json.decodeFromString(file.readText())
-                _drafts.value = store.drafts.sortedByDescending { it.updatedAt }
+                _drafts.value = store.drafts
+                    .map { it.copy(targetRelays = DraftRelays.of(it)) }
+                    .sortedByDescending { it.updatedAt }
                 pendingDeletes.clear()
                 pendingDeletes.addAll(store.pendingDeletes)
             }
