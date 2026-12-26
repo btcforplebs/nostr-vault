@@ -22,6 +22,9 @@ enum FipsSignerLink {
     nonisolated(unsafe) private static var ownsSeeds = false
     /// The mesh URL Go was last given, per signer session key.
     nonisolated(unsafe) private static var given: [String: String] = [:]
+    /// The signers this app's engine is kept for: looked for since it
+    /// started, found or not (one may be asleep), and not released.
+    nonisolated(unsafe) private static var wanted: Set<String> = []
 
     enum Failure: Error, LocalizedError {
         case engine(Int32)
@@ -52,6 +55,7 @@ enum FipsSignerLink {
         // FIPS Node running: through its bridge (spec L5). Otherwise this
         // app's own engine, below.
         if let viaNode = try FipsNodeSignerRoute.goLink(for: link, info: info, installed: installed) { return viaNode }
+        lock.lock(); wanted.insert(info.signerPubkey); lock.unlock()
         let url = try ingress(node: info.fipsNode, addrs: info.fipsAddrs, port: info.fipsPort)
         guard let ws = websocketURL(base: url),
               let out = BunkerURI.withMeshRelay(link, meshRelay: ws) else { throw Failure.unreachable(-1) }
@@ -60,6 +64,7 @@ enum FipsSignerLink {
         // still points at the old loopback port and must log in again.
         let changed = given[info.signerPubkey] != ws
         given[info.signerPubkey] = ws
+        wanted.insert(info.signerPubkey)
         return (out, changed)
     }
 
@@ -69,22 +74,25 @@ enum FipsSignerLink {
         lock.lock()
         let mine = ownsEngine
         ownsEngine = false
-        if mine { given.removeAll(); ownsSeeds = false }
+        if mine { given.removeAll(); wanted.removeAll(); ownsSeeds = false }
         lock.unlock()
         if mine { NvFipsStop() }
     }
 
-    /// The signer's session is gone (sign-out, or a dropped session): forget
-    /// its mesh path, and stop the signer-only engine once no signer uses it.
-    /// An engine the mesh service started is never stopped here.
+    /// The signer's session is gone (sign-out, a dropped session, a sign-in
+    /// that came to nothing): forget its mesh path, and stop the signer-only
+    /// engine once no signer is wanted on it. An engine the mesh service
+    /// started is never stopped here. Stopped under the lock, so a sign-in
+    /// that starts now waits and then starts its own.
     nonisolated static func release(signer: String) {
         FipsNodeSignerRoute.release(signer: signer)
-        lock.lock()
+        lock.lock(); defer { lock.unlock() }
         given.removeValue(forKey: signer)
-        let stop = ownsEngine && given.isEmpty
-        if stop { ownsEngine = false; ownsSeeds = false }
-        lock.unlock()
-        if stop { NvFipsStop() }
+        wanted.remove(signer.lowercased())
+        guard ownsEngine, wanted.isEmpty else { return }
+        ownsEngine = false
+        ownsSeeds = false
+        NvFipsStop()
     }
 
     // MARK: - Engine

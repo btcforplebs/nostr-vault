@@ -188,6 +188,9 @@ class NIP46Service: ObservableObject {
         // A FIPS-only signer: Go logs in over the mesh path, never a relay.
         let waking = startWakingHint(link: bunkerURL)
         defer { endWakingHint(waking) }
+        let link = bunkerURL
+        var signedIn = false
+        defer { if !signedIn { releaseFipsPathIfUnused(link: link) } }
         let fips = try await resolveFipsLink(&bunkerURL)
         try Task.checkCancellation()
 
@@ -215,6 +218,7 @@ class NIP46Service: ObservableObject {
                 print("[NIP46] connect() reused live session for \(cached.prefix(8))")
                 #endif
                 RelayProcessManager.shared.addLog("NIP-46: Switched to signer \(cached.prefix(8))... (already connected)", level: "INFO")
+                signedIn = true
                 return cached
             }
             withCStrings([signerKey], { p in NIP46DropC(p[0]) })
@@ -313,6 +317,7 @@ class NIP46Service: ObservableObject {
         print("[NIP46] connect() SUCCESS — pubkey=\(pubkey.prefix(8))...")
         #endif
         RelayProcessManager.shared.addLog("NIP-46: Connected to signer \(pubkey.prefix(8))...", level: "INFO")
+        signedIn = true
         return pubkey
     }
 

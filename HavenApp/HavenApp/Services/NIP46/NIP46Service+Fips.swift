@@ -26,6 +26,23 @@ extension NIP46Service {
 }
 
 extension NIP46Service {
+    /// How long after a sign-in that didn't end signed in its signer is
+    /// looked at: the screen that asked puts the link from before back first.
+    static let unusedFipsPathDelay: UInt64 = 1_000_000_000
+
+    /// A sign-in was cancelled, failed or was refused: the engine started for
+    /// it alone stops, unless an account here signs with that signer (it may
+    /// only be asleep) or is being added with it. A new try by then counts.
+    func releaseFipsPathIfUnused(link: String) {
+        guard let info = BunkerURI.parse(link), info.isFips else { return }
+        Task {
+            try? await Task.sleep(nanoseconds: Self.unusedFipsPathDelay)
+            guard !ConfigService.shared.config.signsWithSigner(info.signerPubkey),
+                  !AccountAdder.isLoggingIn(to: info.signerPubkey) else { return }
+            FipsSignerLink.release(signer: info.signerPubkey)
+        }
+    }
+
     /// How long a FIPS sign-in may wait before the screen says the signer is
     /// waking: an awake signer answers in about a second, a locked phone in
     /// about 40 (Go waits 120 for a mesh link, nip46_connect_wait.go).

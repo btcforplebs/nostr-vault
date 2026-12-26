@@ -124,6 +124,48 @@ final class SignerLinkSwitchTests: XCTestCase {
         XCTAssertFalse(SignerLinkSwitch.closesSession(lateAnswer: "me", clientSecretKey: "good", config: config), "still an account's")
     }
 
+    /// A try that came to nothing left the engine started for that signer
+    /// running. It stays only for an account that signs with it.
+    func testOnlyASignerAnAccountSignsWithKeepsItsEngine() {
+        var config = store("used").config
+        config.hasCompletedSetup = true
+        XCTAssertTrue(config.signsWithSigner("used"))
+        XCTAssertTrue(config.signsWithSigner("USED"))
+        XCTAssertFalse(config.signsWithSigner("tried"))
+        config.accountSigningModes["me"] = "local"
+        XCTAssertFalse(config.signsWithSigner("used"), "the link is kept, the account signs with its key")
+        config.accountBunkerConfigs["other"] = link("used")
+        XCTAssertTrue(config.signsWithSigner("used"), "another account's signer")
+
+        var setup = HavenConfig()
+        setup.signingMode = "nip46"
+        setup.nip46BunkerURI = "bunker://used"
+        XCTAssertTrue(setup.signsWithSigner("used"), "setup keeps its link in the shared fields")
+        setup.hasCompletedSetup = true
+        XCTAssertFalse(setup.signsWithSigner("used"))
+    }
+
+    /// Any try that doesn't end signed in (no path, no answer, a refused
+    /// answer, Cancel) has its engine looked at, after the old link is back.
+    func testEveryTryThatDoesNotSignInReleasesItsPath() throws {
+        let connect = try AppSource.part(of: "Services/NIP46Service.swift", from: "private func performConnect(", to: "var lastSignerAnswer")
+        let armed = try XCTUnwrap(connect.range(of: "defer { if !signedIn { releaseFipsPathIfUnused(link: link) } }"))
+        let lookup = try XCTUnwrap(connect.range(of: "try await resolveFipsLink("))
+        XCTAssertLessThan(armed.lowerBound, lookup.lowerBound)
+        // Only the two ways out that are signed in say so.
+        XCTAssertEqual(connect.components(separatedBy: "signedIn = true").count - 1, 2)
+        XCTAssertTrue(connect.contains("signedIn = true\n                return cached"))
+        XCTAssertTrue(connect.contains("signedIn = true\n        return pubkey"))
+
+        let release = try AppSource.part(of: "Services/NIP46/NIP46Service+Fips.swift", from: "func releaseFipsPathIfUnused", to: "/// How long")
+        let waited = try XCTUnwrap(release.range(of: "Task.sleep(nanoseconds: Self.unusedFipsPathDelay)"))
+        let asked = try XCTUnwrap(release.range(of: "signsWithSigner(info.signerPubkey)"))
+        let released = try XCTUnwrap(release.range(of: "FipsSignerLink.release(signer: info.signerPubkey)"))
+        XCTAssertLessThan(waited.lowerBound, asked.lowerBound)
+        XCTAssertLessThan(asked.lowerBound, released.lowerBound)
+        XCTAssertTrue(release.contains("!AccountAdder.isLoggingIn(to: info.signerPubkey)"))
+    }
+
     func testTheSheetAndTheConnectStopOnCancel() throws {
         let app = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("HavenApp")

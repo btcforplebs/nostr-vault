@@ -67,6 +67,19 @@ extension HavenConfig {
         URLComponents(string: bunkerURI)?.host ?? signerPubkey
     }
 
+    /// Whether an account here signs with this signer now. A link kept beside
+    /// a key the account signs with does not count.
+    func signsWithSigner(_ host: String) -> Bool {
+        func same(_ uri: String, _ pubkey: String) -> Bool {
+            Self.signerSessionKey(bunkerURI: uri, signerPubkey: pubkey).lowercased() == host.lowercased()
+        }
+        // Before setup finishes the link is only in the shared fields.
+        if !hasCompletedSetup, signingMode == "nip46", same(nip46BunkerURI, nip46SignerPubkey) { return true }
+        return accountBunkerConfigs.contains { npub, link in
+            same(link.bunkerURI, link.signerPubkey) && signingMode(for: npub) == "nip46"
+        }
+    }
+
     /// The Go session key of the owner's bunker, or nil without one.
     var ownerSessionKey: String? {
         guard let cfg = accountBunkerConfigs[ownerNpub] else { return nil }
