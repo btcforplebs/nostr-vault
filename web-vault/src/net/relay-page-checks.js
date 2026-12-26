@@ -14,11 +14,11 @@ const PAGE_BYTES = 2_000_000 // Pyramid's front page lists every member
 export const mayAsk = relay => isPublicRelayUrl(relay) && !pool.neverConnect(relay) && !isDead(relay)
 
 /** One request, or null when nobody answered (or the browser may not read it). `read(res)` runs within the same time. */
-async function ask(url, { accept, seconds = 8, fetch = globalThis.fetch, signal, read = () => null } = {}) {
+async function ask(url, { accept, method, seconds = 8, fetch = globalThis.fetch, signal, read = () => null } = {}) {
   const ctl = new AbortController(), stop = () => ctl.abort(), t = setTimeout(stop, seconds * 1000)
   signal?.addEventListener("abort", stop)
   try {
-    const res = await fetch(url, { ...(accept ? { headers: { Accept: accept } } : {}), credentials: "omit", redirect: "error", referrerPolicy: "no-referrer", cache: "no-store", signal: ctl.signal })
+    const res = await fetch(url, { ...(method ? { method } : {}), ...(accept ? { headers: { Accept: accept } } : {}), credentials: "omit", redirect: "error", referrerPolicy: "no-referrer", cache: "no-store", signal: ctl.signal })
     return { status: res.status, body: await read(res) }
   } catch { return null } finally { clearTimeout(t); signal?.removeEventListener("abort", stop) }
 }
@@ -51,6 +51,9 @@ export async function askServices(relay, info, { readers = askReaders, ...opts }
   const got = v => { if (v == null) complete = false; return v }
   const voice = info.nips.includes(29) ? ask(probeUrl({ relay }), opts).then(a => got(a)?.status === 204) : false
   const base = info.isPyramid && relayHttp(relay)
+  // Pyramid answers 401 with file storage on and 404 with it off. The iPhone also asks for its X-Reason header, which a
+  // browser can't see, so this counts on Pyramid only (Tod 2026-12-26).
+  const files = base ? ask(`${base}/upload`, { ...opts, method: "HEAD" }).then(a => got(a)?.status === 401) : false
   let menu = [], feeds = []
   if (base) {
     const page = await ask(`${base}/`, { ...opts, accept: "text/html", seconds: 15, read: res => headText(res, PAGE_BYTES) })
@@ -63,7 +66,7 @@ export async function askServices(relay, info, { readers = askReaders, ...opts }
       return on && { ...on, readers: await readers(feedAddress(feed, relay), opts) }
     }))
   }
-  const services = inOrder([...listedServices(info, menu), ...(await voice ? ["voice"] : [])])
+  const services = inOrder([...listedServices(info, menu), ...(await voice ? ["voice"] : []), ...(await files ? ["files"] : [])])
   return { answer: { services, feeds: feeds.filter(Boolean) }, complete }
 }
 

@@ -7,6 +7,7 @@ import { PageIcon, PageSection } from "./GroupPageParts.jsx"
 
 const PATHS = {
   voice: "M4 14v-2a8 8 0 0 1 16 0v2M4 14h3v6H5a1 1 0 0 1-1-1zM20 14h-3v6h2a1 1 0 0 0 1-1z", code: "M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16",
+  files: "M4 5h16v6H4zM4 13h16v6H4zM7 8h.01M7 16h.01M11 8h6M11 16h6",
   search: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4", paidPosts: "M13 3L5 13.5h6L10 21l8-10.5h-6z", linkPreviews: "M4 5h16v14H4zM4 15h16M8 9h5",
   inbox: "M4 13l3-8h10l3 8v6H4zM4 13h5l1 2h4l1-2h5", popular: "M12 3c1 4 5 5.5 5 10a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 2.5 2 2.5C12 9 11 6 12 3z",
   uppermost: "M4 18h16M4 15L3 7l5 3 4-6 4 6 5-3-1 8z", favorites: "M12 4l2.5 5.2 5.5.8-4 4 1 5.6-5-2.7-5 2.7 1-5.6-4-4 5.5-.8z",

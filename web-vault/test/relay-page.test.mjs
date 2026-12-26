@@ -57,12 +57,13 @@ test("a feed counts only with the relay's own self; its own name shows when it i
 })
 
 const reply = (status, body = "", type = "text/html") => new Response(status === 204 ? null : body, { status, headers: { "content-type": type } })
-function relayFetch({ voice = 204, off = false } = {}) {
+function relayFetch({ voice = 204, files = 401, off = false } = {}) {
   const calls = []
   const fetch = async (url, init) => {
     calls.push({ url, init })
     const u = new URL(url)
     if (u.pathname.endsWith("/livekit")) { if (voice === "blocked") throw new TypeError("Failed to fetch"); return reply(voice) }
+    if (u.pathname === "/upload") { if (files === "blocked") throw new TypeError("Failed to fetch"); return reply(files) }
     if (init.headers?.Accept === "text/html") return reply(200, FRONT)
     if (u.pathname === "/lux") return reply(200, JSON.stringify({ self: off ? OTHER : KEY, name: "Lux" }))
     if (u.pathname === "/internal") return reply(200, JSON.stringify({ self: KEY, name: "internal" }))
@@ -75,17 +76,25 @@ test("the checks: every yes is listed, plain requests only, and a check nobody a
   const { fetch, calls } = relayFetch(), asked = []
   const readers = async a => { asked.push(a); return a.endsWith("/internal") ? "members" : "anyone" }
   const { answer, complete } = await askServices(R, relayInfo(DOC), { fetch, readers })
-  assert.deepEqual(answer.services, ["voice", "code", "search", "paidPosts", "linkPreviews"])
+  assert.deepEqual(answer.services, ["voice", "files", "code", "search", "paidPosts", "linkPreviews"])
   assert.deepEqual(answer.feeds, [{ kind: "popular", path: "/lux", readers: "anyone" }, { kind: "internal", path: "/internal", readers: "members" }])
   assert.equal(complete, true)
   assert.deepEqual(asked, [`${R}/lux`, `${R}/internal`])
-  for (const { init } of calls) assert.deepEqual([init.credentials, init.redirect, init.referrerPolicy, init.method, init.headers?.Authorization], ["omit", "error", "no-referrer", undefined, undefined])
+  for (const { url, init } of calls) assert.deepEqual([init.credentials, init.redirect, init.referrerPolicy, init.method, init.headers?.Authorization], ["omit", "error", "no-referrer", url.endsWith("/upload") ? "HEAD" : undefined, undefined])
   // Never asked: the rows whose checks a browser can't read.
-  assert.ok(!calls.some(c => /upload|nsite|m3u8/.test(c.url)))
+  assert.ok(!calls.some(c => /nsite|m3u8/.test(c.url)))
 
   assert.deepEqual((await askServices(R, relayInfo(DOC), { ...relayFetch({ voice: 200, off: true }), readers })).answer.services.includes("voice"), false)
   const blocked = await askServices(R, relayInfo(DOC), { ...relayFetch({ voice: "blocked" }), readers })
   assert.deepEqual([blocked.complete, blocked.answer.services.includes("voice")], [false, false])
+})
+
+test("file storage: a 401 on Pyramid only; off, an error or no answer is no row", async () => {
+  const run = async (files, doc = DOC) => { const f = relayFetch({ files }), r = await askServices(R, relayInfo(doc), { fetch: f.fetch, readers: async () => null }); return [r.answer.services.includes("files"), r.complete, f.calls.some(c => c.url.endsWith("/upload"))] }
+  assert.deepEqual(await run(401), [true, true, true])
+  for (const status of [404, 200, 403, 500]) assert.deepEqual(await run(status), [false, true, true])
+  assert.deepEqual(await run("blocked"), [false, false, true])
+  assert.deepEqual(await run(401, { ...DOC, software: "https://example.com" }), [false, true, false])
 })
 
 test("a relay that isn't Pyramid is asked for its voice check only", async () => {
