@@ -68,6 +68,7 @@ struct UseNostrKeyStep: View {
                 .foregroundColor(WizardColors.textMuted)
                 .multilineTextAlignment(.center)
         }
+        .movesWithSignerWakingNote(waiting: isWorking)
         .opacity(appeared ? 1 : 0)
         .animation(WizardAnimations.fadeIn, value: appeared)
         .onAppear { appeared = true }

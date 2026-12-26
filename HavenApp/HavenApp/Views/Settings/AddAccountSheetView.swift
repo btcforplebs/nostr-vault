@@ -111,6 +111,7 @@ struct AddAccountSheetView: View {
                 .foregroundColor(.secondary)
                 .multilineTextAlignment(.center)
         }
+        .movesWithSignerWakingNote(waiting: isWorking || isPairing)
     }
 
     // MARK: - Adding

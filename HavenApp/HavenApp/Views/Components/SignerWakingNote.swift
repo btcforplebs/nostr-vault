@@ -20,7 +20,25 @@ struct SignerWakingNote: View {
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityIdentifier("signer.waking")
-            .transition(.opacity)
+            .transition(Motion.line)
         }
+    }
+}
+
+extension View {
+    /// Round the screen a `SignerWakingNote` is on: what is below the note
+    /// moves with it. `waiting` is when the screen has the note at all, so
+    /// another sign-in in the background moves nothing here.
+    func movesWithSignerWakingNote(waiting: Bool) -> some View {
+        modifier(SignerWakingRoom(waiting: waiting))
+    }
+}
+
+private struct SignerWakingRoom: ViewModifier {
+    @ObservedObject private var nip46 = NIP46Service.shared
+    let waiting: Bool
+
+    func body(content: Content) -> some View {
+        content.makesRoom(for: waiting && nip46.wakingSigner)
     }
 }

@@ -384,6 +384,7 @@ struct IdentityStepView: View {
 
             Spacer().frame(height: 8)
         }
+        .movesWithSignerWakingNote(waiting: isConnectingBunker)
         .onAppear { appeared = true }
         #if os(iOS)
         .sheet(item: $activeScanner) { target in
