@@ -14,7 +14,9 @@ import com.nostrvault.data.model.isDue
 import com.nostrvault.data.model.needsUser
 import com.nostrvault.data.model.nextAttemptAt
 import com.nostrvault.data.model.resetForUserRetry
+import com.nostrvault.data.model.stoppedIfRefused
 import com.nostrvault.data.model.waitsForWifi
+import com.nostrvault.ui.notification.ErrorStyle
 import com.nostrvault.ui.notification.NotificationManager
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
@@ -214,17 +216,22 @@ class MediaPostQueue @Inject constructor(
             if (item.url != null) continue
             val sha256 = item.sha256 ?: continue
             BlossomRefusals.clear(sha256)
-            val url = blossomService.hostLocalBlob(sha256, item.mimeType ?: "application/octet-stream", signAs = mediaLock)
+            val mirrors = configStore.config.value.activeBlossomMirrors
+            // The first try comes right after the composer's upload: a server that just said no isn't sent the file again.
+            val justRefused = if (post.attempts == 1) item.refusedBy.filter { it.isJustNow() } else emptyList()
+            val url = blossomService.hostLocalBlob(
+                sha256, item.mimeType ?: "application/octet-stream",
+                servers = mirrors.filterNot { mirror -> justRefused.any { it.server == mirror } },
+                signAs = mediaLock,
+            )
             if (url == null) {
-                val reasons = BlossomRefusals.takeReasons(sha256)
-                val statuses = BlossomRefusals.take(sha256)
-                val mirrors = configStore.config.value.activeBlossomMirrors.filterNot { com.nostrvault.relay.isPrivateNetworkURL(it) }
-                if (MediaPostRetry.allRefused(mirrors, statuses)) {
-                    post = post.copy(
-                        refusedStatus = mirrors.firstNotNullOfOrNull { statuses[it] },
-                        refusedReason = mirrors.firstNotNullOfOrNull { reasons[it] },
-                    )
-                    log("waiting post ${id.take(8)}: every media server refused the file ($statuses) — stopped, waiting for you", Log.WARN)
+                val refusals = justRefused + BlossomRefusals.take(sha256)
+                post = post.copy(media = post.media.toMutableList().also { it[index] = item.copy(refusedBy = refusals) })
+                    .stoppedIfRefused(mirrors.filterNot { com.nostrvault.relay.isPrivateNetworkURL(it) })
+                if (post.stoppedBy.isNotEmpty()) {
+                    log("waiting post ${id.take(8)}: every media server refused the file (${post.stoppedBy.associate { it.host to it.status }}) — stopped, waiting for you", Log.WARN)
+                    val message = MediaUploadOutcomeMessage.stopped(post.stoppedBy)
+                    withContext(Dispatchers.Main) { notificationManager.showError(message, ErrorStyle.ERROR, whole = true) }
                 } else if (post.needsUser) {
                     log("waiting post ${id.take(8)}: stopped after ${post.attempts} tries — waiting for you", Log.WARN)
                 } else {

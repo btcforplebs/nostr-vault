@@ -119,4 +119,62 @@ class MediaPostRetryTest {
         assertFalse(again.needsUser)
         assertTrue(again.isDue(5_000L))
     }
+
+    private fun refused(vararg by: ServerRefusal) = post().let { p -> p.copy(media = p.media.map { it.copy(refusedBy = by.toList()) }) }
+    private val lostA = ServerRefusal("https://a.example", 404, lost = true)
+    private val lostB = ServerRefusal("https://b.example", 404, lost = true)
+    private val bigC = ServerRefusal("https://c.example", 413, "file too large")
+
+    @Test fun `a post every server refused or lost is stopped from the start`() {
+        val stopped = refused(lostA, bigC).stoppedIfRefused(listOf("https://a.example", "https://c.example"))
+        assertTrue(stopped.needsUser)
+        assertFalse(stopped.isDue(Long.MAX_VALUE))
+        assertEquals(listOf(lostA, bigC), stopped.stoppedBy)
+        assertEquals("kept across a restart", stopped,
+            Json.decodeFromString(QueuedMediaPost.serializer(), Json.encodeToString(QueuedMediaPost.serializer(), stopped)))
+        val again = stopped.resetForUserRetry()
+        assertFalse(again.needsUser)
+        assertTrue("every server is asked again", again.stoppedBy.isEmpty() && again.media.all { it.refusedBy.isEmpty() })
+    }
+
+    @Test fun `one server that didn't answer, or was added since, keeps the post going`() {
+        val p = refused(lostA)
+        assertEquals(p, p.stoppedIfRefused(listOf("https://a.example", "https://down.example")))
+        assertEquals(p, p.stoppedIfRefused(emptyList()))
+    }
+
+    @Test fun `settings names every server`() {
+        fun reason(vararg by: ServerRefusal) = WaitingPostStopReason.of(refused(*by).stoppedIfRefused(by.map { it.server }))
+        assertEquals(
+            "Stopped: a.example and b.example said they stored the file, but it isn't there. Try sending now, or add another server first.",
+            reason(lostA, lostB),
+        )
+        assertEquals(
+            "Stopped: a.example said it stored the file, but it isn't there. c.example refused the file (HTTP 413: file too large). Try sending now, or add another server first.",
+            reason(lostA, bigC),
+        )
+    }
+
+    @Test fun `the footer doesn't promise that a stopped post sends itself`() {
+        val waiting = post()
+        val stopped = post(refusedStatus = 413)
+        assertTrue(WaitingPostStopReason.footer(listOf(waiting)).endsWith("These posts send themselves as soon as a media server below answers."))
+        assertFalse(WaitingPostStopReason.footer(listOf(stopped)).contains("send themselves"))
+        assertTrue(WaitingPostStopReason.footer(listOf(waiting, stopped)).contains("The others send themselves"))
+    }
+
+    @Test fun `the stopped message names the servers and says what to do`() {
+        assertEquals(
+            "Your post wasn't sent, but it's saved. a.example and b.example didn't keep the file. Try again or add another server in Settings → Media Servers.",
+            MediaUploadOutcomeMessage.stopped(listOf(lostA, lostB)),
+        )
+        val four = listOf(lostA, lostB, bigC, ServerRefusal("https://d.example", 403))
+        assertTrue(MediaUploadOutcomeMessage.stopped(four).contains("a.example, b.example and 2 more servers didn't"))
+    }
+
+    @Test fun `only a fresh final no counts as just now`() {
+        assertTrue(lostA.isJustNow(lostA.at))
+        assertFalse(lostA.isJustNow(lostA.at + ServerRefusal.JUST_NOW_MS + 1))
+        assertFalse(ServerRefusal("https://a.example", 503).isJustNow())
+    }
 }

@@ -270,9 +270,13 @@ class BlossomService @Inject constructor(
         /**
          * In this device's relay (and maybe on the home vault), but no outside
          * server has it, so there is no link others can open. The post can
-         * wait for one (`MediaPostQueue`). [unreachable] is what was tried.
+         * wait for one (`MediaPostQueue`). [unreachable] is what was tried;
+         * [refusals] is what the ones that answered said.
          */
-        data class SavedOnDevice(val unreachable: List<String>) : PostUploadOutcome()
+        data class SavedOnDevice(
+            val unreachable: List<String>,
+            val refusals: List<com.nostrvault.data.model.ServerRefusal> = emptyList(),
+        ) : PostUploadOutcome()
 
         /** In this device's relay, and there is no outside server to try. */
         data object NoOutsideServer : PostUploadOutcome()
@@ -295,8 +299,10 @@ class BlossomService @Inject constructor(
         onProgress: ((Float) -> Unit)? = null,
         /** The account the note posts as; it signs the upload (null: the owner). */
         signAs: com.nostrvault.data.model.PostingAccount.Lock? = null,
+        /** Servers that refused or lost this file a moment ago: not sent it again. */
+        justRefused: List<com.nostrvault.data.model.ServerRefusal> = emptyList(),
     ): PostUploadOutcome =
-        upload(UploadSource.FileSource(fileURL), sha256, contentType, skipOutsideServers, signAs = signAs).outcome
+        upload(UploadSource.FileSource(fileURL), sha256, contentType, skipOutsideServers, signAs = signAs, justRefused = justRefused).outcome
             .also { homeVault.drainSoon() }
 
     /** What one upload did, plus the local URL when the local save succeeded. */
