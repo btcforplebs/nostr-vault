@@ -58,6 +58,10 @@ sealed class Screen(val route: String) {
         fun createRoute(ref: com.nostrvault.data.model.groups.GroupRef) =
             "group_info?relay=${groupArg(ref.relayUrl)}&id=${groupArg(ref.groupId)}"
     }
+    /** A group relay's page (GroupRelayScreen). */
+    data object GroupRelay : Screen("group_relay?relay={relay}") {
+        fun createRoute(relayUrl: String) = "group_relay?relay=${groupArg(relayUrl)}"
+    }
     data object GroupVoiceRoom : Screen("group_voice?relay={relay}&id={id}") {
         fun createRoute(ref: com.nostrvault.data.model.groups.GroupRef) =
             "group_voice?relay=${groupArg(ref.relayUrl)}&id=${groupArg(ref.groupId)}"

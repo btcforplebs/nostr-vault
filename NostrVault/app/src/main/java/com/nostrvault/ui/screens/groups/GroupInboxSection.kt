@@ -282,13 +282,15 @@ internal fun GroupPicture(url: String?, size: Dp, mark: ImageVector = NostrVault
         contentAlignment = Alignment.Center,
         modifier = Modifier.size(size).clip(CircleShape).background(accent.copy(alpha = 0.12f)),
     ) {
-        Icon(mark, contentDescription = null, tint = accent, modifier = Modifier.size(size * 0.45f))
-        // Drawn over the mark once it loads; a failed load leaves the mark.
+        // The mark goes once the picture is in, so it never shows through a see-through one; a failed load leaves it.
+        var loaded by remember(url) { mutableStateOf(false) }
+        if (!loaded) Icon(mark, contentDescription = null, tint = accent, modifier = Modifier.size(size * 0.45f))
         if (url != null) {
             coil.compose.AsyncImage(
                 model = url,
                 contentDescription = null,
                 contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                onSuccess = { loaded = true },
                 modifier = Modifier.size(size).clip(CircleShape),
             )
         }

@@ -13,11 +13,12 @@ import com.nostrvault.ui.screens.groups.GroupCreateScreen
 import com.nostrvault.ui.screens.groups.GroupEditScreen
 import com.nostrvault.ui.screens.groups.GroupInfoScreen
 import com.nostrvault.ui.screens.groups.GroupJoinSheet
+import com.nostrvault.ui.screens.groups.GroupRelayScreen
 import com.nostrvault.ui.screens.groups.GroupVoiceRoomScreen
 import com.nostrvault.ui.screens.groups.GroupsViewModel
 
 /**
- * The NIP-29 group screens (groups D3): chat, the group's page, "Join a group", and
+ * The NIP-29 group screens (groups D3): chat, the group's page, its relay's page, "Join a group", and
  * "Create a group" / "Edit group" (GroupAdmin). A route
  * carries the relay and id as typed into the app; they are parsed again here
  * with the same refusals as everywhere else (GroupRef), never trusted as is.
@@ -62,6 +63,17 @@ internal fun NavGraphBuilder.groupRoutes(navController: NavHostController) {
     composable(route = Screen.GroupInfo.route, arguments = refArgs) { entry ->
         val ref = groupRef(entry.arguments?.getString("relay"), entry.arguments?.getString("id")) ?: return@composable
         GroupPageRoute(navController, ref, initialCode = null)
+    }
+
+    composable(route = Screen.GroupRelay.route, arguments = refArgs.take(1)) { entry ->
+        val relay = groupRelay(entry.arguments?.getString("relay")) ?: return@composable
+        GroupRelayScreen(
+            relayUrl = relay,
+            onGroup = { ref -> navController.navigate(Screen.GroupInfo.createRoute(ref)) },
+            // The Relays feed now shows it: back to the Feed tab.
+            onFeedOpened = { navController.popBackStack(Screen.Feed.route, inclusive = false) },
+            onBack = { navController.popBackStack() },
+        )
     }
 
     composable(route = Screen.GroupEdit.route, arguments = refArgs) { entry ->
@@ -161,6 +173,12 @@ private fun GroupPageRoute(
         onEdit = { navController.navigate(Screen.GroupEdit.createRoute(ref)) { launchSingleTop = true } },
         onVoiceRoom = { navController.navigate(Screen.GroupVoiceRoom.createRoute(ref)) { launchSingleTop = true } },
         onProfileClick = { pk -> navController.navigate(Screen.Profile.createRoute(pk)) },
+        // Opened from its relay's page: back to that one, not a second copy of it.
+        onRelay = {
+            val behind = navController.previousBackStackEntry
+            if (behind?.destination?.route == Screen.GroupRelay.route && groupRelay(behind.arguments?.getString("relay")) == ref.relayUrl) navController.popBackStack()
+            else navController.navigate(Screen.GroupRelay.createRoute(ref.relayUrl))
+        },
         viewModel = viewModel,
     )
 }
@@ -170,3 +188,6 @@ private fun groupRef(relay: String?, id: String?): GroupRef? {
     if (relay == null || id == null) return null
     return GroupRef.make(relay, id, allowLoopbackWs = true).refOrNull()
 }
+
+/** A relay's address, with the same refusals as a group on it. */
+private fun groupRelay(relay: String?): String? = groupRef(relay, "_")?.relayUrl

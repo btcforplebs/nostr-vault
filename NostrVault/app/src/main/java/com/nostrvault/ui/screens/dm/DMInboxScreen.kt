@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import com.nostrvault.ui.screens.groups.groupInboxSection
+import com.nostrvault.ui.screens.groups.groupRelaysSection
 import com.nostrvault.ui.screens.groups.groupsEmptyRow
 import com.nostrvault.ui.screens.groups.createGroupRow
 import com.nostrvault.ui.screens.groups.joinGroupRow
@@ -182,6 +183,8 @@ fun DMInboxScreen(
     onGroupPreview: (com.nostrvault.data.model.groups.GroupRef) -> Unit = {},
     /** A tap on a group's picture opens its page. */
     onGroupPage: (com.nostrvault.data.model.groups.GroupRef) -> Unit = {},
+    /** "Your group relays": a relay's page. */
+    onGroupRelay: (String) -> Unit = {},
     viewModel: DMInboxViewModel = hiltViewModel(),
 ) {
     // Both collected so a pick or an account switch recomposes; the value is read live.
@@ -199,6 +202,7 @@ fun DMInboxScreen(
                     onCreateGroup = onCreateGroup,
                     onGroupPreview = onGroupPreview,
                     onGroupPage = onGroupPage,
+                    onGroupRelay = onGroupRelay,
                     viewModel = viewModel,
                     selected = selected,
                     modifier = listModifier,
@@ -213,6 +217,7 @@ fun DMInboxScreen(
                 onCreateGroup = onCreateGroup,
                 onGroupPreview = onGroupPreview,
                 onGroupPage = onGroupPage,
+                onGroupRelay = onGroupRelay,
                 viewModel = viewModel,
                 showChevrons = true,
             )
@@ -230,6 +235,7 @@ private fun DMInboxList(
     onCreateGroup: () -> Unit,
     onGroupPreview: (com.nostrvault.data.model.groups.GroupRef) -> Unit,
     onGroupPage: (com.nostrvault.data.model.groups.GroupRef) -> Unit,
+    onGroupRelay: (String) -> Unit,
     viewModel: DMInboxViewModel,
     selected: String? = null,
     /** iOS list rows push a thread and show a chevron; the two-pane sidebar doesn't. */
@@ -270,6 +276,7 @@ private fun DMInboxList(
     val groupRelays by groups.relayStates.collectAsState()
     val profiles by groups.profiles.collectAsState()
     val groupRequests by groups.requests.collectAsState()
+    val relayPages by groups.groups.relayPages.entries.collectAsState()
     LaunchedEffect(Unit) { groups.start() }
     // Direct | Groups (Logen 0ae266b3): the last tab picked comes back, and a tab with unread shows a dot.
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -410,6 +417,7 @@ private fun DMInboxList(
                             shownGroups.isEmpty() -> groupsEmptyRow("No groups yet. Join one with its link, or create one.")
                             else -> groupRows()
                         }
+                        if (!searchingNow) groupRelaysSection(groupEntries, relayPages, onGroupRelay)
                     }
                 } else if (blocked != null && conversations.isEmpty() && requests.isEmpty() && groupHits.isEmpty()) {
                     // A watch-only account has no key here, so the inbox can
