@@ -120,8 +120,7 @@ import com.nostrvault.service.BlossomService.UploadSource
                         // "Stored" isn't enough: the file must be there before a post carries its link.
                         if (useLocal || UploadLoadsCheck.loads(client, hosted, serverUrl)) return@withContext hosted
                         Log.w(TAG, "Mirror $serverUrl said it stored ${sha256.take(8)}, but the file isn't there")
-                        val host = runCatching { java.net.URI(serverUrl).host }.getOrNull() ?: serverUrl
-                        BlossomRefusals.record(sha256, serverUrl, 404, "$host said it stored the file, but it isn't there")
+                        BlossomRefusals.record(sha256, serverUrl, 404, lost = true)
                         return@withContext null
                     }
                     Log.w(TAG, "Mirror $serverUrl answered HTTP ${response.code} without a blob descriptor " +

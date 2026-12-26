@@ -21,6 +21,7 @@ import com.nostrvault.data.model.MediaUploadOutcomeMessage
 import com.nostrvault.data.model.NoteTagging
 import com.nostrvault.data.model.PostingAccount
 import com.nostrvault.data.model.QueuedMediaPost
+import com.nostrvault.data.model.stoppedIfRefused
 import com.nostrvault.data.local.ConfigStore
 import com.nostrvault.service.BlossomService
 import com.nostrvault.service.DraftService
@@ -157,6 +158,7 @@ class ComposeNoteViewModel @Inject constructor(
         send = { attachment, skipOutside, signAs, onProgress -> uploadSend(attachment, skipOutside, signAs, onProgress) },
         activeAccount = { nostrService.lockPostingAccount() },
         hostedMedia = { hostedMedia(it) },
+        outsideServers = { outsideServers() },
     )
     /** Where each placed photo's link goes in, valid for [anchorText]. */
     internal val _anchors = MutableStateFlow<Map<String, Int>>(emptyMap())
@@ -455,6 +457,10 @@ class ComposeNoteViewModel @Inject constructor(
         val kept = if (textDiscarded) "" else _content.value
         return ComposeNoteDraft(_content.value, _attachments.value, uploads.states.value).unusedUploads(kept, activeHex)
     }
+
+    /** The media servers whose links others can open. */
+    private fun outsideServers(): List<String> =
+        configStore.config.value.activeBlossomMirrors.filterNot { com.nostrvault.relay.isPrivateNetworkURL(it) }
 
     /** One photo's upload; a seam so tests can stand in for the network. */
     internal var uploadSend: suspend (Attachment, Boolean, PostingAccount.Lock, (Float) -> Unit) -> ComposeNoteUpload =
@@ -822,21 +828,26 @@ class ComposeNoteViewModel @Inject constructor(
                         quoteSuffix = quoteSuffix,
                         baseTags = tags,
                         kind = eventKind,
-                    )
+                    ).stoppedIfRefused(outsideServers())
                     mediaPostQueue.enqueue(queued)
                     // The queue now holds the post on disk; a draft too would
                     // offer to post it a second time.
                     autoSaveJob?.cancel()
                     draftService.deleteSentDraft(draftId, sentVersion)
-                    val macHost = configStore.config.value.macRelayHttpsURL
-                        .takeIf { it.isNotEmpty() }?.let { hostOf(it) }
-                    notificationManager.showError(
-                        MediaUploadOutcomeMessage.queued(
-                            hosts = unreachableServers.mapNotNull { hostOf(it) },
-                            macHost = macHost,
-                        ),
-                        ErrorStyle.WARNING,
-                    )
+                    // Every server refused or lost the file: it won't send itself, so say so.
+                    if (queued.stoppedBy.isNotEmpty()) {
+                        notificationManager.showError(MediaUploadOutcomeMessage.stopped(queued.stoppedBy), whole = true)
+                    } else {
+                        val macHost = configStore.config.value.macRelayHttpsURL
+                            .takeIf { it.isNotEmpty() }?.let { hostOf(it) }
+                        notificationManager.showError(
+                            MediaUploadOutcomeMessage.queued(
+                                hosts = unreachableServers.mapNotNull { hostOf(it) },
+                                macHost = macHost,
+                            ),
+                            ErrorStyle.WARNING,
+                        )
+                    }
                     // Posted or queued: the upload kept its own copy, so the GIF copies go.
                     deleteGifCopies(_attachments.value)
                     finishSend()

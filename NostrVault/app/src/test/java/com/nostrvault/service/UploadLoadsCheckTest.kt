@@ -2,7 +2,7 @@ package com.nostrvault.service
 
 import android.util.Base64
 import com.nostrvault.data.local.ConfigStore
-import com.nostrvault.data.model.MediaPostRetry
+import com.nostrvault.data.model.ServerRefusal
 import com.nostrvault.fips.HomeVaultSender
 import com.nostrvault.relay.HavenConfig
 import com.nostrvault.service.BlossomService.PostUploadOutcome
@@ -42,6 +42,7 @@ class UploadLoadsCheckTest {
     /** A media server that takes every upload unless [onPut] says otherwise; [onGet] answers the nth (from 1) ask for the file. */
     private inner class Server(name: String, onPut: () -> MockResponse? = { null }, onGet: (Int) -> MockResponse) {
         val gets: MutableList<RecordedRequest> = Collections.synchronizedList(mutableListOf())
+        val puts = java.util.concurrent.atomic.AtomicInteger()
         private val web = MockWebServer().also { stubs += it }
         val url: String
 
@@ -49,7 +50,7 @@ class UploadLoadsCheckTest {
             lateinit var base: String
             web.dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse = when (request.method) {
-                    "PUT" -> onPut() ?: MockResponse().setBody("""{"url":"$base/$sha.jpg","sha256":"$sha"}""")
+                    "PUT" -> run { puts.incrementAndGet(); onPut() } ?: MockResponse().setBody("""{"url":"$base/$sha.jpg","sha256":"$sha"}""")
                     // What a Nostr Vault says to HEAD for a file no note names yet.
                     "HEAD" -> MockResponse().setResponseCode(404)
                     else -> { gets += request; onGet(gets.size) }
@@ -113,20 +114,40 @@ class UploadLoadsCheckTest {
         assertEquals(PostUploadOutcome.Hosted(good.link), post(service(listOf(liar, good))))
     }
 
-    @Test fun `when every server loses it the post waits and the reason names the server`() {
+    /** One round of asks per server: a server that just lost the file isn't sent it a second time. */
+    @Test fun `when every server loses it the post stops at once and every server is named`() {
         val liar = Server("liar") { status(404) }
         val gone = Server("gone") { status(410) }
-        val outcome = post(service(listOf(liar, gone)))
-        assertEquals(PostUploadOutcome.SavedOnDevice(listOf(liar.url, gone.url)), outcome)
-        assertEquals("liar.example.com said it stored the file, but it isn't there", BlossomRefusals.takeReasons(sha)[liar.url])
-        assertTrue(MediaPostRetry.allRefused(listOf(liar.url, gone.url), BlossomRefusals.take(sha)))
-        // Every ask gets past a cached 404 with its own query; only a round's last ask is the plain link.
+        val outcome = post(service(listOf(liar, gone))) as PostUploadOutcome.SavedOnDevice
+        assertEquals(listOf(liar.url, gone.url), outcome.unreachable)
+        assertEquals(setOf(liar.url to true, gone.url to true), outcome.refusals.map { it.server to it.lost }.toSet())
+        // Every ask gets past a cached 404 with its own query; only the last ask is the plain link.
         val perRound = UploadLoadsCheck.RETRY_DELAYS_MS.size + 2
-        assertEquals(0, liar.gets.size % perRound)
-        liar.gets.map { it.path!! }.chunked(perRound).forEach { round ->
-            assertEquals("/$sha.jpg", round.last())
-            assertEquals(perRound - 1, round.dropLast(1).filter { it.startsWith("/$sha.jpg?check=") }.toSet().size)
+        for (server in listOf(liar, gone)) {
+            assertEquals(1, server.puts.get())
+            val asks = server.gets.map { it.path!! }
+            assertEquals(perRound, asks.size)
+            assertEquals("/$sha.jpg", asks.last())
+            assertEquals(perRound - 1, asks.dropLast(1).filter { it.startsWith("/$sha.jpg?check=") }.toSet().size)
         }
+    }
+
+    @Test fun `only a server that didn't refuse gets the second try`() {
+        var tries = 0
+        val liar = Server("liar") { status(404) }
+        val waking = Server("waking", onPut = { if (++tries <= BlossomService.MAX_UPLOAD_RETRIES) status(503) else null }) { status(200) }
+        assertEquals(PostUploadOutcome.Hosted(waking.link), post(service(listOf(liar, waking))))
+        assertEquals(1, liar.puts.get())
+    }
+
+    @Test fun `a server that just refused isn't sent the file again, but stays in the answer`() {
+        val liar = Server("liar") { status(404) }
+        val full = Server("full", onPut = { status(413) }) { status(404) }
+        val known = ServerRefusal(liar.url, 404, lost = true)
+        val f = File.createTempFile("loads", ".bin").apply { writeBytes(ByteArray(8)); deleteOnExit() }
+        val outcome = runBlocking { service(listOf(liar, full)).uploadForPost(f, sha, "image/jpeg", justRefused = listOf(known)) }
+        assertEquals(0, liar.puts.get())
+        assertEquals(listOf(liar.url to 404, full.url to 413), (outcome as PostUploadOutcome.SavedOnDevice).refusals.map { it.server to it.status })
     }
 
     /** The vault has the photo, but its link would open for nobody else yet. */
@@ -134,7 +155,7 @@ class UploadLoadsCheckTest {
         var up = false
         val down = Server("down", onPut = { if (up) null else status(413) }) { status(200) }
         val s = service(listOf(down), mockk(relaxed = true) { every { homeVaultNpub } returns "npub1vault" })
-        assertEquals(PostUploadOutcome.SavedOnDevice(listOf(down.url)), post(s))
+        assertEquals(listOf(413), (post(s) as PostUploadOutcome.SavedOnDevice).refusals.map { it.status })
         // A second photo of the same post, which skips the servers.
         assertEquals(PostUploadOutcome.SavedOnDevice(listOf(down.url)), post(s, skip = true))
         // What the waiting post asks on each try, reading the photo from this phone's relay.

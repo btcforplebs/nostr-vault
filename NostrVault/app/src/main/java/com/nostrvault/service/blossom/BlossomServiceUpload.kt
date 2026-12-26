@@ -4,6 +4,8 @@ import android.util.Log
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
 import okhttp3.*
+import com.nostrvault.data.model.MediaPostRetry
+import com.nostrvault.data.model.ServerRefusal
 import com.nostrvault.service.BlossomService.Companion.TAG
 import com.nostrvault.service.BlossomService.PostUploadOutcome
 import com.nostrvault.service.BlossomService.UploadAttempt
@@ -20,13 +22,15 @@ import com.nostrvault.service.BlossomService.UploadSource
         signAs: com.nostrvault.data.model.PostingAccount.Lock? = null,
         /** False: outside servers only, no copy on this phone's relay (a derived copy of a blob the Vault already has). */
         saveLocally: Boolean = true,
+        /** Servers that refused or lost this file a moment ago: not sent it again. */
+        justRefused: List<ServerRefusal> = emptyList(),
     ): UploadAttempt {
         // Read now: the caller may delete its temp file once this returns.
         val size = when (source) {
             is UploadSource.Data -> source.data.size.toLong()
             is UploadSource.FileSource -> source.file.length()
         }
-        val attempt = uploadOnce(source, sha256, contentType, skipOutsideServers, toHomeVault, signAs, saveLocally)
+        val attempt = uploadOnce(source, sha256, contentType, skipOutsideServers, toHomeVault, signAs, saveLocally, justRefused)
         // The owner's media only, and never a DM attachment (the vault serves any blob to anyone with its hash).
         val asOwner = signAs == null || signAs.hex.equals(nostrService.ownerHexPubkey, ignoreCase = true)
         if (toHomeVault && asOwner) fileNoteServers(attempt, configStore.config.value.activeBlossomMirrors)?.let { servers ->
@@ -43,6 +47,7 @@ import com.nostrvault.service.BlossomService.UploadSource
         toHomeVault: Boolean,
         signAs: com.nostrvault.data.model.PostingAccount.Lock?,
         saveLocally: Boolean,
+        justRefused: List<ServerRefusal>,
     ): UploadAttempt = withContext(Dispatchers.IO) {
         // Sign the BUD-02 auth event ONCE and reuse it for the local relay and
         // every mirror. The event is server-agnostic (no "u" tag), so one
@@ -100,7 +105,12 @@ import com.nostrvault.service.BlossomService.UploadSource
             return@withContext UploadAttempt(PostUploadOutcome.SavedOnDevice(mirrors), savedLocalUrl)
         }
 
-        var external = mirrorUploadPass(source, mirrors, sha256, contentType, authHeader)
+        BlossomRefusals.clear(sha256)
+        fun notRefused(refusals: List<ServerRefusal>) = mirrors.filterNot { mirror ->
+            refusals.any { it.server == mirror && MediaPostRetry.isPermanentRefusal(it.status) }
+        }
+        var external = mirrorUploadPass(source, notRefused(justRefused), sha256, contentType, authHeader)
+        var refusals = justRefused + BlossomRefusals.take(sha256)
 
         // Only home-network servers: they have their copy, and no other try gives a link others can open.
         val outside = mirrors.filterNot { com.nostrvault.relay.isPrivateNetworkURL(it) }
@@ -109,16 +119,20 @@ import com.nostrvault.service.BlossomService.UploadSource
         // A sleeping mirror host (e.g. the Mac relay over LAN/Tailscale) is often
         // woken *by* the first pass's connection attempts (wake-on-network) but
         // isn't up fast enough to serve it. Wait and retry the whole pass once
-        // before handing the post to the queue.
-        if (external == null) {
+        // before handing the post to the queue. A server that refused or lost
+        // the file is awake and would do the same again, so it is left out.
+        val again = notRefused(refusals)
+        if (external == null && again.any { it in outside }) {
             Log.w(TAG, "All Blossom mirrors failed — retrying once in 10s in case a sleeping host is still waking")
             delay(10_000)
-            external = mirrorUploadPass(source, mirrors, sha256, contentType, authHeader)
+            external = mirrorUploadPass(source, again, sha256, contentType, authHeader)
+            val later = BlossomRefusals.take(sha256)
+            refusals = refusals.filterNot { old -> later.any { it.server == old.server } } + later
         }
 
         if (external == null) {
             Log.e(TAG, "All Blossom mirror uploads failed for ${sha256.take(8)} (saved on this device: $localOk)")
-            return@withContext UploadAttempt(notHosted(outside), savedLocalUrl)
+            return@withContext UploadAttempt(notHostedOutcome(localOk, outside, refusals), savedLocalUrl)
         }
         UploadAttempt(PostUploadOutcome.Hosted(external), savedLocalUrl)
     }
@@ -146,8 +160,12 @@ internal fun fileNoteServers(attempt: BlossomService.UploadAttempt, mirrors: Lis
  * media server" path, as on iPhone: never a post that waits on the home vault alone, since a mesh-only note is one
  * no other app can load (NIP-F1).
  */
-internal fun notHostedOutcome(localOk: Boolean, mirrors: List<String>): BlossomService.PostUploadOutcome = when {
+internal fun notHostedOutcome(
+    localOk: Boolean,
+    mirrors: List<String>,
+    refusals: List<ServerRefusal> = emptyList(),
+): BlossomService.PostUploadOutcome = when {
     !localOk -> BlossomService.PostUploadOutcome.NotSavedOnDevice
     mirrors.isEmpty() -> BlossomService.PostUploadOutcome.NoOutsideServer
-    else -> BlossomService.PostUploadOutcome.SavedOnDevice(mirrors)
+    else -> BlossomService.PostUploadOutcome.SavedOnDevice(mirrors, refusals)
 }
