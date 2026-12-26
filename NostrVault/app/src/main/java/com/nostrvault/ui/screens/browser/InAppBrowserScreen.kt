@@ -50,6 +50,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.nostrvault.fips.FipsUrl
+import com.nostrvault.fips.MeshPage
+import com.nostrvault.fips.MeshPageRules
 import com.nostrvault.ui.theme.NostrVaultIcons
 import com.nostrvault.ui.theme.PrimaryText
 import com.nostrvault.ui.theme.SecondaryText
@@ -129,20 +131,37 @@ fun InAppBrowserScreen(
 
     model.leavingMesh?.let { url ->
         AlertDialog(
-            onDismissRequest = { model.leavingMesh = null },
+            onDismissRequest = model::dismissQuestion,
             title = { Text("Leave the mesh?") },
             text = { Text("${FipsUrl.hostOf(url) ?: url} is on the internet. It will see your IP address, as in any browser.") },
             confirmButton = { TextButton(onClick = model::leaveMesh) { Text("Open on the web") } },
-            dismissButton = { TextButton(onClick = { model.leavingMesh = null }) { Text("Stay on the mesh") } },
+            dismissButton = { TextButton(onClick = model::dismissQuestion) { Text("Stay on the mesh") } },
+        )
+    }
+    model.openingMesh?.let { url ->
+        AlertDialog(
+            onDismissRequest = model::dismissQuestion,
+            title = { Text("Open this mesh site?") },
+            text = { Text(MeshPageRules.question(url)) },
+            confirmButton = { TextButton(onClick = model::openMesh) { Text("Open site") } },
+            dismissButton = { TextButton(onClick = model::dismissQuestion) { Text("Cancel") } },
+        )
+    }
+    model.mustType?.let { url ->
+        AlertDialog(
+            onDismissRequest = model::dismissQuestion,
+            title = { Text(MeshPage.TypeAddress.title) },
+            text = { Text(MeshPageRules.mustType(url)) },
+            confirmButton = { TextButton(onClick = model::dismissQuestion) { Text("OK") } },
         )
     }
     model.confirmingExternal?.let { url ->
         AlertDialog(
-            onDismissRequest = { model.confirmingExternal = null },
+            onDismissRequest = model::dismissQuestion,
             title = { Text("Open in another app?") },
             text = { Text("This link opens in another app:\n\n${ExternalLink.shown(url)}") },
             confirmButton = { TextButton(onClick = model::openExternal) { Text("Open") } },
-            dismissButton = { TextButton(onClick = { model.confirmingExternal = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = model::dismissQuestion) { Text("Cancel") } },
         )
     }
     if (badgeInfo) {

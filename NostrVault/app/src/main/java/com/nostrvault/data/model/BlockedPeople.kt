@@ -98,6 +98,7 @@ object BlockedPeople {
         val private = config.privateBlockedNpubsPerAccount[key]
         return config.copy(
             blockedNpubsPerAccount = config.blockedNpubsPerAccount + (key to rest),
+            unpublishedBlocksPerAccount = UnpublishedBlocks.without(config, key, setOf(npub)),
             privateBlockedNpubsPerAccount = if (private != null && npub in private)
                 config.privateBlockedNpubsPerAccount + (key to private.filter { it != npub })
             else config.privateBlockedNpubsPerAccount,

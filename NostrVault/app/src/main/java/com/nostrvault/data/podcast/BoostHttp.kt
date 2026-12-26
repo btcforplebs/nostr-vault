@@ -1,9 +1,13 @@
 package com.nostrvault.data.podcast
 
+import com.nostrvault.fips.FipsHostGuard
 import com.nostrvault.service.ImageHttp
 import com.nostrvault.util.UrlSafety
+import okhttp3.Dns
 import okhttp3.OkHttpClient
 import java.io.InputStream
+import java.net.InetAddress
+import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
 
 /**
@@ -15,9 +19,21 @@ import java.util.concurrent.TimeUnit
  * included. Apple twin: PeerCheckingDelegate + PrivateHostGuard.
  */
 object BoostHttp {
+    /** The phone's own name lookup. Only a test sets another. */
+    @Volatile internal var resolve: (String) -> List<InetAddress> = { InetAddress.getAllByName(it).toList() }
+
+    /** Every hop's name comes here, redirects included. A `.fips` one stops here: a lookup would tell the resolver the npub. */
+    private val dns = object : Dns {
+        private val checked = UrlSafety.CheckedDns { resolve(it) }
+        override fun lookup(hostname: String): List<InetAddress> {
+            if (FipsHostGuard.isFipsHost(hostname)) throw UnknownHostException("Refused: $hostname is a FIPS mesh name")
+            return checked.lookup(hostname)
+        }
+    }
+
     val client: OkHttpClient by lazy {
         ImageHttp.root.newBuilder()
-            .dns(UrlSafety.CheckedDns())
+            .dns(dns)
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(10, TimeUnit.SECONDS)
             .callTimeout(30, TimeUnit.SECONDS)

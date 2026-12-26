@@ -13,7 +13,7 @@ enum class VaultViewMode(val displayName: String) {
     FOLLOWERS("Followers"),
 }
 
-/** The "Vault" list's filters: everything, or only what you might answer. iOS `ActivityFilter`. */
+/** The "Recent" list's filters: everything, or only what you might answer. iOS `ActivityFilter`. */
 enum class VaultActivityFilter {
     ALL,
     /** Replies, mentions and quotes. */

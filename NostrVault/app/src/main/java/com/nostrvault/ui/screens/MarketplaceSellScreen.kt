@@ -177,6 +177,7 @@ internal fun MarketplaceSellScreen(onDone: () -> Unit, viewModel: ModeComposeVie
                     onPick = { currency = it },
                 )
             }
+            draft.priceNote?.let { Text(it, color = SecondaryText, fontSize = 12.sp) }
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Category", color = SecondaryText, fontSize = 14.sp, modifier = Modifier.weight(1f))

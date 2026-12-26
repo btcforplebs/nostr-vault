@@ -61,10 +61,10 @@ internal fun NavGraphBuilder.vaultRoutes(
 
 /**
  * Back on the Vault tab comes home to the Vault Dashboard, then the tab's
- * "Vault" list, before it leaves the tab:
+ * "Recent" list, before it leaves the tab:
  * - back from a page the dashboard opened (this route coming back on
  *   screen) reopens the dashboard over the part it sat on;
- * - back from any other list (Notes, Media, …) goes to the "Vault" list.
+ * - back from any other list (Notes, Media, …) goes to the "Recent" list.
  * Composed before the tab, so the tab's own back handlers (a selection, a
  * search) still go first.
  */

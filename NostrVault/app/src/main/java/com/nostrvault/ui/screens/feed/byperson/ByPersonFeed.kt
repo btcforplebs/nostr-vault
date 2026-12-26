@@ -206,6 +206,8 @@ private fun PersonNotes(
     val threads = rememberPersonThreads(viewModel, notes, threaded)
     // Thread card lines open in place first, as in Following.
     var openNoteId by remember(pubkey) { mutableStateOf<String?>(null) }
+    // The open post's pictures keep their boxes when its card is made again.
+    val openBoxes = com.nostrvault.ui.components.rememberOpenPostBoxes { openNoteId }
     val threadFolds = remember(pubkey) { mutableStateMapOf<String, Boolean>() }
     val colors = LocalNostrVaultColors.current
     val listState = rememberLazyListState()
@@ -260,6 +262,7 @@ private fun PersonNotes(
                 PersonThreadCard(
                     thread, viewModel, feed, sheets, profiles,
                     openNoteId = openNoteId,
+                    openBoxes = openBoxes,
                     onOpenNoteChange = { openNoteId = it },
                     isExpanded = threadFolds[thread.rootId] ?: false,
                     onExpandedChange = { threadFolds[thread.rootId] = it },

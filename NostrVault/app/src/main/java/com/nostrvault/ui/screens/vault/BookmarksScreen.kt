@@ -2,6 +2,8 @@ package com.nostrvault.ui.screens.vault
 
 import com.nostrvault.ui.components.postRow
 import com.nostrvault.ui.components.isUncarded
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -39,7 +41,9 @@ import com.nostrvault.service.BookmarkList
 import com.nostrvault.service.BookmarkService
 import com.nostrvault.service.NostrEvent
 import com.nostrvault.service.NostrService
+import com.nostrvault.ui.components.NoteActionsMenu
 import com.nostrvault.ui.components.VaultNoteCard
+import com.nostrvault.ui.components.rememberBookmarkActions
 import com.nostrvault.ui.theme.PrimaryText
 import com.nostrvault.ui.theme.SecondaryGroupedBg
 import com.nostrvault.ui.theme.SecondaryText
@@ -60,7 +64,7 @@ class BookmarksViewModel @Inject constructor(
 
 /**
  * Vault > Bookmarks, a Vault mode beside Zaps (Logen 2026-11-03): the active account's kind 10003, newest first.
- * Notes and articles bookmarked in any app; the private ones (encrypted in the list) are shown read-only.
+ * Notes and articles bookmarked in any app; the private ones (encrypted in the list) in their own part.
  * Bookmark sets (30003) are not in v1. Twin of iOS `BookmarksView`.
  */
 @Composable
@@ -75,16 +79,17 @@ fun BookmarksContent(
     val list by viewModel.service.list.collectAsState()
     val account by viewModel.account.collectAsState()
     val profiles by viewModel.profiles.collectAsState()
-    var privateEntries by remember { mutableStateOf<List<BookmarkList.Entry>>(emptyList()) }
+    val privateSet by viewModel.service.privateSet.collectAsState()
     var events by remember { mutableStateOf<Map<BookmarkList.Entry, NostrEvent>>(emptyMap()) }
     var loading by remember { mutableStateOf(true) }
     val publicEntries = remember(list) { BookmarkList.entries(list?.tags.orEmpty()) }
+    // Of the list shown, so both parts change together when one is added, moved or removed.
+    val privateEntries = remember(list, privateSet) { privateSet?.takeIf { it.first == list?.id }?.second.orEmpty().toList() }
 
     LaunchedEffect(account) {
         loading = true
         events = emptyMap()
         viewModel.service.refresh(force = true)
-        privateEntries = viewModel.service.privateEntries()
     }
     LaunchedEffect(list?.id, privateEntries) {
         loading = true
@@ -128,7 +133,7 @@ fun BookmarksContent(
                     Column(Modifier.padding(top = 12.dp, bottom = 4.dp).padding(horizontal = 12.dp - side)) {
                         Text("Private bookmarks", color = PrimaryText, fontSize = 15.sp)
                         Text(
-                            "Only you can see these. They are shown here as they are; change them in the app that made them.",
+                            "Only you can see these. They are encrypted in your bookmarks list.",
                             color = SecondaryText,
                             fontSize = 12.sp,
                         )
@@ -141,6 +146,7 @@ fun BookmarksContent(
         }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun BookmarkRow(
     entry: BookmarkList.Entry,
@@ -151,8 +157,17 @@ private fun BookmarkRow(
     onOpenArticle: (String) -> Unit,
     onOpenProfile: (String) -> Unit,
 ) {
+    // By the entry, so a post that can't be found can still be removed.
+    val bookmarkActions = rememberBookmarkActions(entry)
     if (event == null) {
-        Surface(shape = RoundedCornerShape(12.dp), color = SecondaryGroupedBg, modifier = Modifier.fillMaxWidth()) {
+        var showMenu by remember { mutableStateOf(false) }
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = SecondaryGroupedBg,
+            modifier = Modifier.fillMaxWidth()
+                .combinedClickable(enabled = bookmarkActions.isNotEmpty(), onClick = { showMenu = true }, onLongClick = { showMenu = true }),
+        ) {
+            NoteActionsMenu(expanded = showMenu, actions = bookmarkActions, onDismiss = { showMenu = false })
             Column(Modifier.padding(12.dp)) {
                 Text(if (loading) "Loading…" else "Not found on your relays", color = SecondaryText)
                 Text(entry.tag[1], color = SecondaryText, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -169,6 +184,7 @@ private fun BookmarkRow(
         onNoteClick = { if (isArticle) onOpenArticle(note.id) else onOpenNote(note.id) },
         onArticleClick = onOpenArticle,
         onProfileClick = onOpenProfile,
+        bookmarkActions = bookmarkActions,
         modifier = Modifier.postRow(horizontal = 0.dp, vertical = 0.dp),
     )
 }

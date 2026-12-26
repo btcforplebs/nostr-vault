@@ -135,6 +135,8 @@ class AdvancedSettingsViewModel @Inject constructor(
             // The relay closes its databases before they are deleted (bounded: the reset still goes ahead).
             waitForRelayStop()
             configStore.resetApp()
+            // The shapes of pictures seen, in memory and any save still due.
+            com.nostrvault.ui.components.MediaAspectCache.forget()
             // Home-screen widgets drop the old account's notes, media and streams now, not at the next tick.
             com.nostrvault.widget.WidgetPublisher.redraw(appContext)
             onDone()

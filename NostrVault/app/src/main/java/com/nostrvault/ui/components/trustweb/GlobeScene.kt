@@ -287,10 +287,12 @@ internal class GlobeScene(
         val target = traceTarget
         val traced = if (target == null) emptyList() else listOf(target) + traceBridges
         for (key in traced) if (key !in symbols) symbols += key
+        live.seat((faces + center + author).toHashSet()) { it in index }
+        for (key in live.extra) if (key !in symbols) symbols += key
         val arcOnly = arcs.keys.filter { it !in symbols }
         arcOnlyKeys = arcOnly.toHashSet()
         symbols += arcOnly
-        val pictured = (if (target == null) listOf(author) + faces else traced).toHashSet().apply { add(center) }
+        val pictured = (if (target == null) listOf(author) + faces + live.extra else traced).toHashSet().apply { add(center) }
         for (star in stars) star.isFace = star.key in pictured
         if (faceKeys != symbols) faceKeys = symbols
     }
@@ -501,7 +503,12 @@ internal class GlobeScene(
         if (arcs.setOn(on)) { seatFaces(); wake() }
     }
 
+    /** Rings whoever is live. The clock wakes only for the change. */
+    internal val live = GlobeLiveFaces()
 
+    fun setLive(rings: Map<String, Color>) {
+        if (live.set(rings)) { seatFaces(); wake() }
+    }
 
     /** Everyone's shell faces are small and dim, unless a filter is lighting them. */
     private fun layerDimTarget() = if (dimLayerFaces && filterTo == null) 1.0 else 0.0
@@ -741,7 +748,7 @@ internal class GlobeScene(
         }
 
         // Faces, back to front: bridges, chain steps and the author.
-        class Drawn(val key: String, val p: Projected, val tint: Color, val size: Double, val dim: Boolean = false)
+        class Drawn(val key: String, val p: Projected, var tint: Color, var size: Double, var dim: Boolean = false)
         val drawn = ArrayList<Drawn>()
         // A filter's matches are the point of the filter, so they never dim.
         val dimLayer = dimLayerFaces && filterTo == null
@@ -755,7 +762,13 @@ internal class GlobeScene(
                 else -> Drawn(key, p, GlobeAccent, 15.0)
             }
         }
+        if (traceTarget == null) for (key in live.extra) {
+            index[key]?.let { project.of(it) }?.let { drawn += Drawn(key, it, RingColor, 14.0) }
+        }
         if (authorP != null) drawn += Drawn(author, authorP, AuthorTint, 24.0)
+        // Live: their ring's colour, and never one of the small dim faces.
+        val rings = live.rings
+        for (face in drawn) rings[face.key]?.let { face.tint = it; face.size = max(14.0, face.size); face.dim = false }
         // Faces the picked layer hides take no seat, so the lit ones get the room.
         drawn.retainAll { face -> index[face.key]?.let { it.alpha * weight(it) > 0.02 } ?: true }
         drawn.sortBy { it.p.depth }
@@ -769,7 +782,7 @@ internal class GlobeScene(
         val seats = TrustMap.seatFaces(
             (front.filter { !it.dim } + front.filter { it.dim })
                 .map { TrustMap.FaceSpot(it.key, it.p.x, it.p.y, faceR(it)) },
-            always = setOf(author),
+            always = if (rings.isEmpty()) setOf(author) else rings.keys + author,
             kept = seated - dimKeys,
             blocked = listOf(TrustMap.FaceSpot(center, core.x, core.y, coreR)),
         )
@@ -781,9 +794,9 @@ internal class GlobeScene(
         seatFades.begin()
         val out = ArrayList<Spot>(drawn.size + 1)
         for (face in drawn) {
-            val fade = seatFades.step(face.key, face.key in seats, dt, reduceMotion)
+            val fade = seatFades.step(face.key, face.key in seats, dt, reduceMotion, fadesIn = face.key in rings)
             val a = min(1.0, (index[face.key] ?: coreStar).let { it.alpha * weight(it) })
-            val faint = if (traceTarget == null && face.key in layerFaceSet) 1 - (1 - DIM_FACE) * layerDim else 1.0
+            val faint = if (traceTarget == null && face.key in layerFaceSet && face.key !in rings) 1 - (1 - DIM_FACE) * layerDim else 1.0
             val dim = (0.35 + 0.65 * face.p.front) * a * faint
             // Toward the rim a face fades and shrinks onto its ember (iOS GlobeScene.draw).
             val edge = GlobeFaceFade.edge(face.p.depth, face.key == author)
@@ -798,7 +811,7 @@ internal class GlobeScene(
         if (seatFades.fading && !awake) wake()
         // The core last: it is always in front of its own shell.
         out += Spot(center, core.x, core.y, coreR, 1.0, core.depth, ember = false, core = true,
-            tint = if (center == me) GlobeAccent else Color.White)
+            tint = rings[center] ?: if (center == me) GlobeAccent else Color.White)
         spots = out
         for (spot in out) spotByKey[spot.key] = spot
         lastProjector = project

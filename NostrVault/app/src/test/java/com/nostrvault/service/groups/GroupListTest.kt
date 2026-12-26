@@ -44,7 +44,13 @@ class GroupListTest {
     private fun list(createdAt: Long, tags: List<List<String>>, content: String = "") =
         GroupWireEvent.of(createdAt.toString().padStart(64, '1'), me, createdAt, 10009, tags, content)
 
+    /** Most tests are about open groups whose details are in. */
     @Before fun setUp() {
+        build()
+        g.list.secret = { false }
+    }
+
+    private fun build() {
         val config = mockk<ConfigStore>()
         every { config.activeAccountHexPubkey } returns account
         g = GroupService(FakePrefs(), config, null, dispatcher, dispatcher) { false }
@@ -210,11 +216,72 @@ class GroupListTest {
     }
 
     @Test fun anEncryptedHalfThatCantBeOpenedIsNeverOverwritten() = runTest(scheduler) {
-        base = GroupList.Base.Found(list(4000, emptyList(), "opaque"))
+        // Nothing, an error text and garbage are not an empty half.
+        val theirs = listOf(listOf("group", "x1", "wss://other.example.com"))
+        for (answer in listOf(null, "", " \n", "error: denied", """[["group","g","wss://r.example.com"],7]""")) {
+            g.list.openPrivate = { _, _ -> answer }
+            g.list.secret = { it == ref }
+            base = GroupList.Base.Found(list(4000, theirs, "opaque"))
+            start()
+            joinHere(ref)
+            assertTrue("$answer: signed $signed", signed.isEmpty())
+            assertEquals(GroupList.PRIVATE_UNREADABLE, g.list.lastRefusal)
+            assertFalse("the join waits", g.store().joins(false).isEmpty())
+        }
+    }
+
+    @Test fun publicJoinsAndLeavesStillGoOutWithTheEncryptedHalfAsItWas() = runTest(scheduler) {
+        val hidden = GroupRef("wss://secret.example.com", "s1")
+        val open = GroupRef("wss://open.example.com", "o1")
+        val before = list(4000, listOf(listOf("group", "x1", "wss://other.example.com"), listOf("r", "x")),
+            """sealed:[["group","s1","wss://secret.example.com"]]""")
+        g.readList = { listOf(before) }
+        base = GroupList.Base.Found(before)
         start()
-        joinHere(ref)
-        assertTrue(signed.isEmpty())
-        assertEquals(GroupList.PRIVATE_UNREADABLE, g.list.lastRefusal)
+        assertEquals(setOf(other, hidden), g.entries.value.map { it.ref }.toSet())
+        g.list.openPrivate = { _, _ -> "" }
+        g.list.secret = { it == ref }
+        g.save(g.store().joined(GroupList10009.Entry(open, null), false).joined(GroupList10009.Entry(ref, "Secret Name"), false).left(other, false))
+        g.listChanged(); runCurrent()
+        val (tags, content, _) = signed.single()
+        assertEquals(listOf(listOf("r", "x"), listOf("group", "o1", "wss://open.example.com")), tags)
+        assertEquals(before.content, content)
+        assertEquals("the private join waits", listOf(ref), g.store().joins(false).map { it.ref })
+        assertTrue("the leave is done", g.store().leaves(false).isEmpty())
+        assertEquals("the private group's row stays", setOf(hidden, open, ref), g.entries.value.map { it.ref }.toSet())
+    }
+
+    @Test fun aBadEncryptAnswerWritesNothing() = runTest(scheduler) {
+        g.list.secret = { it == ref }
+        val held = """sealed:[["group","x1","wss://other.example.com"]]"""
+        base = GroupList.Base.Found(list(4000, emptyList(), held))
+        start()
+        val answers = listOf<(String) -> String?>({ null }, { "" }, { "error: denied" }, { it }, { "sealed:[]" }, { "error?iv=denied" })
+        for (answer in answers) {
+            g.list.openPrivate = { _, c -> if (c.startsWith("[")) c else c.removePrefix("sealed:") }
+            g.list.sealPrivate = { _, text -> answer(text) }
+            joinHere(ref)
+            assertTrue("signed $signed", signed.isEmpty())
+            assertEquals(GroupList.PRIVATE_UNSEALED, g.list.lastRefusal)
+        }
         assertFalse("the join waits", g.store().joins(false).isEmpty())
     }
+
+    @Test fun aJoinWaitsUntilTheGroupsDetailsAreIn() = runTest(scheduler) {
+        build() // the app's own answer to which groups are secret
+        base = GroupList.Base.Found(list(4000, listOf(listOf("r", "x"))))
+        start()
+        joinHere(ref, "Secret Name")
+        assertTrue("its name went public: $signed", signed.isEmpty())
+        assertEquals("the row shows meanwhile", listOf(ref), g.entries.value.map { it.ref })
+        g._states.value = mapOf(ref to GroupService.GroupState(info = closedInfo()))
+        g.listChanged(); runCurrent()
+        assertEquals(listOf(listOf("r", "x")), signed.single().first)
+        assertEquals("""sealed:[["group","studygroup1","$relayUrl","Secret Name"]]""", signed.single().second)
+        assertTrue(g.store().joins(false).isEmpty())
+    }
+
+    private fun closedInfo() = com.nostrvault.data.model.groups.GroupInfo.from(
+        GroupWireEvent.of("7".repeat(64), "a".repeat(64), 1, 39000, listOf(listOf("d", "studygroup1"), listOf("name", "S"), listOf("private"), listOf("closed")), ""), ref,
+    )!!
 }

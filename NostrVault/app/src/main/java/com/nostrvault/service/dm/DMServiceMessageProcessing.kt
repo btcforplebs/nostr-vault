@@ -222,6 +222,7 @@ import com.nostrvault.service.DMService.Companion.TAG
                     senderPubkey = pubkey,
                     isFromMe = isFromMe,
                     isNIP04 = true,
+                    emoji = com.nostrvault.data.model.MessageEmoji.of(plaintext, tags),
                 )
 
                 recordOpened(counterparty, message)

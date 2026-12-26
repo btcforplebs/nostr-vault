@@ -1,8 +1,6 @@
 package com.nostrvault.service.shareportal.handlers
 
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonPrimitive
+import com.nostrvault.service.PrivateListPart
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.add
 
@@ -43,13 +41,38 @@ object BookmarkShareTags {
     }
 
     /** The private part's tags: null when it isn't a JSON array of string arrays, so a part this device can't read is
-     *  never written over. An empty or blank part is no private entries. */
-    fun privateTags(plaintext: String): List<List<String>>? {
-        if (plaintext.isBlank()) return emptyList()
-        val array = runCatching { Json.parseToJsonElement(plaintext) }.getOrNull() as? JsonArray ?: return null
-        return array.map { entry ->
-            val tag = entry as? JsonArray ?: return null
-            tag.map { v -> (v as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return null }
+     *  never written over. Blank is null too: a signer that didn't answer ([PrivateListPart.tags]). */
+    fun privateTags(plaintext: String): List<List<String>>? = PrivateListPart.tags(plaintext)
+
+    sealed interface Saved {
+        /** What to publish: the public tags and the encrypted content. */
+        data class ToPublish(val tags: List<List<String>>, val content: String) : Saved
+        data object AlreadyPublic : Saved
+        data object AlreadyPrivate : Saved
+        /** The private part couldn't be opened: nothing may be published. */
+        data object CannotOpen : Saved
+        /** The new private part couldn't be encrypted and opened again: nothing may be published. */
+        data object CannotSeal : Saved
+    }
+
+    /** [url] added to the newest list's [tags] and encrypted [content]. [decrypt] and [encrypt] take the text and
+     *  whether it is NIP-04. */
+    internal suspend fun saving(
+        url: String,
+        tags: List<List<String>>,
+        content: String,
+        privately: Boolean,
+        decrypt: suspend (String, Boolean) -> String?,
+        encrypt: suspend (String, Boolean) -> String?,
+    ): Saved {
+        val privateTags = PrivateListPart.open(content, decrypt) ?: return Saved.CannotOpen
+        return when (val change = adding(url, tags, privateTags, privately)) {
+            Change.AlreadyPublic -> Saved.AlreadyPublic
+            Change.AlreadyPrivate -> Saved.AlreadyPrivate
+            is Change.PublicTags -> Saved.ToPublish(change.tags, content)
+            // To self, in the scheme the part already uses (NIP-44 for a new one), as the mute list path.
+            is Change.PrivateTags -> PrivateListPart.sealed(json(change.tags), sealsAsNip04(content), decrypt, encrypt)
+                ?.let { Saved.ToPublish(tags, it) } ?: Saved.CannotSeal
         }
     }
 

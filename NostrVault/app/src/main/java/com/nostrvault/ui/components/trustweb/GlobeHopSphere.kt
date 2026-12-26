@@ -152,11 +152,12 @@ internal object GlobeHopSphere {
      * camera's row-major turn), once per [frameKey]. [pictures] are who may
      * show a face (picture in), [focus] the trust card's person, whose face
      * always takes a seat. [holeAt] is the nested inner globe's disc: no face
-     * is seated and no star tapped inside it.
+     * is seated and no star tapped inside it. [live] are who is live: they
+     * always take a seat, haze or not, but never over the inner globe.
      */
     fun prepare(
         frameKey: Any, spheres: List<Placed>, m: DoubleArray, pole: Vec3, pictures: Set<String>,
-        focus: String?, holeAt: Triple<Double, Double, Double>?, density: Float, lite: Boolean,
+        focus: String?, holeAt: Triple<Double, Double, Double>?, density: Float, lite: Boolean, live: Set<String> = emptySet(),
     ) {
         if (frameKey == preparedFor) return
         preparedFor = frameKey
@@ -199,6 +200,10 @@ internal object GlobeHopSphere {
                     if (wantFaces && key in pictures && f >= FACE_FROM) candidates += Candidate(key, ax, ay, FACE_SIZE * density * q.scale * zoomed, f, i)
                     if (isPicked && f > 0.55 && clear(ax, ay)) tapTargets += Target(key, ax, ay, 14.0 * density)
                 }
+                if (wantFaces && f >= FACE_FROM && live.isNotEmpty()) {
+                    val key = if (isTop) b.top[i] else b.haze[i - topCount]
+                    if (key in live && !(isTop && key in pictures)) candidates += Candidate(key, ax, ay, FACE_SIZE * density * q.scale * zoomed, f, i)
+                }
                 val level = (min(1.0, a) * LEVELS).roundToInt()
                 if (level <= 0) continue
                 // q.scale runs about 0.77 (back) to 1.42 (front).
@@ -214,7 +219,9 @@ internal object GlobeHopSphere {
             // Front-most first, so the nearest win a seat; no face covers another.
             candidates.sortByDescending { it.front }
             val spots = candidates.map { TrustMap.FaceSpot(it.key, it.x, it.y, it.r) }
-            val always = focus?.let { setOf(it) } ?: emptySet()
+            val always = setOfNotNull(focus) + candidates.filter {
+                it.key in live && (holeAt == null || hypot(it.x - holeAt.first, it.y - holeAt.second) >= holeAt.third + it.r)
+            }.map { it.key }
             val blocked = holeAt?.let { listOf(TrustMap.FaceSpot("", it.first, it.second, it.third)) } ?: emptyList()
             val rank = candidates.associate { it.key to it.rank }
             val seats = TrustMap.seatFaces(spots, always, seated, blocked)

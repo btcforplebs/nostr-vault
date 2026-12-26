@@ -24,17 +24,22 @@ import com.nostrvault.data.model.PostingAccount
 import com.nostrvault.data.model.Reel
 import com.nostrvault.service.BlossomService
 import com.nostrvault.service.MediaPrivacy
+import com.nostrvault.service.NostrEvent
 import com.nostrvault.service.NostrService
 import com.nostrvault.service.ReelsFeedService
+import com.nostrvault.service.isOnARelay
+import com.nostrvault.service.postOnceTaken
 import com.nostrvault.ui.notification.ErrorStyle
 import com.nostrvault.ui.notification.NotificationManager
 import com.nostrvault.ui.theme.*
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -104,14 +109,32 @@ class ModeComposeViewModel @Inject constructor(
 
     /**
      * Saved drafts for articles, recipes and polls; null for the other kinds.
-     * Kept here so they survive rotation with the form.
+     * Kept here so they survive rotation with the form. When Android closed
+     * the app and restores the screen, the draft it was editing is reopened,
+     * for the account that opened it.
      */
     val drafts: ComposerDraftKeeper? = when (kind) {
         ModeComposerKind.ARTICLE -> ComposerDraft.Kind.ARTICLE
         ModeComposerKind.RECIPE -> ComposerDraft.Kind.RECIPE
         ModeComposerKind.POLL -> ComposerDraft.Kind.POLL
         ModeComposerKind.DIVINE, ModeComposerKind.LISTING -> null
-    }?.let { ComposerDraftKeeper(it, configStore.activeAccountHexPubkey.value, draftStore, viewModelScope) }
+    }?.let {
+        val account = savedStateHandle[ACCOUNT_KEY] ?: configStore.activeAccountHexPubkey.value
+        savedStateHandle[ACCOUNT_KEY] = account
+        ComposerDraftKeeper(it, account, draftStore, viewModelScope, handle = savedStateHandle)
+    }
+
+    init {
+        drafts?.restoredCover?.let { (file, mime) -> showDraftCover(file, mime) }
+        if (drafts?.alreadyPosted == true) _error.value = ALREADY_POSTED
+    }
+
+    /** The end of a try, sent or not. */
+    private fun sendOver() {
+        drafts?.notSending()
+        _status.value = null
+        _busy.value = false
+    }
 
     /** The cover as a file, which is what a draft keeps. */
     val coverFile: File?
@@ -370,12 +393,28 @@ class ModeComposeViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Publishes an article or recipe. The draft stays, and the form stays open, until a relay took it; trying again
+     * sends the same event, or a new version at the same address, so there is never a second article.
+     */
     fun publishLongForm(draft: LongFormDraft, onDone: () -> Unit) {
+        if (drafts?.alreadyPosted == true) { _error.value = ALREADY_POSTED; return }
         val lock = nostrService.lockPostingAccount()
+        drafts?.sending()
         viewModelScope.launch {
             _busy.value = true
             _error.value = null
             try {
+                val earlier = drafts?.attempt?.takeIf { it.event.pubkey == lock.hex }
+                val now = System.currentTimeMillis() / 1000
+                val fingerprint = withContext(Dispatchers.IO) { SendAttempt.of(draft, coverFile) }
+                if (earlier != null && earlier.repeatsArticle(fingerprint, now)) {
+                    nostrService.requireStillPostingAs(lock, eventPubkey = earlier.event.pubkey)
+                    _status.value = "Publishing…"
+                    sendKeepingDraft(earlier.event, CHANGED_SINCE)?.let { _error.value = it } ?: onDone()
+                    sendOver()
+                    return@launch
+                }
                 var imageUrl: String? = null
                 _cover.value?.let { uri ->
                     val mime = coverMime ?: context.contentResolver.getType(uri) ?: "image/jpeg"
@@ -390,24 +429,23 @@ class ModeComposeViewModel @Inject constructor(
                     file.delete()
                 }
                 _status.value = "Publishing…"
-                val final = draft.copy(imageUrl = imageUrl)
+                val final = draft.copy(imageUrl = imageUrl, identifier = earlier?.identifier ?: draft.identifier)
                 val event = nostrService.signEventAsync(
                     kind = LongFormDraft.KIND,
                     content = final.content(),
                     tags = final.tags(System.currentTimeMillis() / 1000),
                     lockedTo = lock,
+                    notBefore = earlier?.event?.createdAt?.plus(1) ?: 0,
                 ) ?: throw IllegalStateException("Couldn't sign the post. Check your key or remote signer in Settings.")
-                nostrService.postEvent(event)
-                drafts?.finish()
-                onDone()
+                drafts?.sending(SendAttempt(fingerprint, now, event))
+                sendKeepingDraft(event, CHANGED_SINCE)?.let { _error.value = it } ?: onDone()
             } catch (e: Exception) {
                 Log.e(TAG, "publishLongForm failed", e)
                 // The switch may have closed this screen; the banner is seen either way.
                 if (e is PostingAccount.AccountChangedException) notificationManager.showError(PostingAccount.MESSAGE)
                 _error.value = e.message ?: "Couldn't publish."
             }
-            _status.value = null
-            _busy.value = false
+            sendOver()
         }
     }
 
@@ -415,37 +453,69 @@ class ModeComposeViewModel @Inject constructor(
      * Publishes a kind 1068 poll the way a vote goes out: this device's relay
      * and Blastr through postEvent, and without waiting to the outside relays
      * it names for its votes, so voters look where it lives. Port of iOS
-     * PollComposeView.publish.
+     * PollComposeView.publish. The draft stays, and the form stays open, until
+     * a relay took it. Trying again sends the same event. A changed poll is a
+     * new one (a poll can't be replaced), so it only goes out when every
+     * relay says it doesn't hold the earlier try.
      */
     fun publishPoll(draft: com.nostrvault.data.model.PollDraft, onDone: () -> Unit) {
         val nowSecs = System.currentTimeMillis() / 1000
         if (!draft.isComplete(nowSecs)) return
+        if (drafts?.alreadyPosted == true) { _error.value = ALREADY_POSTED; return }
         val lock = nostrService.lockPostingAccount()
         val relays = configStore.config.value.writeRelays.filter { it.startsWith("wss://") }
             .ifEmpty { com.nostrvault.relay.RelayConfiguration.FALLBACK_WRITE_RELAYS }
+        drafts?.sending()
         viewModelScope.launch {
             _busy.value = true
             _error.value = null
             try {
+                val earlier = drafts?.attempt?.takeIf { it.event.pubkey == lock.hex }
+                val repeats = earlier != null && earlier.repeatsPoll(draft, nowSecs)
+                if (earlier != null && !repeats && earlier.isOpen(nowSecs)) {
+                    val out = nostrService.isOnARelay(earlier.event, relays + namedRelays(earlier.event))
+                    if (out != false) {
+                        _error.value = if (out == null) MAYBE_OUT else ALREADY_OUT
+                        sendOver()
+                        return@launch
+                    }
+                }
                 val tags = draft.tags(relays)
-                val event = nostrService.signEventAsync(
+                val event = earlier?.event?.takeIf { repeats } ?: nostrService.signEventAsync(
                     kind = com.nostrvault.data.model.NIP88Poll.KIND,
                     content = draft.trimmedQuestion,
                     tags = tags,
                     lockedTo = lock,
                 ) ?: throw IllegalStateException("Couldn't sign the poll. Check your key or remote signer in Settings.")
-                nostrService.postEvent(event)
-                nostrService.publishFireAndForget(event, tags.filter { it.size >= 2 && it[0] == "relay" }.map { it[1] })
-                drafts?.finish()
-                onDone()
+                if (!repeats) drafts?.sending(SendAttempt(SendAttempt.of(draft), nowSecs, event))
+                sendKeepingDraft(event, POLL_CHANGED_SINCE, namedRelays(event))?.let { _error.value = it } ?: onDone()
             } catch (e: Exception) {
                 Log.e(TAG, "publishPoll failed", e)
                 if (e is PostingAccount.AccountChangedException) notificationManager.showError(PostingAccount.MESSAGE)
                 _error.value = e.message ?: "Couldn't post the poll."
             }
-            _busy.value = false
+            sendOver()
         }
     }
+
+    /** The relays a poll asks for its votes on, where it was sent too. */
+    private fun namedRelays(poll: NostrEvent) = poll.tags.filter { it.size >= 2 && it[0] == "relay" }.map { it[1] }
+
+    /**
+     * Sends [event] and drops the draft once a relay took it. Null when that's all done, else what to tell the person:
+     * no relay took it, or it went out and the form was changed meanwhile ([changedSince]). Carries on when the screen closes meanwhile (an account
+     * switch), so a post that did go out never stays behind as an unsent draft.
+     */
+    private suspend fun sendKeepingDraft(event: NostrEvent, changedSince: String, alsoAsk: List<String> = emptyList()): String? =
+        withContext(NonCancellable) {
+            val problem = when {
+                !nostrService.postOnceTaken(event, alsoAsk) -> NOT_SENT
+                drafts?.taken() == false -> changedSince
+                else -> null
+            }
+            if (problem != null && !viewModelScope.isActive) notificationManager.showError(problem)
+            problem
+        }
 
     /**
      * Uploads the photos, then publishes a 30402 listing to the owner's relays
@@ -548,6 +618,17 @@ class ModeComposeViewModel @Inject constructor(
 
     companion object {
         private const val TAG = "ModeCompose"
+        const val NOT_SENT = "Not sent: no relay took it. Your draft is kept, so you can try again."
+        const val ALREADY_OUT = "Your earlier try did reach a relay, so that poll is already posted and this one wasn't sent. " +
+            "To post this version instead, delete that poll first."
+        const val MAYBE_OUT = "Not sent: your earlier try may already be out, and not every relay answered to say so. " +
+            "Put the poll back as it was to send that one again, or try this version later."
+        const val CHANGED_SINCE = "It's out as it was when you tapped Publish. What you changed since is kept in your draft: " +
+            "publish again to update it."
+        const val POLL_CHANGED_SINCE = "It's out as it was when you tapped Post. What you changed since is kept in your draft, " +
+            "but a poll that's out can't be changed."
+        const val ALREADY_POSTED = "This was already posted. To write another, close this and start a new one."
+        private const val ACCOUNT_KEY = "composerAccount"
         private const val PICKED_COVER_PREFIX = "picked_cover_"
         /** diVine's camera records six-second loops. */
         const val RECORD_LIMIT_SECONDS = 6

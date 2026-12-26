@@ -26,7 +26,7 @@ object SuggestedMediaServers {
     val all: List<SuggestedMediaServer> = listOf(
         SuggestedMediaServer("https://blossom.primal.net", "Free"),
         SuggestedMediaServer("https://blossom.nostr.build", "Free up to 20 MB a file · paid plans from \$18 a year"),
-        SuggestedMediaServer("https://blossom.azzamo.media", "Free tier · paid from \$3 a month"),
+        SuggestedMediaServer("https://blossom.azzamo.media", "Paid only · from \$3 a month"),
         SuggestedMediaServer("https://blossom.jumble.social", "Free up to 20 MB a file"),
         SuggestedMediaServer("https://nostrmedia.com", "Paid only · from \$2.99 a month"),
     )

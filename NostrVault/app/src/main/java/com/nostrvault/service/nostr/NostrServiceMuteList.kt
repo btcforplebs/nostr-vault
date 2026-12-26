@@ -2,6 +2,7 @@ package com.nostrvault.service
 
 import android.util.Log
 import com.nostrvault.data.model.MuteList
+import com.nostrvault.data.model.UnpublishedBlocks
 import com.nostrvault.relay.HavenBridge
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
@@ -92,9 +93,20 @@ import com.nostrvault.service.NostrService.Companion.TAG
         val config = configStore.config.value
         val ask = (relayLists.value[hex].orEmpty() + config.readRelays + PROFILE_RELAYS).distinct()
         val event = lookupNewestReplaceable(10000, hex, ask).event ?: return
+        // A relay has these blocks, though its answer never came: from here another app's unblock counts. Only for a
+        // list read from relays; applyMuteList also gets our own unsent one.
+        if (replaceableNewest.mayReplace("10000:$hex", event.createdAt, event.id)) stopWaitingFor(hex, event.tags)
         // Launch and switch always apply; a return skips a list already opened.
         if (skipIfOpened && openedMuteListIds[hex] == event.id) return
         applyMuteList(hex, event.id, event.tags, event.content, event.createdAt)
+    }
+
+    /** Takes everyone in [tags]' public blocks off [hex]'s waiting list ([UnpublishedBlocks]). */
+    private fun NostrService.stopWaitingFor(hex: String, tags: List<List<String>>) {
+        val npub = hexToNpub(hex) ?: return
+        val listed = MuteList.publicEntries(tags).public.mapNotNull { hexToNpub(it) }.toSet()
+        if (configStore.config.value.unpublishedBlocksPerAccount[npub].orEmpty().none { it in listed }) return
+        configStore.update { it.copy(unpublishedBlocksPerAccount = UnpublishedBlocks.without(it, npub, listed)) }
     }
 
     /**
@@ -131,11 +143,14 @@ import com.nostrvault.service.NostrService.Companion.TAG
 
     /** [entries] into [npub]'s config; a null private part keeps the private entries already known. */
     private fun NostrService.storeMuteEntries(npub: String, entries: MuteList.Entries, stillNewest: () -> Boolean) {
-        val public = entries.public.mapNotNull { hexToNpub(it) }
+        val published = entries.public.mapNotNull { hexToNpub(it) }
         val private = entries.private?.mapNotNull { hexToNpub(it) }
         configStore.update { config ->
             if (!stillNewest()) return@update config
             val isOwner = npub == config.ownerNpub
+            // A block that never went out isn't on this list; it stays blocked.
+            val public = UnpublishedBlocks.keptOver(
+                config, npub, published, private ?: config.privateBlockedNpubsPerAccount[npub].orEmpty())
             config.copy(
                 blockedNpubs = if (isOwner) public else config.blockedNpubs,
                 blockedNpubsPerAccount = config.blockedNpubsPerAccount + (npub to public),
@@ -151,16 +166,17 @@ import com.nostrvault.service.NostrService.Companion.TAG
     /**
      * [hex]'s own encrypted list content, opened with its key, or null when
      * this device can't. Amber is asked silently only, so a launch never
-     * raises its approval screen; a bunker only when already connected.
+     * raises its approval screen, unless [mayAsk] (the person just tapped
+     * something that needs it); a bunker only when already connected.
      */
-    internal suspend fun NostrService.decryptOwnList(hex: String, ciphertext: String, nip04: Boolean): String? {
+    internal suspend fun NostrService.decryptOwnList(hex: String, ciphertext: String, nip04: Boolean, mayAsk: Boolean = false): String? {
         val config = configStore.config.value
         val npub = hexToNpub(hex) ?: return null
         val isActive = hex == activeHexPubkey
         return when (config.effectiveSigningMode(npub)) {
             "amber" -> if (!isActive) null
-                else if (nip04) amberSignerService.nip04Decrypt(ciphertext, hex, silentOnly = true)
-                else amberSignerService.nip44Decrypt(ciphertext, hex, silentOnly = true)
+                else if (nip04) amberSignerService.nip04Decrypt(ciphertext, hex, silentOnly = !mayAsk)
+                else amberSignerService.nip44Decrypt(ciphertext, hex, silentOnly = !mayAsk)
             "nip46" -> if (!isActive || !NIP46Service.isConnected.value || NIP46Service.connectedPubkey != hex) null
                 else if (nip04) NIP46Service.nip04Decrypt(hex, ciphertext)
                 else NIP46Service.nip44Decrypt(hex, ciphertext)

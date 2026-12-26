@@ -154,6 +154,8 @@ internal fun MyWebButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
 internal class MyWebNumbers(
     val counts: Map<TrustMap.Layer, Int>,
     val hasVouches: Boolean,
+    /** The layers to list ([TrustMap.layers]). */
+    val layers: List<TrustMap.Layer>,
     val layer: TrustMap.Layer,
     val follows: Int,
     val rebuilding: Boolean,
@@ -207,7 +209,7 @@ internal fun MyWebSheet(
                 Headline(numbers.counts[TrustMap.Layer.EVERYONE] ?: 0)
                 if (numbers.follows > 0) DashSection(title = "New in your web") { newcomers() }
                 DashSection(title = "Who you can see") {
-                    TrustMap.layers(numbers.hasVouches).forEachIndexed { index, item ->
+                    numbers.layers.forEachIndexed { index, item ->
                         if (index > 0) DashDivider()
                         val isLocked = item in numbers.lockedHops
                         Box(Modifier.alpha(if (isLocked) 0.45f else 1f)) {
@@ -246,6 +248,10 @@ internal fun MyWebSheet(
                     SwitchRow(Icons.Filled.Bolt, "Likes, reposts and zaps",
                         "Off: posts and replies only. Zaps from anyone fly", liveArcs.show.extras,
                         enabled = liveArcs.on, onChange = liveArcs::switchExtras)
+                    DashDivider()
+                    // Plain line: what the always-on live rings contact (Logen, 12-19).
+                    Text("Live rings check HiveTalk and live relays", color = SecondaryText, fontSize = 12.sp,
+                        modifier = Modifier.padding(start = 52.dp, end = 14.dp, top = 9.dp, bottom = 9.dp))
                 }
                 DashSection(title = "Upkeep") {
                     DashRow(NostrVaultIcons.Refresh, "Rebuild your web",

@@ -75,6 +75,8 @@ fun AvatarImage(
     modifier: Modifier = Modifier,
     displayName: String? = null,
     load: Boolean = true,
+    /** Off where the globe draws its own live rings and takes the taps. */
+    liveRing: Boolean = true,
 ) {
     // A stranger the trust gate holds back never has their picture fetched (AvatarGate.kt).
     val allowed = load && LocalAvatarGate.current(pubkey)
@@ -97,7 +99,7 @@ fun AvatarImage(
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
-            .liveAvatarRing(pubkey, size)
+            .then(if (liveRing) Modifier.liveAvatarRing(pubkey, size) else Modifier)
             .size(size)
             .clip(CircleShape)
             .background(gradient),

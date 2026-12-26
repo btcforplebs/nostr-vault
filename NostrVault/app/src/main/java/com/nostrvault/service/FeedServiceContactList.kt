@@ -57,6 +57,8 @@ import java.util.concurrent.ConcurrentHashMap
 
     internal suspend fun FeedService.loadContactList() {
         val myGeneration = ++contactLoadGeneration
+        // Whose list this load is for. Changed by the time there is an answer: nothing of it is kept.
+        val owner = nostrService.activeHexPubkey
         _isLoadingContacts.value = true
         if (BuildConfig.DEBUG) Log.d(TAG, "loadContactList: starting, current followedPubkeys=${_followedPubkeys.value.size}")
 
@@ -70,16 +72,29 @@ import java.util.concurrent.ConcurrentHashMap
             ownContactListAccountKey = accountKey
             ownContactListCreatedAt = 0L
         }
-        ownContactListCreatedAt = maxOf(
-            ownContactListCreatedAt,
-            followingBackupService.latestContactListCreatedAt(accountKey),
-        )
+        // A copy is saved, and the guard set, as a list is signed: one refused since must not hold back the real list,
+        // which is older.
+        ownContactListCreatedAt = listOf(ownContactListCreatedAt, followingBackupService.latestContactListCreatedAt(accountKey))
+            .maxOf { refusedLists.settledDate(owner, it) }
+
+        fun stillOwner() = nostrService.activeHexPubkey == owner &&
+            accountKey == configStore.config.value.let { it.activeAccountNpub ?: it.ownerNpub }
+
+        // Asked right before [set] stores anything: the relay list lookup and the relays take a while. The new account's
+        // own load may not have started yet (or not come, with a snapshot to show), so this one is over either way.
+        suspend fun ifStillOwner(set: () -> Unit) = withContext(Dispatchers.Main.immediate) {
+            if (myGeneration != contactLoadGeneration) return@withContext
+            if (stillOwner()) set() else {
+                Log.w(TAG, "loadContactList: account switched during the load, result dropped")
+                _isLoadingContacts.value = false
+            }
+        }
 
         withContext(Dispatchers.IO) {
             try {
                 val fetched = withTimeoutOrNull(CONTACT_LOAD_TIMEOUT_MS) {
-                    fetchContactListFromRelays()
-                }
+                    fetchContactListFromRelays(owner)
+                }?.let { countTaken(it) }
                 val result = fetched?.best
                 if (myGeneration != contactLoadGeneration) {
                     // Superseded by a newer call (e.g. an account switch) — this
@@ -88,16 +103,16 @@ import java.util.concurrent.ConcurrentHashMap
                     return@withContext
                 }
                 if (result != null && result.createdAt >= ownContactListCreatedAt &&
-                    result.createdAt != refusedContactListCreatedAt
+                    result.createdAt != refusedContactListCreatedAt && !refusedLists.isRefused(result.asListCopy(owner))
                 ) {
                     val (pubkeys, content, createdAt, tags) = result
                     if (BuildConfig.DEBUG) Log.d(TAG, "loadContactList: committing ${pubkeys.size} followed pubkeys (created_at=$createdAt)")
-                    withContext(Dispatchers.Main.immediate) {
+                    ifStillOwner {
                         contactListConfirmed = true
                         _followedPubkeys.value = pubkeys
                         contactListContent = content
                         contactListTags = tags
-                        knownContactList = ContactManager.ListCopy(nostrService.activeHexPubkey, tags, content, createdAt)
+                        knownContactList = ContactManager.ListCopy(owner, tags, content, createdAt)
                         ownContactListCreatedAt = maxOf(ownContactListCreatedAt, createdAt)
                         lastContactListCreatedAt.updateAndGet { maxOf(it, createdAt) }
                         _hasAttemptedContactLoad.value = true
@@ -125,15 +140,21 @@ import java.util.concurrent.ConcurrentHashMap
                     // signed only by a Save). The next follow tap fetches the newest
                     // copy again and edits that.
                     Log.w(TAG, "loadContactList: relay kind-3 stale (relay created_at=${result.createdAt} < local $ownContactListCreatedAt) — keeping ${_followedPubkeys.value.size} local follows, not re-publishing")
-                    withContext(Dispatchers.Main.immediate) {
+                    ifStillOwner {
                         contactListConfirmed = true
                         lastContactListCreatedAt.updateAndGet { maxOf(it, result.createdAt) }
                         // After a relaunch the local list's other tags are not in
                         // memory; the relay copy's are the newest known.
-                        if (contactListTags.isEmpty()) contactListTags = result.tags
+                        // Never one every relay refused, which the vault's own relay can still hold.
+                        val copy = result.asListCopy(owner)
+                            .let { refusedLists.settled(it) ?: it }
+                        if (contactListTags.isEmpty()) contactListTags = copy.tags
                         val known = knownContactList
-                        if (known == null || known.owner != nostrService.activeHexPubkey || known.createdAt < result.createdAt) {
-                            knownContactList = ContactManager.ListCopy(nostrService.activeHexPubkey, result.tags, result.content, result.createdAt)
+                        // Nor one a restore is still waiting on the relays for.
+                        if (result.createdAt != refusedContactListCreatedAt &&
+                            (known == null || known.owner != owner || known.createdAt < copy.createdAt)
+                        ) {
+                            knownContactList = copy
                         }
                         _hasAttemptedContactLoad.value = true
                         _isLoadingContacts.value = false
@@ -145,36 +166,52 @@ import java.util.concurrent.ConcurrentHashMap
                     }
                 } else {
                     Log.w(TAG, "loadContactList: no contact list found (confirmed new account=${fetched?.confirmed == true})")
-                    withContext(Dispatchers.Main.immediate) {
+                    ifStillOwner {
                         // Only a genuinely new account (every relay answered,
                         // none had a list, or a key setup just made) may follow
                         // from empty; a timeout may not.
                         contactListConfirmed = fetched?.confirmed == true ||
-                            FreshAccountKeys.isFresh(appContext, nostrService.activeHexPubkey, 3)
+                            FreshAccountKeys.isFresh(appContext, owner, 3)
                         _hasAttemptedContactLoad.value = true
                         _isLoadingContacts.value = false
                     }
                 }
             } catch (e: Exception) {
                 Log.w(TAG, "Contact list load failed: ${e.message}")
-                withContext(Dispatchers.Main.immediate) {
+                ifStillOwner {
                     _hasAttemptedContactLoad.value = true
                     _isLoadingContacts.value = false
                 }
             }
         }
         if (myGeneration == contactLoadGeneration) {
-            withContext(Dispatchers.Main.immediate) { applyPendingFollowActions() }
+            withContext(Dispatchers.Main.immediate) { if (stillOwner()) applyPendingFollowActions() }
         }
     }
 
     /** One follow-list fetch: the newest list found, and whether the list is known (see ContactManager.loadConfirmsList). */
-    private data class ContactFetch(val best: ContactListCopy?, val confirmed: Boolean)
+    private data class ContactFetch(
+        val best: ContactListCopy?,
+        val confirmed: Boolean,
+        /** The refused lists found ([RefusedLists]) and the relay each came from; not in [best]. */
+        val refused: List<Pair<String, ContactManager.ListCopy>> = emptyList(),
+    )
+
+    /** [fetch] with the refused lists one of the account's own relays has after all counted as real ([RefusedLists.taken]). */
+    private suspend fun FeedService.countTaken(fetch: ContactFetch): ContactFetch {
+        if (fetch.refused.isEmpty()) return fetch
+        val own = nostrService.ownListRelays(fetch.refused.first().second.owner).map(ListMerge::key).toSet()
+        val taken = fetch.refused.filter { (relay, _) -> ListMerge.key(relay) in own }.map { it.second }.onEach(refusedLists::taken)
+        val newest = taken.maxByOrNull { it.createdAt }?.takeIf { it.createdAt > (fetch.best?.createdAt ?: 0L) } ?: return fetch
+        return fetch.copy(best = ContactListCopy(contactManager.parseContactList(newest.tags).pubkeys, newest.content, newest.createdAt, newest.tags))
+    }
 
     /** One relay copy of the list: its follows, content, created_at and every tag. */
-    private data class ContactListCopy(val pubkeys: List<String>, val content: String, val createdAt: Long, val tags: List<List<String>>)
+    private data class ContactListCopy(val pubkeys: List<String>, val content: String, val createdAt: Long, val tags: List<List<String>>) {
+        fun asListCopy(owner: String) = ContactManager.ListCopy(owner, tags, content, createdAt)
+    }
 
-    private suspend fun FeedService.fetchContactListFromRelays(): ContactFetch? {
+    private suspend fun FeedService.fetchContactListFromRelays(owner: String): ContactFetch? {
         val config = configStore.config.value
         val relayUrls = buildList {
             config.nostrURL?.let { add(it) }
@@ -183,7 +220,7 @@ import java.util.concurrent.ConcurrentHashMap
         }.distinct().take(5)
 
         if (BuildConfig.DEBUG) Log.d(TAG, "fetchContactList: trying ${relayUrls.size} relays: $relayUrls")
-        if (BuildConfig.DEBUG) Log.d(TAG, "fetchContactList: activeHexPubkey=${nostrService.activeHexPubkey.take(16)}...")
+        if (BuildConfig.DEBUG) Log.d(TAG, "fetchContactList: owner=${owner.take(16)}...")
 
         if (relayUrls.isEmpty()) {
             Log.w(TAG, "fetchContactList: no relay URLs configured!")
@@ -199,6 +236,7 @@ import java.util.concurrent.ConcurrentHashMap
             // e.g. unfollow someone, refresh, and they came back because an older
             // kind-3 won the race. Collect across relays and keep the newest.
             var best: ContactListCopy? = null
+            val refused = mutableListOf<Pair<String, ContactManager.ListCopy>>()
             var graceJob: Job? = null
             val tally = ContactManager.EOSETally()
 
@@ -208,7 +246,7 @@ import java.util.concurrent.ConcurrentHashMap
                     resumed = true
                     graceJob?.cancel()
                     val confirmed = contactManager.loadConfirmsList(best != null, relayUrls.size, tally.answeredCount())
-                    cont.resume(ContactFetch(best, confirmed)) { _, _, _ -> }
+                    cont.resume(ContactFetch(best, confirmed, refused.toList())) { _, _, _ -> }
                 }
             }
 
@@ -239,7 +277,7 @@ import java.util.concurrent.ConcurrentHashMap
                                     // A relay can send anything: only the user's own,
                                     // validly signed list counts.
                                     val author = eventObj["pubkey"]?.jsonPrimitive?.contentOrNull
-                                    if (kind == 3 && author == nostrService.activeHexPubkey &&
+                                    if (kind == 3 && author != null && author == owner &&
                                         HavenBridge.verifyEvent(eventObj.toString())) {
                                         val createdAt = eventObj["created_at"]?.jsonPrimitive?.longOrNull ?: 0L
                                         val tags = eventObj["tags"]?.jsonArray?.map { tagArr ->
@@ -249,11 +287,14 @@ import java.util.concurrent.ConcurrentHashMap
 
                                         val pubkeys = contactManager.parseContactList(tags).pubkeys
                                         if (BuildConfig.DEBUG) Log.d(TAG, "fetchContactList: kind:3 from $relayUrl tags=${tags.size} parsed=${pubkeys.size} created_at=$createdAt")
-                                        // A list that follows nobody is still the real list.
-                                        run {
+                                        // A list that follows nobody is still the real list; one every relay refused
+                                        // never is, and counts as the list under it (RefusedLists).
+                                        val sent = ContactManager.ListCopy(author, tags, content, createdAt)
+                                        if (refusedLists.isRefused(sent)) lock.withLock { refused += relayUrl to sent }
+                                        refusedLists.settled(sent)?.let { real ->
                                             lock.withLock {
-                                                if (best == null || createdAt > best!!.createdAt) {
-                                                    best = ContactListCopy(pubkeys, content, createdAt, tags)
+                                                if (best == null || real.createdAt > best!!.createdAt) {
+                                                    best = ContactListCopy(contactManager.parseContactList(real.tags).pubkeys, real.content, real.createdAt, real.tags)
                                                 }
                                                 // On the first result, start a short grace window so a
                                                 // newer kind-3 from another relay can still win, then resume.
@@ -272,8 +313,7 @@ import java.util.concurrent.ConcurrentHashMap
                     }
 
                     client.connect()
-                    val ownerHex = nostrService.activeHexPubkey
-                    val filter = """{"kinds":[3],"authors":["$ownerHex"],"limit":1}"""
+                    val filter = """{"kinds":[3],"authors":["$owner"],"limit":1}"""
                     if (BuildConfig.DEBUG) Log.d(TAG, "fetchContactList: sending REQ to $relayUrl")
                     client.send("[\"REQ\",\"$subId\",$filter]")
 
@@ -291,78 +331,9 @@ import java.util.concurrent.ConcurrentHashMap
 
 /**
  * A kind 3 that [ownerHex] wrote and signed. A relay can answer a REQ with
- * anything, and Following Backup's Restore republishes the list as yours.
+ * anything, and a restore from List backups (Scan Relays) republishes the list as yours.
  */
 internal fun isOwnSignedContactList(event: JsonObject, ownerHex: String, verify: (String) -> Boolean): Boolean =
     (event["kind"] as? JsonPrimitive)?.intOrNull == 3 &&
         (event["pubkey"] as? JsonPrimitive)?.contentOrNull == ownerHex &&
         verify(event.toString())
-
-    /**
-     * Scan configured relays for the owner's historical kind-3 (contact list)
-     * events, collecting every distinct version found. Used by Following Backup
-     * recovery to restore an older following list. Port of iOS queryRelaysForKind3.
-     */
-    /** [ownerHex] is the account whose lists to find; Following Backup can pick one that isn't active. */
-    internal suspend fun FeedService.scanRelaysForKind3Impl(ownerHex: String = nostrService.activeHexPubkey): List<Kind3Event> {
-        val config = configStore.config.value
-        val relayUrls = buildList {
-            config.nostrURL?.let { add(it) }
-            config.inboxRelays?.let { addAll(it) }
-            config.activeBlastrRelays.let { addAll(it) }
-        }.distinct().take(6)
-        if (relayUrls.isEmpty() || ownerHex.isEmpty()) return emptyList()
-
-        val collected = ConcurrentHashMap<String, Kind3Event>() // keyed by event id
-
-        coroutineScope {
-            relayUrls.map { relayUrl ->
-                launch(Dispatchers.IO) {
-                    val client = WebSocketClient(
-                        url = relayUrl,
-                        scope = scope,
-                        trustLocalhost = relayUrl.contains("localhost") || relayUrl.contains("127.0.0.1"),
-                        answersAuth = true,
-                    )
-                    val subId = "k3scan-${UUID.randomUUID().toString().take(8)}"
-                    // Parsed off Main (kind-3s are large); `collected` is concurrent.
-                    val collector = scope.launch(processingDispatcher) {
-                        client.messages.collect { msg ->
-                            try {
-                                val parsed = json.parseToJsonElement(msg).jsonArray
-                                if (parsed.size >= 3 && parsed[0].jsonPrimitive.contentOrNull == "EVENT") {
-                                    val eventObj = parsed[2].jsonObject
-                                    // Restore republishes this list as yours, so like
-                                    // fetchContactList only the owner's signed kind 3 counts.
-                                    if (!isOwnSignedContactList(eventObj, ownerHex, HavenBridge::verifyEvent)) return@collect
-                                    val id = eventObj["id"]?.jsonPrimitive?.contentOrNull ?: return@collect
-                                    if (collected.containsKey(id)) return@collect
-                                    val createdAt = eventObj["created_at"]?.jsonPrimitive?.longOrNull ?: 0L
-                                    val tags = eventObj["tags"]?.jsonArray?.map { tagArr ->
-                                        tagArr.jsonArray.map { it.jsonPrimitive.contentOrNull ?: "" }
-                                    } ?: emptyList()
-                                    val content = eventObj["content"]?.jsonPrimitive?.contentOrNull ?: ""
-                                    val pTags = tags.filter { it.firstOrNull() == "p" }
-                                    val pubkeys = contactManager.parseContactList(tags).pubkeys
-                                    if (pubkeys.isNotEmpty()) {
-                                        collected[id] = Kind3Event(id, createdAt, pubkeys, pTags, content)
-                                    }
-                                }
-                            } catch (_: Exception) {}
-                        }
-                    }
-                    // Cancelled mid-scan (Following Backup switching account),
-                    // the socket and its collector still close.
-                    try {
-                        client.connect()
-                        client.send("[\"REQ\",\"$subId\",{\"kinds\":[3],\"authors\":[\"$ownerHex\"]}]")
-                        delay(CONTACT_LOAD_TIMEOUT_MS)
-                    } finally {
-                        collector.cancel()
-                        client.disconnect()
-                    }
-                }
-            }.joinAll()
-        }
-        return collected.values.sortedByDescending { it.createdAt }
-    }

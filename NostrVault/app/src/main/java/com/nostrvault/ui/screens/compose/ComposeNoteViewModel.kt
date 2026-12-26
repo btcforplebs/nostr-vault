@@ -2,8 +2,6 @@ package com.nostrvault.ui.screens
 
 import com.nostrvault.ui.screens.groups.GroupMediaSender
 import com.nostrvault.service.isReadOnlyAccount
-import com.nostrvault.service.readsForeignUri
-import android.content.ClipboardManager
 import android.content.Context
 import android.net.Uri
 import android.util.Log
@@ -15,6 +13,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nostrvault.data.model.Draft
+import com.nostrvault.data.model.DraftRelays
 import com.nostrvault.data.model.FeedNote
 import com.nostrvault.data.model.FeedProfile
 import com.nostrvault.data.model.MediaUploadOutcomeMessage
@@ -34,7 +33,6 @@ import com.nostrvault.ui.components.AccountInfo
 import com.nostrvault.ui.components.buildAccountInfos
 import com.nostrvault.ui.notification.ErrorStyle
 import com.nostrvault.ui.notification.NotificationManager
-import com.nostrvault.ui.screens.compose.PastedMediaUrl
 import com.nostrvault.ui.theme.*
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -65,7 +63,7 @@ class ComposeNoteViewModel @Inject constructor(
     internal val blossomService: BlossomService,
     internal val configStore: ConfigStore,
     private val mediaPostQueue: MediaPostQueue,
-    private val notificationManager: NotificationManager,
+    internal val notificationManager: NotificationManager,
     private val blossomPickerMedia: BlossomPickerMedia,
     internal val emojiPalette: com.nostrvault.data.local.EmojiPaletteStore,
     internal val emojiList: com.nostrvault.service.EmojiListRepository,
@@ -78,8 +76,6 @@ class ComposeNoteViewModel @Inject constructor(
     private val resumeDraftId: String? = savedStateHandle["draftId"]
     /** Text to start with, e.g. a song shared from the music player. */
     private val initialText: String? = savedStateHandle["text"]
-    /** Started from the Relays feed: the post goes only to these relays (ComposeRelaysTarget). */
-    val targetRelays: List<String>? = ComposeRelaysTarget.parse(savedStateHandle["relays"])
 
     /** Stable draft ID for this compose session. */
     internal val draftId: String = resumeDraftId ?: java.util.UUID.randomUUID().toString()
@@ -103,7 +99,7 @@ class ComposeNoteViewModel @Inject constructor(
     private val _isPublishing = MutableStateFlow(false)
     val isPublishing = _isPublishing.asStateFlow()
 
-    private val _error = MutableStateFlow<String?>(null)
+    internal val _error = MutableStateFlow<String?>(null)
     val error = _error.asStateFlow()
 
     /** Display name of the author being replied to (for UI hint). */
@@ -245,9 +241,30 @@ class ComposeNoteViewModel @Inject constructor(
     /** The draft this composer reopened, as saved: names the notes it answers or quotes. */
     internal val resumedDraft: Draft? = resumeDraftId?.let { draftService.findDraft(it) }
 
+    /**
+     * The post goes only to these relays (ComposeRelaysTarget): the opened
+     * draft's, else the Relays feed's this composer was started from. Null is
+     * an ordinary post; empty is one that can't be sent.
+     */
+    private val _targetRelays = MutableStateFlow(
+        DraftRelays.effective(resumedDraft?.targetRelays, ComposeRelaysTarget.parse(savedStateHandle["relays"])),
+    )
+    val targetRelays: StateFlow<List<String>?> = _targetRelays.asStateFlow()
+
+    /**
+     * [targetRelays] now. A copy from another device can name this draft's
+     * relays while the composer is open. Once known they stay: a switch of
+     * account hides the draft, and must not widen the post.
+     */
+    internal fun chosenRelays(): List<String>? {
+        drafts.value.firstOrNull { it.id == draftId }?.targetRelays?.let { _targetRelays.value = it }
+        return _targetRelays.value
+    }
+
     init {
         initialText?.takeIf { it.isNotBlank() }?.let { _content.value = it }
         followEditsWithPlacements()
+        viewModelScope.launch { drafts.collect { chosenRelays() } }
         // Start waking sleeping mirror hosts (e.g. the Mac relay) now, so
         // they're reachable by the time the user hits Post.
         blossomService.prewarmMirrors()
@@ -515,49 +532,11 @@ class ComposeNoteViewModel @Inject constructor(
         )))
     }
 
-    fun handlePasteFromClipboard() {
-        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        val clipData = clipboard?.primaryClip
-        if (clipData != null && clipData.itemCount > 0) {
-            val item = clipData.getItemAt(0)
-
-            // Try URI first (images copied from gallery)
-            item.uri?.let { uri ->
-                // Another app may have put it there: never one of our own files.
-                if (!context.readsForeignUri(uri)) {
-                    notificationManager.showError(com.nostrvault.service.FOREIGN_URI_REFUSED)
-                    return
-                }
-                if (_attachments.value.size < MAX_ATTACHMENTS) {
-                    addAttachments(listOf(uri))
-                    return
-                }
-            }
-
-            // Try text (could be a media URL)
-            item.text?.toString()?.trim()?.let { text ->
-                if (text.startsWith("http://") || text.startsWith("https://")) {
-                    // Check if it's a media URL
-                    val ext = text.substringAfterLast('.', "").lowercase()
-                    val isMediaUrl = ext in listOf("jpg", "jpeg", "png", "gif", "webp", "mp4", "mov", "webm")
-                    if (isMediaUrl && _attachments.value.size < MAX_ATTACHMENTS) {
-                        // Download and add as attachment
-                        downloadAndAttachUrl(text)
-                        return
-                    }
-                }
-                _error.value = "Clipboard does not contain an image or media URL"
-            }
-        } else {
-            _error.value = "Clipboard is empty"
-        }
-    }
-
     /**
      * Downloads with [fetch] and then runs what it returns, which attaches it. One at a time, and Post waits
      * ([isFetchingGif]), so nothing still on its way is left out of the post without a word.
      */
-    private fun fetchThen(failed: (Exception) -> String, fetch: suspend () -> () -> Unit) {
+    internal fun fetchThen(failed: (Exception) -> String, fetch: suspend () -> () -> Unit) {
         if (_isFetchingGif.value) {
             _error.value = "The last one is still downloading. Try again in a moment."
             return
@@ -574,17 +553,6 @@ class ComposeNoteViewModel @Inject constructor(
                 _isFetchingGif.value = false
             }
         }
-    }
-
-    private fun downloadAndAttachUrl(url: String) = fetchThen({ "Failed to download media from URL: ${it.message}" }) {
-        val tempFile = File.createTempFile("clipboard_", ".tmp", context.cacheDir)
-        val mimeType = try {
-            PastedMediaUrl.download(url, tempFile)
-        } catch (e: Exception) {
-            tempFile.delete()
-            throw e
-        };
-        { attach(listOf(Attachment(uri = Uri.fromFile(tempFile), mimeType = mimeType, isVideo = mimeType.startsWith("video/")))) }
     }
 
     /** The owner's media for the relay picker; see [BlossomPickerMedia]. */
@@ -669,6 +637,18 @@ class ComposeNoteViewModel @Inject constructor(
             _error.value = com.nostrvault.util.SecretKeyLeak.MESSAGE
             return
         }
+
+        // Meant for chosen relays, and none of them can be tried: say why,
+        // never send it the ordinary way.
+        val atTap = chosenRelays()
+        atTap?.let(ComposeRelaysTarget::refusal)?.let {
+            _error.value = it
+            return
+        }
+        // What the composer showed at the tap is where this send goes. Another
+        // device's copy landing later may still name relays for a post that had
+        // none (never wider), but not change a list that was shown.
+        val sendOnlyTo = { atTap ?: chosenRelays() }
 
         // The account this note is for, locked now: the signer reads whichever
         // account is active when it signs, after the media upload, and the
@@ -810,7 +790,8 @@ class ComposeNoteViewModel @Inject constructor(
                 // exactly as below.
                 // The media queue posts the ordinary way later; a Relays-feed
                 // post must never go anywhere but its relays, so it waits here.
-                if (targetRelays != null && queuedMedia.any { it.url == null }) {
+                val onlyTo = sendOnlyTo()
+                if (onlyTo != null && queuedMedia.any { it.url == null }) {
                     reportSendError(ComposeRelaysTarget.NEEDS_HOSTED_MEDIA)
                     finishSend()
                     return@launchSend
@@ -889,14 +870,14 @@ class ComposeNoteViewModel @Inject constructor(
                     // Optimistic insert: inject the note immediately so the thread
                     // view shows it before relay confirmation (mirrors iOS behavior).
                     // Not a Relays-feed post: it shows only once a picked relay took it.
-                    if (targetRelays == null) feedService.emitOptimisticNote(postedNote)
+                    if (sendOnlyTo() == null) feedService.emitOptimisticNote(postedNote)
                     val replyNote = replyToNoteId?.let { feedService.findNote(it) }
                     val quoteNote = quoteTarget()
                     // The draft lives until the post goes out, so Cancel on
                     // the banner keeps the text and Edit reopens it (iOS
                     // PendingPostManager.startPost(draftId:)).
                     autoSaveJob?.cancel()
-                    val keptDraft = draftOf(editableContent, pubkey = event.pubkey)
+                    val keptDraft = draftOf(editableContent, pubkey = event.pubkey).copy(targetRelays = sendOnlyTo())
                     pendingPostManager.startPost(
                         event = event,
                         content = editableContent,
@@ -905,10 +886,12 @@ class ComposeNoteViewModel @Inject constructor(
                         draftId = draftId,
                         replyToId = replyToNoteId,
                         quoteToId = quoteToNoteId,
-                        targetRelays = targetRelays,
+                        targetRelays = sendOnlyTo(),
                         onWithdrawn = { draftService.restoreWithdrawnDraft(keptDraft, sentVersion) },
                     ) { evt, onOutcome ->
-                        val relays = targetRelays
+                        // Asked again as it goes out: the countdown is long
+                        // enough for another device's copy to arrive.
+                        val relays = sendOnlyTo()
                         if (relays != null) {
                             ComposeRelaysTarget.send(
                                 nostrService, evt, relays, postedNote, onOutcome,
