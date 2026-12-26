@@ -201,6 +201,8 @@ if [ "$SKIP_ANDROID" = 0 ]; then
             || die "$abi APK has no lid.176.ftz — Translate post would never show"
         grep -qF "lib/$abi/libnvfips.so" <<< "$listing" \
             || die "$abi APK has no libnvfips.so — the FIPS mesh would be missing"
+        grep -qF "lib/$abi/libnvfipsnode.so" <<< "$listing" \
+            || die "$abi APK has no libnvfipsnode.so — hosting sites from the phone would be missing"
         grep -qF "lib/$abi/libhaven.so" <<< "$listing" \
             || die "$abi APK has no libhaven.so"
         if grep -qF "lib/$other/" <<< "$listing"; then die "$abi APK also carries lib/$other/"; fi

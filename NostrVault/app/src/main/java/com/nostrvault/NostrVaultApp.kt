@@ -75,6 +75,9 @@ class NostrVaultApp : Application(), ImageLoaderFactory {
     @Inject
     lateinit var valueStream: dagger.Lazy<com.nostrvault.service.audio.ValueStreamService>
 
+    @Inject
+    lateinit var nsiteHost: dagger.Lazy<com.nostrvault.service.nsitehost.NsiteHost>
+
     override fun onCreate() {
         com.nostrvault.relay.StartupMarks.mark("app create")
         warmUpOffMain()
@@ -120,6 +123,8 @@ class NostrVaultApp : Application(), ImageLoaderFactory {
                 if (on) meshCopyStarter.reconnect()
                 // Auto-Mirror on open, not only on the Media tab (Logen 2026-11-11).
                 if (on) autoMirrorOnOpen.onForeground()
+                // Sites hosted from this phone, if they start with the app.
+                if (on) nsiteHost.get().appOpened()
             },
         )
         // GIFs downloaded for "Save to my Blossom" that a crash left behind.
