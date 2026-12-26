@@ -988,6 +988,7 @@
 		3D972BC5D70E524FB57CD7BB /* GroupRelayKeys.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66941DD0D5DC352842E2988C /* GroupRelayKeys.swift */; };
 		3DA50B2D9F7C16E80362396F /* NuclearUnfollowService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 748EA787C2818A0B63087A25 /* NuclearUnfollowService.swift */; };
 		3DAF8AD2424A4C28EFB39D66 /* OpensBookmarksMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = 388A1E862A24A3FB3C207025 /* OpensBookmarksMode.swift */; };
+		3DB7A902F7C967936B74EDD6 /* NsiteDeletes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3306C311F089E2E4EAEA109C /* NsiteDeletes.swift */; };
 		3DC38079FAB0B17DFAA8129F /* Anton-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 0C8B7C45750F57D0A5F0CC91 /* Anton-Regular.ttf */; };
 		3DC6C80238ECF8EA75E2902D /* VaultActivity+OutsideFold.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98F9D76A5D5B603B5BA58513 /* VaultActivity+OutsideFold.swift */; };
 		3DD8B5EB3CCFA54F6673F6B3 /* ChatMediaTypes.swift in Sources */ = {isa = PBXBuildFile; fileRef = C43F1478681974AFA3A85242 /* ChatMediaTypes.swift */; };
@@ -3019,6 +3020,7 @@
 		B86223020E1068ECCFC2E59C /* VoiceRoomReactionBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28C86AB44FCD543C2B0031C0 /* VoiceRoomReactionBar.swift */; };
 		B86673B4A863AFD4C583F899 /* SearchInstantLocal.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84C90EC4404BBD7ACF7DE1E2 /* SearchInstantLocal.swift */; };
 		B87EB86FC886546FE7D3C67B /* WalletLightningTab+Actions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 68F6A51F203F8AE84E266FB5 /* WalletLightningTab+Actions.swift */; };
+		B88A8AEA710673A48CF57DDE /* NsiteDeletes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3306C311F089E2E4EAEA109C /* NsiteDeletes.swift */; };
 		B8968E2D23B8BBE6E7310177 /* BoostNote.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5DD0E865116AFFB2DCE87783 /* BoostNote.swift */; };
 		B89D941D1D2A4157B6F412EB /* ComposeView+Uploads.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2DC3CF62D154BEFC6898E6F7 /* ComposeView+Uploads.swift */; };
 		B8CF93E0BFD4F9DEE29A76CE /* RoomNowPlaying.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A24DA35C46B4BEB8544CD4C /* RoomNowPlaying.swift */; };
@@ -4639,6 +4641,7 @@
 		32EA96B6514D35753903D9D6 /* QueuedMediaPost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueuedMediaPost.swift; sourceTree = "<group>"; };
 		32F4CC295A0446875A78778B /* NWCReply.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NWCReply.swift; sourceTree = "<group>"; };
 		32F57B930134EBFB88685E90 /* FeedView+ModeFeeds.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "FeedView+ModeFeeds.swift"; sourceTree = "<group>"; };
+		3306C311F089E2E4EAEA109C /* NsiteDeletes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NsiteDeletes.swift; sourceTree = "<group>"; };
 		3313A0101DC564F3D69BBF06 /* MediaVideoStill.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaVideoStill.swift; sourceTree = "<group>"; };
 		332F03725477EEBFD25F9939 /* FeedService+Lifecycle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "FeedService+Lifecycle.swift"; sourceTree = "<group>"; };
 		335E411FA83EA30FA9DA19C5 /* MediaServersModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaServersModel.swift; sourceTree = "<group>"; };
@@ -7080,6 +7083,7 @@
 		6256CC17BFAA105178873D75 /* NsiteHost */ = {
 			isa = PBXGroup;
 			children = (
+				3306C311F089E2E4EAEA109C /* NsiteDeletes.swift */,
 				50693747F5E857CC98BC57E6 /* NsiteHost.swift */,
 				6701309E063FF4442CC5B296 /* NsiteHostLogic.swift */,
 				E367D9FF3B22B366254597F2 /* NsiteManifestPublisher.swift */,
@@ -10876,6 +10880,7 @@
 				7432AD49C671C31398BC4447 /* NpubHexMemo.swift in Sources */,
 				AA95EC3147E6490F8F034885 /* NpubValidation+Typed.swift in Sources */,
 				221975CB91DE5FEE1ACC2CF1 /* NpubValidation.swift in Sources */,
+				B88A8AEA710673A48CF57DDE /* NsiteDeletes.swift in Sources */,
 				02C81E775A1134F036957396 /* NsiteHost.swift in Sources */,
 				8AEA196AD7B6DC4EC16CA881 /* NsiteHostLogic.swift in Sources */,
 				3416085A5B654C4CFE6DD487 /* NsiteHostSection.swift in Sources */,
@@ -12946,6 +12951,7 @@
 				D28E904C97C128FB12EF6448 /* NpubHexMemo.swift in Sources */,
 				D59CC72AD3A4ADC481177BB9 /* NpubValidation+Typed.swift in Sources */,
 				4BE74F42C56394DDD4DC8B80 /* NpubValidation.swift in Sources */,
+				3DB7A902F7C967936B74EDD6 /* NsiteDeletes.swift in Sources */,
 				8737C5F1186546D348E9A9CD /* NsiteHost.swift in Sources */,
 				D52509038F2C177FB8BB5BA3 /* NsiteHostLogic.swift in Sources */,
 				37B15DFE0F07CA3AE9FB1FEB /* NsiteHostSection.swift in Sources */,

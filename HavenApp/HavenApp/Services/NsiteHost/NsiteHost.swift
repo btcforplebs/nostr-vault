@@ -72,6 +72,11 @@ final class NsiteHost: ObservableObject {
     private var link: AnyCancellable?
     private var looking = false
     private var lookAgain = false
+    /// The sites whose delete is waiting for its signature.
+    @Published private(set) var deleting: Set<String> = []
+    private var deletesAsked: Date?
+    /// How often the Vault is asked for deletes while a site is on.
+    private static let deletesEvery: TimeInterval = 180
 
     private lazy var runner = NsiteRunner(
         listen: { await NsiteNodeBridge.listen($0) },
@@ -161,15 +166,56 @@ final class NsiteHost: ObservableObject {
         change { $0.rename(key, to: name) }
     }
 
-    /// Off the list. Its files and its signed file list stay where they are.
+    /// Whether Remove deletes the site on every device: only its own account,
+    /// with its remote signer, can sign that. Else it only leaves this list.
+    func deletesEverywhere(_ site: NsiteSite) -> Bool { isYours(site) && mayHost }
+
+    /// Down at once. Then off the list, once the delete is signed and sent.
     func remove(_ key: String) {
+        guard let site = book.site(key), !deleting.contains(key) else { return }
         setOn(key, false)
-        change { $0.remove(key) }
+        guard deletesEverywhere(site) else { change { $0.remove(key) }; return }
+        let lock = ModePostPublisher.lockAccount(configService: ConfigService.shared)
+        deleting.insert(key)
+        Task {
+            defer { deleting.remove(key) }
+            do {
+                try await NsiteManifestPublisher.delete(site, lock: lock)
+                change { $0.delete(key) }
+            } catch {
+                problem = "\(site.name) is off, but not removed: your remote signer didn't sign the delete. Try Remove again."
+            }
+        }
+    }
+
+    /// Takes down the sites that were deleted on another device.
+    private func applyDeletes() async {
+        // The Vault isn't up yet: ask at the next look.
+        guard RelayProcessManager.shared.isRunning else { return }
+        deletesAsked = Date()
+        for (account, sites) in Dictionary(grouping: book.sites, by: \.account) {
+            let deletes = await NsiteVault.deletes(account: account, sites: sites.map { ($0.d, $0.version.id) })
+            for site in sites where deletes.covers(account: account, d: site.d, version: site.version) {
+                // Published again meanwhile: a new site.
+                guard book.site(site.key)?.version == site.version else { continue }
+                if wanted.contains(site.key) { setOn(site.key, false) }
+                change { $0.delete(site.key) }
+            }
+        }
     }
 
     /// The account's root site was hosted before there was a list, or taken
     /// off it: the button puts it back, on the same port.
-    var removedRoot: Bool { book.removed[NsiteBook.key(account: account, d: "")] != nil }
+    var removedRoot: Bool { book.canPutBack(NsiteBook.key(account: account, d: "")) }
+
+    /// The section is on screen: what another device deleted goes, and a
+    /// root site from before the list comes in.
+    func appeared() {
+        Task {
+            await applyDeletes()
+            findRoot()
+        }
+    }
 
     func putBackRoot() {
         let key = NsiteBook.key(account: account, d: "")
@@ -189,6 +235,8 @@ final class NsiteHost: ObservableObject {
         Task {
             let found = await NsiteVault.manifests(account: account, kinds: [NsiteHostLogic.rootSiteKind], from: [config.nostrURL])
             guard let root = found.first else { return }
+            let deletes = await NsiteVault.deletes(account: account, sites: [("", root.version.id)])
+            guard !deletes.covers(account: account, d: "", version: root.version) else { return }
             let sizes = await NsiteVault.held(NsiteHostLogic.blobs(of: root.version.paths))
             guard book.removed[key] == nil else { return }
             change { $0.add(account: account, d: "", name: root.title ?? Self.rootName, version: root.version,
@@ -216,6 +264,7 @@ final class NsiteHost: ObservableObject {
         Task {
             repeat {
                 lookAgain = false
+                if !wanted.isEmpty, Date().timeIntervalSince(deletesAsked ?? .distantPast) >= Self.deletesEvery { await applyDeletes() }
                 // Always, also with nothing on: the runner stops what is left.
                 // The node and its address come only from the checked link: a
                 // signed hello by the pinned node, the address from its npub.

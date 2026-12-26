@@ -2,7 +2,7 @@
 import Foundation
 
 /// Signs and sends an nsite manifest (kind 15128, or 35128 for a named
-/// site) for the active account,
+/// site), or the delete of one (kind 5, `NsiteDeletes`), for the active account,
 /// through its remote signer only (Logen 2026-12-20: hosting a site is for
 /// accounts that sign with a NIP-46 bunker; an nsec stored in the app never
 /// signs one, with no setting, override or debug flag). The UI turns Host
@@ -27,6 +27,7 @@ enum NsiteManifestPublisher {
 
     /// `notBefore`: one second after the version this replaces, so relays keep
     /// the new one also when that version is dated ahead of this Mac's clock.
+    @discardableResult
     static func publish(kind: Int, tags: [[String]], notBefore: Int64?, lock: PostingAccount.Lock,
                         nostrService: NostrService = .shared) async throws -> NostrEvent {
         let config = { ConfigService.shared.config }
@@ -55,6 +56,17 @@ enum NsiteManifestPublisher {
             "kind": event.kind, "tags": event.tags, "content": event.content, "sig": event.sig,
         ])
         return event
+    }
+
+    /// Asks the Vaults and relays to delete `site`, on the owner's tap.
+    static func delete(_ site: NsiteSite, lock: PostingAccount.Lock) async throws {
+        guard lock.hex.lowercased() == site.account else { throw Failure.accountChanged }
+        // The Vault may hold a newer version than the one served here.
+        let held = await NsiteVault.manifests(account: site.account, kinds: [NsiteHostLogic.kind(forSite: site.d)],
+                                              from: [ConfigService.shared.config.nostrURL]).first { $0.d == site.d }?.version
+        try await publish(kind: NsiteDeletes.kind,
+                          tags: NsiteDeletes.tags(account: site.account, d: site.d, ids: [site.version.id] + (held.map { [$0.id] } ?? [])),
+                          notBefore: max(site.version.createdAt, held?.createdAt ?? 0), lock: lock)
     }
 }
 #endif
