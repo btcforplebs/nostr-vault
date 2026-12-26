@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import com.nostrvault.data.model.groups.GroupImeta
 import com.nostrvault.ui.components.FullScreenMediaRouter
 import com.nostrvault.ui.components.MediaAspectCache
+import com.nostrvault.ui.components.learnMediaShape
 import com.nostrvault.ui.components.MediaSourceKey
 import com.nostrvault.ui.components.MediaZoomSources
 import com.nostrvault.ui.components.RetryableAsyncImage
@@ -114,7 +115,7 @@ private fun BubbleMedia(url: String, frame: String?, meta: GroupImeta?, maxWidth
             onLoaded = { size: Size ->
                 if (size.width > 0f && size.height > 0f && size.width.isFinite() && size.height.isFinite()) {
                     val r = size.width / size.height
-                    MediaAspectCache.put(url, r)
+                    learnMediaShape(hinted, url, shown = frame ?: photo?.model ?: url, r)
                     decoded = r
                 }
             },
