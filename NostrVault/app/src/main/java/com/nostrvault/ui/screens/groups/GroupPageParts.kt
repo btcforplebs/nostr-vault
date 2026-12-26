@@ -104,15 +104,16 @@ internal fun GroupPageCard(modifier: Modifier = Modifier, content: @Composable C
     Column(modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(SecondaryGroupedBg), content = content)
 }
 
+@Composable
+internal fun GroupPageHeading(title: String, modifier: Modifier = Modifier) =
+    Text(title, color = PrimaryText, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = modifier.semantics { heading() })
+
 /** A heading, an optional button at its right, and what is under it. */
 @Composable
 internal fun GroupPageSection(title: String, more: String? = null, onMore: () -> Unit = {}, content: @Composable () -> Unit) {
     Column(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 4.dp)) {
-            Text(
-                title, color = PrimaryText, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.weight(1f).semantics { heading() },
-            )
+            GroupPageHeading(title, Modifier.weight(1f))
             if (more != null) Text(
                 more, color = LocalNostrVaultColors.current.primaryText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClick = onMore).padding(horizontal = 6.dp, vertical = 8.dp),
