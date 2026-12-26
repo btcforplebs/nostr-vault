@@ -27,7 +27,7 @@ test("groupReplyOf: the first q naming an event id, else an e marked reply; an n
 test("the chat: only a shown, sent message takes a reply; folded rows have no swipe; a folded parent's quote is hidden", () => {
   const screen = fs.readFileSync(new URL("../src/screens/GroupChatScreen.jsx", import.meta.url), "utf8")
   assert.match(screen, /if \(fold !== FOLDS\.shown\) return <GroupFoldedRow/, "a folded row returns before any bubble")
-  assert.match(screen, /onReply=\{!m\.state && m\.from && inGroup && g\.canSign \? \(\) => startReply\(m\) : null\}/)
+  assert.match(screen, /onReply=\{!m\.state && m\.from && g\.canSign \? \(\) => startReply\(m\) : null\}/)
   assert.match(screen, /hidden=\{!!parent && folds\.get\(parent\.id\) !== FOLDS\.shown\}/)
   assert.match(screen, /folds\.get\(replying\.id\) === FOLDS\.shown \? replying : null/, "folded again: the reply is dropped")
   const folded = fs.readFileSync(new URL("../src/components/GroupFoldedRow.jsx", import.meta.url), "utf8")

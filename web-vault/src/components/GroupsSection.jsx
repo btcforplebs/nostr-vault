@@ -16,6 +16,7 @@ import { useBlocks } from "./useBlocks.js"
 import { GroupMuteMenu, useGroupMute, BELL_OFF } from "./GroupMuteMenu.jsx"
 import { Icon } from "./FeedPickerMenu.jsx"
 import { LivePill, useLiveGroups } from "./GroupLive.jsx"
+import { groupAboutHash } from "../net/group-page.js"
 
 /** What net/groups.js knows now, redrawn on every change. */
 export function useGroups() {
@@ -75,6 +76,8 @@ export function GroupRow({ g, e, me, unread, foldOf, live = 0, hit = null }) {
           <span class={`dm-row-last${line.trouble ? " group-trouble" : ""}`}>{line.text}</span>
         </span>
       </a>
+      {/* The picture opens the group's page (a link of its own over the row's, as links don't nest); the row, its chat. */}
+      <a class="group-face-link" href={groupAboutHash(e.ref)} aria-label={`About ${name}`} title={`About ${name}`} />
       <GroupMuteMenu me={me} groupKey={key} name={name} open={menu} setOpen={setMenu} />
     </div>
   )
@@ -101,7 +104,7 @@ export function GroupsSection({ ctx }) {
         <p class="status-line muted small">{g.listLoaded ? "You're not in any groups yet." : "Looking for your groups…"}{g.canSign && g.listLoaded ? " Join one with its link." : ""}</p>
       )}
       {g.entries.map(e => <GroupRow key={groupKey(e.ref)} g={g} e={e} me={g.me} unread={unread.has(groupKey(e.ref))} foldOf={foldOf} live={live.get(groupKey(e.ref)) ?? 0} />)}
-      {/* Requests a closed group's relay took that no admin has approved yet: kept so you know you asked (one-tap
+      {/* Requests an invite-only group's relay took that no admin has approved yet: kept so you know you asked (one-tap
           join, Logen 12-04). Tapping one opens its page, with Cancel request. */}
       {g.requests.filter(r => !g.entries.some(e => groupKey(e.ref) === groupKey(r.ref))).map(r => {
         const st = g.groups.get(groupKey(r.ref)), name = st?.info?.name ?? r.name ?? r.ref.id

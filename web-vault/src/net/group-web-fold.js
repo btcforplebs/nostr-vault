@@ -44,14 +44,20 @@ function imetaType(parts) {
   return mime.startsWith("image/") ? "image" : mime.startsWith("video/") ? "video" : mediaType(field("url"))
 }
 
-/** What a folded message holds, from its text and tags alone: link extensions, and NIP-92 imeta (a Blossom link has no
- *  extension; its imeta `m` says what it is, as Apple reads it). Nothing is fetched or probed. */
-export function foldContents(text = "", tags = []) {
+/** Each link a message's NIP-92 imeta tags name -> "image" | "video" | "". */
+export function imetaTypes(tags = []) {
   const meta = new Map()
   for (const t of tags ?? []) if (Array.isArray(t) && t[0] === "imeta") {
     const url = t.find(p => typeof p === "string" && p.startsWith("url "))?.slice(4).trim()
     if (url) meta.set(url, imetaType(t.slice(1)))
   }
+  return meta
+}
+
+/** What a folded message holds, from its text and tags alone: link extensions, and NIP-92 imeta (a Blossom link has no
+ *  extension; its imeta `m` says what it is, as Apple reads it). Nothing is fetched or probed. */
+export function foldContents(text = "", tags = []) {
+  const meta = imetaTypes(tags)
   const words = String(text).split(/(\s+)/)
   let photos = 0, videos = 0, rest = ""
   const counted = new Set()

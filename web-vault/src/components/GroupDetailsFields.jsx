@@ -1,5 +1,5 @@
 // The fields a group's creator or admin sets (create and edit, Apple Views/Groups/GroupDetailsFields.swift): name,
-// about, photo and open/closed. The photo goes up to the account's Blossom servers as a group chat photo does (redrawn
+// about, photo and open/invite only. The photo goes up to the account's Blossom servers as a group chat photo does (redrawn
 // without its metadata first, net/dm-photo.js), and the group keeps its https link.
 import { useRef, useState } from "preact/hooks"
 import { GroupFace } from "./GroupsSection.jsx"
@@ -39,7 +39,7 @@ export function GroupDetailsFields({ ctx, d, set, onBusy }) {
     <fieldset class="group-open-pick">
       <legend>Who can join</legend>
       <label><input type="radio" name="group-open" checked={!d.closed} onChange={() => change({ closed: false })} /> Open: anyone can join</label>
-      <label><input type="radio" name="group-open" checked={d.closed} onChange={() => change({ closed: true })} /> Closed: invite code only</label>
+      <label><input type="radio" name="group-open" checked={d.closed} onChange={() => change({ closed: true })} /> Invite only: people need a code</label>
     </fieldset>
   </>
 }

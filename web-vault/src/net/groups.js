@@ -30,6 +30,7 @@ import { groupReplyTags } from "./group-reply.js"
 import { cappedJson } from "./capped-body.js"
 import { backgroundFilters, bumpMark, historyFilters, loadSyncMarks, saveSyncMarks } from "./group-sync.js"
 import { fold, schedule, stopLive } from "./group-fold.js"
+import { readsChat } from "./group-page.js"
 
 /** How long a send or leave (10 s) and a join (20 s: the relay answers, then writes its 9000) wait. Tests shorten them. */
 export const groupTimings = { send: 10_000, join: 20_000, connect: 5_000, backoffMax: 60_000, nip11: 3_000, parkAfter: 5, markSave: 2_000 }
@@ -101,7 +102,8 @@ export function joinMachine() {
 // `voice`: the room from the relay-signed 39000 (groups-voice.js voiceSupport), null until one arrives; `voiceHere`: the
 // pubkeys of the relay-signed 39004, null until one arrives.
 // `metadataTags`: the tags of the relay-signed 39000, so an admin edit (a full 9002) keeps what it doesn't change.
-const blankGroup = () => ({ metadataTags: null, messages: [], reactions: new Map(), reactionDeletes: new Map(), info: null, admins: null, members: null, loaded: false, metadataLoaded: false, problem: "", voice: null, voiceHere: null })
+// `peekProblem`: the relay keeps its chat for members (the page of a group you're not in, syncPeek).
+const blankGroup = () => ({ peekProblem: "", metadataTags: null, messages: [], reactions: new Map(), reactionDeletes: new Map(), info: null, admins: null, members: null, loaded: false, metadataLoaded: false, problem: "", voice: null, voiceHere: null })
 let S = fresh("")
 function fresh(me) {
   return {
@@ -286,8 +288,22 @@ function watch(ref, content) {
   open(l)
 }
 
-/** A chat REQ: the background one or the open chat's history. */
-const chatRole = s => s.role === "content" || s.role === "history"
+/** A chat REQ: the background one, the open chat's history, or the open page's of a group we're not in. */
+const chatRole = s => s.role === "content" || s.role === "history" || s.role === "peek"
+
+/** The chat of a group we're not in, for its open page only (previewGroup), once its details say it isn't private. It
+ *  goes with the page: its messages are dropped, and nothing about it is saved. A group we're in is left to its rows. */
+function syncPeek(ref) {
+  const k = groupKey(ref), l = links.get(ref.relay), g = S.groups.get(k)
+  if (!g || !l || S.entries.some(e => groupKey(e.ref) === k)) return
+  const had = [...l.subs].filter(([, s]) => s.role === "peek" && groupKey(s.ref) === k).map(([key]) => key)
+  if (S.previews.has(k) && readsChat(false, g.info)) {
+    if (!had.length && !g.peekProblem) subscribe(l, ref, "peek", historyFilters(ref))
+    return
+  }
+  for (const key of had) unsubscribe(l, key)
+  Object.assign(g, { messages: [], reactions: new Map(), reactionDeletes: new Map(), loaded: false, peekProblem: "" })
+}
 
 /** The chat was read up to its newest message: the next visit asks from there (saved a moment later, batched). */
 function markRead(ref) {
@@ -335,7 +351,7 @@ function openSub(l, key) {
       oneose: () => {
         if (gen !== S.gen || l.subs.get(key) !== s) return
         afterSignIn(l)
-        if (chatRole(s)) { group(s.ref).loaded = true; s.eosed = true; markRead(s.ref) }
+        if (chatRole(s)) { group(s.ref).loaded = true; s.eosed = true; if (s.role !== "peek") markRead(s.ref) }
         if (s.role === "metadata") group(s.ref).metadataLoaded = true
         fold(l, key, s, foldHooks(l)) // what comes next arrives on the relay's one live REQ (group-fold.js)
         emit()
@@ -390,6 +406,7 @@ function subClosed(l, key, sub, reason) {
   const why = String(reason ?? "")
   if (CONNECTION.test(why)) return dropped(l, why)
   if (s.role === "joinWatch") return
+  if (s.role === "peek") { l.subs.delete(key); group(s.ref).peekProblem = relayReason(why); emit(); return }
   group(s.ref).problem = isAuthRequired(why) || why === SIGN_IN_FAILED ? asksToSignIn(s.ref) : relayReason(why)
   emit()
 }
@@ -526,7 +543,7 @@ function receive(ev, s) {
       if (next !== g.messages) { g.messages = next; g.problem = "" }
       S.outgoing.delete(ev.id)
       // Live, after the stored ones: read up to here. (Before EOSE a gap may still be on its way.)
-      if (s.eosed) markRead(ref)
+      if (s.eosed && s.role !== "peek") markRead(ref)
       break
     }
     // A chip on the message it names (msg-reactions.js), never a message of its own.
@@ -546,7 +563,7 @@ function receive(ev, s) {
     case GROUP_KINDS.metadata: {
       // An older 39000 (a REQ asked again answers with what the relay stored) never replaces a newer one.
       if (ev.created_at < (g.metadataAt ?? 0)) return
-      const info = groupInfo(ev, ref); if (info) { g.info = info; g.metadataAt = ev.created_at }
+      const info = groupInfo(ev, ref); if (info) { g.info = info; g.metadataAt = ev.created_at; syncPeek(ref) }
       if (info && fromRelay(ev, ref.relay)) g.metadataTags = ev.tags
       // A private or closed group still in the 10009's public tags moves into its encrypted part.
       // A join not written yet (one that needed the encrypted part and this sign-in couldn't) tries again now it's known.
@@ -856,8 +873,9 @@ export function forgetRequest(ref) {
 // ---- A group page for a group we're not in (one-tap Join, RESEARCH/NV_ONE_TAP_JOIN_2026_12_04.md) ----
 
 /**
- * Reads `given`'s name, photo, about, admins and members (the metadata REQ only, no chat) while its page is open, so
- * the page can show what the group is before anyone joins. Nothing is signed and the relay is not signed in to: a
+ * Reads `given`'s name, photo, about, admins and members while its page is open, and its chat once those say it isn't
+ * private (syncPeek), so the page can show what the group is before anyone joins. No row, dot or alert comes from it
+ * (those read S.entries). Nothing is signed and the relay is not signed in to: a
  * preview publishes nothing. -> release(), for when the page closes.
  */
 export function previewGroup(given) {
@@ -868,6 +886,7 @@ export function previewGroup(given) {
   p.n++
   S.previews.set(k, p)
   watch(ref, false)
+  syncPeek(ref)
   emit()
   let done = false
   return () => {
@@ -875,6 +894,7 @@ export function previewGroup(given) {
     done = true
     if (--p.n > 0) return
     S.previews.delete(k)
+    syncPeek(ref) // the chat goes even when a request keeps the details
     apply(S.entries) // closes its REQ unless it's a row, a join or a request by now
   }
 }

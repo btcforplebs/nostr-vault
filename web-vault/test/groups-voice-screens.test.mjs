@@ -63,7 +63,7 @@ test("the group chat: Join sits in the header beside Info, the Join bar is gone,
   assert.match(head, /<GroupVoiceJoin [^>]*onOpen=\{openVoice\}/)
   // The Linux window opens the room in the browser from the Join tap itself (voice-handoff.test.mjs).
   assert.match(src, /const openVoice = \(\) => \{ if \(voiceNeedsBrowser\(\)\) openVoiceInBrowser\(ref\); setVoiceJoin\(true\); setVoice\(true\) \}/)
-  assert.ok(head.indexOf("<GroupVoiceJoin") < head.indexOf('{info ? "Chat" : "Info"}'), "Join, then Info, at the top right")
+  assert.ok(head.indexOf("<GroupVoiceJoin") < head.indexOf(">Info<"), "Join, then Info, at the top right")
   assert.doesNotMatch(src, /GroupVoiceBar /)
   assert.match(src, /<GroupPresenceStrip st=\{st\} groupRef=\{ref\} active=\{active\}/)
 })
