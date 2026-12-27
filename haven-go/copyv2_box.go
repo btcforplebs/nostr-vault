@@ -18,6 +18,7 @@ package main
 //	POST /copy/first {"peer":"npub1…","base":"http://127.0.0.1:…","auth":"<base64 27235>"}
 //	POST /copy/sync  {"peer":"npub1…","base":"http://127.0.0.1:…"}
 //	GET  /copy/state?peer=npub1…&peer=…
+//	GET, POST /well-known-relays (extra_relays_box.go)
 //
 // Both POSTs start the run and answer 202; 409 while another copy or
 // catch-up runs (one at a time, copyRuns). State is per device: the
@@ -246,6 +247,7 @@ func boxControl(ctx context.Context, spawn func(string, func())) http.Handler {
 		}
 		copyJSON(w, http.StatusOK, boxCopy.state(peers))
 	})
+	handleBoxWellKnownRelays(mux, extraWellKnownSwitch)
 	return mux
 }
 

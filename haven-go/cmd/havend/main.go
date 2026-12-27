@@ -236,6 +236,7 @@ func run(args []string) error {
 			Dial:    meshDial,
 			Engine:  box.EngineCopy{Socket: cfg.EngineControlSocket()},
 		},
+		EngineControl: box.EngineCopy{Socket: cfg.EngineControlSocket()},
 		// Two-scan pairing from the box web UI: nv-mesh opens the hello and
 		// signs the ack with the box's mesh key (dial.sock pair_open,
 		// pair_ack); the hello and ack travel the finder relays.
