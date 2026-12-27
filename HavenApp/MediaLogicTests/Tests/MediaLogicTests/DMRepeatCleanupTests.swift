@@ -31,6 +31,31 @@ final class DMRepeatCleanupTests: XCTestCase {
         XCTAssertEqual(list[0].unreadCount, 1)
     }
 
+    /// The first copy was saved by a build that kept neither yet (Tron, #4412).
+    func testTheKeptCopyTakesOverAReplyLinkAndEmojiOnlyALaterOneHas() {
+        let fire = [CustomEmoji(shortcode: "fire", url: "https://e.example/f.png")]
+        var reply = msg("2", ra), both = msg("3", ra), kept = msg("1", ra)
+        reply.replyTo = rb
+        both.replyTo = rc
+        both.emoji = fire
+        var list = [DMConversation(id: "p", messages: [kept, reply, both], unreadCount: 0)]
+        XCTAssertEqual(DMRepeatCleanup.run(&list), ["2", "3"])
+        XCTAssertEqual(list[0].messages.map(\.id), ["1"])
+        XCTAssertEqual(list[0].messages[0].replyTo, rb)
+        XCTAssertEqual(list[0].messages[0].emoji, fire)
+        // What it has itself stays, and a message that isn't the same gives nothing.
+        kept.replyTo = rb
+        var other = msg("4", ra, "other")
+        other.emoji = fire
+        list = [DMConversation(id: "p", messages: [kept, both, other], unreadCount: 0)]
+        _ = DMRepeatCleanup.run(&list)
+        XCTAssertEqual(list[0].messages.map(\.id), ["1", "4"])
+        XCTAssertEqual(list[0].messages[0].replyTo, rb)
+        list = [DMConversation(id: "p", messages: [msg("1", ra), other], unreadCount: 0)]
+        _ = DMRepeatCleanup.run(&list)
+        XCTAssertNil(list[0].messages[0].emoji)
+    }
+
     // MARK: Left alone
 
     func testWithoutACertainIdNothingGoes() {
