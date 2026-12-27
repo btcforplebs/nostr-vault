@@ -110,9 +110,12 @@ internal class DMReadMarks(private val file: File?, private val now: () -> Long 
     }
 }
 
-/** Whole-file writes that a kill can't leave half done: the old file stays until the new one is complete. */
+/**
+ * Whole-file writes that a kill can't leave half done: the old file stays until the new one is complete.
+ * Nothing is written for a removed account ([DMAccountFiles]).
+ */
 internal object DMFiles {
-    fun write(file: File, text: String) {
+    fun write(file: File, text: String) = DMAccountFiles.unlessRemoved(file) {
         val tmp = File(file.parentFile, file.name + ".tmp")
         tmp.writeText(text)
         if (!tmp.renameTo(file)) {

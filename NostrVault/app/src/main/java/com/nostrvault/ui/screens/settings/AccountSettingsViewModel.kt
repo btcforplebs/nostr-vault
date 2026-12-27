@@ -12,6 +12,7 @@ import com.nostrvault.relay.HavenBridge
 import com.nostrvault.relay.HavenConfig
 import com.nostrvault.service.NIP46Service
 import com.nostrvault.service.NIP49Service
+import com.nostrvault.service.forgetAccount
 import com.nostrvault.setup.IdentityInput
 import com.nostrvault.service.NostrService
 import com.nostrvault.ui.theme.*
@@ -30,6 +31,7 @@ class AccountSettingsViewModel @Inject constructor(
     private val nostrService: NostrService,
     private val groups: com.nostrvault.service.groups.GroupService,
     private val stream: dagger.Lazy<com.nostrvault.service.audio.ValueStreamService>,
+    private val messages: dagger.Lazy<com.nostrvault.service.DMService>,
 ) : ViewModel() {
     val config: StateFlow<HavenConfig> = configStore.config
     val profiles: StateFlow<Map<String, FeedProfile>> = nostrService.profiles
@@ -184,11 +186,13 @@ class AccountSettingsViewModel @Inject constructor(
 
     fun setSigningMode(npub: String, mode: String) = configStore.setSigningMode(npub, mode)
 
-    /** Removes the account and, as the confirm says and iOS does, the key stored for it. */
+    /** Removes the account and, as the confirm says and iOS does, the key stored for it. Its messages go with it. */
     fun removeAccount(npub: String) = viewModelScope.launch {
         if (npub == config.value.ownerNpub) return@launch
         val hex = hexFor(npub)
         configStore.removeAccount(npub)
+        // First, and not on this screen's scope: its messages go even if the screen is left now.
+        val messagesGone = if (hex.isNotEmpty()) messages.get().forgetAccount(hex) else null
         groups.forgetAccount(hex)
         if (hex.isNotEmpty()) stream.get().forgetAccount(hex)
         credentialStore.deleteCredentialHexKey(npub)
@@ -196,6 +200,7 @@ class AccountSettingsViewModel @Inject constructor(
         // The profiles it opened, kept on disk for quick reopening, go with it.
         if (hex.isNotEmpty()) withContext(Dispatchers.IO) { com.nostrvault.data.local.ProfilePageCache.shared.forget(hex) }
         configStore.accountKeysChanged()
+        messagesGone?.join()
         _keysChanged.value++
     }
 

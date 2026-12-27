@@ -30,6 +30,9 @@ import com.nostrvault.service.DMService.Companion.TAG
         scope.launch(Dispatchers.IO) {
             // Back to an account whose save is still being written.
             oldSave?.join()
+            // Added back after it was removed: only what comes from now on is kept.
+            forgetting?.join()
+            if (key != null) DMAccountFiles.allowWriting(key, configStore.config.value)
             val dir = configStore.config.value.appSupportDir
             val marks = DMReadMarks(if (key != null && dir != null) File(dir, DMReadMarks.fileName(key)) else null)
             if (switchGeneration == generation) quietBefore = marks.quietBefore
@@ -48,6 +51,7 @@ import com.nostrvault.service.DMService.Companion.TAG
                 }
                 ready.complete(marks)
             }
+            sweepRemovedAccounts()
         }
     }
 
