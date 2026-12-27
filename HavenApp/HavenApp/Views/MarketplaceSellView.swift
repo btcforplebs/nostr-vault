@@ -141,6 +141,7 @@ struct MarketplaceSellView: View {
         }
         .onAppear { if openedAs == nil { openedAs = ModePostPublisher.lockAccount(configService: configService) } }
         .asksBeforeClosing($leaving, title: "Discard this listing?", changed: changed, busy: isPosting, close: onDismiss)
+        .holdsMacPage(changed: changed, busy: isPosting) { go in leaving = DiscardQuestion { onDismiss(); go() } }
         #if os(macOS)
         .frame(minWidth: 480, idealWidth: 540, minHeight: 620, idealHeight: 760)
         #endif

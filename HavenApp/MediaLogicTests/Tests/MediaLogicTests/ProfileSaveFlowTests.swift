@@ -98,7 +98,7 @@ final class ProfileSaveFlowTests: XCTestCase {
         let src = try source("Views/Profile/ProfileEditView.swift")
         XCTAssertTrue(src.contains("if hasChanges || uploading != nil { confirmingDiscard = true } else { close() }"))
         XCTAssertTrue(src.contains(".asksBeforeSwipe(hasChanges || isSaving || uploading != nil, ask: leave)"))
-        XCTAssertTrue(src.contains("Button(\"Discard\", role: .destructive) { onDiscard?(); close() }"))
+        XCTAssertTrue(src.contains("Button(\"Discard\", role: .destructive) { onDiscard?(); close(); goAfterDiscard?() }"))
         XCTAssertTrue(try source("Views/Profile/MyProfileView.swift").contains("onDiscard: { draft.discarded() }"))
     }
 
