@@ -29,6 +29,7 @@ func fileSha(data []byte) string {
 func filesOn(t *testing.T, take, give bool) {
 	t.Helper()
 	setCopyFiles(take, give)
+	markCopySynced(copyNotedMark, copyNotedAlways)
 	t.Cleanup(func() { setCopyFiles(false, false) })
 }
 

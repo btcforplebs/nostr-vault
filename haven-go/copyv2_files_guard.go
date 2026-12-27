@@ -94,7 +94,14 @@ func partWriteFailed(err error) bool {
 func settleCopyFile(ctx context.Context, f copyFile, wasHere bool) (bool, error) {
 	ctx = context.WithoutCancel(ctx) // a cut line must not leave half of this
 	err := putCopyFileRecord(ctx, f)
-	deleted := copyDeletedAt()
+	deleted, derr := copyRemovalsRead()
+	if derr != nil {
+		// It may have been deleted while it came: out again, asked for later.
+		if !wasHere {
+			applyCopyDelete(ctx, f.SHA256, f.Pubkey, f.CreatedAt)
+		}
+		return false, derr
+	}
 	if copyIsDeleted(deleted, f.SHA256, f.Pubkey, f.CreatedAt) {
 		applyCopyDelete(ctx, f.SHA256, f.Pubkey, deleted[copyDeleteKey(f.SHA256, f.Pubkey)])
 		return false, nil

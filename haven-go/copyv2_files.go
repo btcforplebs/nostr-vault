@@ -236,15 +236,22 @@ func (s *copyServer) serveFilesWant(w http.ResponseWriter, r *http.Request, toke
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
-	out := copyWantAnswer{Take: copyFilesTake.Load(), Want: []copyWanted{}}
+	// While the removals can't be read nothing is taken: the sender keeps its
+	// place and offers again.
+	deleted, err := copyRemovalsRead()
+	out := copyWantAnswer{Take: copyFilesTake.Load() && err == nil, Want: []copyWanted{}}
 	if out.Take {
-		accounts, deleted, device := copyAccounts(), copyDeletedAt(), s.tokenDevice(tokenHash)
+		accounts, device := copyAccounts(), s.tokenDevice(tokenHash)
+		noted := copyNotedFrom()
 		for _, f := range in.Files {
 			if !copyMayKeep(f, accounts, deleted) {
 				continue
 			}
 			if copyBlobFile(f.SHA256) != "" {
 				_ = putCopyFileRecord(r.Context(), f)
+				continue
+			}
+			if copyMaybeRemoved(r.Context(), f, noted) {
 				continue
 			}
 			out.Want = append(out.Want, copyWanted{SHA256: f.SHA256, Have: copyPartSize(copyPartPath(f.SHA256, device))})
@@ -263,7 +270,10 @@ func (s *copyServer) servePutFile(w http.ResponseWriter, r *http.Request, tokenH
 		return
 	}
 	f := copyFile{SHA256: sha, Pubkey: q.Get("pubkey"), Type: q.Get("type"), Size: strconv.FormatInt(size, 10), CreatedAt: at}
-	mayTake := func() bool { return copyFilesTake.Load() && copyMayKeep(f, copyAccounts(), copyDeletedAt()) }
+	mayTake := func() bool {
+		deleted, err := copyRemovalsRead()
+		return err == nil && copyFilesTake.Load() && copyMayKeep(f, copyAccounts(), deleted)
+	}
 	if !mayTake() {
 		http.Error(w, "not taken here", http.StatusForbidden)
 		return
@@ -274,6 +284,10 @@ func (s *copyServer) servePutFile(w http.ResponseWriter, r *http.Request, tokenH
 		_ = os.Remove(path)
 		_ = putCopyFileRecord(r.Context(), f)
 		copyJSON(w, http.StatusOK, copyPutAnswer{Have: size, Done: true})
+		return
+	}
+	if copyMaybeRemoved(r.Context(), f, copyNotedFrom()) {
+		http.Error(w, "not taken here", http.StatusForbidden)
 		return
 	}
 	have := copyPartSize(path)
@@ -480,7 +494,10 @@ func (c *copyClient) syncFile(ctx context.Context, f copyFile, deleted map[strin
 		return false, err
 	}
 	// It may have been deleted while it came.
-	if copyIsDeleted(copyDeletedAt(), f.SHA256, f.Pubkey, f.CreatedAt) || copyIsRemovedHere(f.SHA256) {
+	if deleted, err = copyRemovalsRead(); err != nil {
+		return false, err // its part waits
+	}
+	if copyIsDeleted(deleted, f.SHA256, f.Pubkey, f.CreatedAt) || copyIsRemovedHere(f.SHA256) {
 		return false, os.Remove(path)
 	}
 	wasHere := copyBlobFile(f.SHA256) != ""
@@ -619,7 +636,11 @@ func (c *copyClient) sendFile(ctx context.Context, f copyFile, have int64, round
 		if !copyFilesGive.Load() || copyPeerRemoved(c.peer) {
 			return false, errCopyNotTaken
 		}
-		if copyIsDeleted(copyDeletedAt(), f.SHA256, f.Pubkey, f.CreatedAt) {
+		deleted, err := copyDeletedAt()
+		if err != nil {
+			return false, err
+		}
+		if copyIsDeleted(deleted, f.SHA256, f.Pubkey, f.CreatedAt) {
 			return false, nil
 		}
 		if have < 0 || have > size {

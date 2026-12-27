@@ -60,6 +60,15 @@ func copySyncServerFor(t *testing.T, owner testKey) (*copyServer, func(method, p
 	}
 }
 
+func deletesKept(t *testing.T) []copyDeleteItem {
+	t.Helper()
+	out, err := copyDeletesSince(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
 // openDeletesVault: openCopyVault with the blob files on the real disk, as
 // the engine has them (deleteBlobFiles goes through fs).
 func openDeletesVault(t *testing.T, owner string) {
@@ -162,7 +171,7 @@ func TestCopyDeleteListRefusesStrangersAndBadEvents(t *testing.T) {
 			t.Fatalf("%s: the file was deleted", name)
 		}
 	}
-	if len(copyDeletesSince(0)) != 0 {
+	if len(deletesKept(t)) != 0 {
 		t.Fatal("a refused delete was kept")
 	}
 }
@@ -177,12 +186,12 @@ func TestCopyOwnBlossomDeleteIsKept(t *testing.T) {
 		t.Fatal("the note hook refused a delete")
 	}
 	keepOwnCopyDelete(sha)
-	if got := copyDeletesSince(0); len(got) != 1 || got[0].Ev.ID != auth.ID || got[0].Owner != owner.pk {
+	if got := deletesKept(t); len(got) != 1 || got[0].Ev.ID != auth.ID || got[0].Owner != owner.pk {
 		t.Fatalf("kept: %v", got)
 	}
 	// A DeleteBlob with no noted event (another path) keeps nothing.
 	keepOwnCopyDelete(strings.Repeat("a", 64))
-	if len(copyDeletesSince(0)) != 1 {
+	if len(deletesKept(t)) != 1 {
 		t.Fatal("kept a delete it never saw")
 	}
 }
@@ -377,20 +386,20 @@ func TestCopyDeleteSelfPickedPTagNoLongerWorks(t *testing.T) {
 		tags := nostr.Tags{{"t", "delete"}, {"x", sha}, {"p", p}}
 		ev := stranger.sign(t, nostr.Event{Kind: 24242, CreatedAt: nostr.Now() + 1, Tags: tags})
 		for _, claimed := range []string{"", stranger.pk} {
-			if got := takeCopyDeletes(context.Background(), []copyDeleteItem{{Ev: &ev, Owner: claimed}}, peerDev.pk); got != 0 || copyBlobFile(sha) == "" {
+			if got, _ := takeCopyDeletes(context.Background(), []copyDeleteItem{{Ev: &ev, Owner: claimed}}, peerDev.pk); got != 0 || copyBlobFile(sha) == "" {
 				t.Fatalf("p=%s claimed=%q: the stranger's delete was taken", p[:8], claimed)
 			}
 		}
-		if got := takeCopyDeletes(context.Background(), []copyDeleteItem{{Ev: &ev, Owner: owner.pk}}, ""); got != 0 || copyBlobFile(sha) == "" {
+		if got, _ := takeCopyDeletes(context.Background(), []copyDeleteItem{{Ev: &ev, Owner: owner.pk}}, ""); got != 0 || copyBlobFile(sha) == "" {
 			t.Fatal("a claimed owner was taken with no peer to vouch")
 		}
 	}
-	if len(copyDeletesSince(0)) != 0 {
+	if len(deletesKept(t)) != 0 {
 		t.Fatal("a refused delete was kept")
 	}
 	// A device paired only to the peer: the peer filed it for the owner.
 	ev := blobDeleteAuth(t, newTestKey(t), nostr.Now()+1, sha)
-	if got := takeCopyDeletes(context.Background(), []copyDeleteItem{{Ev: ev, Owner: owner.pk}}, peerDev.pk); got != 1 {
+	if got, _ := takeCopyDeletes(context.Background(), []copyDeleteItem{{Ev: ev, Owner: owner.pk}}, peerDev.pk); got != 1 {
 		t.Fatal("a delete the peer vouched for was not taken")
 	}
 }
@@ -422,7 +431,7 @@ func TestCopyDeleteFiledForAnotherAccountFromABoxIsNotTheOwners(t *testing.T) {
 			if copyBlobFile(sha) == "" || blobRecords(t, sha) != 2 {
 				t.Fatal("B's delete reached a copy here")
 			}
-			if len(copyDeletesSince(0)) != 0 {
+			if len(deletesKept(t)) != 0 {
 				t.Fatal("B's delete was kept, so A's own devices would get it")
 			}
 			// The same delete filed for A still counts.
@@ -519,15 +528,15 @@ func TestCopyDeletesListIsCachedUntilWritten(t *testing.T) {
 	sha := addBlob(t, owner.pk, []byte("cached"))
 	keepCopyDelete(blobDeleteAuth(t, owner, nostr.Now()+1, sha), owner.pk, time.Now())
 	copyDeletesMu.Lock()
-	first := loadCopyDeletes()
-	second := loadCopyDeletes()
+	first, _ := loadCopyDeletes()
+	second, _ := loadCopyDeletes()
 	copyDeletesMu.Unlock()
 	if len(first) != 1 || fmt.Sprintf("%p", first) != fmt.Sprintf("%p", second) {
 		t.Fatal("the delete list was parsed again with no write between")
 	}
 	other := addBlob(t, owner.pk, []byte("second"))
 	keepCopyDelete(blobDeleteAuth(t, owner, nostr.Now()+1, other), owner.pk, time.Now())
-	if d := copyDeletedAt(); len(d) != 2 {
+	if d, _ := copyDeletedAt(); len(d) != 2 {
 		t.Fatalf("after a write: %d deletes, want 2", len(d))
 	}
 }

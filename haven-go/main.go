@@ -40,6 +40,7 @@ func main() {
 	if err := fs.MkdirAll(config.BlossomPath, 0755); err != nil {
 		log.Fatal("🚫 error creating blossom path:", err)
 	}
+	setCopyNoted()
 
 	pool = nostr.NewSimplePool(mainCtx,
 		nostr.WithPenaltyBox(),
