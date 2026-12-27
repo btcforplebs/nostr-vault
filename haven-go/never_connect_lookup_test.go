@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -75,7 +76,11 @@ func TestFirstPostReachesAPaidRelay(t *testing.T) {
 				seeds = append(seeds, []string{paid.url, open, silent, "ws://127.0.0.1:1"}[i])
 			}
 			sk, q := firstStart(t, []string{paid.url, open}, seeds)
+			started := time.Now()
 			blastOrKeep(context.Background(), q, signInNote(t, sk))
+			if took := time.Since(started); slices.Contains(pick, 1) && took > neverConnectGrace+time.Second {
+				t.Errorf("a relay had answered, and the post waited %v for the silent one", took)
+			}
 			if paid.auths.Load() != 1 || paid.events.Load() != 2 || got.Load() != 1 || len(q.snapshot()) != 0 {
 				t.Errorf("paid relay: %d sign-ins, %d sends, the open one has %d, %d kept; want 1, 2, 1, 0", paid.auths.Load(), paid.events.Load(), got.Load(), len(q.snapshot()))
 			}
