@@ -77,7 +77,15 @@ internal object DMRepeat {
         val unread = chat.messages.indices.filter { !chat.messages[it].isFromMe }.takeLast(chat.unreadCount).toSet()
         val read = same.filter { copies -> copies.any { it in gone } && copies.any { it !in unread } }.flatten().toSet()
         val copies = same.filter { group -> group.any { it in gone } && group.all { it in unread } }.sumOf { group -> group.count { it in gone } }
-        return unread.count { it !in read } - copies
+        val left = unread.count { it !in read } - copies
+        if (left > 0) return left
+        // None left, but it may be another message that came late with an old date. Every wrap of an unread one was
+        // counted, so any message in no more wraps than the count could be it: then the chat stays unread.
+        val wraps = same.filter { group -> group.any { it in gone } }
+        val repeated = wraps.flatten().toSet()
+        val sure = chat.messages.indices.all { it in repeated || chat.messages[it].isFromMe } &&
+            wraps.all { it.size > chat.unreadCount || chat.messages[it.first()].isFromMe }
+        return if (sure) 0 else 1
     }
 }
 

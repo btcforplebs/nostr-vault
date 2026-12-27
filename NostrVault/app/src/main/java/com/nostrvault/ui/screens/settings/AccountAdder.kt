@@ -33,6 +33,8 @@ internal class AccountAdder(
     private val lookUpName: suspend (String) -> Nip05Lookup.Result = Nip05Lookup::resolve,
     /** The account was added, or a look-only one got its key. */
     private val onAdded: (npub: String) -> Unit = {},
+    /** A new account's key is about to be stored (AccountRemover.keepKey). False: it can't be kept for sure. */
+    private val beforeNewKey: suspend (npub: String) -> Boolean = { true },
 ) {
     private val config: HavenConfig get() = configStore.config.value
 
@@ -91,7 +93,7 @@ internal class AccountAdder(
             onAdded(here)
             return null
         }
-        if (!storeKey(hex, pub, npub)) return KEY_NOT_SAVED
+        if (!beforeNewKey(npub) || !storeKey(hex, pub, npub)) return KEY_NOT_SAVED
         save(npub, "local", bunker = null)
         return null
     }
