@@ -521,6 +521,11 @@ func (pool *SimplePool) subMany(
 				}
 			}()
 
+			// HAVEN PATCH: a copy per relay. The filters were shared, so one
+			// relay's drop moved the since of every relay that had yet to
+			// connect.
+			filters := slices.Clone(filters)
+
 			hasAuthed := false
 			interval := 3 * time.Second
 			for {
@@ -584,7 +589,7 @@ func (pool *SimplePool) subMany(
 							// this means the connection was closed for weird reasons, like the server shut down
 							// so we will update the filters here to include only events seem from now on
 							// and try to reconnect until we succeed
-							now := Now()
+							now := resumeSince(opts)
 							for i := range filters {
 								filters[i].Since = &now
 							}

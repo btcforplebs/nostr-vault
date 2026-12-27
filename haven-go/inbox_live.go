@@ -14,28 +14,34 @@ import (
 	"github.com/barrydeen/haven/pkg/runsafe"
 )
 
-// subscribeLiveGiftWraps keeps a live kind-1059 subscription floored at the
-// gift-wrap backdate window, re-opened on every disconnect. Wraps that arrive
-// before EOSE (or before liveWrapSettle) are stored backlog and go through the
-// normal age gate, so startup and reconnects stay quiet; wraps that arrive
-// after it were just published and notify even with a backdated created_at.
-// Duplicates are skipped in processInboxEvent, so the overlap with the main
-// subscription and with each reconnect's re-sent window costs nothing.
+// liveDMWindow is how far back the live DM subscription asks: the whole
+// backdate window of a wrap, and six hours for one that reaches a relay late
+// or goes into a connection nobody has noticed is dead.
+const liveDMWindow = giftWrapBackdateSlack + 6*time.Hour
+
+// subscribeLiveGiftWraps keeps the live DM subscription (kind 4 and kind-1059
+// gift wraps, liveDMFilters) floored at liveDMWindow: when it opens, when it
+// is re-opened, and when the pool brings a dropped relay back
+// (WithResumeWindow). A wrap's date says little about when it was sent, and a
+// kind 4 can go into a connection that died unnoticed or reach the relay hours
+// late; asking only from the drop on lost all of those for good.
+//
+// Wraps that arrive before EOSE (or before liveWrapSettle) are stored backlog
+// and go through the normal age gate, so startup and reconnects stay quiet;
+// wraps that arrive after it were just published and notify even with a
+// backdated created_at. Duplicates are skipped in processInboxEvent, so each
+// reconnect's re-sent window costs only its download.
 func subscribeLiveGiftWraps(ctx context.Context, inbox *liveInboxRelays, pTags []string, wdbInbox, wdbChat eventstore.RelayWrapper, rejects *tempRejects) {
 	var backoff time.Duration
+	strangers := &strangerDMs{}
 	for ctx.Err() == nil {
-		since := nostr.Timestamp(time.Now().Add(-giftWrapBackdateSlack).Unix())
-		filter := nostr.Filter{
-			Kinds: []int{nostr.KindGiftWrap},
-			Tags:  nostr.TagMap{"p": pTags},
-			Since: &since,
-		}
+		since := nostr.Timestamp(time.Now().Add(-liveDMWindow).Unix())
 		eose := make(chan struct{})
 		settled := time.After(liveWrapSettle)
 		live := false
 		opened := time.Now()
 		relays, sub, end := inbox.session(ctx)
-		for ev := range pool.SubscribeManyNotifyEOSE(sub, slices.Clone(relays), filter, eose) {
+		for ev := range pool.SubManyNotifyEOSE(sub, slices.Clone(relays), liveDMFilters(pTags, since), eose, nostr.WithResumeWindow(liveDMWindow)) {
 			if !live {
 				select {
 				case <-eose:
@@ -45,7 +51,9 @@ func subscribeLiveGiftWraps(ctx context.Context, inbox *liveInboxRelays, pTags [
 				default:
 				}
 			}
-			processInboxEvent(ctx, ev, wdbInbox, wdbChat, nil, rejects, live)
+			strangers.take(ctx, ev, func(ev nostr.RelayEvent) {
+				processInboxEvent(ctx, ev, wdbInbox, wdbChat, nil, rejects, live)
+			})
 		}
 		moved := end()
 		if ctx.Err() != nil {
@@ -60,7 +68,7 @@ func subscribeLiveGiftWraps(ctx context.Context, inbox *liveInboxRelays, pTags [
 		// resetting on "saw an event" kept this at one second forever.
 		var wait time.Duration
 		wait, backoff = nextResubscribeBackoff(backoff, time.Since(opened))
-		log.Println("📢 gift-wrap subscription closed, reconnecting in", wait)
+		log.Println("📢 DM subscription closed, reconnecting in", wait)
 		select {
 		case <-ctx.Done():
 			return

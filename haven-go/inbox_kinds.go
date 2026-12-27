@@ -43,3 +43,26 @@ func inboxTaggedFilter(pTags []string, since *nostr.Timestamp) nostr.Filter {
 		Since: since,
 	}
 }
+
+// inboxLiveFilter is the main live inbox subscription: inboxTaggedFilter
+// without the DM kinds, which have a live subscription of their own
+// (liveDMFilters). Asked for in both, each new kind 4 would arrive twice at
+// once and could notify twice.
+func inboxLiveFilter(pTags []string, since *nostr.Timestamp) nostr.Filter {
+	f := inboxTaggedFilter(pTags, since)
+	f.Kinds = slices.DeleteFunc(f.Kinds, func(k int) bool { return slices.Contains(dmKinds, k) })
+	return f
+}
+
+// dmKinds are the DMs: NIP-04 and NIP-17 gift wraps.
+var dmKinds = []int{nostr.KindEncryptedDirectMessage, nostr.KindGiftWrap}
+
+// liveDMFilters is the live DM subscription: the DMs sent to pTags, and the
+// kind 4s pTags sent from any device, which say whom each account has written
+// to (dm_written_to.go).
+func liveDMFilters(pTags []string, since nostr.Timestamp) nostr.Filters {
+	return nostr.Filters{
+		{Kinds: slices.Clone(dmKinds), Tags: nostr.TagMap{"p": pTags}, Since: &since},
+		{Kinds: []int{nostr.KindEncryptedDirectMessage}, Authors: slices.Clone(pTags), Since: &since},
+	}
+}

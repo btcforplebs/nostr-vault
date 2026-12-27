@@ -54,3 +54,8 @@ Changes from upstream are listed below. Keep every other file byte-identical to 
   `TestHostileRelayFakeIDDoesNotSwallowRealReply`, `TestConcurrentCallsShareOneReplySub`. The pool's
   `subMany` still dedups the long listener on the claimed id (`pool.go`); the request's own sub
   doesn't go through it.
+- `pool.go` + `relay_live.go`: `WithResumeWindow` makes `subMany` ask a relay that dropped and came
+  back for the last d again. Without it the REQ after a reconnect starts at the moment of the drop,
+  which skips every gift wrap (dated up to two days back). Each relay now has its own copy of the
+  filters: they were shared, so one relay's drop moved the `since` of relays yet to connect.
+  `SubManyNotifyEOSE` is `SubscribeManyNotifyEOSE` for several filters. Test: `resume_window_test.go`.

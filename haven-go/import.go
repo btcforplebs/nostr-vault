@@ -565,10 +565,10 @@ func subscribeInboxAndChat(ctx context.Context) {
 		}
 	})
 
-	// Gift wraps get their own live subscription: relays apply `since` to live
-	// events too, and a wrap's created_at is randomized up to 2 days into the
-	// past, so a DM sent right now is usually older than lastSeen and the
-	// filter below drops it until the next catch-up round.
+	// DMs, kind 4 and gift wraps, get their own live subscription: relays apply
+	// `since` to live events too, and a DM sent or delivered right now is often
+	// dated before lastSeen (a wrap by up to 2 days), so the filter below would
+	// drop it until the next catch-up round.
 	runsafe.Go("inbox.liveGiftWraps", func() { subscribeLiveGiftWraps(ctx, inbox, pTags, wdbInbox, wdbChat, rejects) })
 
 	// Live subscription with reconnect. SubscribeMany's channel closes when the
@@ -603,7 +603,7 @@ func subscribeInboxAndChat(ctx context.Context) {
 		// +1: lastSeen's own second is already stored; replaying it on every
 		// reconnect is what made a flapping relay look healthy.
 		since := nostr.Timestamp(lastSeen.Load() + 1)
-		filter := inboxTaggedFilter(pTags, &since)
+		filter := inboxLiveFilter(pTags, &since)
 		opened := time.Now()
 		relays, sub, end := inbox.session(ctx)
 		eventsUntilDone(sub, pool.SubscribeMany(sub, relays, filter), func(ev nostr.RelayEvent) {
@@ -722,7 +722,7 @@ func classifyInboxEvent(ctx context.Context, ev *nostr.Event) inboxClassificatio
 		// Skip notifying when the author is tagging themselves (e.g.
 		// replying to their own note) — still imported, just not notified.
 		// Decided on the first tagged account, as before.
-		notify:     trustKey != recipients[0],
+		notify:     trustKey != recipients[0] && !alreadyAnswered(ctx, ev, recipients),
 		recipient:  recipients[0],
 		recipients: recipients,
 	}
