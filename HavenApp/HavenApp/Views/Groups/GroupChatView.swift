@@ -70,6 +70,7 @@ struct GroupChatView: View {
             messages
             composer
         }
+        .modifier(NoLeftoverKeyboardSpace())
         .background(Color.platformWindowBackground.ignoresSafeArea())
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .navigationTitle(groups.displayName(ref))
