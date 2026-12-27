@@ -28,6 +28,7 @@ export function SignInScreen({ onSignedIn }) {
   const [saved] = useState(loadAccounts)
   const [err, setErr] = useState("")
   const [busy, setBusy] = useState("")
+  const app = useAppKeys()
   // After sign-in, ask the browser to keep its copy. Not awaited: a browser that asks the user must not hold up
   // sign-in. The Relay screen shows the answer.
   const signedIn = r => { onSignedIn(r); askToKeep() }
@@ -45,7 +46,7 @@ export function SignInScreen({ onSignedIn }) {
       <img src="./icon.svg" alt="" class="signin-logo" />
       {/* The iPhone's UseNostrKeyStep heading. */}
       <h1>Who are you on Nostr?</h1>
-      <p class="muted">Your secret key stays in your signer app.</p>
+      <p class="muted">{app ? "Your secret key stays in your signer app, or in this app if you keep it on this computer." : "Your secret key stays in your signer app."}</p>
       {cameForPost() && <p class="signin-for-post">Sign in to reply, like or zap the post you opened. Just looking works too.</p>}
       {saved.length > 0 && <div class="saved-accounts">
         {saved.map(a => <SavedAccount key={a.pubkey} account={a} busy={busy === a.pubkey} disabled={!!busy} onClick={resume(a)} />)}

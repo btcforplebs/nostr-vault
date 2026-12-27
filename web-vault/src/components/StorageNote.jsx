@@ -1,5 +1,6 @@
 // This browser keeps a copy of the vault, and the browser may clear it. After sign-in we ask it to keep the copy.
 // The phone's vault is the real one.
+import { keptWords } from "../box/kept-words.js"
 
 // The browser's answer to navigator.storage.persist(): true (kept), false (may clear it), or null (it can't be asked).
 export async function askToKeep(storage = globalThis.navigator?.storage) {
@@ -23,8 +24,9 @@ export const KEEP_IT = {
   mac: "Safari deletes this site's data after 7 days without a visit. To keep it, add Nostr Vault to the Dock (File › Add to Dock) and open it from there.",
 }
 
-// `kept` is that answer; leave it out (undefined) when it isn't known yet, as on the sign-in screen.
-export function StorageNote({ kept, safari = sevenDayErase() }) {
+// On a box the vault is the box's own, so the note says that and nothing about this browser. `kept` is that answer; leave it out (undefined) when it isn't known yet, as on the sign-in screen.
+export function StorageNote({ kept, safari = sevenDayErase(), words = keptWords() }) {
+  if (words) return <div class="storage-note"><p class="muted small">{words.signIn}</p></div>
   return (
     <div class="storage-note">
       <p class="muted small">This browser keeps a copy of your notes, and the browser can clear it. Your phone's vault is the real one.</p>

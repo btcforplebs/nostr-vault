@@ -54,6 +54,9 @@ import { ReactionText } from "../components/CustomEmoji.jsx"
 import { KindBadge } from "../components/KindBadge.jsx"
 import { FollowerRow } from "./FollowerRow.jsx"
 import "../styles/vault-rows.css"
+import { keptWords } from "../box/kept-words.js"
+
+const OFFLINE = keptWords()?.offline ?? "Offline: showing what this browser's relay holds"
 
 const nowSec = () => Math.floor(Date.now() / 1000)
 const MEDIA_RECHECK_MS = 5 * 60_000 // and Media asks the media servers again this often
@@ -134,7 +137,7 @@ export function useVault(ctx, root) {
     setOlder({ own: o.length >= READ_PAGE, inbound: i.length >= READ_PAGE })
     screen(i) // receipts kept before this check existed
     const settled = () => { setFetched(true); setListsFetched(true); setGivenFetched(true); setOwnFetched(true) }
-    if (!navigator.onLine) { setStatus("Offline: showing what this browser's relay holds"); settled(); return }
+    if (!navigator.onLine) { setStatus(OFFLINE); settled(); return }
     setStatus("Checking your relays…")
     // Each relay is asked only for what came after its last full answer (relayMarks), when what that answer brought
     // is held here: Haven's inbox and outbox, the zaps given this browser keeps. Else its newest page again (V-W2).
@@ -159,7 +162,7 @@ export function useVault(ctx, root) {
     looked.current = nowSec()
     const [o, i] = await Promise.all([readOwn(vault, me).catch(() => []), readInbound(vault, me)])
     setOwn(prev => merge(prev, o)); arrive("inbound", i.filter(e => !keep.current.inbound.some(x => x.id === e.id)))
-    if (!navigator.onLine) { setStatus("Offline: showing what this browser's relay holds"); return }
+    if (!navigator.onLine) { setStatus(OFFLINE); return }
     const err = await fetchVault(vault, me, relays, { trust, since, on: {
       inbound: fresh => arrive("inbound", fresh),
       lists: l => arrive("lists", l),
