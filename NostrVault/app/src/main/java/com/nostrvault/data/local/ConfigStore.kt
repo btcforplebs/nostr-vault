@@ -34,6 +34,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.runningFold
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -208,6 +209,20 @@ class ConfigStore @Inject constructor(
     @Synchronized
     private fun loadFirst() {
         if (!_loaded.value) reload()
+    }
+
+    /**
+     * For what starts the app: the screen, a boot, the relay. Read once per process, since what is in memory is newer
+     * than the file while a save is on its way: read again then, a linked device's change was undone and the old
+     * settings went out as the newest. An owner's key the credential store couldn't give at first is asked for again.
+     */
+    @Synchronized
+    fun loadIfNeeded() {
+        if (!_loaded.value) return reload()
+        val now = _config.value
+        if (now.ownerHexKey != null) return
+        val key = hexPubkey(now.ownerNpub)?.let { pub -> try { keyVault.read(pub) } catch (_: Exception) { null } } ?: return
+        _config.update { if (it.ownerNpub == now.ownerNpub && it.ownerHexKey == null) it.copy(ownerHexKey = key) else it }
     }
 
     /** Load config from disk or create defaults. */
