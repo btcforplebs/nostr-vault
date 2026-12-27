@@ -36,6 +36,12 @@ export function endInView(end) {
   return end.getBoundingClientRect().top <= bottom + NEAR_END_PX
 }
 
+/** The message box floats over the end of the chat and grows (a reply, photos, why messages wait): the end stops above it. */
+function clearBox(end) {
+  const h = end?.closest?.("main")?.querySelector(".dm-compose")?.offsetHeight
+  if (h) end.style.setProperty("--box-h", `${h + 16}px`)
+}
+
 /**
  * For a chat drawn in the page's own scroll (or a desk column's): `end` (a ref to the element after the last row) and
  * `thread` (a ref to the rows' box, each row with data-id). Call during render, before the rows draw; `key` resets it
@@ -54,7 +60,7 @@ export function useChatScroll({ end, thread, rows, me, key, live = true, onEnd =
   const opened = useRef(undefined)
   const box = useRef(null)
   const lastTop = useRef(0)
-  const toEnd = () => { const el = end.current; el?.scrollIntoView?.({ block: "end" }); atEnd.current = true; if (el) lastTop.current = topOf(el) }
+  const toEnd = () => { const el = end.current; clearBox(el); el?.scrollIntoView?.({ block: "end" }); atEnd.current = true; if (el) lastTop.current = topOf(el) }
   if (opened.current !== key) { opened.current = key; atEnd.current = true; drawn.current = null; spot.current = null } // before this draw, not after
   useEffect(() => {
     // Captured: a desk column's own scroll doesn't reach window. Only your scroll UP that leaves the end behind unpins:

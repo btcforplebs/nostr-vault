@@ -87,8 +87,8 @@
 .dm-requests-icon { display: grid; place-items: center; width: 44px; height: 44px; flex: none; border-radius: 999px; background: var(--s2); color: var(--text-2); }
 
 /* The thread's end scrolls to just above the message box (and the phone's tab bar), never under it. */
-.dm-end { scroll-margin-bottom: calc(var(--tabbar-h) + var(--tabbar-gap) + 96px + var(--float-bars, 0px) + env(safe-area-inset-bottom)); }
-.desk-pane .dm-end { scroll-margin-bottom: calc(96px + var(--float-bars, 0px)); }
+.dm-end { scroll-margin-bottom: calc(var(--tabbar-h) + var(--tabbar-gap) + max(96px, var(--box-h, 0px)) + var(--float-bars, 0px) + env(safe-area-inset-bottom)); }
+.desk-pane .dm-end { scroll-margin-bottom: calc(max(96px, var(--box-h, 0px)) + var(--float-bars, 0px)); }
 .dm-compose > .status-line { margin: 0; }
 /* A locked DM video: plays silently in the bubble, a tap opens it full screen; while it arrives, its size and a bar. */
 .dm-video { cursor: zoom-in; background: #000; }
