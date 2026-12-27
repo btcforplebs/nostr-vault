@@ -5,11 +5,15 @@ import { draw, settle } from "./support/screen.mjs"
 import test, { beforeEach } from "node:test"
 import assert from "node:assert/strict"
 import { generateSecretKey, getPublicKey, finalizeEvent } from "nostr-tools/pure"
-import { setActionContext } from "../src/net/actions.js"
+import { Relay } from "nostr-tools/relay"
+import { actionContext, setActionContext } from "../src/net/actions.js"
 import { putProfile } from "../src/net/profiles.js"
 import { endPending, pendingKey } from "../src/net/zap-receipt-watch.js"
-import { connectWallet, disconnectWallet, ensureWallet, loadWallet } from "../src/net/wallet.js"
+import { connectWallet, disconnectWallet, ensureWallet, loadWallet, payInvoice, setDefaultZap } from "../src/net/wallet.js"
+import { zap } from "../src/net/zaps.js"
 const { SongZapSplit } = await import("../src/readers/SongZapSplit.jsx")
+const { roundOf } = await import("../src/readers/song-split-round.js")
+const { zapMayStillPay } = await import("../src/components/ZapButton.jsx")
 
 const sk = generateSecretKey(), me = getPublicKey(sk)
 const payee = name => {
@@ -142,22 +146,57 @@ test("a wallet error that doesn't rule the payment out is unclear too, not a fai
   c.unmount()
 })
 
-test("everyone is paid by the wallet linked at the tap, though another is linked or it's disconnected midway (Web 6)", async () => {
+test("a wallet disconnected or swapped midway pays no one else; a new tap pays the rest from the wallet linked then (Web 6; Tron, PR 4415)", async () => {
   for (const change of [() => connectWallet(otherWalletUri), () => disconnectWallet()]) {
     await connectWallet(walletUri)
     for (const s of splits) endPending(pendingKey({ recipient: s.pubkey })) // the tests before left some waiting
     paid.length = 0; paidBy.length = 0
     outcome.set("ann", "slow")
-    const c = await sheet(song(), 30)
-    const zapping = c.zap()
+    const address = song(), key = `${me}|${address}`
+    const c = await sheet(address, 30)
+    c.zap().catch(() => {}) // with no wallet the sheet goes away: the round says when it's over
     await until(() => paid.length === 1, "the first one wasn't asked for")
     await change()
-    await zapping
-    await until(() => paid.length === 3, "not everyone was paid")
-    assert.deepEqual(paid, [["ann", 10], ["bob", 10], ["cat", 10]])
-    assert.deepEqual([...new Set(paidBy)], [walletPubkey], "one wallet paid all three")
+    await until(() => roundOf(key)?.busy === false, "still zapping")
+    assert.deepEqual(paid, [["ann", 10]], "nobody after the first")
+    assert.deepEqual(roundOf(key).parts.map(p => p.state), ["paid", "unpaid", "unpaid"])
     c.unmount()
     outcome.clear()
+    await connectWallet(otherWalletUri)
+    const d = await sheet(address)
+    assert.match(d.text(), /Zap the 2 left, 20 sats/)
+    await d.zap()
+    assert.deepEqual(paid.slice(1), [["bob", 10], ["cat", 10]])
+    assert.equal(paidBy[0], walletPubkey); assert.equal(new Set(paidBy.slice(1)).size, 1); assert.notEqual(paidBy[1], walletPubkey)
+    d.unmount()
   }
   await connectWallet(walletUri)
+})
+
+test("a new default amount midway changes nothing: everyone is paid", async () => {
+  for (const s of splits) endPending(pendingKey({ recipient: s.pubkey }))
+  outcome.set("ann", "slow")
+  const c = await sheet(song(), 30), zapping = c.zap()
+  await until(() => paid.length === 1, "the first one wasn't asked for")
+  await setDefaultZap(50)
+  await zapping
+  assert.deepEqual(paid, [["ann", 10], ["bob", 10], ["cat", 10]])
+  c.unmount()
+})
+
+test("one zap: a wallet that goes away before the request is out pays nothing", async () => {
+  const ctx = actionContext(), once = f => { let p; return () => p ??= f() }
+  const at = {
+    "while the invoice is fetched": gone => ({ fetchImpl: async href => { const r = await fetch(href); if (String(href).includes("/cb/")) await gone(); return r } }),
+    "while its relay connects": gone => ({ pay: (conn, pr, o) => payInvoice(conn, pr, { ...o, connect: async url => { const r = await Relay.connect(url); await gone(); return r } }) }),
+  }
+  for (const [when, deps] of Object.entries(at)) for (const change of [() => disconnectWallet(), () => connectWallet(otherWalletUri), () => disconnectWallet().then(() => connectWallet(walletUri))]) {
+    await connectWallet(walletUri); paid.length = 0
+    const err = await zap(ctx, { recipient: splits[0].pubkey, sats: 5 }, deps(once(change))).then(() => null, e => e)
+    assert.match(err?.message ?? "it was paid", /disconnected or switched, so nothing was sent/, when)
+    assert.equal(zapMayStillPay(err), false); assert.deepEqual(paid, [], when)
+  }
+  await connectWallet(walletUri)
+  await zap(ctx, { recipient: splits[0].pubkey, sats: 5 })
+  assert.deepEqual(paid, [["ann", 5]], "left alone, it pays")
 })

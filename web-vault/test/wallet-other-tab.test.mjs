@@ -42,8 +42,12 @@ test("another wallet and another default amount reach the other tab too", async 
   await A.connectWallet(link(3), { app: "zeus" })
   await until(() => B.walletState().conn.secret === "3".repeat(64), "still the old wallet")
   assert.equal(B.walletState().conn.app, "zeus")
+  const tapped = B.walletState()
   await A.setDefaultZap(500)
   await until(() => B.walletState().defaultSats === 500, "still the old amount")
+  assert.ok(B.stillLinked(tapped), "a new amount in another tab stops no zap under way")
+  await A.disconnectWallet()
+  await until(() => !B.stillLinked(tapped), "a disconnect in another tab does")
 })
 
 test("another account's tab isn't touched", async () => {

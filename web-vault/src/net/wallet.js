@@ -83,6 +83,11 @@ export class WalletTimeout extends Error {}
  *  fail, so it is never "paid": a zap waits for its receipt (net/zap-receipt-watch.js), as after a timeout. */
 export class WalletPending extends WalletTimeout {}
 
+/** The wallet a payment started with was disconnected or switched before the request went out: nothing was sent. */
+export class WalletChanged extends Error {
+  constructor() { super("Your wallet was disconnected or switched, so nothing was sent.") }
+}
+
 // The wallet's answers that prove nothing was paid (iPhone and Mac: NWCReply.refusedCodes).
 const REFUSED = new Set(["PAYMENT_FAILED", "INSUFFICIENT_BALANCE", "QUOTA_EXCEEDED", "RATE_LIMITED", "RESTRICTED", "UNAUTHORIZED", "NOT_IMPLEMENTED", "UNSUPPORTED_ENCRYPTION"])
 /** Whether a payment that ended in `e` may have gone through: no answer in time, or an answer that doesn't rule it out.
@@ -101,9 +106,9 @@ export function publishRefused(e) {
 /**
  * One NIP-47 request -> its `result`. Opens the link's relay, subscribes for the wallet's answer, sends the request
  * and closes. Only a kind 23195 from the wallet's key that tags this request counts, and the relay checks its
- * signature (nostr-tools Relay verifyEvent).
+ * signature (nostr-tools Relay verifyEvent). `check` is called right before the request goes out; what it throws stops it.
  */
-export async function walletRequest(conn, method, params = {}, { timeoutMs = method === "pay_invoice" ? WALLET_PAY_TIMEOUT_MS : WALLET_TIMEOUT_MS, connect = url => Relay.connect(url) } = {}) {
+export async function walletRequest(conn, method, params = {}, { timeoutMs = method === "pay_invoice" ? WALLET_PAY_TIMEOUT_MS : WALLET_TIMEOUT_MS, connect = url => Relay.connect(url), check } = {}) {
   const sk = hexToBytes(conn.secret)
   const request = finalizeEvent({
     kind: 23194, created_at: Math.floor(Date.now() / 1000), tags: [["p", conn.walletPubkey]],
@@ -135,6 +140,7 @@ export async function walletRequest(conn, method, params = {}, { timeoutMs = met
           else done(resolve)(answer?.result ?? {})
         },
         oneose() {
+          try { check?.() } catch (e) { return done(reject)(e) }
           sent = true
           relay.publish(request).catch(e => done(reject)(pay && !publishRefused(e)
             // A publish that timed out or lost its socket may still have reached the wallet: never "failed", which
@@ -279,6 +285,9 @@ let current = { status: "loading", defaultSats: DEFAULT_ZAP_SATS }
 let store = null, storeOf = null // the record in use, and the account it is
 const listeners = new Set()
 export const walletState = () => current
+/** Whether `state` (a walletState() from earlier) is still the linked wallet. A wallet linked again is a new `conn`, the
+ *  same link too; a new default amount keeps it. */
+export const stillLinked = state => current.status === "ready" && current.conn === state.conn
 export function onWallet(f) { listeners.add(f); return () => listeners.delete(f) }
 let changes = 0
 function set(next) { changes++; current = next; for (const f of listeners) f(current) }
@@ -320,8 +329,8 @@ async function stateOf(rec) {
   return conn ? { status: "ready", conn, defaultSats } : { status: "none", defaultSats }
 }
 
-const sameState = (a, b) => a.status === b.status && a.defaultSats === b.defaultSats
-  && ["walletPubkey", "relay", "secret", "app"].every(k => a.conn?.[k] === b.conn?.[k])
+const sameConn = (a, b) => ["walletPubkey", "relay", "secret", "app"].every(k => a.conn?.[k] === b.conn?.[k])
+const sameState = (a, b) => a.status === b.status && a.defaultSats === b.defaultSats && sameConn(a, b)
 
 /** The saved record again, one look at a time. A change here while it was read is newer than what was read, so it looks
  *  once more. The same wallet redraws nothing; a record that can't be read leaves the wallet as it is. */
@@ -332,7 +341,8 @@ function readAgain() {
       const s = store, before = changes
       const next = await stateOf(await s.get())
       if (before !== changes) continue
-      if (!sameState(next, current)) set(next)
+      if (sameState(next, current)) return
+      set(sameConn(next, current) ? { ...next, conn: current.conn } : next) // stillLinked goes by the conn
       return
     }
   }).catch(() => {})
