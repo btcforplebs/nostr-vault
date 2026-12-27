@@ -51,6 +51,8 @@ fun NewSongPage(guard: DiscardGuard, onClose: () -> Unit) {
     val model: PodcastPublishViewModel = hiltViewModel()
     val scope = rememberCoroutineScope()
     val upload = remember { model.newUpload() }
+    // One per form: trying again replaces a first try that did arrive.
+    val songId = remember { MusicTrackBuilder.newD() }
     var title by remember { mutableStateOf("") }
     var artist by remember { mutableStateOf("") }
     var album by remember { mutableStateOf("") }
@@ -61,6 +63,7 @@ fun NewSongPage(guard: DiscardGuard, onClose: () -> Unit) {
     var file by remember { mutableStateOf<File?>(null) }
     var audio by remember { mutableStateOf<PublishedAudio?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var publishing by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var done by remember { mutableStateOf(false) }
     // A file on its way up counts too: closing stops it.
@@ -100,7 +103,7 @@ fun NewSongPage(guard: DiscardGuard, onClose: () -> Unit) {
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Publish a song", color = PrimaryText, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-            TextButton(onClick = { guard.leave(onClose) }) { Text("Close") }
+            TextButton(onClick = { guard.leave(onClose) }, enabled = !publishing) { Text("Close") }
         }
         if (done) {
             Text("✓ Your song is out.", color = PrimaryText, fontSize = 15.sp)
@@ -124,12 +127,14 @@ fun NewSongPage(guard: DiscardGuard, onClose: () -> Unit) {
             Button(enabled = problem == null && !busy, onClick = {
                 val a = audio ?: return@Button
                 val song = MusicTrackBuilder.Song(
-                    d = MusicTrackBuilder.newD(), title = title.trim(), artist = artist.trim().ifEmpty { null },
+                    d = songId, title = title.trim(), artist = artist.trim().ifEmpty { null },
                     album = album.trim().ifEmpty { null }, image = cover.ifEmpty { null }, audio = a,
                     genres = genre.trim().takeIf { it.isNotEmpty() }?.let { listOf(it) }.orEmpty(), notes = notes,
                     zapSplits = splits,
                 )
                 busy = true
+                publishing = true
+                error = null
                 scope.launch {
                     try {
                         model.publisher.publishSong(song, model.owner)
@@ -139,10 +144,11 @@ fun NewSongPage(guard: DiscardGuard, onClose: () -> Unit) {
                         if (e is kotlinx.coroutines.CancellationException) throw e
                         error = publishMessage(e)
                     } finally {
+                        publishing = false
                         busy = false
                     }
                 }
-            }) { Text("Publish song") }
+            }) { Text(if (publishing) "Publishing…" else "Publish song") }
             if (problem != null && (file != null || title.isNotEmpty())) Text(problem, color = SecondaryText, fontSize = 12.sp)
         }
         error?.let { Text("⚠ $it", color = SecondaryText, fontSize = 13.sp) }

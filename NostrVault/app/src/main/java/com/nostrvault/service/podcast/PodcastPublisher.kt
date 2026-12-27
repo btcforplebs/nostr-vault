@@ -4,6 +4,7 @@ import android.content.Context
 import com.nostrvault.data.audio.MusicTrackBuilder
 import com.nostrvault.data.local.ConfigStore
 import com.nostrvault.data.podcast.AudioEventTemplate
+import com.nostrvault.data.podcast.EpisodeAttempt
 import com.nostrvault.data.podcast.PodcastDiscoveryEvent
 import com.nostrvault.data.podcast.PodcastDiscoveryKind
 import com.nostrvault.data.podcast.PodcastEventBuilder
@@ -17,11 +18,14 @@ import com.nostrvault.service.ListMerge
 import com.nostrvault.service.NostrEvent
 import com.nostrvault.service.NostrService
 import com.nostrvault.service.ownRelaysOf
+import com.nostrvault.service.postOnceTaken
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -228,20 +232,53 @@ class PodcastPublisher @Inject constructor(
         return OwnerList(PodcastHostClaims.listedShows(newest).sorted(), known, newest?.createdAt?.plus(1) ?: 0)
     }
 
-    /** One episode (kind 54). An edit is a new 54 with the same item guid. "As me" shows sign with the owner. */
-    suspend fun publishEpisode(episode: PodcastEventBuilder.Episode, showKey: String, owner: String): NostrEvent {
-        val t = PodcastEventBuilder.episode(episode)
-        if (ShowPublishFlow.isAsMe(showKey, owner)) return signAsOwner(t, owner.lowercase())
-        return signAsShow(t, showKey, owner).also { sendShowEvents(listOf(it), required = it.kind) }
+    /**
+     * One new episode (kind 54), signed by the show key or, for an "as me" show, by the owner. Returns once a relay
+     * took it, else throws [PublishError.NotOnRelays]. [attempt] is the form's: trying again never makes a second one.
+     */
+    suspend fun publishEpisode(episode: PodcastEventBuilder.Episode, showKey: String, owner: String, attempt: EpisodeAttempt) {
+        val o = owner.lowercase()
+        val before = attempt.sent
+        // Never another account's relays with this account's episode.
+        if (before != null && (before.owner != o || nostrService.activeHexPubkey.lowercase() != o)) throw PublishError.AccountChanged()
+        val event = when (attempt.nextTry(episode, showKey)) {
+            EpisodeAttempt.NextTry.RESEND -> before!!.event
+            EpisodeAttempt.NextTry.SIGN -> signEpisode(PodcastEventBuilder.episode(episode), showKey, o)
+            EpisodeAttempt.NextTry.REPLACE -> {
+                val takeBack = AudioEventTemplate(5, "", EpisodeAttempt.takeBackTags(before!!.event.id))
+                sendEpisode(signEpisode(takeBack, before.show, o), before.show, o)
+                attempt.sent = null
+                signEpisode(PodcastEventBuilder.episode(episode), showKey, o)
+            }
+        }
+        if (attempt.sent == null) attempt.sent = EpisodeAttempt.Sent(event, episode, showKey, o)
+        sendEpisode(event, showKey, o)
     }
 
-    /** A song (36787) under the owner's own npub. */
-    suspend fun publishSong(song: MusicTrackBuilder.Song, owner: String): NostrEvent =
-        signAsOwner(MusicTrackBuilder.song(song), owner.lowercase()).also { ev ->
-            // Shown in the Music tab right away (Music tab check 2026-12-07).
-            com.nostrvault.service.audio.NostrTrack.parse(ev.kind, ev.id, ev.pubkey, ev.createdAt, ev.tags)
-                ?.let(com.nostrvault.service.audio.PublishedSongs::add)
-        }
+    private suspend fun signEpisode(t: AudioEventTemplate, showKey: String, owner: String): NostrEvent =
+        if (ShowPublishFlow.isAsMe(showKey, owner)) signOnly(t, owner) else signAsShow(t, showKey, owner)
+
+    private suspend fun sendEpisode(event: NostrEvent, showKey: String, owner: String) {
+        if (ShowPublishFlow.isAsMe(showKey, owner)) sendOnceTaken(event) else sendShowEvents(listOf(event), required = event.kind)
+    }
+
+    /**
+     * A song (36787) under the owner's own npub. Returns once a relay took it, else throws [PublishError.NotOnRelays];
+     * trying again with the same [MusicTrackBuilder.Song.d] replaces a first try that did arrive.
+     */
+    suspend fun publishSong(song: MusicTrackBuilder.Song, owner: String): NostrEvent {
+        val ev = signOnly(MusicTrackBuilder.song(song), owner.lowercase())
+        sendOnceTaken(ev)
+        // Shown in the Music tab right away (Music tab check 2026-12-07).
+        com.nostrvault.service.audio.NostrTrack.parse(ev.kind, ev.id, ev.pubkey, ev.createdAt, ev.tags)
+            ?.let(com.nostrvault.service.audio.PublishedSongs::add)
+        return ev
+    }
+
+    /** Sent to the end once signed, even if the page goes, so it is never on a relay and missing from this phone. */
+    private suspend fun sendOnceTaken(event: NostrEvent) {
+        if (!withContext(NonCancellable) { nostrService.postOnceTaken(event) }) throw PublishError.NotOnRelays()
+    }
 
     /** The owner's authored-podcasts list, written under 10064 and 10164. */
     private suspend fun publishOwnerLists(shows: List<String>, owner: String, notBefore: Long): List<NostrEvent> =
@@ -252,7 +289,11 @@ class PodcastPublisher @Inject constructor(
      * account. Literal kinds only: UserListSignGuardTest flags a signer whose kind is a variable, and none of these
      * is one of the user's guarded lists.
      */
-    private suspend fun signAsOwner(t: AudioEventTemplate, owner: String, notBefore: Long = 0): NostrEvent {
+    private suspend fun signAsOwner(t: AudioEventTemplate, owner: String, notBefore: Long = 0): NostrEvent =
+        signOnly(t, owner, notBefore).also { nostrService.postEvent(it) }
+
+    /** The signing half of [signAsOwner]. */
+    private suspend fun signOnly(t: AudioEventTemplate, owner: String, notBefore: Long = 0): NostrEvent {
         val lock = nostrService.lockPostingAccount()
         if (lock.hex.lowercase() != owner) throw PublishError.AccountChanged()
         val event = try {
@@ -260,6 +301,8 @@ class PodcastPublisher @Inject constructor(
                 10064 -> nostrService.signEventAsync(kind = 10064, content = t.content, tags = t.tags, lockedTo = lock, notBefore = notBefore)
                 10164 -> nostrService.signEventAsync(kind = 10164, content = t.content, tags = t.tags, lockedTo = lock, notBefore = notBefore)
                 10154 -> nostrService.signEventAsync(kind = 10154, content = t.content, tags = t.tags, lockedTo = lock, notBefore = notBefore)
+                // Only an episode of this form that no relay is known to have (publishEpisode).
+                5 -> nostrService.signEventAsync(kind = 5, content = t.content, tags = t.tags, lockedTo = lock)
                 54 -> nostrService.signEventAsync(kind = 54, content = t.content, tags = t.tags, lockedTo = lock)
                 36787 -> nostrService.signEventAsync(kind = 36787, content = t.content, tags = t.tags, lockedTo = lock)
                 else -> null
@@ -270,7 +313,6 @@ class PodcastPublisher @Inject constructor(
             null
         } ?: throw PublishError.Owner()
         if (event.pubkey.lowercase() != owner) throw PublishError.AccountChanged()
-        nostrService.postEvent(event)
         return event
     }
 
