@@ -1,6 +1,7 @@
 package com.nostrvault.service
 
 import com.nostrvault.data.remote.WebSocketClient
+import com.nostrvault.data.remote.sendWhenOpen
 import com.nostrvault.relay.HavenBridge
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -91,12 +92,13 @@ private suspend fun FeedService.askFollowLists(url: String, pubkey: String, foun
             }
         }
     }
+    val asking = client.sendWhenOpen(scope, listOf("[\"REQ\",\"$subId\",{\"kinds\":[3],\"authors\":[\"$pubkey\"]}]"))
     // Cancelled mid-scan (the page closed, or another account), the socket and its collector still close.
     try {
         client.connect()
-        client.send("[\"REQ\",\"$subId\",{\"kinds\":[3],\"authors\":[\"$pubkey\"]}]")
         return withTimeoutOrNull(FeedService.CONTACT_LOAD_TIMEOUT_MS) { end.await() } != null
     } finally {
+        asking.cancel()
         collector.cancel()
         client.disconnect()
     }

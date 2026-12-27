@@ -7,6 +7,7 @@ import com.nostrvault.data.local.ConfigStore
 import com.nostrvault.data.local.RelaysFeedPrefs
 import com.nostrvault.data.local.RelaysFeedRelays
 import com.nostrvault.data.model.FeedNote
+import com.nostrvault.data.model.OlderPages
 import com.nostrvault.data.model.groups.RelayVisitedFeed
 import com.nostrvault.data.model.muteRulesForActiveAccount
 import com.nostrvault.data.remote.WebSocketClient
@@ -148,7 +149,7 @@ class RelaysFeedViewModel @Inject constructor(
     private val jobs = mutableListOf<Job>()
     private val pageClients = mutableListOf<WebSocketClient>()
     private val pageJobs = mutableListOf<Job>()
-    private var exhausted = false
+    private var older = OlderPages()
     private var reading: List<String> = emptyList()
     /** Who may show, from [FeedService.globalTrustSet] at start; null is everyone. */
     @Volatile private var trust: Set<String>? = null
@@ -214,7 +215,7 @@ class RelaysFeedViewModel @Inject constructor(
             generation += 1
             seen.clear()
             askedQuotes.clear()
-            exhausted = false
+            older = OlderPages()
             generation
         }
         _notes.value = emptyList()
@@ -308,6 +309,7 @@ class RelaysFeedViewModel @Inject constructor(
         jobsInto: MutableList<Job>,
         onEnd: (() -> Unit)? = null,
         onEvent: ((JsonObject) -> Unit)? = null,
+        onHidden: ((FeedNote) -> Unit)? = null,
     ) {
         val client = WebSocketClient(url, viewModelScope, answersAuth = true)
         into += client
@@ -338,7 +340,7 @@ class RelaysFeedViewModel @Inject constructor(
                     "EVENT" -> {
                         val event = array.getOrNull(2) as? JsonObject ?: return@collect
                         if (onEvent != null) { onEvent(event); return@collect }
-                        val note = parseNote(event) ?: return@collect
+                        val note = parseNote(event, onHidden = onHidden) ?: return@collect
                         if (insert(note, gen) && older) synchronized(lock) { olderAdded += 1 }
                     }
                 }
@@ -377,23 +379,37 @@ class RelaysFeedViewModel @Inject constructor(
 
     private fun loadOlder() {
         val oldest = _notes.value.lastOrNull() ?: return
-        if (_loadingOlder.value || exhausted || reading.isEmpty()) return
-        val until = oldest.createdAt.time / 1000 - 1
+        if (_loadingOlder.value || older.reached || reading.isEmpty()) return
+        val until = older.until(oldest.createdAt.time / 1000) - 1
         val gen = generation
         _loadingOlder.value = true
         olderAdded = 0
         val subId = "relays-older-${System.currentTimeMillis().toString(36)}"
         val req = reqFrame(subId, filter(until = until))
-        val pending = HashSet(reading)
+        val asked = reading.toSet()
+        val pending = HashSet(asked)
+        // Each relay's oldest post of this page that isn't shown here.
+        val hidden = HashMap<String, Long>()
+        var over = false
         fun finish() {
-            if (gen != generation || !_loadingOlder.value) return
-            if (olderAdded == 0) exhausted = true
-            viewModelScope.launch { stopPage() }
+            val again = synchronized(lock) {
+                if (gen != generation || over) return
+                over = true
+                older.pageDone(olderAdded, answered = asked.size - pending.size, asked = asked.size, hiddenOldest = hidden.values.toList())
+            }
+            viewModelScope.launch {
+                if (gen != generation) return@launch
+                stopPage()
+                if (again) loadOlder()
+            }
         }
         for (url in reading) {
             open(url, req, subId, gen, older = true, pageClients, pageJobs, onEnd = {
                 val done = synchronized(lock) { pending.remove(url); pending.isEmpty() }
                 if (done) finish()
+            }, onHidden = { note ->
+                val at = note.createdAt.time / 1000
+                if (at <= until) synchronized(lock) { hidden[url] = minOf(at, hidden[url] ?: at) }
             })
         }
         pageJobs += viewModelScope.launch {
@@ -440,8 +456,11 @@ class RelaysFeedViewModel @Inject constructor(
         }
     }
 
-    /** Only signed, wanted events: a relay can send anything under any author. */
-    private fun parseNote(event: JsonObject, quote: Boolean = false): FeedNote? = try {
+    /**
+     * Only signed, wanted events: a relay can send anything under any author. [onHidden] gets the signed
+     * ones of our kinds that aren't shown here (trust, replies, blocks, muted words, spam).
+     */
+    private fun parseNote(event: JsonObject, quote: Boolean = false, onHidden: ((FeedNote) -> Unit)? = null): FeedNote? = try {
         val id = event["id"]?.jsonPrimitive?.contentOrNull
         val pubkey = event["pubkey"]?.jsonPrimitive?.contentOrNull
         val content = event["content"]?.jsonPrimitive?.contentOrNull
@@ -455,11 +474,14 @@ class RelaysFeedViewModel @Inject constructor(
         } else {
             val note = FeedNote.fromEvent(id, pubkey, content, tags, createdAt, kind)
             val blocked = feedService.blockedHexForActiveAccount()
-            note.takeIf {
-                admits(it, quote) &&
-                    !FeedFilterEngine.involvesBlocked(it, blocked) { ref -> feedService.findNote(ref)?.pubkey } &&
-                    !FeedFilterEngine.mutedFor(it, configStore.config.value.muteRulesForActiveAccount(), setOf(nostrService.activeHexPubkey)) &&
-                    VerifiedEvents.verify(event)
+            val shown = admits(note, quote) &&
+                !FeedFilterEngine.involvesBlocked(note, blocked) { ref -> feedService.findNote(ref)?.pubkey } &&
+                !FeedFilterEngine.mutedFor(note, configStore.config.value.muteRulesForActiveAccount(), setOf(nostrService.activeHexPubkey))
+            when {
+                !shown && onHidden == null -> null
+                !VerifiedEvents.verify(event) -> null
+                shown -> note
+                else -> { onHidden?.invoke(note); null }
             }
         }
     } catch (e: Exception) {

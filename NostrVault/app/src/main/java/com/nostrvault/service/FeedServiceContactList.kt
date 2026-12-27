@@ -4,6 +4,7 @@ import android.util.Log
 import com.nostrvault.BuildConfig
 import com.nostrvault.data.model.*
 import com.nostrvault.data.remote.WebSocketClient
+import com.nostrvault.data.remote.sendWhenOpen
 import com.nostrvault.relay.HavenBridge
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
@@ -314,10 +315,11 @@ import java.util.concurrent.ConcurrentHashMap
 
                     client.connect()
                     val filter = """{"kinds":[3],"authors":["$owner"],"limit":1}"""
-                    if (BuildConfig.DEBUG) Log.d(TAG, "fetchContactList: sending REQ to $relayUrl")
-                    client.send("[\"REQ\",\"$subId\",$filter]")
+                    if (BuildConfig.DEBUG) Log.d(TAG, "fetchContactList: asking $relayUrl")
+                    val asking = client.sendWhenOpen(scope, listOf("[\"REQ\",\"$subId\",$filter]"))
 
                     delay(CONTACT_LOAD_TIMEOUT_MS)
+                    asking.cancel()
                     collector.cancel()
                     client.disconnect()
                     // This relay is done. Resume with whatever is best so far (null if

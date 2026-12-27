@@ -3,6 +3,7 @@ package com.nostrvault.service
 import com.nostrvault.data.model.FeedNote
 import com.nostrvault.data.remote.LookupSocketPool
 import com.nostrvault.data.remote.WebSocketClient
+import com.nostrvault.data.remote.opened
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.withLock
@@ -137,11 +138,16 @@ import com.nostrvault.service.NostrService.Companion.countFrom
                 }
 
                 client.connect()
-                client.send("[\"REQ\",\"$subId\",$filter]")
-
-                delay(TEMP_CLIENT_DISCONNECT_MS)
+                // Its dial can wait its turn: the time to answer runs from when it is open.
+                if (client.opened(TEMP_CLIENT_OPEN_MS)) {
+                    client.send("[\"REQ\",\"$subId\",$filter]")
+                    delay(TEMP_CLIENT_DISCONNECT_MS)
+                }
                 client.disconnect()
                 tempClientsLock.withLock { temporaryClients.remove(client) }
             }
         }
     }
+
+    /** How long a one-off lookup waits for its connection to open. */
+    internal const val TEMP_CLIENT_OPEN_MS = 15_000L
