@@ -373,8 +373,11 @@ type copyRestoreStats struct {
 // line past the scanner's limit). The part passed its hash, so the same zip
 // fails the same way: like a damaged file, the copy is done but records no
 // catch-up, and the first catch-up compares everything (Tron #1864).
+// none: every store was read whole and held no event at all, so the copy is
+// only worth something if it brings files.
 type copyNotesResult struct {
 	failed, unreadable []string
+	none               bool
 }
 
 // restoreNotes restores every store but the blob index (whose records go in
@@ -382,7 +385,8 @@ type copyNotesResult struct {
 // Returns the settings state ("included", "none" or "refused") and what it
 // could not finish. nothing_restored only when nothing went in and nothing
 // failed to write: a store B can't write (a full disk at the start) is
-// partial, not a stop (Tron #1864).
+// partial, not a stop (Tron #1864). A copy whose stores are just empty is no
+// error here (res.none): its files may still be all it was made for.
 // ctx carries the restore's keys (withRestoreKeys): the run has already
 // checked the zip's accounts.
 func restoreCopyNotes(ctx context.Context, path string, stats *copyRestoreStats) (settings string, res copyNotesResult, err error) {
@@ -426,6 +430,10 @@ func restoreCopyNotes(ctx context.Context, path string, stats *copyRestoreStats)
 		}
 	}
 	if len(res.failed) > 0 {
+		return settings, res, nil
+	}
+	if known > 0 && len(res.unreadable) == 0 && total == (importStats{}) {
+		res.none = true
 		return settings, res, nil
 	}
 	if known == 0 || total.stored+total.dup == 0 {
@@ -777,6 +785,11 @@ func (c *copyClient) run(ctx context.Context, startAuth string) (err error) {
 	if ctx.Err() != nil {
 		// Stopped mid-restore: the state stays for a resume (cancelled).
 		return ctx.Err()
+	}
+	// No note and no file either. A file this vault failed to write is
+	// partial, below.
+	if notes.none && stats.files == 0 && media.failed == 0 {
+		return copyErr("nothing_restored")
 	}
 	if has {
 		// Offered to the person, never added here (§3.4).
