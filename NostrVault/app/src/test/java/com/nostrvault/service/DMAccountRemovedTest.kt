@@ -65,7 +65,7 @@ class DMAccountRemovedTest {
         every { CredentialStore.getNsec(any()) } returns null
         every { CredentialStore.getCredentialHexKey(any()) } returns "c".repeat(64)
         every { CredentialStore.deleteNsec(any()) } returns true
-        every { CredentialStore.deleteKeychainPassword(any()) } answers { }
+        every { CredentialStore.deleteKeychainPassword(any()) } returns true
         every { CredentialStore.deleteCredentialHexKey(any()) } returns true
         every { VerifiedEvents.verify(any<JsonObject>(), any()) } returns true
         config = MutableStateFlow(

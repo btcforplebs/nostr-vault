@@ -117,13 +117,13 @@ class AccountRemover @Inject constructor(
         stream.get().forgetAccount(hex)
         val credentialGone = credentialStore.deleteCredentialHexKey(npub)
         val keyGone = credentialStore.deleteNsec(hex)
-        credentialStore.deleteKeychainPassword(npub)
+        val passwordGone = credentialStore.deleteKeychainPassword(npub)
         val copiesClean = io { ConfigCopies.forget(context.filesDir, npub, hex, configStore.publicKeyOf) }
         io { WotAccountFiles.forget(context.filesDir, hex) }
         // The profiles it opened, kept on disk for quick reopening, go with it.
         io { ProfilePageCache.shared.forget(hex) }
         messagesGone?.join()
-        return credentialGone && keyGone && copiesClean
+        return credentialGone && keyGone && passwordGone && copiesClean
     }
 
     private suspend fun <T> io(work: () -> T): T = withContext(disk) { work() }

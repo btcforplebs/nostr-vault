@@ -66,6 +66,7 @@ class AccountRemoverTest {
         every { storeCredentialHexKey(any(), any()) } answers { step("key stored"); byNpub[secondArg()] = firstArg(); true }
         every { saveNsec(any(), any()) } answers { byHex[secondArg()] = firstArg(); true }
         every { deleteCredentialHexKey(any()) } answers { step("first key"); byNpub.remove(firstArg<String>()); true }
+        every { deleteKeychainPassword(any()) } returns true
         every { deleteNsec(any()) } answers { step("second key"); byHex.remove(firstArg<String>()); true }
     }
 

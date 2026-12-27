@@ -82,11 +82,13 @@ internal class AccountAdder(
         val npub = HavenBridge.encodeNpub(pub) ?: return "Failed to derive public key"
         val here = existing(pub)
         if (here != null) {
+            // First: a removal still running could be about to delete the key it seems to have.
+            if (!beforeNewKey(here)) return KEY_NOT_SAVED
             if (canSign(here, pub)) return ALREADY_ADDED
             // The Vault's own key is kept locked with a password, which Import Private Key asks for.
             if (here == config.ownerNpub) return OWNER_NEEDS_IMPORT
             // Look-only until now: this is its key.
-            if (!beforeNewKey(here) || !storeKey(hex, pub, here)) return KEY_NOT_SAVED
+            if (!storeKey(hex, pub, here)) return KEY_NOT_SAVED
             configStore.setSigningMode(here, "local")
             // Its key is new here: the vault takes this account as its own (VaultWhitelist).
             configStore.accountKeysChanged()
