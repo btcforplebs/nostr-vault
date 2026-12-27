@@ -614,7 +614,8 @@ class Screens(unittest.TestCase):
             return ui.sentence({"code": "vault_admin", "kind": 27235, "detail": f"{host} {method} {route}"})
         plain = {"pair": "device", "pair/confirm": "device into", "devices/remove": "Remove a device", "backups/restore": "backup",
                  "accounts/code": "account", "accounts/join": "account", "accounts/add": "Add an account", "accounts/remove": "Remove an account",
-                 "move": "Move", "sync/first": "Copy everything"}
+                 "move": "Move", "sync/first": "Copy everything",
+                 "well-known-relays": "well-known relays for your messages on or off"}
         for route, words in plain.items():
             self.assertIn(words, said(route))
             for bad in ("settings", "POST", "/", "127.0.0.1", "\u201c"):

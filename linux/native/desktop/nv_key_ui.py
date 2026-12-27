@@ -93,7 +93,9 @@ VAULT = {"pair": "Start adding a device to your vault", "pair/confirm": "Let a n
          "backups/restore": "Restore a backup over what's in your vault now",
          "accounts/code": "Make a code that lets another account join your vault", "accounts/join": "Join a vault with this account",
          "accounts/add": "Add an account to your vault", "accounts/remove": "Remove an account from your vault",
-         "move": "Move your vault to another folder", "sync/first": "Copy everything from another device into your vault"}
+         "move": "Move your vault to another folder", "sync/first": "Copy everything from another device into your vault",
+         # The request says the route, not which of the two it is.
+         "well-known-relays": "Turn checking the well-known relays for your messages on or off"}
 HERE = ("127.0.0.1", "localhost", "::1")
 
 
