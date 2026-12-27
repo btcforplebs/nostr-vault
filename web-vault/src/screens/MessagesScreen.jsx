@@ -100,7 +100,7 @@ export function useUnread(ctx, messages, blocked, trusted = new Set()) {
 /** Whether the address is the Requests list ("#/messages/requests", maybe with a desktop "?dm="). */
 export const isRequestsHash = (hash = location.hash) => /^#\/?messages\/requests(\?|$)/.test(hash)
 
-/** Messages past the first load's ceiling, or that came in faster than they're opened live: open the next lot. */
+/** Messages past the first load's ceiling, or held back live (dm-live.js): open the next lot. */
 export function OpenMore({ ctx, more }) {
   const [busy, setBusy] = useState(false)
   if (!more) return null

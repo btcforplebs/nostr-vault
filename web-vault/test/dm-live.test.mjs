@@ -1,0 +1,101 @@
+// Messages that arrive live open by themselves (net/dm-live.js): a burst with a key in small batches, through a bunker
+// one at a time and slower after 40, and a signer that refuses or is silent isn't asked on. Throwaway keys, no network.
+import "./support/no-network.mjs"
+import test, { after } from "node:test"
+import assert from "node:assert/strict"
+import { finalizeEvent, generateSecretKey, getPublicKey } from "nostr-tools/pure"
+import * as nip44 from "nostr-tools/nip44"
+import { pool } from "../src/net/pool.js"
+import { LIVE_BUNKER } from "../src/net/dm-live.js"
+import { OPEN_BATCH, OPEN_LIMIT, TROUBLE_REFUSED, TROUBLE_UNREACHABLE, getMessages, loadMessages, onMessages, openMore, resetMessages, rumorFor, watchMessages, wrapFor } from "../src/net/dms.js"
+after(() => pool.destroy())
+
+const A = generateSecretKey(), B = generateSecretKey(), ME = getPublicKey(A), key = (sk, pk) => nip44.getConversationKey(sk, pk)
+const envB = { signer: { signEvent: async t => finalizeEvent(t, B) }, crypto: { encrypt: async (p, t) => nip44.encrypt(t, key(B, p)) }, me: getPublicKey(B) }
+const wraps = (n, name = "m") => Promise.all(Array.from({ length: n }, (_, i) => wrapFor(rumorFor(getPublicKey(B), ME, name + i, 1000 + i), envB, ME)))
+const broken = i => finalizeEvent({ kind: 1059, created_at: 1000 + i, tags: [["p", ME]], content: "broken" + i + "A".repeat(80) }, generateSecretKey())
+const tick = (ms = 0) => new Promise(r => setTimeout(r, ms))
+
+/** A page listening. `s.fail`: what the signer throws; s.t the clock; s.later the pending timer. */
+function page(method) {
+  resetMessages(ME)
+  const s = { asks: 0, atOnce: 0, most: 0, fail: null, t: 1e6, later: null, draws: [], seen: 0 }
+  const crypto = { decrypt: async (p, c) => {
+    s.asks++; s.most = Math.max(s.most, ++s.atOnce)
+    try { await tick(); if (s.fail) throw s.fail; return nip44.decrypt(c, key(A, p)) } finally { s.atOnce-- }
+  } }
+  s.ctx = { vault: {}, session: { method, pubkey: ME }, signer: {} }
+  s.opts = { crypto, chat: { event: async () => ({ ok: true }), query: async () => [] } }
+  watchMessages(s.ctx, ["wss://r"], { ...s.opts, clock: () => s.t, later: (f, ms) => { s.later = { f, ms }; return () => { s.later = null } }, subscribe: (r, f, o) => { s.push = o.onevent; return { close() {} } } })
+  s.off = onMessages(() => { const n = getMessages().messages.size; if (n !== s.seen) { s.draws.push(n - s.seen); s.seen = n } })
+  s.fire = async () => { const l = s.later; s.later = null; s.t += l.ms; l.f(); await tick(20) }
+  return s
+}
+const open = () => getMessages().messages.size, names = () => [...getMessages().messages.values()].map(m => m.content)
+
+test("a key or an extension: a burst of 100 opens by itself, a few at a time", async () => {
+  for (const method of ["local", "nip07"]) {
+    const s = page(method)
+    await Promise.all((await wraps(100)).map(w => s.push(w)))
+    assert.equal(open(), 100); assert.equal(getMessages().more, 0)
+    assert.ok(Math.max(...s.draws) <= OPEN_BATCH, "small batches"); s.off()
+  }
+})
+
+test("a bunker: one at a time and in order, 40 straight, then 6 a minute, newest first, with Open more meanwhile", async () => {
+  const s = page("nip46"), all = await wraps(60)
+  await Promise.all(all.map(w => s.push(w)))
+  assert.equal(s.most, 1, "never two requests at once")
+  assert.equal(open(), LIVE_BUNKER.straight); assert.equal(getMessages().more, 20)
+  assert.deepEqual(names().slice(0, 3), ["m0", "m1", "m2"]); assert.equal(getMessages().trouble, "")
+  await s.fire(); assert.equal(s.later.ms, 10_000); assert.equal(open(), 41); assert.equal(names().at(-1), "m59")
+  for (let i = 0; i < 6; i++) await s.fire()
+  assert.equal(open(), 47, "a minute later six more")
+  await openMore(s.ctx, s.opts); assert.equal(open(), 60); assert.equal(getMessages().more, 0)
+  // A trickle never earns more than 6 a minute either.
+  s.t += 60_000; await s.fire()
+  const [a, b] = await wraps(2, "x"); await s.push(a); assert.equal(open(), 61); await s.push(b); assert.equal(open(), 62); s.off()
+})
+
+test("a bunker that doesn't answer is asked once; the rest wait with the reason, and go on after Open more", async () => {
+  const s = page("nip46"), all = await wraps(50)
+  s.fail = Object.assign(new Error("silent"), { unreachable: true })
+  await Promise.all(all.map(w => s.push(w)))
+  assert.equal(s.asks, 1); assert.equal(getMessages().more, 50); assert.equal(getMessages().trouble, TROUBLE_UNREACHABLE)
+  await s.push((await wraps(1, "late"))[0]); assert.equal(s.asks, 1, "a new one doesn't ask either"); assert.equal(getMessages().more, 51)
+  await openMore(s.ctx, s.opts); assert.equal(getMessages().more, 51, "still silent: nothing is dropped"); assert.equal(getMessages().trouble, TROUBLE_UNREACHABLE)
+  s.fail = null
+  await openMore(s.ctx, s.opts); await tick(100)
+  assert.equal(open(), 51, "40 by the button, the others by themselves"); assert.equal(getMessages().trouble, ""); assert.equal(getMessages().more, 0); s.off()
+})
+
+test("a signer that refuses is asked twice, then not again; a broken wrap among real ones doesn't stop them", async () => {
+  const s = page("nip46")
+  s.fail = new Error("no")
+  await Promise.all((await wraps(10)).map(w => s.push(w)))
+  assert.equal(s.asks, 2); assert.equal(getMessages().more, 10); assert.equal(getMessages().trouble, TROUBLE_REFUSED(2)); s.off()
+  for (const method of ["nip46", "nip07"]) {
+    const s = page(method), all = await wraps(20)
+    await Promise.all([broken(1), ...all.slice(0, 10), broken(2), ...all.slice(10)].map(w => s.push(w)))
+    assert.equal(open(), 20, method); assert.equal(getMessages().more, 2); assert.equal(getMessages().trouble, TROUBLE_REFUSED(2)); s.off()
+  }
+  // A key held here can't refuse.
+  const k = page("local"), real = await wraps(3)
+  for (let i = 0; i < 3; i++) await k.push(broken(i))
+  await Promise.all(real.map(w => k.push(w))); assert.equal(open(), 3); k.off()
+})
+
+test("the first load keeps its limit: what it left waiting isn't opened by the live subscription sending it again", async () => {
+  const s = page("nip46"), all = await wraps(OPEN_LIMIT.nip46 + 5)
+  await loadMessages(s.ctx, [], { ...s.opts, cache: false, chat: { ...s.opts.chat, query: async () => all } })
+  assert.equal(getMessages().more, 5)
+  await Promise.all(all.map(w => s.push(w)))
+  assert.equal(open(), OPEN_LIMIT.nip46); assert.equal(getMessages().more, 5); s.off()
+})
+
+test("another account: nothing of the first one's goes on opening", async () => {
+  const s = page("nip46")
+  const p = Promise.all((await wraps(20)).map(w => s.push(w)))
+  await tick(5); resetMessages("f".repeat(64)); await p; await tick(30)
+  assert.equal(open(), 0); assert.ok(s.asks < 10); assert.equal(getMessages().more, 0); s.off()
+})

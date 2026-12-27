@@ -86,7 +86,7 @@ export async function loadOlder(ctx, relays, { wanted = () => true, once = ctx.s
     for (let n = 0; n < AUTO_PAGES && same() && wanted(); n++) {
       if (getMessages().more) { // read already, not opened yet
         const r = await openMore(ctx, { crypto })
-        if (once || !r.asked) return // a signer that doesn't answer isn't asked again on its own
+        if (once || !r.asked || r.unreachable) return // a signer that doesn't answer isn't asked again on its own
         continue
       }
       const here = look.places.get(HERE), open = [...look.places].filter(([name, p]) => !p.failed && p.asks.some(a => !a.done) && (name === HERE || !here.asks.some(a => !a.done)))

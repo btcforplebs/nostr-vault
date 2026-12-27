@@ -7,7 +7,7 @@ import { generateSecretKey, getPublicKey, finalizeEvent } from "nostr-tools/pure
 import * as nip44 from "nostr-tools/nip44"
 import * as nip04 from "nostr-tools/nip04"
 import { wrap } from "../src/signer/nip46.js"
-import { cryptoFor, rumorFor, wrapFor, unwrap, loadMessages, getMessages, resetMessages, sendMessage, forgetUnopened, openMore, watchMessages, OPEN_BATCH, OPEN_LIMIT, LIVE_PER_MINUTE, MAX_REFUSALS, TROUBLE_UNREACHABLE } from "../src/net/dms.js"
+import { cryptoFor, rumorFor, wrapFor, unwrap, loadMessages, getMessages, resetMessages, sendMessage, forgetUnopened, openMore, watchMessages, OPEN_BATCH, OPEN_LIMIT, MAX_REFUSALS, TROUBLE_UNREACHABLE } from "../src/net/dms.js"
 import { decrypterFor, privateBlocks, loadBlocks, getBlocks } from "../src/net/blocks.js"
 
 const A = generateSecretKey(), B = generateSecretKey()
@@ -190,23 +190,6 @@ test("the first load opens at most the bunker ceiling, newest first; Open more o
   await openMore(ctx)
   assert.equal(getMessages().messages.size, n)
   assert.equal(getMessages().more, 0)
-})
-
-test("live messages through a bunker: a few a minute open as they come, the rest wait for Open more", async () => {
-  const benv = { signer: { signEvent: async t => finalizeEvent(t, B) }, crypto: extOf(B), me: pk(B) }
-  const ctx = { vault: {}, session: bunkerSession(A), signer: wrap(Promise.resolve(fakeBunker(A))) }
-  let onevent, t = 1_000_000
-  resetMessages(pk(A))
-  watchMessages(ctx, ["wss://r.example"], { chat: fakeChat(), subscribe: (r, f, o) => { onevent = o.onevent; return { close() {} } }, clock: () => t })
-  const burst = LIVE_PER_MINUTE.nip46 + 4
-  for (let i = 0; i < burst; i++) await onevent(await wrapFor(rumorFor(pk(B), pk(A), `live${i}`), benv, pk(A)))
-  assert.equal(getMessages().messages.size, LIVE_PER_MINUTE.nip46)
-  assert.equal(getMessages().more, 4)
-  t += 61_000
-  await onevent(await wrapFor(rumorFor(pk(B), pk(A), "a minute later"), benv, pk(A)))
-  assert.equal(getMessages().messages.size, LIVE_PER_MINUTE.nip46 + 1, "the next minute opens again")
-  await openMore(ctx)
-  assert.equal(getMessages().messages.size, burst + 1)
 })
 
 test("the bunker's silence and an unreachable relay are marked; its own errors aren't", async () => {
