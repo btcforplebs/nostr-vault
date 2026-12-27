@@ -320,6 +320,8 @@ jobs:
         run: docker exec nv sh /w/linux/native/test/window-test.sh x11 narrow /tmp/nvwt-out
       - name: X11 - alerts after a reopen, saved files, the unread count, a nostr link from another app
         run: docker exec nv sh /w/linux/native/test/window-test.sh x11 shell /tmp/nvwt-out
+      - name: X11 - closing and quitting ask before a filled-in form is lost
+        run: docker exec nv sh /w/linux/native/test/window-test.sh x11 leave /tmp/nvwt-out
       - name: X11 - something new while the window is closed (one alert per burst, a click opens it, off is off)
         run: docker exec nv sh /w/linux/native/test/window-test.sh x11 alerts /tmp/nvwt-out
       - name: The window can play H.264 and AAC on Arch (gst-libav comes with the package)

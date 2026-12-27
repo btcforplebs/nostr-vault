@@ -31,6 +31,7 @@ f 644 "$here/desktop/nv_paint.py" usr/share/nostr-vault/desktop/nv_paint.py
 f 644 "$here/desktop/nv_heal.py" usr/share/nostr-vault/desktop/nv_heal.py
 f 644 "$here/desktop/nv_fonts.py" usr/share/nostr-vault/desktop/nv_fonts.py
 f 644 "$here/desktop/nv_shell.py" usr/share/nostr-vault/desktop/nv_shell.py
+f 644 "$here/desktop/nv_close.py" usr/share/nostr-vault/desktop/nv_close.py
 f 644 "$here/desktop/nv_alerts.py" usr/share/nostr-vault/desktop/nv_alerts.py
 f 644 "$here/desktop/nv_drives.py" usr/share/nostr-vault/desktop/nv_drives.py
 for m in nv_port nv_bridge nv_keys nv_key_ui nv_first; do f 644 "$here/desktop/$m.py" "usr/share/nostr-vault/desktop/$m.py"; done
