@@ -53,6 +53,16 @@ enum DMRelayMark {
         write(time, kind, account: account, relay: relay, in: defaults)
     }
 
+    /// Set once an account's old sent copies were read from every relay.
+    static func sentCopiesDoneKey(account: String) -> String { "dm.sentCopyBackfill.v3.\(account)" }
+
+    /// The saved messages are lost: every relay is read in full again.
+    static func forgetAll(account: String, in defaults: UserDefaults = .standard) {
+        for kind in Kind.allCases { defaults.removeObject(forKey: key(account: account, kind)) }
+        defaults.removeObject(forKey: DMCatchUp.key(account: account))
+        defaults.removeObject(forKey: sentCopiesDoneKey(account: account))
+    }
+
     /// The read that saved `time` turned out not to be answered: back to
     /// where it started from.
     static func undo(_ time: Int64, to previous: Int64, _ kind: Kind, account: String, relay: String,

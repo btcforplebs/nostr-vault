@@ -11,6 +11,9 @@ extension ConfigService {
     func removeAccount(npub raw: String) {
         let npub = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !npub.isEmpty, npub != config.ownerNpub else { return }
+        // First: killed anywhere after this, the next launch finishes the job.
+        removals.notes.add(npub)
+        let secrets = config.ownSecrets(of: npub)
         config.whitelistedNpubs.removeAll { $0.trimmingCharacters(in: .whitespacesAndNewlines) == npub }
         removeBunkerConfig(forNpub: npub)
         // Switch away only after the bunker config is gone: removeBunkerConfig
@@ -28,13 +31,11 @@ extension ConfigService {
         removeCredential(forNpub: npub)
         config.removeAccountEntries(npub: npub)
         save()
-        // Its caches and settings too (Delete Account sends nothing to relays).
-        if let hex = Bech32.decode(npub)?.hexString {
-            FeedService.forgetUnsentContactList(hex)
-            // Named after part of the key, so the sweep below does not match them.
-            DMService.shared.forgetMessages(of: [hex], keeping: allAccountHexes)
-            AppDataWipe.forgetAccount(hex: hex, npub: npub, appSupport: relayDataDir.deletingLastPathComponent())
+        finishRemoval(npub, secrets: secrets) { hex, done in
+            // Named after part of the key, so the sweep of its files does not match them.
+            DMService.shared.forgetMessages(of: [hex], keeping: self.allAccountHexes, then: done)
         }
+        keepWebFilesGone(npub)
         syncBlacklistToRelay()
         NotificationCenter.default.post(name: NSNotification.Name("BlockedAccountsUpdated"), object: nil)
     }

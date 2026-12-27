@@ -37,5 +37,18 @@ enum DMAccountFiles {
         return names.filter { name in key(file: name).map { !kept.contains($0) } ?? false }
     }
 
+    /// Deletes every message file of `accounts` (hex) in `folder`.
+    static func delete(in folder: URL, of accounts: Set<String>) {
+        let keys = Set(accounts.compactMap(key(account:)))
+        delete(in: folder) { names in names.filter { name in key(file: name).map(keys.contains) ?? false } }
+    }
+
+    static func delete(in folder: URL, _ pick: ([String]) -> [String]) {
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: folder.path) else { return }
+        for name in pick(names) {
+            try? FileManager.default.removeItem(at: folder.appendingPathComponent(name))
+        }
+    }
+
     private static func isHex(_ c: Character) -> Bool { c.isASCII && c.isHexDigit }
 }
