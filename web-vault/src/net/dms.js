@@ -551,7 +551,9 @@ async function restoreKept(me, c, opts) {
   for (const m of messages) {
     for (const id of [m.id, ...(m.also ?? [])]) opened.add(id)
     const into = m.reaction || m.deletion ? state.reactions : state.messages
-    if (!into.has(m.id)) { into.set(m.id, m); copies.shown(m) }
+    // One of its wraps may have come live while this was opening: that one is shown already.
+    const was = into.has(m.id) ? null : copies.of(m, into)
+    if (was) { was.also.push(...(m.also ?? [])); copies.shown(was) } else if (!into.has(m.id)) { into.set(m.id, m); copies.shown(m) }
   }
   if (messages.length) { state = { ...state, loaded: true }; changed() }
 }
