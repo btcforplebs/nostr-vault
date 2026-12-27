@@ -44,14 +44,13 @@ final class FloatingButtonRow: ObservableObject {
     private var dockHeight: CGFloat = 0
     #if os(iOS)
     private var keyboardWatch: PageKeyboardWatch?
+    #endif
     /// Any keyboard, on the page or in a sheet (`NoLeftoverKeyboardSpace`).
     let anyKeyboard = AnyKeyboard()
-    #endif
 
     init() {
         #if os(iOS)
         keyboardWatch = PageKeyboardWatch { [weak self] move, shows, onPage in
-            self?.anyKeyboard.moves(move, shows: shows)
             self?.keyboardMoves(move, shows: shows, onPage: onPage)
         }
         #endif
@@ -81,12 +80,16 @@ final class FloatingButtonRow: ObservableObject {
     }
 
     /// The keyboard opens or closes: everything that makes way for it does so
-    /// on the keyboard's own timing. One in a sheet changes nothing here.
+    /// on the keyboard's own timing. One in a sheet changes only `anyKeyboard`.
     func keyboardMoves(_ move: KeyboardMove, shows: Bool, onPage: Bool) {
         var next = keyboard
         if shows { next.willShow(onPage: onPage, height: move.height) } else { next.willHide() }
-        guard next != keyboard else { return }
+        // Shown with no height is a closed one (`PageKeyboard.willShow`).
+        let anyUp = shows && move.height > 0
+        guard next != keyboard || anyUp != anyKeyboard.isUp else { return }
         withAnimation(move.animation) {
+            anyKeyboard.isUp = anyUp
+            guard next != keyboard else { return }
             keyboard = next
             updateDock()
         }
@@ -168,21 +171,12 @@ struct OffOtherKeyboards: ViewModifier {
     #endif
 }
 
-#if os(iOS)
 /// Whether a keyboard is up at all. Its own object, so only the chats, not
 /// everything beside the dock, redraw for a keyboard in a sheet.
 @MainActor
 final class AnyKeyboard: ObservableObject {
-    @Published private(set) var isUp = false
-
-    func moves(_ move: KeyboardMove, shows: Bool) {
-        // Shown with no height is a closed one (`PageKeyboard.willShow`).
-        let up = shows && move.height > 0
-        guard up != isUp else { return }
-        withAnimation(move.animation) { isUp = up }
-    }
+    @Published fileprivate(set) var isUp = false
 }
-#endif
 
 /// Drops the room iOS still leaves for a keyboard that is gone. Close one with
 /// the iPad upright, turn it on its side and come back to a chat from another

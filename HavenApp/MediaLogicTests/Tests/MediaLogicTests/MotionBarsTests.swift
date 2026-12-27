@@ -207,7 +207,7 @@ final class MotionBarsSourceTests: XCTestCase {
     func testChatsLeaveNoRoomForAKeyboardThatIsGone() throws {
         let row = try MotionBarsSource.read("HavenApp/Views/Music/FloatingButtonRow.swift")
         XCTAssertTrue(row.contains("content.ignoresSafeArea(.keyboard, edges: keyboard.isUp ? [] : .bottom)"))
-        XCTAssertTrue(row.contains("self?.anyKeyboard.moves(move, shows: shows)"))
+        XCTAssertTrue(row.contains("anyKeyboard.isUp = anyUp"))
         for chat in ["HavenApp/Views/DMThreadView.swift", "HavenApp/Views/Groups/GroupChatView.swift"] {
             XCTAssertTrue(try MotionBarsSource.read(chat).contains(".modifier(NoLeftoverKeyboardSpace())"), chat)
         }
