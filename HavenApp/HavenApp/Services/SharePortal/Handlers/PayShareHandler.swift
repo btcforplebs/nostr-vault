@@ -81,6 +81,9 @@ extension PayShareHandler {
         if let details = Bolt11.details(invoice), details.isExpired() { throw PayError.expired }
         try requireActive(intent)
         guard await started.holds(now: ZapPayer.activeWallet(accountHex: payer)) else { throw PayingWallet.Changed() }
+        // Again: this share's card may have been closed, opened and paid from
+        // meanwhile. No `await` between here and `mark`.
+        guard PayShareAttempts.state(intent.id) == nil else { throw PayError.alreadyTried }
         // From here on a retry could pay twice: the card never offers one.
         PayShareAttempts.mark(intent.id, .tried)
         do {

@@ -71,6 +71,13 @@ final class PayingWalletTests: XCTestCase {
                         ["let wallet = ZapPayer.activeWallet(", "using: .nwc)", "Task {", "fetchInvoice(", "using: .nwc, started: wallet)"])
     }
 
+    /// Two Pays on one share, the card closed and opened again while the first waits: the second stops.
+    func testAShareIsCheckedAgainRightBeforeItIsMarkedTried() throws {
+        let pay = try AppSource.part(of: "Services/SharePortal/Handlers/PayShareHandler.swift", from: "static func payLNURL(", to: "PayShareAttempts.mark(intent.id, .tried)")
+        let check = try XCTUnwrap(pay.range(of: "guard PayShareAttempts.state(intent.id) == nil else { throw PayError.alreadyTried }", options: .backwards))
+        XCTAssertGreaterThan(check.lowerBound, try XCTUnwrap(pay.range(of: "await ", options: .backwards)).upperBound, "nothing waits between the check and the mark")
+    }
+
     private func assertOrder(_ path: String, _ marks: [String]) throws {
         let text = try AppSource.read(path)
         var from = text.startIndex
