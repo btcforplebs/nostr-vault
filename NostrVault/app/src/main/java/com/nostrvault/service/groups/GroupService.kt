@@ -125,7 +125,7 @@ class GroupService internal constructor(
         val extraTags: List<List<String>> = emptyList(),
     )
 
-    internal enum class SubRole { CONTENT, METADATA, JOIN_WATCH, REQUEST_WATCH }
+    internal enum class SubRole { CONTENT, METADATA, JOIN_WATCH, REQUEST_WATCH, OLDER, OLDER_REACTIONS }
     internal data class Sub(val ref: GroupRef, val role: SubRole)
 
     internal val scope = CoroutineScope(SupervisorJob() + main)
@@ -180,6 +180,8 @@ class GroupService internal constructor(
     val sending = GroupSending(this)
     /** Reacting to messages and taking it back (GroupReacting). */
     val reacting = GroupReacting(this)
+    /** Pages of a chat from before its newest messages (GroupOlder). */
+    val older = GroupOlder(this)
     /** Making a group and the admin tools (GroupAdmin.kt). */
     val admin = GroupAdmin(this)
     /** The kind 10009 write (GroupList.kt). */
@@ -271,6 +273,7 @@ class GroupService internal constructor(
         sockets.clear()
         subscriptions.clear()
         timelines.clear()
+        older.clear()
         _states.value = emptyMap()
         _outgoing.value = emptyMap()
         _relayStates.value = emptyMap()
@@ -371,6 +374,7 @@ class GroupService internal constructor(
             subscriptions.remove(id)
             liveSubs -= id
             timelines.remove(sub.ref)
+            older.forget(sub.ref)
             _states.value = _states.value - sub.ref
         }
         wanted.forEach { watch(it, content = true) }
@@ -404,6 +408,7 @@ class GroupService internal constructor(
             subscriptions.remove(id)
             liveSubs -= id
         }
+        older.forget(ref)
         update(ref) { it.copy(problem = null) }
         watch(ref, content = true)
     }
@@ -420,7 +425,10 @@ class GroupService internal constructor(
                     _relayStates.value = _relayStates.value + (url to state)
                     if (state == WebSocketClient.ConnectionState.CONNECTED) learnRelayKey(url)
                     // A reconnect re-sends the REQs: stored copies come again before a new EOSE.
-                    if (state != WebSocketClient.ConnectionState.CONNECTED) liveSubs.removeAll { subscriptions[it]?.ref?.relayUrl == url }
+                    if (state != WebSocketClient.ConnectionState.CONNECTED) {
+                        liveSubs.removeAll { subscriptions[it]?.ref?.relayUrl == url }
+                        older.lineDropped(url)
+                    }
                 }
             }
         }
@@ -537,8 +545,12 @@ class GroupService internal constructor(
             is GroupSocket.Frame.Event -> subFor(frame.subscription, socket)?.let { receive(frame.event, it, live = frame.subscription in liveSubs) }
             is GroupSocket.Frame.Eose -> {
                 val sub = subFor(frame.subscription, socket) ?: return
+                if (sub.role == SubRole.OLDER || sub.role == SubRole.OLDER_REACTIONS) return older.ended(sub, frame.subscription)
                 liveSubs += frame.subscription
-                if (sub.role == SubRole.CONTENT) update(sub.ref) { it.copy(loaded = true) }
+                if (sub.role == SubRole.CONTENT) {
+                    update(sub.ref) { it.copy(loaded = true) }
+                    outsideBatch { older.liveEnded(sub.ref) }
+                }
                 if (sub.role == SubRole.METADATA) {
                     update(sub.ref) { it.copy(metadataLoaded = true) }
                     // A private or closed group still in the public list moves to its encrypted half.
@@ -551,6 +563,7 @@ class GroupService internal constructor(
                     if (sub.role == SubRole.JOIN_WATCH || sub.role == SubRole.REQUEST_WATCH) return
                     val auth = GroupFrames.isAuthRequired(a.message)
                     if (auth && socket.awaitsAuthRetry(a.subscription)) return
+                    if (sub.role == SubRole.OLDER || sub.role == SubRole.OLDER_REACTIONS) return older.refused(sub, a.subscription)
                     update(sub.ref) { it.copy(problem = if (auth) asksToSignIn(sub.ref) else GroupFrames.reason(a.message), chatProblem = sub.role == SubRole.CONTENT) }
                 }
                 is GroupFrames.Answer.Ok -> outsideBatch { sending.answered(a, socket) }
@@ -572,9 +585,12 @@ class GroupService internal constructor(
         }
         when (event.kind) {
             GroupKinds.CHAT -> {
-                if (sub.role != SubRole.CONTENT) return
+                if (sub.role != SubRole.CONTENT && sub.role != SubRole.OLDER) return
                 val message = GroupMessage.from(event, ref, account) ?: return
-                if (insert(ref, message) && live && !message.isFromMe && isMember(ref)) _arrivals.tryEmit(ref to message)
+                val isNew = insert(ref, message)
+                if (sub.role == SubRole.OLDER) older.got(ref, message.id, message.createdAt, isNew)
+                else older.live(ref, message.id, message.createdAt)
+                if (isNew && live && !message.isFromMe && isMember(ref)) _arrivals.tryEmit(ref to message)
                 if (event.id in _outgoing.value) setOutgoing(_outgoing.value - event.id)
             }
             GroupReacting.DELETE_KIND -> {
@@ -595,7 +611,7 @@ class GroupService internal constructor(
                 if (gone > 0) update(ref) { it.copy(messages = timeline.messages) }
             }
             MessageReactions.KIND -> {
-                if (sub.role != SubRole.CONTENT || event.firstTagValue("h") != ref.groupId) return
+                if ((sub.role != SubRole.CONTENT && sub.role != SubRole.OLDER_REACTIONS) || event.firstTagValue("h") != ref.groupId) return
                 val reaction = MessageReactions.from(event.kind, event.id, event.pubkey, event.content, event.tags, event.createdAt) ?: return
                 if (batchStates != null) batchReactions.getOrPut(ref) { mutableListOf() } += reaction
                 else update(ref) { s -> MessageReactions.add(s.reactions, reaction).let { if (it === s.reactions) s else s.copy(reactions = it) } }

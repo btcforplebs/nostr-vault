@@ -4,6 +4,7 @@
 android 1 NostrVault/app/src/main/java/com/nostrvault/tutorials/TutorialStage.kt
 android 1 NostrVault/app/src/main/java/com/nostrvault/ui/components/AccountSwitchFlash.kt
 android 1 NostrVault/app/src/main/java/com/nostrvault/ui/components/BroadcastSheet.kt
+android 1 NostrVault/app/src/main/java/com/nostrvault/ui/components/ChatList.kt
 android 1 NostrVault/app/src/main/java/com/nostrvault/ui/components/ConnectionStatusBar.kt
 android 1 NostrVault/app/src/main/java/com/nostrvault/ui/components/EmojiPickerGrid.kt
 android 2 NostrVault/app/src/main/java/com/nostrvault/ui/components/FeedThreadCard.kt
@@ -47,7 +48,6 @@ android 1 NostrVault/app/src/main/java/com/nostrvault/ui/screens/dashboard/Media
 android 1 NostrVault/app/src/main/java/com/nostrvault/ui/screens/dashboard/RelayActivityScreen.kt
 android 1 NostrVault/app/src/main/java/com/nostrvault/ui/screens/dashboard/RelayFocusOutline.kt
 android 2 NostrVault/app/src/main/java/com/nostrvault/ui/screens/dashboard/StatusCard.kt
-android 2 NostrVault/app/src/main/java/com/nostrvault/ui/screens/dm/DMThreadScreen.kt
 android 1 NostrVault/app/src/main/java/com/nostrvault/ui/screens/emoji/EmojiVaultScreen.kt
 android 1 NostrVault/app/src/main/java/com/nostrvault/ui/screens/feed/FeedNoteList.kt
 android 2 NostrVault/app/src/main/java/com/nostrvault/ui/screens/feed/FeedPostButton.kt
@@ -57,8 +57,6 @@ android 1 NostrVault/app/src/main/java/com/nostrvault/ui/screens/feed/NewPostsPi
 android 4 NostrVault/app/src/main/java/com/nostrvault/ui/screens/feed/PostFan.kt
 android 2 NostrVault/app/src/main/java/com/nostrvault/ui/screens/feed/ReelsFeed.kt
 android 1 NostrVault/app/src/main/java/com/nostrvault/ui/screens/groups/CollapsedVoiceRoomButton.kt
-android 1 NostrVault/app/src/main/java/com/nostrvault/ui/screens/groups/GroupChatFollow.kt
-android 1 NostrVault/app/src/main/java/com/nostrvault/ui/screens/groups/GroupChatScreen.kt
 android 2 NostrVault/app/src/main/java/com/nostrvault/ui/screens/groups/GroupVoiceRoomReactions.kt
 android 1 NostrVault/app/src/main/java/com/nostrvault/ui/screens/groups/VoiceTalkingFaces.kt
 android 1 NostrVault/app/src/main/java/com/nostrvault/ui/screens/live/LiveChat.kt

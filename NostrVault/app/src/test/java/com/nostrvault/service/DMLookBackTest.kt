@@ -264,6 +264,7 @@ class DMLookBackTest {
         open()
         assertTrue(waitFor(40_000) { relay.asked.size >= 4 && service.relaysLookedBack.isEmpty() && service.relaysBeingRead.isEmpty() })
         assertFalse(marks().isDone(url))
+        assertEquals(com.nostrvault.data.model.ChatOlder.UNANSWERED, service.olderMessages.value)
         relay.answer = { "" }
         service.fetchFromExternalRelays()
         assertTrue(waitFor { marks().isDone(url) })

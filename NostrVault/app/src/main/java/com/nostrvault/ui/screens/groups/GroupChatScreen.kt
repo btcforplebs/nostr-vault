@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,9 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.combinedClickable
@@ -70,7 +68,10 @@ import com.nostrvault.ui.components.ChatMentionStrip
 import com.nostrvault.ui.components.WrittenAs
 import com.nostrvault.ui.components.MessageMentionQuery
 import com.nostrvault.ui.components.ChatMentionTokens
-import com.nostrvault.ui.components.hideKeyboardOnDragDown
+import com.nostrvault.data.model.ChatOlder
+import com.nostrvault.ui.components.ChatList
+import com.nostrvault.ui.components.ChatRows
+import com.nostrvault.ui.components.rememberChatPlace
 import androidx.compose.ui.text.TextRange
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
@@ -132,7 +133,8 @@ fun GroupChatScreen(
     val isAdmin = viewModel.canSign && GroupAdminFrames.isAdmin(state?.admins, viewModel.groups.account)
     var deleting by remember { mutableStateOf<GroupMessage?>(null) }
     var replyingTo by box::replyingTo
-    val listState = rememberLazyListState()
+    val place = rememberChatPlace(ref.toString())
+    val olderStates by viewModel.groups.older.states.collectAsState()
     // Messages from outside your web fold behind Reveal (GroupWebFold), one at a time, while the chat is open.
     val trusted by webFold.trusted.collectAsState()
     val blocked by webFold.blocked.collectAsState()
@@ -148,18 +150,13 @@ fun GroupChatScreen(
             (if (p.isFromMe) "You" else viewModel.memberName(p.senderPubkey, profiles)) to line
         } ?: ("Earlier message" to "Not loaded")
     }
-    fun scrollTo(parentId: String?) {
-        val i = items.indexOfFirst { it.id == parentId }
-        // +1 for the "top" spacer item.
-        if (i >= 0) scope.launch { listState.animateScrollToItem(i + 1) }
-    }
+    fun scrollTo(parentId: String?) { place.goTo = parentId.takeIf { it in byId } }
 
     LaunchedEffect(Unit) { viewModel.start() }
     GroupChatReading(ref, viewModel.readState)
     // Left, or another account now: the chat closes. Not before the rows first load.
     var wasListed by remember { mutableStateOf(false) }
     LaunchedEffect(listed) { if (listed) wasListed = true else if (wasListed) onBack() }
-    FollowNewestGroupMessage(listState, items)
     // The @ strip offers members by name, so their profiles load when the chat opens (item 2).
     val memberKeys = state?.members.orEmpty().map { it.pubkey }
     LaunchedEffect(memberKeys) { if (memberKeys.isNotEmpty()) viewModel.fetchProfiles(memberKeys) }
@@ -310,84 +307,83 @@ fun GroupChatScreen(
                 blocked = blocked,
                 own = own,
             )
-            LazyColumn(
-                state = listState,
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                // Dragging the chat down lowers the keyboard (item 5).
-                modifier = Modifier.weight(1f).fillMaxWidth().hideKeyboardOnDragDown().padding(horizontal = 14.dp),
-            ) {
-                item(key = "top") { Spacer(Modifier.size(6.dp)) }
-                if (items.isEmpty()) {
-                    item(key = "empty") {
-                        if (state?.loaded != true) {
-                            androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().padding(top = 40.dp), contentAlignment = Alignment.Center) {
-                                CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.dp)
-                            }
-                        } else {
-                            Text(
-                                "No messages yet. Say hello.", color = SecondaryText, fontSize = 14.sp,
-                                textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 40.dp),
-                            )
+            // Opens at the newest message, or at a tapped search result, and stays at the end as new ones come (ChatPlace).
+            ChatList(
+                items = items,
+                rows = GROUP_ROWS,
+                place = place,
+                older = if (state?.loaded == true) olderStates[ref] ?: ChatOlder.MAYBE else ChatOlder.NONE,
+                onOldest = { viewModel.groups.older.load(ref) },
+                onRetryOlder = { viewModel.groups.older.retry(ref) },
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 16.dp),
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                empty = {
+                    if (state?.loaded != true) {
+                        androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().padding(top = 40.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.dp)
                         }
+                    } else {
+                        Text(
+                            "No messages yet. Say hello.", color = SecondaryText, fontSize = 14.sp,
+                            textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 40.dp),
+                        )
+                    }
+                },
+            ) { item ->
+                when (item) {
+                    is GroupChatItem.Message -> if (foldOf(item.message) != GroupWebFold.Fold.SHOWN) {
+                        val m = item.message
+                        val held = foldOf(m)
+                        val parts = remember(m.content, m.media) { GroupChatMedia.parts(m.content, m.media) }
+                        // Only the sender's name is fetched: nothing the message names or shows loads until Reveal.
+                        LaunchedEffect(m.id) { viewModel.fetchProfiles(listOf(m.senderPubkey)) }
+                        GroupFoldedRow(
+                            fold = held,
+                            senderName = viewModel.memberName(m.senderPubkey, profiles),
+                            label = GroupWebFold.label(held, parts.text.isNotEmpty(), parts.images.size, parts.videos.size),
+                            createdAt = m.createdAt,
+                            onReveal = { revealed = revealed + m.id },
+                        )
+                    } else {
+                        val m = item.message
+                        // The sender and anyone the message names, so mentions show as names (item 2).
+                        LaunchedEffect(m.id) { viewModel.fetchProfiles(GroupChatMedia.profilesFor(m)) }
+                        GroupBubble(
+                            text = m.content, emoji = m.emoji, media = m.media, fromMe = m.isFromMe,
+                            sender = if (m.isFromMe) null else m.senderPubkey,
+                            senderName = viewModel.memberName(m.senderPubkey, profiles),
+                            profile = profiles[m.senderPubkey], createdAt = m.createdAt, state = null,
+                            profiles = profiles, onProfileClick = onProfileClick,
+                            chips = chips[m.id].orEmpty(),
+                            me = viewModel.groups.account, onNeedProfiles = { viewModel.fetchProfiles(it) },
+                            onReact = if (viewModel.canSign) { { content, tag ->
+                                // Same emoji as yours takes it back (kind 5); anything else reacts (kind 7).
+                                val mine = MessageReactions.mine(reactions, m.id, viewModel.groups.account, content, ::reactionDisplayEmoji)
+                                scope.launch {
+                                    val why = if (mine != null) viewModel.groups.reacting.remove(ref, mine)
+                                        else viewModel.groups.reacting.react(ref, m, content, tag)
+                                    if (why != null) sendError = why
+                                }
+                            } } else null,
+                            onDelete = if (isAdmin) { { deleting = m } } else null,
+                            quote = quote(m.replyTo),
+                            onQuote = { scrollTo(m.replyTo) },
+                            onReply = if (viewModel.canSign) { { replyingTo = m } } else null,
+                        )
+                    }
+                    is GroupChatItem.Outgoing -> {
+                        val o = item.item
+                        GroupBubble(
+                            text = o.text, fromMe = true, sender = null, senderName = "", profile = null,
+                            createdAt = o.createdAt, state = o.state,
+                            profiles = profiles, onProfileClick = onProfileClick,
+                            onRetry = { viewModel.groups.sending.retry(o.id) },
+                            onRemove = { viewModel.groups.sending.discard(o.id) },
+                            quote = quote(GroupReply.parentId(o.extraTags)),
+                            onQuote = { scrollTo(GroupReply.parentId(o.extraTags)) },
+                        )
                     }
                 }
-                items(items, key = { it.id }) { item ->
-                    when (item) {
-                        is GroupChatItem.Message -> if (foldOf(item.message) != GroupWebFold.Fold.SHOWN) {
-                            val m = item.message
-                            val held = foldOf(m)
-                            val parts = remember(m.content, m.media) { GroupChatMedia.parts(m.content, m.media) }
-                            // Only the sender's name is fetched: nothing the message names or shows loads until Reveal.
-                            LaunchedEffect(m.id) { viewModel.fetchProfiles(listOf(m.senderPubkey)) }
-                            GroupFoldedRow(
-                                fold = held,
-                                senderName = viewModel.memberName(m.senderPubkey, profiles),
-                                label = GroupWebFold.label(held, parts.text.isNotEmpty(), parts.images.size, parts.videos.size),
-                                createdAt = m.createdAt,
-                                onReveal = { revealed = revealed + m.id },
-                            )
-                        } else {
-                            val m = item.message
-                            // The sender and anyone the message names, so mentions show as names (item 2).
-                            LaunchedEffect(m.id) { viewModel.fetchProfiles(GroupChatMedia.profilesFor(m)) }
-                            GroupBubble(
-                                text = m.content, emoji = m.emoji, media = m.media, fromMe = m.isFromMe,
-                                sender = if (m.isFromMe) null else m.senderPubkey,
-                                senderName = viewModel.memberName(m.senderPubkey, profiles),
-                                profile = profiles[m.senderPubkey], createdAt = m.createdAt, state = null,
-                                profiles = profiles, onProfileClick = onProfileClick,
-                                chips = chips[m.id].orEmpty(),
-                                me = viewModel.groups.account, onNeedProfiles = { viewModel.fetchProfiles(it) },
-                                onReact = if (viewModel.canSign) { { content, tag ->
-                                    // Same emoji as yours takes it back (kind 5); anything else reacts (kind 7).
-                                    val mine = MessageReactions.mine(reactions, m.id, viewModel.groups.account, content, ::reactionDisplayEmoji)
-                                    scope.launch {
-                                        val why = if (mine != null) viewModel.groups.reacting.remove(ref, mine)
-                                            else viewModel.groups.reacting.react(ref, m, content, tag)
-                                        if (why != null) sendError = why
-                                    }
-                                } } else null,
-                                onDelete = if (isAdmin) { { deleting = m } } else null,
-                                quote = quote(m.replyTo),
-                                onQuote = { scrollTo(m.replyTo) },
-                                onReply = if (viewModel.canSign) { { replyingTo = m } } else null,
-                            )
-                        }
-                        is GroupChatItem.Outgoing -> {
-                            val o = item.item
-                            GroupBubble(
-                                text = o.text, fromMe = true, sender = null, senderName = "", profile = null,
-                                createdAt = o.createdAt, state = o.state,
-                                profiles = profiles, onProfileClick = onProfileClick,
-                                onRetry = { viewModel.groups.sending.retry(o.id) },
-                                onRemove = { viewModel.groups.sending.discard(o.id) },
-                                quote = quote(GroupReply.parentId(o.extraTags)),
-                                onQuote = { scrollTo(GroupReply.parentId(o.extraTags)) },
-                            )
-                        }
-                    }
-                }
-                item(key = "bottom") { Spacer(Modifier.size(6.dp)) }
             }
             // @ names a member of this group (MessageMentionQuery).
             if (viewModel.canSign) ChatMentionStrip(
@@ -446,6 +442,10 @@ fun GroupChatScreen(
         )
     }
 }
+
+private val GROUP_ROWS = ChatRows<GroupChatItem>(
+    id = { it.id }, at = { it.createdAt }, mine = { it !is GroupChatItem.Message || it.message.isFromMe },
+)
 
 /** A chat bubble in the DM bubble's shape and colours, with the sender's name over others' messages. */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)

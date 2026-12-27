@@ -287,6 +287,8 @@ class DMService @Inject constructor(
     internal val relaysLookedBack: MutableSet<String> = ConcurrentHashMap.newKeySet()
     /** Accounts whose published relay list was looked up in this app run. */
     internal val ownListTried: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    /** What the relays may still hold from before the oldest message here (DMOlder.kt). */
+    internal val olderMessages = MutableStateFlow(com.nostrvault.data.model.ChatOlder.MAYBE)
     /** Relays that hold DMs back until a sign-in (DMRelaySignIn.kt). */
     internal val relaysNeedingSignIn = MutableStateFlow<Set<String>>(emptySet())
     /** The socket of one DM read. Tests replace it. */
