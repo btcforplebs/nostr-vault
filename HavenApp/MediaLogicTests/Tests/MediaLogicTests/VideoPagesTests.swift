@@ -38,6 +38,8 @@ final class VideoPagesTests: XCTestCase {
             XCTAssertNotNil(text.range(of: page, options: .regularExpression), viewer)
         }
         XCTAssertTrue(try source("Views/MediaViewer/FeedMediaPager.swift").contains("isOnScreen: url == selection"))
+        // Feed > Media pages across notes, so it says which note is showing.
+        XCTAssertTrue(try source("Views/Feed/FeedView+RootContent.swift").contains("isOnScreen: noteId == selectedGridMediaNoteId"))
     }
 
     /// Slid away, a clip stops; it used to play on muted behind the page.

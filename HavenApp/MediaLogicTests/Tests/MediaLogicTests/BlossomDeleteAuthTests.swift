@@ -17,6 +17,12 @@ final class BlossomDeleteAuthTests: XCTestCase {
         XCTAssertEqual(tag("x", tags), [sha])
     }
 
+    /// Azzamo is reached at blossom.azzamo.media but checks for azzamo.media.
+    func testAzzamoIsNamedByBothItsAddresses() {
+        let tags = BlossomDeleteAuth.tags(sha256: sha, deleteURL: URL(string: "https://Blossom.Azzamo.media/\(sha)")!, now: now)
+        XCTAssertEqual(tag("server", tags), ["blossom.azzamo.media", "azzamo.media"])
+    }
+
     func testHomeVaultOverTheMeshIsNamedWithoutItsPort() {
         let tags = BlossomDeleteAuth.tags(sha256: sha, deleteURL: URL(string: "http://npub1abc.fips:3355/\(sha)")!, now: now)
         XCTAssertEqual(tag("server", tags), ["npub1abc.fips"])
