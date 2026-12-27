@@ -9,6 +9,17 @@ struct GroupPageBanner: View {
     let picture: URL?
 
     var body: some View {
+        #if os(macOS)
+        // Edge to edge in a wide window; the page's text keeps its narrower column.
+        Color.clear
+            .frame(height: Self.height)
+            .overlay { art.containerRelativeFrame(.horizontal) }
+        #else
+        art
+        #endif
+    }
+
+    private var art: some View {
         Color.havenPurple.opacity(0.25)
             .frame(height: Self.height)
             .overlay {
