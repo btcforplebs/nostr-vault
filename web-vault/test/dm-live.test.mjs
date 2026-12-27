@@ -7,6 +7,7 @@ import { finalizeEvent, generateSecretKey, getPublicKey } from "nostr-tools/pure
 import * as nip44 from "nostr-tools/nip44"
 import { pool } from "../src/net/pool.js"
 import { LIVE_BUNKER } from "../src/net/dm-live.js"
+import { fitsBunker } from "../src/net/bunker-size.js"
 import { loadOlder } from "../src/net/dm-older.js"
 import { OPEN_BATCH, OPEN_LIMIT, TROUBLE_REFUSED, TROUBLE_UNREACHABLE, getMessages, loadMessages, onMessages, openMore, resetMessages, rumorFor, watchMessages, wrapFor } from "../src/net/dms.js"
 after(() => pool.destroy())
@@ -14,16 +15,16 @@ after(() => pool.destroy())
 const A = generateSecretKey(), B = generateSecretKey(), ME = getPublicKey(A), key = (sk, pk) => nip44.getConversationKey(sk, pk)
 const envB = { signer: { signEvent: async t => finalizeEvent(t, B) }, crypto: { encrypt: async (p, t) => nip44.encrypt(t, key(B, p)) }, me: getPublicKey(B) }
 const wraps = (n, name = "m") => Promise.all(Array.from({ length: n }, (_, i) => wrapFor(rumorFor(getPublicKey(B), ME, name + i, 1000 + i), envB, ME)))
-const broken = i => finalizeEvent({ kind: 1059, created_at: 1000 + i, tags: [["p", ME]], content: "broken" + i + "A".repeat(80) }, generateSecretKey())
+const broken = (i, size = 80) => finalizeEvent({ kind: 1059, created_at: 1000 + i, tags: [["p", ME]], content: "broken" + i + "A".repeat(size) }, generateSecretKey())
 const tick = (ms = 0) => new Promise(r => setTimeout(r, ms))
 
 /** A page listening. `s.fail`: what the signer throws; s.t the clock; s.later the pending timer. */
 function page(method) {
   resetMessages(ME)
-  const s = { asks: 0, atOnce: 0, most: 0, fail: null, t: 1e6, later: null, draws: [], seen: 0 }
+  const s = { asks: 0, atOnce: 0, most: 0, fail: null, max: Infinity, t: 1e6, later: null, draws: [], seen: 0 }
   const crypto = { decrypt: async (p, c) => {
     s.asks++; s.most = Math.max(s.most, ++s.atOnce)
-    try { await tick(); if (s.fail) throw s.fail; return nip44.decrypt(c, key(A, p)) } finally { s.atOnce-- }
+    try { await tick(); if (s.fail) throw s.fail; if (c.length > s.max) throw silent(); return nip44.decrypt(c, key(A, p)) } finally { s.atOnce-- }
   } }
   s.ctx = { vault: {}, session: { method, pubkey: ME }, signer: {} }
   s.opts = { crypto, chat: { event: async () => ({ ok: true }), query: async () => [] } }
@@ -58,32 +59,63 @@ test("a bunker: one at a time and in order, 40 straight, then 6 a minute, newest
   const [a, b] = await wraps(2, "x"); await s.push(a); assert.equal(open(), 61); await s.push(b); assert.equal(open(), 62); s.off()
 })
 
-test("a bunker that doesn't answer is asked once; the rest wait with the reason, and go on after Open more", async () => {
+const silent = () => Object.assign(new Error("silent"), { unreachable: true })
+
+test("a signer that is gone is asked nothing more; the rest wait with the reason, and go on after Open more", async () => {
   const s = page("nip46"), all = await wraps(50)
-  s.fail = Object.assign(new Error("silent"), { unreachable: true })
+  s.fail = silent()
   await Promise.all(all.map(w => s.push(w)))
-  assert.equal(s.asks, 1); assert.equal(getMessages().more, 50); assert.equal(getMessages().trouble, TROUBLE_UNREACHABLE)
-  await s.push((await wraps(1, "late"))[0]); assert.equal(s.asks, 1, "a new one doesn't ask either"); assert.equal(getMessages().more, 51)
+  assert.equal(s.asks, 2, "one message, and one line of ours to be sure"); assert.equal(getMessages().more, 50); assert.equal(getMessages().trouble, TROUBLE_UNREACHABLE)
+  await s.push((await wraps(1, "late"))[0]); assert.equal(s.asks, 2, "a new one doesn't ask either"); assert.equal(getMessages().more, 51)
   await openMore(s.ctx, s.opts); assert.equal(getMessages().more, 51, "still silent: nothing is dropped"); assert.equal(getMessages().trouble, TROUBLE_UNREACHABLE)
   s.fail = null
   await openMore(s.ctx, s.opts); await tick(100)
   assert.equal(open(), 51, "40 by the button, the others by themselves"); assert.equal(getMessages().trouble, ""); assert.equal(getMessages().more, 0); s.off()
 })
 
-test("a signer that refuses is asked twice, then not again; a broken wrap among real ones doesn't stop them", async () => {
-  const s = page("nip46")
-  s.fail = new Error("no")
-  await Promise.all((await wraps(10)).map(w => s.push(w)))
-  assert.equal(s.asks, 2); assert.equal(getMessages().more, 10); assert.equal(getMessages().trouble, TROUBLE_REFUSED(2)); s.off()
-  for (const method of ["nip46", "nip07"]) {
-    const s = page(method), all = await wraps(20)
-    await Promise.all([broken(1), ...all.slice(0, 10), broken(2), ...all.slice(10)].map(w => s.push(w)))
-    assert.equal(open(), 20, method); assert.equal(getMessages().more, 2); assert.equal(getMessages().trouble, TROUBLE_REFUSED(2)); s.off()
+test("a signer that refuses: two messages and one line of ours, then nothing more", async () => {
+  for (const [method, asks] of [["nip46", 3], ["nip07", 1 + OPEN_BATCH + 1]]) { // an extension: the first alone, then a batch
+    const s = page(method); s.fail = new Error("no")
+    await Promise.all((await wraps(20)).map(w => s.push(w)))
+    assert.equal(s.asks, asks); assert.equal(getMessages().more, 20); assert.match(getMessages().trouble, /Your signer didn't open/); s.off()
   }
-  // A key held here can't refuse.
-  const k = page("local"), real = await wraps(3)
-  for (let i = 0; i < 3; i++) await k.push(broken(i))
-  await Promise.all(real.map(w => k.push(w))); assert.equal(open(), 3); k.off()
+})
+
+test("broken wraps, sent in pairs over and over, never stop the real ones, and leave no notice behind", async () => {
+  for (const method of ["nip46", "nip07", "local"]) {
+    const s = page(method)
+    for (let r = 0; r < 5; r++) {
+      await s.push(broken(2 * r)); await s.push(broken(2 * r + 1))
+      for (const w of await wraps(3, `r${r}-`)) await s.push(w)
+      assert.equal(open(), 3 * (r + 1), `${method}, round ${r}`)
+    }
+    assert.equal(getMessages().more, 0); assert.equal(getMessages().trouble, ""); s.off()
+  }
+  // A lone one among real ones waits behind the button, with the reason, and doesn't stop them.
+  const s = page("nip07"); await s.push(broken(1)); for (const w of await wraps(3)) await s.push(w)
+  assert.equal(open(), 3); assert.equal(getMessages().more, 1); assert.equal(getMessages().trouble, TROUBLE_REFUSED(1)); s.off()
+})
+
+test("a wrap too big for a bunker's relay is never asked about; the others open, live and from a load", async () => {
+  assert.equal(fitsBunker(broken(1, 40_000)), true); assert.equal(fitsBunker(broken(1, 50_000)), false)
+  const big = Array.from({ length: 8 }, (_, i) => broken(9e8 + i, 50_000)), real = await wraps(3)
+  const s = page("nip46")
+  for (const w of [...big, ...real]) await s.push(w)
+  assert.equal(open(), 3); assert.equal(s.asks, 6); assert.equal(getMessages().more, 0); assert.equal(getMessages().trouble, ""); s.off()
+  const again = page("nip46")
+  await loadMessages(again.ctx, [], { ...again.opts, cache: false, chat: { ...again.opts.chat, query: async () => [...big, ...real] } })
+  assert.equal(open(), 3); assert.equal(getMessages().trouble, ""); again.off()
+  const ext = page("nip07"); await ext.push(big[0]); assert.equal(ext.asks, 1, "an extension has no such limit"); ext.off()
+})
+
+test("a request a stricter relay turns down doesn't stop live opening, nor hold up the inbox", async () => {
+  const mid = Array.from({ length: 8 }, (_, i) => broken(9e8 + i, 20_000)), real = await wraps(6)
+  const s = page("nip46"); s.max = 15_000
+  await s.push(mid[0]); for (const w of real.slice(0, 3)) await s.push(w)
+  assert.equal(open(), 3); assert.equal(getMessages().more, 1); assert.equal(getMessages().trouble, TROUBLE_REFUSED(1))
+  const load = { ...s.opts, cache: false, chat: { ...s.opts.chat, query: async () => [...mid, ...real] } }
+  await loadMessages(s.ctx, [], load); await openMore(s.ctx, s.opts)
+  assert.equal(open(), 6, "eight in front hold up one look at most"); s.off()
 })
 
 test("the first load keeps its limit: what it left waiting isn't opened by the live subscription sending it again", async () => {
@@ -107,9 +139,9 @@ test("reading older messages never asks a signer that stopped, nor again for wha
   const s = page("nip07"), all = await wraps(6), older = o => loadOlder(s.ctx, [], { ...s.opts, ...o })
   s.fail = new Error("no")
   for (const w of all.slice(0, 5)) await s.push(w)
-  assert.equal(s.asks, 2)
+  const stopped = s.asks
   for (let i = 0; i < 3; i++) await older()
-  assert.equal(s.asks, 2); assert.equal(getMessages().more, 5)
+  assert.equal(s.asks, stopped); assert.equal(getMessages().more, 5)
   s.fail = null; await older({ retry: true }); assert.equal(open(), 5); assert.equal(getMessages().more, 0)
   // One broken wrap waiting: older ones are still read, and it isn't asked about by itself again.
   await s.push(broken(1)); const asks = s.asks; await older(); assert.equal(s.asks, asks); assert.equal(getMessages().more, 1); s.off()

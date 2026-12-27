@@ -24,6 +24,7 @@ import { chunkBytesFor, dmCache } from "./dm-cache.js"
 import { settleWatch } from "./settle-early.js"
 import { fileContentOf } from "./dm-file.js"
 import { liveOpener } from "./dm-live.js"
+import { fitsBunker } from "./bunker-size.js"
 import { cancelMark, cancelledSince, stopped, untilCancelled } from "../signer/signer-retry.js"
 import { messageLine } from "./message-line.js"
 import { replyOf, replyTags } from "./dm-reply.js"
@@ -270,7 +271,7 @@ export function resetMessages(pubkey) {
   waiting.clear()
   readFrom.clear(); stoppedAt.clear(); forgetGaps()
   kept?.close(); kept = null
-  refusals.clear()
+  refusals.clear(); silences.clear()
   live.reset()
   forgetDeclinedAuth() // another account's declines aren't this one's
   changed()
@@ -302,6 +303,7 @@ const setMore = () => { state = { ...state, more: waiting.size } }
  *  open would otherwise be asked about first on every load, ahead of real messages). Try again resets the count. */
 export const MAX_REFUSALS = 2
 const refusals = new Map() // id -> times the signer refused it
+const silences = new Map() // id -> times no answer came for it: asked after the others, so it can't stay first and hold them up
 
 // The banner's wording is ours alone: a signer's error text never reaches the screen (a hostile bunker could write
 // "re-authorise at https://…" into it).
@@ -313,6 +315,7 @@ export const TROUBLE_UNREACHABLE = "Your signer didn't answer, or its relay coul
  * newest first, then ones the signer refused before. The rest wait for "Open more". -> { added, asked, refused } (`asked`: how
  * many the signer was actually asked about, `refused` how many of them it didn't open)
  * `keep: false`: not put in the sealed cache, which holds only so much and would drop newer messages for these.
+ * `bunker`: a message too big to ask a bunker about is settled unasked (bunker-size.js). `quiet`: dm-live.js says what failed.
  * `rest()`: awaited after each batch, so a long look back leaves the page free to draw and type.
  * - not the user's (null): stays in `opened`, never asked again;
  * What the signer didn't open waits on, whoever asked: "Open more" counts it and asks again.
@@ -320,15 +323,16 @@ export const TROUBLE_UNREACHABLE = "Your signer didn't answer, or its relay coul
  * - the signer stopped answering (a bunker that's offline: each request would wait out its timeout): the run stops,
  *   `trouble` says so, and what wasn't asked is asked next time.
  */
-async function take(evs, crypto, me, { limit = Infinity, keep = true, rest = null } = {}) {
+async function take(evs, crypto, me, { limit = Infinity, keep = true, rest = null, bunker = false, quiet = false } = {}) {
   let added = 0, refused = 0, asked = 0
   const fresh = []
   for (const ev of evs) {
     if (!ev?.id || opened.has(ev.id) || state.pubkey !== me) continue
+    if (bunker && !fitsBunker(ev)) { opened.add(ev.id); waiting.delete(ev.id); continue }
     if (!fresh.some(f => f.id === ev.id)) fresh.push(ev)
   }
   const free = ev => { opened.delete(ev.id); waiting.set(ev.id, ev) }
-  const tried = ev => (refusals.get(ev.id) ?? 0) > 0
+  const tried = ev => (refusals.get(ev.id) ?? 0) + (silences.get(ev.id) ?? 0)
   fresh.sort((a, b) => tried(a) - tried(b) || (b.created_at ?? 0) - (a.created_at ?? 0))
   const now = fresh.slice(0, limit)
   const moreBefore = state.more
@@ -343,10 +347,10 @@ async function take(evs, crypto, me, { limit = Infinity, keep = true, rest = nul
     let n = 0, lost = false, wrong = false
     got.forEach((m, j) => {
       const id = batch[j].id
-      if (m?.id) { (m.reaction || m.deletion ? state.reactions : state.messages).set(m.id, m); refusals.delete(id); if (keep) kept?.add(m); n++; return }
+      if (m?.id) { (m.reaction || m.deletion ? state.reactions : state.messages).set(m.id, m); refusals.delete(id); silences.delete(id); if (keep) kept?.add(m); n++; return }
       if (!m?.failed) { if (keep) kept?.junk(id); return } // not the user's: stays in `opened`, and is kept as such
       if (m.failed.wrongAccount) { free(batch[j]); lost = wrong = true; return }
-      if (m.failed.unreachable) { free(batch[j]); lost = true; return }
+      if (m.failed.unreachable) { free(batch[j]); silences.set(id, (silences.get(id) ?? 0) + 1); lost = true; return }
       refused++
       const times = (refusals.get(id) ?? 0) + 1
       refusals.set(id, times)
@@ -356,13 +360,13 @@ async function take(evs, crypto, me, { limit = Infinity, keep = true, rest = nul
     if (got.some(m => !m?.failed)) live.answered()
     if (lost) {
       for (const ev of now.slice(i + OPEN_BATCH)) free(ev)
-      state = { ...state, trouble: wrong ? WRONG_ACCOUNT : TROUBLE_UNREACHABLE }
-      setMore(); changed()
+      if (!quiet) { state = { ...state, trouble: wrong ? WRONG_ACCOUNT : TROUBLE_UNREACHABLE }; setMore(); changed() }
       return { added, asked, refused, unreachable: true, wrongAccount: wrong }
     }
     if (n) { state = { ...state }; changed() }
     if (rest) await rest()
   }
+  if (quiet && refused) return { added, asked, refused }
   if (refused) state = { ...state, trouble: TROUBLE_REFUSED(refused) }
   setMore()
   if (refused || state.more !== moreBefore) changed()
@@ -370,8 +374,11 @@ async function take(evs, crypto, me, { limit = Infinity, keep = true, rest = nul
 }
 
 // What arrives live opens by itself (dm-live.js). One for the page: desktop mounts up to four listeners.
-const live = liveOpener({ batch: OPEN_BATCH, take, opened, waiting, refusals,
-  show: ({ refused = 0 } = {}) => { if (refused) state = { ...state, trouble: TROUBLE_REFUSED(refused) }; setMore(); changed() } })
+const live = liveOpener({ batch: OPEN_BATCH, take, opened, waiting, refusals, silences, show: ({ why, n } = {}) => {
+  const other = [TROUBLE_UNREACHABLE, WRONG_ACCOUNT].includes(state.trouble)
+  if (why || (why === "" && !other)) state = { ...state, trouble: why === "silent" ? TROUBLE_UNREACHABLE : why === "account" ? WRONG_ACCOUNT : why ? TROUBLE_REFUSED(n) : "" }
+  setMore(); changed()
+} })
 /** After a load or "Open more": nothing went wrong, so live messages go on; if something did, only a signer that opened some. */
 const liveAgain = () => { if (!state.trouble) live.answered(); live.go() }
 
@@ -397,7 +404,7 @@ export function openMore({ session, signer }, { crypto, auto = false } = {}) {
     const c = crypto ?? cryptoFor(session, { signer })
     if (c.reason || !waiting.size || state.pubkey !== session.pubkey) return { added: 0, asked: 0 }
     if (state.trouble) { state = { ...state, trouble: "" }; changed() }
-    const r = await take(auto ? untried() : [...waiting.values()], c, session.pubkey, { limit: openLimit(session) })
+    const r = await take(auto ? untried() : [...waiting.values()], c, session.pubkey, { limit: openLimit(session), bunker: session.method === "nip46" })
     if (state.pubkey === session.pubkey) liveAgain()
     return r
   })
@@ -411,7 +418,7 @@ export function openOlder({ vault, session, signer }, evs, { crypto, chat, limit
     const unseen = evs.filter(ev => ev?.id && !opened.has(ev.id) && !waiting.has(ev.id))
     if (c.reason || state.pubkey !== me || !unseen.length) return { added: 0, asked: 0, fresh: 0 }
     // A bunker's messages are kept: each cost the person's other device two requests.
-    const r = await take(unseen, c, me, { limit, keep: session.method === "nip46", rest })
+    const r = await take(unseen, c, me, { limit, keep: session.method === "nip46", bunker: session.method === "nip46", rest })
     if (store) (async () => { const s = chat ?? chatStore(vault); for (const w of unseen) if (w.kind === 1059) await s.event(w).catch(() => {}) })()
     return { ...r, fresh: unseen.length }
   })
@@ -460,6 +467,7 @@ async function load({ vault, session, signer }, relays, { crypto, net = pool, wa
   if (c.reason) { state = { ...state, note: c.reason, loaded: true }; changed(); return { stored: 0 } }
   const store = chat ?? chatStore(vault)
   if (!kept && cache) await restoreKept(me, c, { chunkBytes: chunkBytesFor(session.method), ...cache })
+  const bunker = session.method === "nip46"
   let budget = openLimit(session)
   // A signer that stops answering twice in a row ends this load's opening: every further batch would wait out its
   // timeout (60 s through a bunker) while Try again / Open more queue behind this load, five of them before (bug hunt
@@ -470,7 +478,7 @@ async function load({ vault, session, signer }, relays, { crypto, net = pool, wa
     // The extension on another account: nothing more is asked this load (it would only fail).
     budget = strikes >= 2 || r.wrongAccount ? 0 : budget - r.asked
   }
-  spend(await take(await store.query({ kinds: [1059], "#p": [me] }).catch(() => []), c, me, { limit: budget }))
+  spend(await take(await store.query({ kinds: [1059], "#p": [me] }).catch(() => []), c, me, { limit: budget, bunker }))
   // What Haven held is on screen: no skeleton while the relays are asked.
   if (state.messages.size && !state.loaded) { state = { ...state, loaded: true }; changed() }
   // The newest message this browser held before the relays are asked: they are read back at least that far.
@@ -486,7 +494,7 @@ async function load({ vault, session, signer }, relays, { crypto, net = pool, wa
     let turn = Promise.resolve()
     const open = evs => (turn = turn.then(async () => {
       for (const w of evs) if (w.kind === 1059 && !opened.has(w.id) && (await store.event(w).catch(() => ({ ok: false }))).ok) stored++
-      spend(await take(evs, c, me, { limit: Math.max(0, budget) }))
+      spend(await take(evs, c, me, { limit: Math.max(0, budget), bunker }))
     }))
     const watch = settleWatch(urls.length, () => { if (state.pubkey === me && !state.loaded) { state = { ...state, loaded: true }; changed() } })
     const began = Math.floor(clock() / 1000)
