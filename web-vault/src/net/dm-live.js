@@ -53,7 +53,7 @@ export function liveOpener({ batch, take, opened, waiting, refusals, show }) {
       row = r.asked > r.refused ? 0 : row + r.refused
       // A key held here never says no: what it can't open is a broken wrap.
       if (r.unreachable || (row >= REFUSED_IN_A_ROW && method !== "local")) stopped = true
-      const held = hold(stopped ? [...evs, ...queue.values()] : evs)
+      const held = stopped ? hold(queue.values()) : 0
       if (held || r.refused) show({ refused: r.refused && !r.unreachable ? refusals.size : 0 })
       if (!bunker && queue.size) await pause()
       if (round !== mine) return
@@ -80,6 +80,7 @@ export function liveOpener({ batch, take, opened, waiting, refusals, show }) {
       return go()
     },
     /** The signer opened something: it may be asked again. */
+    stopped: () => stopped,
     answered() { stopped = false; row = 0 },
     go,
     reset() { round++; queue.clear(); cancel?.(); how = busy = cancel = at = null; stopped = slow = false; row = 0; left = LIVE_BUNKER.straight },

@@ -315,6 +315,7 @@ export const TROUBLE_UNREACHABLE = "Your signer didn't answer, or its relay coul
  * `keep: false`: not put in the sealed cache, which holds only so much and would drop newer messages for these.
  * `rest()`: awaited after each batch, so a long look back leaves the page free to draw and type.
  * - not the user's (null): stays in `opened`, never asked again;
+ * What the signer didn't open waits on, whoever asked: "Open more" counts it and asks again.
  * - the signer refused: freed to be asked again, until MAX_REFUSALS, then settled; `trouble` says how many;
  * - the signer stopped answering (a bunker that's offline: each request would wait out its timeout): the run stops,
  *   `trouble` says so, and what wasn't asked is asked next time.
@@ -326,6 +327,7 @@ async function take(evs, crypto, me, { limit = Infinity, keep = true, rest = nul
     if (!ev?.id || opened.has(ev.id) || state.pubkey !== me) continue
     if (!fresh.some(f => f.id === ev.id)) fresh.push(ev)
   }
+  const free = ev => { opened.delete(ev.id); waiting.set(ev.id, ev) }
   const tried = ev => (refusals.get(ev.id) ?? 0) > 0
   fresh.sort((a, b) => tried(a) - tried(b) || (b.created_at ?? 0) - (a.created_at ?? 0))
   const now = fresh.slice(0, limit)
@@ -343,17 +345,17 @@ async function take(evs, crypto, me, { limit = Infinity, keep = true, rest = nul
       const id = batch[j].id
       if (m?.id) { (m.reaction || m.deletion ? state.reactions : state.messages).set(m.id, m); refusals.delete(id); if (keep) kept?.add(m); n++; return }
       if (!m?.failed) { if (keep) kept?.junk(id); return } // not the user's: stays in `opened`, and is kept as such
-      if (m.failed.wrongAccount) { opened.delete(id); lost = wrong = true; return }
-      if (m.failed.unreachable) { opened.delete(id); lost = true; return }
+      if (m.failed.wrongAccount) { free(batch[j]); lost = wrong = true; return }
+      if (m.failed.unreachable) { free(batch[j]); lost = true; return }
       refused++
       const times = (refusals.get(id) ?? 0) + 1
       refusals.set(id, times)
-      if (times < MAX_REFUSALS) opened.delete(id) // asked again later; at MAX_REFUSALS it stays settled
+      if (times < MAX_REFUSALS) free(batch[j]) // asked again later; at MAX_REFUSALS it stays settled
     })
     added += n
     if (got.some(m => !m?.failed)) live.answered()
     if (lost) {
-      for (const ev of now.slice(i + OPEN_BATCH)) opened.delete(ev.id)
+      for (const ev of now.slice(i + OPEN_BATCH)) free(ev)
       state = { ...state, trouble: wrong ? WRONG_ACCOUNT : TROUBLE_UNREACHABLE }
       setMore(); changed()
       return { added, asked, refused, unreachable: true, wrongAccount: wrong }
@@ -384,17 +386,19 @@ export function forgetUnopened() {
 let running = Promise.resolve()
 const oneAtATime = f => { const r = running.then(f, f); running = r.catch(() => {}); return r }
 
-/** "Open more": the next `limit` waiting messages, newest first. What the signer didn't open waits on. */
-export function openMore({ session, signer }, { crypto } = {}) {
+/** What may be opened without a tap: the waiting messages the signer hasn't refused, none once it stopped (dm-live.js). */
+export const signerStopped = () => live.stopped()
+const untried = () => [...waiting.values()].filter(ev => !refusals.has(ev.id))
+export const waitingUntried = () => untried().length
+
+/** "Open more": the next `limit` waiting messages, newest first. `auto`: nobody tapped, so only ones not refused yet. */
+export function openMore({ session, signer }, { crypto, auto = false } = {}) {
   return oneAtATime(async () => {
     const c = crypto ?? cryptoFor(session, { signer })
     if (c.reason || !waiting.size || state.pubkey !== session.pubkey) return { added: 0, asked: 0 }
     if (state.trouble) { state = { ...state, trouble: "" }; changed() }
-    const evs = [...waiting.values()]
-    const r = await take(evs, c, session.pubkey, { limit: openLimit(session) })
-    if (state.pubkey !== session.pubkey) return r
-    if (r.refused || r.unreachable) { for (const ev of evs) if (!opened.has(ev.id)) waiting.set(ev.id, ev); setMore(); changed() }
-    liveAgain()
+    const r = await take(auto ? untried() : [...waiting.values()], c, session.pubkey, { limit: openLimit(session) })
+    if (state.pubkey === session.pubkey) liveAgain()
     return r
   })
 }

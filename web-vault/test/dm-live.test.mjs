@@ -7,6 +7,7 @@ import { finalizeEvent, generateSecretKey, getPublicKey } from "nostr-tools/pure
 import * as nip44 from "nostr-tools/nip44"
 import { pool } from "../src/net/pool.js"
 import { LIVE_BUNKER } from "../src/net/dm-live.js"
+import { loadOlder } from "../src/net/dm-older.js"
 import { OPEN_BATCH, OPEN_LIMIT, TROUBLE_REFUSED, TROUBLE_UNREACHABLE, getMessages, loadMessages, onMessages, openMore, resetMessages, rumorFor, watchMessages, wrapFor } from "../src/net/dms.js"
 after(() => pool.destroy())
 
@@ -91,6 +92,27 @@ test("the first load keeps its limit: what it left waiting isn't opened by the l
   assert.equal(getMessages().more, 5)
   await Promise.all(all.map(w => s.push(w)))
   assert.equal(open(), OPEN_LIMIT.nip46); assert.equal(getMessages().more, 5); s.off()
+})
+
+test("what a load's signer refused waits behind Open more, and opens from there", async () => {
+  const s = page("nip07"), all = await wraps(20)
+  s.fail = new Error("no")
+  await loadMessages(s.ctx, [], { ...s.opts, cache: false, chat: { ...s.opts.chat, query: async () => all } })
+  assert.equal(getMessages().more, 20); assert.equal(getMessages().trouble, TROUBLE_REFUSED(20))
+  s.fail = null; await openMore(s.ctx, s.opts)
+  assert.equal(open(), 20); assert.equal(getMessages().more, 0); assert.equal(getMessages().trouble, ""); s.off()
+})
+
+test("reading older messages never asks a signer that stopped, nor again for what it refused; a tap does", async () => {
+  const s = page("nip07"), all = await wraps(6), older = o => loadOlder(s.ctx, [], { ...s.opts, ...o })
+  s.fail = new Error("no")
+  for (const w of all.slice(0, 5)) await s.push(w)
+  assert.equal(s.asks, 2)
+  for (let i = 0; i < 3; i++) await older()
+  assert.equal(s.asks, 2); assert.equal(getMessages().more, 5)
+  s.fail = null; await older({ retry: true }); assert.equal(open(), 5); assert.equal(getMessages().more, 0)
+  // One broken wrap waiting: older ones are still read, and it isn't asked about by itself again.
+  await s.push(broken(1)); const asks = s.asks; await older(); assert.equal(s.asks, asks); assert.equal(getMessages().more, 1); s.off()
 })
 
 test("another account: nothing of the first one's goes on opening", async () => {

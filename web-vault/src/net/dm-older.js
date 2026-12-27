@@ -5,7 +5,7 @@
 // What is typed never comes here: the asks are the same whatever the search is, "your messages before <date>", and
 // nothing in this file takes the words.
 import { AUTH_WAIT, authedSubscribe, refusedLegacy } from "./dm-read-auth.js"
-import { chatStore, cryptoFor, dmFilters, dmStops, getMessages, onMessages, openLimit, openMore, openOlder, readSigning } from "./dms.js"
+import { chatStore, cryptoFor, dmFilters, dmStops, getMessages, onMessages, openLimit, openMore, openOlder, readSigning, signerStopped, waitingUntried } from "./dms.js"
 import { nextUntil } from "./dm-page-end.js"
 import { gapsLeft, takeGaps } from "./dm-read-back.js"
 import { pool, uniq } from "./pool.js"
@@ -84,9 +84,10 @@ export async function loadOlder(ctx, relays, { wanted = () => true, once = ctx.s
     if (retry) for (const p of look.places.values()) p.failed = false
     const options = { crypto, chat, rest, limit: once ? openLimit(ctx.session) : Infinity }
     for (let n = 0; n < AUTO_PAGES && same() && wanted(); n++) {
-      if (getMessages().more) { // read already, not opened yet
-        const r = await openMore(ctx, { crypto })
-        if (once || !r.asked || r.unreachable) return // a signer that doesn't answer isn't asked again on its own
+      if (!retry && signerStopped()) return // only a tap asks it again
+      if (n || !retry ? waitingUntried() : getMessages().more) { // read already, not opened yet
+        const r = await openMore(ctx, { crypto, auto: n > 0 || !retry })
+        if (once || !r.asked || r.unreachable || r.refused === r.asked) return // a signer that doesn't answer isn't asked again on its own
         continue
       }
       const here = look.places.get(HERE), open = [...look.places].filter(([name, p]) => !p.failed && p.asks.some(a => !a.done) && (name === HERE || !here.asks.some(a => !a.done)))
@@ -106,7 +107,7 @@ export async function loadOlder(ctx, relays, { wanted = () => true, once = ctx.s
       for (const f of found) {
         const r = await openOlder(ctx, f.evs, { ...options, store: !f.here })
         asked += r.asked
-        if (r.unreachable) return
+        if (r.unreachable || (r.asked && r.refused === r.asked)) return
       }
       look.pages++; tell()
       if (once && asked) return
