@@ -1,0 +1,466 @@
+package main
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/fiatjaf/eventstore"
+	"github.com/fiatjaf/khatru"
+	"github.com/nbd-wtf/go-nostr"
+	"github.com/spf13/afero"
+)
+
+// extraFake is a relay that holds events, caps its answers and notes each ask.
+type extraFake struct {
+	url    string
+	mu     sync.Mutex
+	events []*nostr.Event
+	asks   []nostr.Filter
+	writes int
+	page   func(n int) (refusal string) // before the n-th answer
+}
+
+func newExtraFake(t *testing.T, limit int, events ...*nostr.Event) *extraFake {
+	t.Helper()
+	skipWithoutSockets(t)
+	r := &extraFake{events: events}
+	rl := khatru.NewRelay()
+	rl.RejectFilter = append(rl.RejectFilter, func(_ context.Context, f nostr.Filter) (bool, string) {
+		r.mu.Lock()
+		r.asks = append(r.asks, f)
+		n, page := len(r.asks), r.page
+		r.mu.Unlock()
+		if page == nil {
+			return false, ""
+		}
+		why := page(n)
+		return why != "", why
+	})
+	rl.RejectEvent = append(rl.RejectEvent, func(context.Context, *nostr.Event) (bool, string) {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		r.writes++
+		return true, "no"
+	})
+	rl.QueryEvents = append(rl.QueryEvents, func(_ context.Context, f nostr.Filter) (chan *nostr.Event, error) {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		var out []*nostr.Event
+		for _, ev := range r.events {
+			if f.Matches(ev) {
+				out = append(out, ev)
+			}
+		}
+		slices.SortStableFunc(out, func(a, b *nostr.Event) int { return cmp.Compare(b.CreatedAt, a.CreatedAt) })
+		ch := make(chan *nostr.Event, len(out))
+		for i, ev := range out {
+			if i < limit && (f.Limit == 0 || i < f.Limit) {
+				ch <- ev
+			}
+		}
+		close(ch)
+		return ch, nil
+	})
+	srv := httptest.NewServer(rl)
+	t.Cleanup(srv.Close)
+	r.url = nostr.NormalizeURL("ws" + strings.TrimPrefix(srv.URL, "http"))
+	return r
+}
+
+func (r *extraFake) asked() []nostr.Filter {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.asks)
+}
+
+func (r *extraFake) add(evs ...*nostr.Event) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.events = append(r.events, evs...)
+}
+
+func extraWrap(t *testing.T, to string, at nostr.Timestamp) *nostr.Event {
+	t.Helper()
+	ev := &nostr.Event{Kind: nostr.KindGiftWrap, CreatedAt: at, Tags: nostr.Tags{{"p", to}}, Content: "x"}
+	if err := ev.Sign(nostr.GeneratePrivateKey()); err != nil {
+		t.Fatal(err)
+	}
+	return ev
+}
+
+func relayListOf(t *testing.T, sk string, kind int, tags ...nostr.Tag) *nostr.Event {
+	t.Helper()
+	ev := &nostr.Event{Kind: kind, CreatedAt: nostr.Now() - 60, Tags: tags}
+	if err := ev.Sign(sk); err != nil {
+		t.Fatal(err)
+	}
+	return ev
+}
+
+// extraFixture is a check on loopback relays: a is an account with a key, and
+// so is b (newDMFixture's b has none and can publish no list).
+func extraFixture(t *testing.T, wellKnown ...string) (dmFixture, *extraRelays, string) {
+	t.Helper()
+	f := newDMFixture(t)
+	delete(config.WhitelistedPubKeys, f.b)
+	bSK := nostr.GeneratePrivateKey()
+	f.b, _ = nostr.GetPublicKey(bSK)
+	config.WhitelistedPubKeys[f.b] = struct{}{}
+	relayStatuses.resetForTest()
+	t.Cleanup(relayStatuses.resetForTest)
+	prev := pool
+	pool = nil
+	t.Cleanup(func() { pool = prev })
+	x := newExtraRelays(afero.NewMemMapFs(), func() []string { return nil },
+		eventstore.RelayWrapper{Store: inboxDB}, eventstore.RelayWrapper{Store: chatDB}, &tempRejects{})
+	x.wellKnown = wellKnown
+	x.allowed = func(string) bool { return true }
+	x.resolves = func(context.Context, string) error { return nil }
+	x.start, x.quiet = 0, 500*time.Millisecond
+	return f, x, bSK
+}
+
+func stores(t *testing.T, db DBBackend, ev *nostr.Event) bool {
+	t.Helper()
+	return isDuplicate(context.Background(), eventstore.RelayWrapper{Store: db}, ev)
+}
+
+func TestMessagesOnlyOnAnExtraRelayArrive(t *testing.T) {
+	now := nostr.Now()
+	known := newExtraFake(t, 500)
+	f, x, _ := extraFixture(t, known.url)
+	wrap, old := extraWrap(t, f.a, now-40*3600), dm(t, f.aSK, f.b, now-400*day, "old")
+	listed := newExtraFake(t, 500, wrap)
+	read := newExtraFake(t, 500)
+	known.add(old)
+	save(t, outboxDB, relayListOf(t, f.aSK, nostr.KindRelayListMetadata, nostr.Tag{"r", listed.url, "write"}, nostr.Tag{"r", read.url}))
+	x.reading = func() []string { return []string{read.url} }
+
+	x.check(f.ctx)
+	if !stores(t, chatDB, wrap) || !stores(t, inboxDB, old) {
+		t.Fatalf("arrived: the wrap on the account's own relay %v, the kind 4 on a well-known one %v, want both", stores(t, chatDB, wrap), stores(t, inboxDB, old))
+	}
+	if n := len(read.asked()); n != 0 {
+		t.Errorf("a relay the inbox reads already was asked %d times", n)
+	}
+	for _, ask := range slices.Concat(listed.asked(), known.asked()) {
+		if !slices.Equal(ask.Kinds, dmKinds) || len(ask.Tags["p"]) != 1 {
+			t.Errorf("asked for %v, want only one account's messages", ask)
+		}
+	}
+
+	// Within the hour nobody is asked, also not after a restart.
+	asked := len(listed.asked())
+	x.check(f.ctx)
+	again := newExtraRelays(x.state.fs, x.reading, x.wdbInbox, x.wdbChat, x.rejects)
+	again.wellKnown, again.allowed, again.resolves = x.wellKnown, x.allowed, x.resolves
+	again.check(f.ctx)
+	if n := len(listed.asked()); n != asked {
+		t.Fatalf("asked %d more times within the hour", n-asked)
+	}
+
+	// Later only what is new is asked for, less a wrap's backdate.
+	mark := again.state.read(listed.url, f.a)
+	mark.At -= int64(extraRelayEvery / time.Second)
+	again.state.setRead(listed.url, f.a, mark)
+	late := extraWrap(t, f.a, now-50*3600)
+	listed.add(late)
+	again.check(f.ctx)
+	if !stores(t, chatDB, late) {
+		t.Error("a wrap backdated by 50 h, sent after the first check, did not arrive")
+	}
+	next := listed.asked()[asked]
+	if next.Since == nil || int64(*next.Since) != mark.Through-int64(extraRelaysRecent/time.Second) {
+		t.Errorf("the next check asked since %v, want 54 h before %d", next.Since, mark.Through)
+	}
+	if listed.writes+known.writes > 0 {
+		t.Error("something was written to an extra relay")
+	}
+}
+
+func TestBadExtraRelaysDoNoHarm(t *testing.T) {
+	now := nostr.Now()
+	silent, signIn, good := newExtraFake(t, 500), newExtraFake(t, 500), newExtraFake(t, 500)
+	gone := newExtraFake(t, 500)
+	f, x, _ := extraFixture(t, silent.url, signIn.url, "ws://127.0.0.1:1", gone.url, good.url)
+	delete(config.WhitelistedPubKeys, f.b) // one account: which ask is whose is then plain
+	stop := make(chan struct{})
+	t.Cleanup(func() { close(stop) })
+	silent.page = func(int) string { <-stop; return "" }
+	signIn.page = func(int) string { return "auth-required: who are you" }
+	wrap := extraWrap(t, f.a, now)
+	good.add(wrap)
+	// The account's own relay: the pool would sign in to it.
+	save(t, outboxDB, relayListOf(t, f.aSK, nostr.KindDMRelayList, nostr.Tag{"relay", signIn.url}))
+
+	// A page that goes missing half way: what came is kept, the mark stays.
+	part := extraWrap(t, f.a, now-100)
+	gone.add(part)
+	hold := make(chan struct{})
+	t.Cleanup(func() { close(hold) })
+	gone.page = func(n int) string {
+		if n > 1 {
+			<-hold
+		}
+		return ""
+	}
+
+	started := time.Now()
+	x.check(f.ctx)
+	if took := time.Since(started); took > 5*time.Second {
+		t.Errorf("the check took %v", took)
+	}
+	if !stores(t, chatDB, wrap) || !stores(t, chatDB, part) {
+		t.Error("a message on a good relay did not arrive beside the bad ones")
+	}
+	if x.state.read(good.url, f.a).At == 0 {
+		t.Error("the good relay is not marked as read")
+	}
+	for name, url := range map[string]string{"silent": silent.url, "sign-in": signIn.url, "dead": "ws://127.0.0.1:1", "cut off": gone.url} {
+		if got := x.state.read(url, f.a); got.At != 0 || got.Through != 0 {
+			t.Errorf("%s relay marked as read: %+v", name, got)
+		}
+		if !x.state.skipped(url, time.Now().Add(23*time.Hour)) {
+			t.Errorf("%s relay is asked again within a day", name)
+		}
+	}
+	if !x.state.skipped(signIn.url, time.Now().Add(6*24*time.Hour)) {
+		t.Error("the sign-in relay is asked again within the week")
+	}
+	if n := len(signIn.asked()); n != 1 {
+		t.Errorf("the sign-in relay was asked %d times, want once", n)
+	}
+}
+
+func TestAllExtraRelaysFailingIsBeingOffline(t *testing.T) {
+	f, x, _ := extraFixture(t, "ws://127.0.0.1:1", "ws://127.0.0.1:2")
+	x.check(f.ctx)
+	if x.state.skipped("ws://127.0.0.1:1", time.Now()) || x.state.skipped("ws://127.0.0.1:2", time.Now()) {
+		t.Fatal("relays were left out for a day by a device that was offline")
+	}
+	if !x.rest.IsZero() {
+		t.Fatal("the next return to the app would not try again")
+	}
+}
+
+func TestExtraRelaysKeepAccountsApart(t *testing.T) {
+	now := nostr.Now()
+	shared := newExtraFake(t, 500)
+	f, x, bSK := extraFixture(t, shared.url)
+	toA, toB := extraWrap(t, f.a, now), extraWrap(t, f.b, now)
+	ofA, ofB := newExtraFake(t, 500, toA, toB), newExtraFake(t, 500, toB)
+	save(t, outboxDB, relayListOf(t, f.aSK, nostr.KindDMRelayList, nostr.Tag{"relay", ofA.url}))
+	save(t, outboxDB, relayListOf(t, bSK, nostr.KindDMRelayList, nostr.Tag{"relay", ofB.url}))
+	x.check(f.ctx)
+
+	about := func(r *extraFake) (accounts []string) {
+		for _, ask := range r.asked() {
+			for _, p := range ask.Tags["p"] {
+				if !slices.Contains(accounts, p) {
+					accounts = append(accounts, p)
+				}
+			}
+			if len(ask.Tags["p"]) != 1 {
+				t.Errorf("one ask named %d accounts", len(ask.Tags["p"]))
+			}
+		}
+		slices.Sort(accounts)
+		return accounts
+	}
+	both := []string{f.a, f.b}
+	slices.Sort(both)
+	if got := about(ofA); !slices.Equal(got, []string{f.a}) {
+		t.Errorf("A's relay was asked about %v, want only A", got)
+	}
+	if got := about(ofB); !slices.Equal(got, []string{f.b}) {
+		t.Errorf("B's relay was asked about %v, want only B", got)
+	}
+	if got := about(shared); !slices.Equal(got, both) {
+		t.Errorf("the well-known relay was asked about %v, want both", got)
+	}
+	if !stores(t, chatDB, toA) || !stores(t, chatDB, toB) {
+		t.Error("a message did not arrive")
+	}
+	if x.state.read(ofA.url, f.b).At != 0 || x.state.read(ofA.url, f.a).At == 0 {
+		t.Error("the marks of A's relay are not A's alone")
+	}
+	// An account taken off the device leaves nothing behind.
+	x.state.prune([]string{f.a}, time.Now())
+	if x.state.read(shared.url, f.b).At != 0 || x.state.read(shared.url, f.a).At == 0 {
+		t.Error("removing B did not drop exactly B's marks")
+	}
+}
+
+func TestALongExtraReadGoesOnWhereItStopped(t *testing.T) {
+	now := nostr.Now()
+	f, x, _ := extraFixture(t)
+	var evs []*nostr.Event
+	for i := range 450 {
+		evs = append(evs, extraWrap(t, f.a, now-nostr.Timestamp(i/3)*day)) // three a second, 150 days
+	}
+	relay := newExtraFake(t, 100, evs...) // caps at 100 without saying so
+	x.wellKnown = []string{relay.url}
+	ctx, leave := context.WithCancel(f.ctx)
+	relay.page = func(n int) string {
+		if n == 3 {
+			leave() // the person leaves the app
+		}
+		return ""
+	}
+	x.check(ctx)
+	mark := x.state.read(relay.url, f.a)
+	if mark.At != 0 || mark.Through != 0 || mark.Until == 0 {
+		t.Fatalf("cut short, the mark is %+v, want unfinished with a place to go on", mark)
+	}
+	if x.state.skipped(relay.url, time.Now()) {
+		t.Fatal("leaving the app put the relay on hold")
+	}
+	fresh := extraWrap(t, f.a, now+1)
+	relay.add(fresh)
+	x.check(f.ctx)
+	for i, ev := range append(evs, fresh) {
+		if !stores(t, chatDB, ev) {
+			t.Fatalf("message %d of %d is missing", i, len(evs)+1)
+		}
+	}
+	deep := 0
+	for _, ask := range relay.asked()[3:] {
+		if ask.Tags["p"][0] == f.a && ask.Until == nil && ask.Since == nil {
+			deep++
+		}
+	}
+	if deep > 0 {
+		t.Error("the second check started the whole read again")
+	}
+	if got := x.state.read(relay.url, f.a); got.At == 0 || got.Until != 0 || got.Through < int64(now) {
+		t.Errorf("read to the end, the mark is %+v", got)
+	}
+}
+
+func TestAStrangersKind4OnAnExtraRelayComesOnceYouWrite(t *testing.T) {
+	now := nostr.Now()
+	f, x, _ := extraFixture(t)
+	theirs, other := dm(t, f.sSK, f.a, now-90*3600, "hi"), dm(t, nostr.GeneratePrivateKey(), f.a, now-90*3600, "buy")
+	relay := newExtraFake(t, 500, theirs, other)
+	x.wellKnown = []string{relay.url}
+	x.check(f.ctx)
+	if stores(t, inboxDB, theirs) || stores(t, inboxDB, other) {
+		t.Fatal("a stranger's kind 4 was let in")
+	}
+	save(t, outboxDB, dm(t, f.aSK, f.stranger, now, "hello"))
+	mark := x.state.read(relay.url, f.a)
+	mark.At = 1
+	x.state.setRead(relay.url, f.a, mark)
+	x.rest = time.Time{}
+	x.check(f.ctx)
+	if !stores(t, inboxDB, theirs) || stores(t, inboxDB, other) {
+		t.Fatalf("after writing to them: theirs %v, the other stranger's %v, want only theirs", stores(t, inboxDB, theirs), stores(t, inboxDB, other))
+	}
+}
+
+func TestPickExtraRelays(t *testing.T) {
+	f, x, _ := extraFixture(t, "wss://known1.example", "wss://known2.example", "wss://known3.example")
+	x.allowed = extraRelayAllowed
+	x.reading = func() []string { return []string{"wss://read.example/"} }
+	config.RelayURL = "wss://me.example"
+	config.DesktopVaultURLs = []string{"wss://vault.example/x"}
+	tags := func(kind int, name string, urls ...string) *nostr.Event {
+		ev := &nostr.Event{Kind: kind}
+		for _, u := range urls {
+			ev.Tags = append(ev.Tags, nostr.Tag{name, u})
+		}
+		return ev
+	}
+	list := tags(nostr.KindRelayListMetadata, "r", "wss://b.example", "wss://read.example", "wss://me.example/inbox", "wss://vault.example")
+	list.Tags = append(nostr.Tags{{"r", "wss://w.example", "write"}}, list.Tags...)
+	got := x.pick([]string{f.a}, map[string]map[int]*nostr.Event{f.a: {
+		nostr.KindDMRelayList:       tags(nostr.KindDMRelayList, "relay", "wss://a.example", "ws://10.0.0.2", "wss://never.example"),
+		nostr.KindRelayListMetadata: list,
+		nostr.KindBlockedRelayList:  tags(nostr.KindBlockedRelayList, "relay", "wss://never.example/", "wss://known2.example"),
+	}})
+	want := []string{"wss://a.example", "wss://b.example", "wss://known1.example", "wss://known3.example", "wss://w.example"}
+	if keys := slices.Sorted(mapKeys(got)); !slices.Equal(keys, want) {
+		t.Errorf("picked %v, want %v", keys, want)
+	}
+
+	// Six for an account, its own first; twelve in all, taking turns.
+	accounts, lists := []string{}, map[string]map[int]*nostr.Event{}
+	for i := range 3 {
+		account, own := hexid(byte('1'+i)), []string{}
+		for j := range 9 {
+			own = append(own, fmt.Sprintf("wss://r%d-%d.example", i, j))
+		}
+		accounts = append(accounts, account)
+		lists[account] = map[int]*nostr.Event{nostr.KindDMRelayList: tags(nostr.KindDMRelayList, "relay", own...)}
+	}
+	one := x.pick(accounts[:1], lists)
+	if len(one) != extraRelaysPerAccount || one["wss://known1.example"] != nil {
+		t.Errorf("one account got %v, want 6 of its own", one)
+	}
+	all, each := x.pick(accounts, lists), map[string]int{}
+	for _, for_ := range all {
+		each[for_[0]]++
+	}
+	if len(all) != extraRelaysInAll || each[accounts[0]] != 4 || each[accounts[2]] != 4 {
+		t.Errorf("three accounts got %d relays, %v each, want 12 and 4", len(all), each)
+	}
+}
+
+func TestExtraRelayAllowed(t *testing.T) {
+	for url, want := range map[string]bool{
+		"wss://relay.example": true, "wss://relay.example:444/x": true, "wss://8.8.8.8": true,
+		"ws://relay.example": false, "wss://localhost": false, "wss://localhost.": false, "wss://127.0.0.1:8080": false,
+		"wss://10.1.2.3": false, "wss://192.168.1.4": false, "wss://100.64.1.1": false, "wss://169.254.0.1": false,
+		"wss://[::1]": false, "wss://[fd00::1]": false, "wss://[::ffff:10.0.0.1]": false, "wss://x@127.0.0.1": false,
+		"wss://box.local": false, "wss://abc.onion": false, "wss://npub1x.fips": false, "wss://npub1x.fips:443": false, "": false,
+	} {
+		if got := extraRelayAllowed(nostr.NormalizeURL(url)); got != want {
+			t.Errorf("%q allowed: %v, want %v", url, got, want)
+		}
+	}
+	skipWithoutSockets(t)
+	if err := extraRelayResolves(context.Background(), "wss://localhost"); err == nil {
+		t.Error("a name that leads to this device was let through")
+	}
+}
+
+// At the start and on each return to the screen, and never while off it.
+func TestExtraRelaysRunOnlyOnScreen(t *testing.T) {
+	relay := newExtraFake(t, 500)
+	f, x, _ := extraFixture(t, relay.url)
+	prev := appForeground
+	appForeground = newForegroundGate(false)
+	t.Cleanup(func() { appForeground = prev })
+	ctx, stop := context.WithCancel(f.ctx)
+	done := make(chan struct{})
+	go func() { defer close(done); x.loop(ctx) }()
+
+	time.Sleep(200 * time.Millisecond)
+	if n := len(relay.asked()); n != 0 {
+		t.Fatalf("asked %d times before the app was on screen", n)
+	}
+	appForeground.set(true)
+	for range 100 {
+		if x.state.read(relay.url, f.a).At > 0 && x.state.read(relay.url, f.b).At > 0 {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if n := len(relay.asked()); n != 2 {
+		t.Fatalf("asked %d times on opening, want once per account", n)
+	}
+	time.Sleep(200 * time.Millisecond)
+	stop()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the loop outlived its relay cycle")
+	}
+}
