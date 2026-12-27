@@ -44,8 +44,10 @@ enum DMCacheFile {
     /// Unread is added only for messages the cache did not already hold — a
     /// re-delivered message is not new, so it cannot come back unread.
     static func merge(loaded: [DMConversation], live: [DMConversation]) -> [DMConversation] {
-        guard !live.isEmpty else { return loaded }
         var result = loaded
+        // Saved by a build that kept same-second messages as they arrived.
+        for i in result.indices { DMMessageOrder.settleTies(&result[i].messages) }
+        guard !live.isEmpty else { return result }
         var index = Dictionary(uniqueKeysWithValues: loaded.enumerated().map { ($1.id, $0) })
         for conversation in live {
             guard let at = index[conversation.id] else {
@@ -60,7 +62,7 @@ enum DMCacheFile {
                 messages.append(message)
                 if !message.isFromMe { newIncoming += 1 }
             }
-            messages.sort { $0.timestamp < $1.timestamp }
+            messages.sort(by: DMMessageOrder.isBefore)
             result[at].messages = messages
             result[at].unreadCount += min(conversation.unreadCount, newIncoming)
         }

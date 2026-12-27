@@ -190,7 +190,12 @@ extension DMService {
     /// it is the first one) and saves.
     func addSentMessage(_ message: DMMessage, to recipientHexPubkey: String) {
         if let idx = conversations.firstIndex(where: { $0.id == recipientHexPubkey }) {
-            conversations[idx].messages.append(message)
+            // Last, also under a message whose sender's clock runs ahead;
+            // within one second, where every device puts it.
+            var messages = conversations[idx].messages
+            messages.append(message)
+            DMMessageOrder.settleTies(&messages)
+            conversations[idx].messages = messages
         } else {
             conversations.append(DMConversation(id: recipientHexPubkey, messages: [message], unreadCount: 0))
         }
