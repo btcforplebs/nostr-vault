@@ -17,40 +17,63 @@ import (
 // (the outbox gets those from every device, live and in catch-up), or a gift
 // wrap to them alone, the copy of a NIP-17 message the app leaves on the
 // chat relay as it sends. A NIP-17 message sent from another device leaves
-// nothing the vault can read: its wrap goes to the other person only.
+// nothing the vault can read: its wrap goes to the other person only. And a
+// wrap doesn't say who sent it, so on a vault with several accounts one
+// account's NIP-17 message counts for all of them.
 
 // lastWrittenTo is the date of the newest message account sent to pubkey,
 // and whether there is one.
 func lastWrittenTo(ctx context.Context, account, pubkey string) (nostr.Timestamp, bool) {
 	qctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	var newest nostr.Timestamp
-	found := false
-	look := func(db DBBackend, f nostr.Filter, mine func(*nostr.Event) bool) {
-		if db == nil {
-			return
-		}
-		ch, err := db.QueryEvents(qctx, f)
-		if err != nil || ch == nil {
-			return
-		}
-		for ev := range ch { // to the end: the store holds a transaction open
-			if mine(ev) {
-				newest, found = max(newest, ev.CreatedAt), true
-			}
-		}
-	}
 	to := nostr.TagMap{"p": []string{pubkey}}
-	look(outboxDB, nostr.Filter{Kinds: []int{nostr.KindEncryptedDirectMessage}, Authors: []string{account}, Tags: to, Limit: 1},
-		func(ev *nostr.Event) bool { return ev.PubKey == account })
-	if !found {
+	mine := func(ev *nostr.Event) bool { return ev.PubKey == account }
+	at, ok := newestMatch(qctx, outboxDB, nostr.Filter{Kinds: []int{nostr.KindEncryptedDirectMessage}, Authors: []string{account}, Tags: to}, mine)
+	if !ok {
 		// To them alone. Wraps addressed to you come from anyone, so one that
-		// also names a stranger would let that stranger in.
-		look(chatDB, nostr.Filter{Kinds: []int{nostr.KindGiftWrap}, Tags: to, Limit: 20}, func(ev *nostr.Event) bool {
+		// also names a stranger would let that stranger in. Those can also
+		// come in any number, so the look goes on past them.
+		at, ok = newestMatch(qctx, chatDB, nostr.Filter{Kinds: []int{nostr.KindGiftWrap}, Tags: to}, func(ev *nostr.Event) bool {
 			return len(taggedAccounts(ev)) == 0
 		})
 	}
-	return newest, found
+	return at, ok
+}
+
+// newestMatch pages back through f, newest first, to the first event want
+// accepts.
+func newestMatch(ctx context.Context, db DBBackend, f nostr.Filter, want func(*nostr.Event) bool) (at nostr.Timestamp, found bool) {
+	const page = 500
+	if db == nil {
+		return 0, false
+	}
+	f.Limit = page
+	for ctx.Err() == nil {
+		ch, err := db.QueryEvents(ctx, f)
+		if err != nil || ch == nil {
+			return 0, false
+		}
+		n, oldest := 0, nostr.Timestamp(0)
+		for ev := range ch { // to the end: the store holds a transaction open
+			n++
+			if oldest == 0 || ev.CreatedAt < oldest {
+				oldest = ev.CreatedAt
+			}
+			if want(ev) {
+				at, found = max(at, ev.CreatedAt), true
+			}
+		}
+		if found || n < page {
+			return at, found
+		}
+		// The page's oldest second again, for what it cut off there, unless
+		// that second filled the whole page.
+		if f.Until != nil && *f.Until == oldest {
+			oldest--
+		}
+		f.Until = &oldest
+	}
+	return 0, false
 }
 
 // answersDMFrom reports whether ev is a kind 4 DM from someone account has
@@ -61,6 +84,34 @@ func answersDMFrom(ctx context.Context, account, pubkey string, ev *nostr.Event)
 	}
 	_, ok := lastWrittenTo(ctx, account, pubkey)
 	return ok
+}
+
+// rejectRecheck is one round's second look at remembered refusals: whether the
+// author may now reach an account the event tagged, or, for a kind 4, that
+// account has written to them since. The same rules as classifyInboxEvent, or a
+// refused event would be downloaded again every round.
+func rejectRecheck(ctx context.Context) func(rejectEntry) bool {
+	written := map[[2]string]bool{} // one person can have many refused messages
+	return func(e rejectEntry) bool {
+		if mayNowReach(ctx, e.pubkey, e.accounts) {
+			return true
+		}
+		// Kind 0 is a refusal saved before kinds were: it gets one more look.
+		if e.kind != nostr.KindEncryptedDirectMessage && e.kind != 0 {
+			return false
+		}
+		return slices.ContainsFunc(e.accounts, func(account string) bool {
+			key := [2]string{account, e.pubkey}
+			ok, seen := written[key]
+			if !seen {
+				if !blockedBy(account, e.pubkey) {
+					_, ok = lastWrittenTo(ctx, account, e.pubkey)
+				}
+				written[key] = ok
+			}
+			return ok
+		})
+	}
 }
 
 // alreadyAnswered reports whether ev is a kind 4 let in only because you wrote

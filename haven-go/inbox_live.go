@@ -26,16 +26,19 @@ const liveDMWindow = giftWrapBackdateSlack + 6*time.Hour
 // kind 4 can go into a connection that died unnoticed or reach the relay hours
 // late; asking only from the drop on lost all of those for good.
 //
+// from is where the vault's last run left off: after a longer time off the
+// first session asks from there, until every relay has answered.
+//
 // Wraps that arrive before EOSE (or before liveWrapSettle) are stored backlog
 // and go through the normal age gate, so startup and reconnects stay quiet;
 // wraps that arrive after it were just published and notify even with a
 // backdated created_at. Duplicates are skipped in processInboxEvent, so each
 // reconnect's re-sent window costs only its download.
-func subscribeLiveGiftWraps(ctx context.Context, inbox *liveInboxRelays, pTags []string, wdbInbox, wdbChat eventstore.RelayWrapper, rejects *tempRejects) {
+func subscribeLiveGiftWraps(ctx context.Context, inbox *liveInboxRelays, pTags []string, from nostr.Timestamp, wdbInbox, wdbChat eventstore.RelayWrapper, rejects *tempRejects) {
 	var backoff time.Duration
 	strangers := &strangerDMs{}
 	for ctx.Err() == nil {
-		since := nostr.Timestamp(time.Now().Add(-liveDMWindow).Unix())
+		since := min(from, nostr.Timestamp(time.Now().Add(-liveDMWindow).Unix()))
 		eose := make(chan struct{})
 		settled := time.After(liveWrapSettle)
 		live := false
@@ -58,6 +61,11 @@ func subscribeLiveGiftWraps(ctx context.Context, inbox *liveInboxRelays, pTags [
 		moved := end()
 		if ctx.Err() != nil {
 			return
+		}
+		select {
+		case <-eose:
+			from = nostr.Now()
+		default:
 		}
 		if moved {
 			backoff = 0

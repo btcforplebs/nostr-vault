@@ -79,7 +79,7 @@ func TestInboxJudgesEachTaggedAccountByItsOwnWeb(t *testing.T) {
 	rejects.add(hexid('1'), nostr.Now(), x, b)
 	rejects.add(hexid('2'), nostr.Now(), x, a)
 	rejects.add(hexid('3'), nostr.Now(), x) // tagged no account: any web
-	rejects.reevaluate(func(pk string, accounts []string) bool { return mayNowReach(ctx, pk, accounts) })
+	rejects.reevaluate(rejectRecheck(ctx))
 	if _, ok := rejects.m.Load(hexid('1')); !ok {
 		t.Error("x → B: the stub was cleared because A follows x")
 	}
