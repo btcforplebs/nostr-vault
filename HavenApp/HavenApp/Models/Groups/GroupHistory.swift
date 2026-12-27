@@ -120,5 +120,9 @@ struct GroupHistory {
     }
 
     /// No answer, or a refusal: the same page can be asked for again.
-    mutating func gaveUp() { asking = nil; askingIsLost = false }
+    mutating func gaveUp() {
+        if asking != nil { unread[askingAt].walk.cutShort() }
+        asking = nil
+        askingIsLost = false
+    }
 }

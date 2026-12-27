@@ -55,6 +55,23 @@ final class GroupHistoryTests: XCTestCase {
         XCTAssertEqual(h.ask("s2", oldest: 500), 500)
     }
 
+    /// Each time the relay sends messages of the page but no EOSE.
+    func testTimeoutsOnAPageDoNotEndTheHistory() {
+        for part in [1, 150, 200] {
+            for timeouts in 1...6 {
+                var r = Rig(1...3_000)
+                r.connect()
+                r.ask()
+                for _ in 0..<timeouts {
+                    for t in r.page(r.h.ask("s", oldest: 1)).prefix(part) { r.h.arrived("m\(t)", at: t); r.held.insert(t) }
+                    r.h.gaveUp()
+                }
+                r.toTheTop()
+                XCTAssertEqual(r.missing(), 0, "\(part) \(timeouts)")
+            }
+        }
+    }
+
     func testMoreMissedThanOneAnswerHoldsAreFetchedDownToWhatWeHave() {
         var r = Rig(1...400)
         r.connect()
