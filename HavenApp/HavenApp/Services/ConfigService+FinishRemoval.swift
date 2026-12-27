@@ -2,13 +2,15 @@ import Foundation
 
 /// What a launch knows about deleted accounts.
 struct AccountRemovals {
-    var notes = AccountRemovalNotes()
+    var notes: AccountRemovalNotes
     /// Every account config.json named when the app started, read before the
     /// first save: a save writes a whole file over a damaged one, which then
     /// looks complete. Nil when it was not certain (`SavedAccountList`).
     fileprivate(set) var accountsAtLaunch: Set<String>?
     /// Taken out of the config at launch: npub and its secrets.
     fileprivate var unfinished: [(npub: String, secrets: [String])] = []
+
+    init(notes: AccountRemovalNotes = AccountRemovalNotes()) { self.notes = notes }
 }
 
 /// Delete Account, from the moment the config no longer has the account: the
@@ -88,14 +90,13 @@ extension ConfigService {
     /// config.json.bak keeps every other account; a copy that won't decode
     /// loses only this account's secrets.
     private func cleanConfigCopies(of npub: String, secrets: [String]) -> Bool {
-        let store = ConfigFileStore(url: configURL)
-        var gone = secrets
-        let changed = store.changeBackup(HavenConfig.self) { backup in
-            gone += backup.ownSecrets(of: npub)
-            backup.dropAccount(npub: npub)
+        ConfigFileStore(url: configURL).cleanCopies(
+            HavenConfig.self, secrets: secrets, replacingWith: HavenConfig.emptyJSONString, needles: HavenConfig.scrubNeedles
+        ) { copy in
+            let own = copy.ownSecrets(of: npub)
+            copy.dropAccount(npub: npub)
+            return own
         }
-        store.scrub(HavenConfig.scrubNeedles(for: gone), replacingWith: HavenConfig.emptyJSONString)
-        return changed
     }
 
     /// The running vault still has the account until it restarts with the new
@@ -117,7 +118,10 @@ extension ConfigService {
     /// Factory Reset: the message service still holds the chats, and wrote
     /// them back after their files were deleted.
     func forgetMessagesForReset() {
-        removals = AccountRemovals()
+        // The notes keep their place: an account set up after the reset can be deleted too.
+        var notes = removals.notes
+        notes.removeAll()
+        removals = AccountRemovals(notes: notes)
         DMService.shared.forgetMessages(of: allAccountHexes, keeping: [])
     }
 }
