@@ -51,7 +51,9 @@ func dm(t *testing.T, sk, to string, at nostr.Timestamp, content string) *nostr.
 	return ev
 }
 
-func save(t *testing.T, db interface{ SaveEvent(context.Context, *nostr.Event) error }, ev *nostr.Event) {
+func save(t *testing.T, db interface {
+	SaveEvent(context.Context, *nostr.Event) error
+}, ev *nostr.Event) {
 	t.Helper()
 	if err := db.SaveEvent(context.Background(), ev); err != nil {
 		t.Fatal(err)

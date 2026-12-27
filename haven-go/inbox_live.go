@@ -27,7 +27,8 @@ const liveDMWindow = giftWrapBackdateSlack + 6*time.Hour
 // late; asking only from the drop on lost all of those for good.
 //
 // from is where the vault's last run left off: after a longer time off the
-// first session asks from there, until every relay has answered.
+// first session asks from there, and so does every one after it until one has
+// had its answers and stayed up (answeredFor).
 //
 // Wraps that arrive before EOSE (or before liveWrapSettle) are stored backlog
 // and go through the normal age gate, so startup and reconnects stay quiet;
@@ -44,6 +45,7 @@ func subscribeLiveGiftWraps(ctx context.Context, inbox *liveInboxRelays, pTags [
 		live := false
 		opened := time.Now()
 		relays, sub, end := inbox.session(ctx)
+		answered := answeredFor(sub, eose)
 		for ev := range pool.SubManyNotifyEOSE(sub, slices.Clone(relays), liveDMFilters(pTags, since), eose, nostr.WithResumeWindow(liveDMWindow)) {
 			if !live {
 				select {
@@ -58,14 +60,12 @@ func subscribeLiveGiftWraps(ctx context.Context, inbox *liveInboxRelays, pTags [
 				processInboxEvent(ctx, ev, wdbInbox, wdbChat, nil, rejects, live)
 			})
 		}
+		if answered() >= healthySubscription {
+			from = nostr.Now()
+		}
 		moved := end()
 		if ctx.Err() != nil {
 			return
-		}
-		select {
-		case <-eose:
-			from = nostr.Now()
-		default:
 		}
 		if moved {
 			backoff = 0
@@ -82,6 +82,30 @@ func subscribeLiveGiftWraps(ctx context.Context, inbox *liveInboxRelays, pTags [
 			return
 		case <-time.After(wait):
 		}
+	}
+}
+
+// answeredFor returns how long ago every relay of the session sub had answered,
+// zero when they had not. The pool closes eose for a relay that gives up too:
+// when sub is cancelled, which is told apart here, and when the relay closes
+// the ask. If they all do that the session ends at once, so the caller also
+// wants it to have stayed up for a while.
+func answeredFor(sub context.Context, eose <-chan struct{}) func() time.Duration {
+	var at atomic.Pointer[time.Time]
+	go func() {
+		select {
+		case <-sub.Done():
+		case <-eose:
+			if now := time.Now(); sub.Err() == nil {
+				at.Store(&now)
+			}
+		}
+	}()
+	return func() time.Duration {
+		if t := at.Load(); t != nil {
+			return time.Since(*t)
+		}
+		return 0
 	}
 }
 
