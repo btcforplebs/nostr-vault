@@ -244,6 +244,8 @@ class DMService @Inject constructor(
     internal var signerOpensOurLine: suspend (kind: Int) -> Boolean = { opensOurLine(it) }
     /** Messages a bunker can't be asked for ([BunkerRequest]), so a real one isn't missed unsaid. */
     internal val tooBigForSigner = MutableStateFlow(0)
+    /** Messages a working signer refused twice; asked for again only on "Try again". */
+    internal val setAsideForSigner = MutableStateFlow(0)
     internal val bunkerAsked = java.util.concurrent.atomic.AtomicBoolean(false)
     @Volatile internal var bunkerFollowUp: Job? = null
     /** One page of the look back at a time while a signer opens them. */
@@ -274,7 +276,10 @@ class DMService @Inject constructor(
             .distinctUntilChanged()
             .stateIn(scope, SharingStarted.Eagerly, null)
     internal var lastBlockedSize = -1
-    internal var switchGeneration = 0
+    /** Which inbox is loaded; goes up with every account switch, inside [switchLock]. */
+    @Volatile internal var switchGeneration = 0
+    /** Held only for a moment, also by the main thread: never while a file is written. */
+    internal val switchLock = Any()
     /** How far each relay was read for the loaded account; ready once its saved inbox is in memory. */
     @Volatile internal var readMarks = CompletableDeferred<DMReadMarks>()
     /** "account|relay" with a read of what's new, and with a look back, under way. */
@@ -435,10 +440,10 @@ class DMService @Inject constructor(
             while (true) {
                 // It stays in the queue until it is open, so a kill or an account switch
                 // in the middle of the signer's answer can't lose it.
+                val gen = switchGeneration
                 val ev = pendingDecryptQueue.firstOrNull(bunkerTries::isActive) ?: break
                 val id = ev.dmId()
-                if (id == null || !seenGiftWrapIds.add(id)) { leaveQueue(ev, id); continue }
-                val gen = switchGeneration
+                if (id == null || !seenGiftWrapIds.add(id)) { leaveQueue(ev, id, gen); continue }
                 var processed = openQueued(ev, id, gen)
                 // A broken message, which any stranger can send, looks like a signer that says no. If it opens a
                 // line of our own, the message is asked for once more and then left alone: it can't hold up the rest.
@@ -465,7 +470,7 @@ class DMService @Inject constructor(
                     savePendingQueue()
                     return@withLock
                 }
-                leaveQueue(ev, id)
+                leaveQueue(ev, id, gen)
             }
             noteSignerQueue()
         }

@@ -10,12 +10,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.nostrvault.ui.theme.LocalNostrVaultColors
 import com.nostrvault.ui.theme.SecondaryGroupedBg
 import com.nostrvault.ui.theme.SecondaryText
 
@@ -40,6 +42,14 @@ internal fun DMRequestsLine(onShowRequests: () -> Unit) {
 internal fun DMTooBigLine(count: Int) =
     Text(DMInboxHints.tooBig(count), color = SecondaryText, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
 
+/** Messages a working signer refused twice. Quiet, as most are broken; a real one can still be opened from here. */
+@Composable
+internal fun DMSetAsideLine(count: Int, onTryAgain: () -> Unit) =
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp)) {
+        Text(DMInboxHints.setAside(count), color = SecondaryText, fontSize = 13.sp, modifier = Modifier.weight(1f))
+        TextButton(onClick = onTryAgain) { Text("Try again", color = LocalNostrVaultColors.current.primaryText, fontSize = 13.sp) }
+    }
+
 /**
  * A relay of yours holds messages back until you sign in, and a bunker or
  * Amber account never signs in unasked (Logen, 2026-11-30). It used to show
@@ -60,6 +70,9 @@ internal object DMInboxHints {
 
     fun tooBig(count: Int): String =
         (if (count == 1) "1 message is" else "$count messages are") + " too big for your signer to open."
+
+    fun setAside(count: Int): String =
+        (if (count == 1) "1 message" else "$count messages") + " could not be opened by your signer."
 
     private fun host(url: String) = url.substringAfter("://").trimEnd('/')
 }

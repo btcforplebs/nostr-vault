@@ -43,20 +43,21 @@ import com.nostrvault.service.DMService.Companion.TAG
      * publish touches main. If the list changed while merging (another
      * message, a markRead, a status), the merge runs again on the new list;
      * after an account switch the message is dropped, as it belongs to the
-     * other account.
+     * other account ([generation]: the inbox it was read for).
+     * @return false when it was dropped for that.
      */
-    internal suspend fun DMService.mergeMessage(counterparty: String, message: DMMessage) {
-        val key = loadedCacheKey
+    internal suspend fun DMService.mergeMessage(counterparty: String, message: DMMessage, generation: Int): Boolean {
         val alerts = mayAlert(message)
         while (true) {
             val base = _conversations.value
             val next = withContext(Dispatchers.Default) {
                 base.withMessage(counterparty, message, alerts, visibleConversation == counterparty)
             }
-            if (next === base) return
+            // Main, where a switch runs: it can't come between the check and the publish.
             val published = withContext(Dispatchers.Main.immediate) {
                 when {
-                    loadedCacheKey != key -> true // switched: not this inbox's message
+                    switchGeneration != generation -> null // switched: not this inbox's message
+                    next === base -> true
                     _conversations.value !== base -> false
                     else -> {
                         _conversations.value = next
@@ -66,7 +67,7 @@ import com.nostrvault.service.DMService.Companion.TAG
                     }
                 }
             }
-            if (published) return
+            if (published != false) return published == true
         }
     }
 

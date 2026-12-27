@@ -38,12 +38,20 @@ internal fun DMService.savePendingQueue() {
     }
 }
 
-/** Writes the queue for the loaded account now. True when all of it is on disk. */
-internal fun DMService.writePendingQueueNow(): Boolean {
-    // A restore under way still holds part of the saved queue: writing now would drop it.
-    if (restoringPending) return false
+/**
+ * Writes the queue for the loaded account now. True when all of it is on disk.
+ * One save at a time ([DMService.cacheWriteLock]), each with the queue as it is
+ * then: an older list must not land last. The inbox goes first, as what left the
+ * queue is only there.
+ */
+internal fun DMService.writePendingQueueNow(): Boolean = synchronized(cacheWriteLock) {
+    val generation = switchGeneration
     val key = loadedCacheKey ?: return false
-    return writePendingQueue(key, signerQueueToSave())
+    val events = signerQueueToSave()
+    // A restore under way still holds part of the saved queue: writing now would drop it.
+    if (restoringPending || switchGeneration != generation) return false
+    if (!writeCacheNow() || switchGeneration != generation) return false
+    return writePendingQueue(key, events)
 }
 
 /** The queue as it is saved: what the signer won't be asked for again goes last, and is the first to be left out. */
@@ -77,14 +85,17 @@ internal fun DMService.writePendingQueue(accountHex: String, events: List<JsonOb
  * input — a tampered entry must not reach the conversation list), and the
  * events route by the CURRENT signing mode, which may have changed since they
  * were queued.
+ *
+ * An unreadable file is lost, so [marks] go too: the relays are read again.
  */
-internal suspend fun DMService.restorePendingDecrypts(key: String?, generation: Int) {
+internal suspend fun DMService.restorePendingDecrypts(key: String?, generation: Int, marks: DMReadMarks) {
         val file = key?.let(::pendingFile) ?: return
         if (!file.exists()) return
         val events = try {
             json.parseToJsonElement(file.readText()).jsonArray
         } catch (e: Exception) {
             Log.w(TAG, "DM pending queue unreadable, dropping: ${e.message}")
+            marks.forget()
             file.delete()
             return
         }
@@ -100,8 +111,8 @@ internal suspend fun DMService.restorePendingDecrypts(key: String?, generation: 
         // Anything still unopenable was re-queued above and will be written
         // back by savePendingQueue(); anything opened is in the conversation
         // cache now and must not come back.
+        ifInboxOf(generation) { restoringPending = false }
         if (switchGeneration != generation) return
-        restoringPending = false
         writeCacheNow()
         writePendingQueueNow()
 }

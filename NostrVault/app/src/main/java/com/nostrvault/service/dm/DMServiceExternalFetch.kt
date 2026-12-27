@@ -184,10 +184,10 @@ import com.nostrvault.service.DMService.Companion.TAG
      */
     private suspend fun DMService.takeIn(events: List<JsonObject>, generation: Int): Boolean {
         for (event in events.sortedBy { createdAt(it) ?: 0L }) {
-            if (switchGeneration != generation || dmCryptoMode() == DMCrypto.NONE) return false
+            if (!isInboxOf(generation) || dmCryptoMode() == DMCrypto.NONE) return false
             handleExternalDmEvent(event, generation)
         }
-        return switchGeneration == generation && dmCryptoMode() != DMCrypto.NONE
+        return isInboxOf(generation) && dmCryptoMode() != DMCrypto.NONE
     }
 
     /** The inbox and the signer's queue go to disk before a mark says they were read. */

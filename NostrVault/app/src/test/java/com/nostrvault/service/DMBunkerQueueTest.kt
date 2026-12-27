@@ -156,9 +156,15 @@ class DMBunkerQueueTest {
         assertFalse(service.decryptBlocked.value)
         assertEquals(0, service.pendingDecryptCount.value)
         assertEquals("still saved", 1, service.pendingDecryptQueue.size)
+        assertEquals("Messages says so, with Try again", 1, service.setAsideForSigner.value)
+        val before = asked.get()
+        service.syncOnForeground(returned = true)
+        idle()
+        assertEquals("only a tap asks for it again", before, asked.get())
         signer = { "hello" }
         service.retryWaitingForSigner()
         assertEquals(5, shown())
+        assertEquals(0, service.setAsideForSigner.value)
     }
 
     @Test
@@ -206,7 +212,7 @@ class DMBunkerQueueTest {
         for (n in 1..13) arrive(n)
         assertTrue(waitFor { shown() == 4 })
         idle()
-        assertFalse("nobody is told about broken ones", service.decryptBlocked.value)
+        assertFalse("broken ones raise no banner", service.decryptBlocked.value)
         assertEquals(0, service.pendingDecryptCount.value)
         val before = asked.get()
         assertTrue("asked $before times", before <= 4 + 2 * bad.size)

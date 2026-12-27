@@ -35,13 +35,14 @@ import com.nostrvault.service.DMService.Companion.TAG
             if (switchGeneration == generation) quietBefore = marks.quietBefore
             try {
                 if (!loadInbox(key, generation)) marks.forget()
-                if (switchGeneration == generation) {
+                ifInboxOf(generation) {
                     quietBefore = marks.quietBefore
                     cacheLoading = false
-                    restorePendingDecrypts(key, generation)
                 }
+                if (switchGeneration == generation) restorePendingDecrypts(key, generation, marks)
             } finally {
-                if (switchGeneration == generation) {
+                ifInboxOf(generation) {
+                    quietBefore = marks.quietBefore
                     cacheLoading = false
                     restoringPending = false
                 }
@@ -50,11 +51,22 @@ import com.nostrvault.service.DMService.Companion.TAG
         }
     }
 
+    /** Runs [change] only while [generation]'s inbox is the loaded one; a switch waits for it. */
+    internal inline fun DMService.ifInboxOf(generation: Int, change: () -> Unit) =
+        synchronized(switchLock) { if (switchGeneration == generation) change() }
+
+    /**
+     * Whether what was read for [generation] still belongs to the inbox on screen. The active
+     * account changes a moment before the inbox follows; its key must not count for the old one.
+     */
+    internal fun DMService.isInboxOf(generation: Int): Boolean =
+        switchGeneration == generation && loadedCacheKey.let { it == null || it == nostrService.activeHexPubkey }
+
     /** False when there was no whole saved inbox to load, so the relays have to be read again. */
     private suspend fun DMService.loadInbox(key: String?, generation: Int): Boolean {
             try {
                 deleteOldKeyCaches()
-                reactions.load(key?.let { k -> configStore.config.value.appSupportDir?.let { File(it, DMReactionStore.fileName(k)) } })
+                reactions.load(key?.let { k -> configStore.config.value.appSupportDir?.let { File(it, DMReactionStore.fileName(k)) } }) { switchGeneration == generation }
                 if (key == null) return true // no account: nothing to load
                 val dir = configStore.config.value.appSupportDir ?: run { if (BuildConfig.DEBUG) Log.w(TAG, "DBG: loadCache appSupportDir NULL"); return true }
                 val file = File(dir, "dm_cache_$key.json")
@@ -149,11 +161,13 @@ import com.nostrvault.service.DMService.Companion.TAG
 
     /** True when the file holds the inbox as it is now. */
     internal fun DMService.writeCacheNow(): Boolean = synchronized(cacheWriteLock) {
-        // The file is still being read: writing the few messages that came meanwhile would replace it.
-        if (cacheLoading) return false
-        unsavedSince = 0L
+        val generation = switchGeneration
         val key = loadedCacheKey ?: return false
         val snapshot = _conversations.value
+        // The file is still being read: writing the few messages that came meanwhile would replace it.
+        // Asked last, with the switch: neither can have come between the account and its list.
+        if (cacheLoading || switchGeneration != generation) return false
+        unsavedSince = 0L
         // Nothing changed since the last write of this inbox (e.g. a status set back).
         if (lastWrittenCache.let { it != null && it.first == key && it.second === snapshot }) return true
         if (!writeCache(key, snapshot)) return false
