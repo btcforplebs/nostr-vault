@@ -172,8 +172,16 @@ func boxFirstCopy(ctx context.Context, spawn func(string, func()), peer, base, a
 // boxCatchUp: one full catch-up with peer (notes and own files, both ways).
 func boxCatchUp(ctx context.Context, spawn func(string, func()), peer, base string) int {
 	return copyRuns.begin(ctx, spawn, "copyv2.boxSync", func(cctx context.Context) {
-		boxCopy.begin(peer, "sync")
-		res, err := newCopyClient(peer, base).sync(cctx)
+		c := newCopyClient(peer, base)
+		var res copySyncResult
+		err := c.finishFirstCopy(cctx) // one that was cut off (copyv2_box_resume.go)
+		if err == nil {
+			started := time.Now().Unix()
+			boxCopy.begin(peer, "sync")
+			if res, err = c.sync(cctx); err == nil {
+				c.dropFirstCopyDir(started)
+			}
+		}
 		boxCopy.end(peer, res, err)
 		if err != nil {
 			log.Printf("📦 box: catch-up with %s stopped: %s", copyPeerKey(peer), copyErrorCode(err))
@@ -276,6 +284,7 @@ func startBoxControlFromEnv(ctx context.Context, spawn func(string, func())) err
 			log.Printf("🚫 box control: %v", err)
 		}
 	}()
+	startBoxCopySweeper(ctx)
 	log.Printf("📦 box control on %s", path)
 	return nil
 }

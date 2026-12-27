@@ -51,4 +51,7 @@ export const SYNC_ERROR = {
   busy: "That vault is busy with another copy.",
   cancelled: "Stopped.",
 }
-export const syncErrorWords = code => SYNC_ERROR[code] ?? `Stopped (${code}).`
+/** `kind`: the run's. A first copy that was cut off carries on by itself on the box's next round. */
+export const syncErrorWords = (code, kind) => (kind === "first" && (code === "unreachable" || code === "cancelled")
+  ? "The first copy was cut off. The box carries on with it on its next round."
+  : SYNC_ERROR[code] ?? `Stopped (${code}).`)

@@ -90,6 +90,13 @@ test("row wording: running, unreachable, refused token", () => {
   assert.match(syncLine({ peer: "p", token: true, last: { error: "auth_refused" } }), /no longer accepts this box/)
 })
 
+test("row wording: a first copy that was cut off carries on, one that never started doesn't", () => {
+  const cut = { kind: "first", error: "unreachable" }
+  assert.equal(syncLine({ peer: "p", token: true, last: cut }, {}), "The first copy was cut off. The box carries on with it on its next round.")
+  assert.equal(syncLine({ peer: "p", token: false, last: cut }, {}), "Couldn't reach it over the mesh.")
+  assert.equal(syncLine({ peer: "p", token: true, last: { kind: "sync", error: "unreachable" } }, {}), "Couldn't reach it over the mesh.")
+})
+
 test("syncApi turns a 429 into the wait", async () => {
   const signer = { signEvent: async t => ({ ...t, id: "0".repeat(64), pubkey: "0".repeat(64), sig: "0".repeat(128) }) }
   const api = syncApi({ signer, base: "http://box.test/api/box", fetchImpl: async () => new Response(JSON.stringify({ error: "x", retryAfter: 42 }), { status: 429 }) })

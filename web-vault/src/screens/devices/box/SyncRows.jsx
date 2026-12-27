@@ -16,7 +16,7 @@ const hexOf = npub => { try { const d = decode(npub); return d.type === "npub" ?
 export function syncLine(d, { running, now = Date.now() / 1000 } = {}) {
   if (running === d.peer) return d.last?.kind === "first" ? "Copying everything from it now…" : "Copying now…"
   if (d.reach) return `Can't reach it right now. ${d.token ? "The box tries again on its next round." : ""}`.trim()
-  if (d.last?.error) return syncErrorWords(d.last.error)
+  if (d.last?.error) return syncErrorWords(d.last.error, d.token ? d.last.kind : "")
   if (!d.token) return "Not copied to this box yet."
   const count = (n, word) => (n ? ` · ${n} ${word}${n === 1 ? "" : "s"}` : "")
   const files = count(d.last?.files, "new file") + (d.last?.filesSent ? `${count(d.last.filesSent, "file")} sent` : "")
