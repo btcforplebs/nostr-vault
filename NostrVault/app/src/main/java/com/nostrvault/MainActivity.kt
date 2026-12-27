@@ -554,7 +554,7 @@ class MainActivity : FragmentActivity() {
             // Start DM listeners once, then catch up from external relays each
             // time the app returns to the foreground.
             dmService.startIfNeeded()
-            dmService.syncOnForeground()
+            dmService.syncOnForeground(returned = true)
             // Group sockets that dropped come back now, not at the next backoff step.
             groupService.start()
         }

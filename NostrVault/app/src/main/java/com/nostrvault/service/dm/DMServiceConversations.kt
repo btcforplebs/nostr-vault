@@ -20,7 +20,9 @@ import com.nostrvault.service.DMService.Companion.TAG
     }
 
     /** Whether [message] may raise the unread count (not blocked, no muted word). */
-    private fun DMService.mayAlert(message: DMMessage): Boolean =
+    internal fun DMService.mayAlert(message: DMMessage): Boolean =
+        // Old messages the full look back brings are history, not news (DMReadMarks.quietBefore).
+        message.timestamp >= quietBefore &&
         // Kept even from a blocked sender (hidden, not lost), but never unread.
         // A muted word: kept, never unread (DMMutes).
         BlockedPeople.mayAlert(message.senderPubkey, message.isFromMe, blockedHex()) &&

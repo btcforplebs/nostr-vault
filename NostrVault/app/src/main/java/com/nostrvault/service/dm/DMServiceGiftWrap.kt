@@ -36,9 +36,9 @@ import com.nostrvault.service.DMService.Companion.TAG
         // nothing reprocessed it when the key arrived in the same session.
         when (dmCryptoMode()) {
             DMCrypto.NONE -> { warnNoDmKeyOnce(); return }
-            // Amber: queue instead of decrypting now (see pendingDecryptQueue).
-            DMCrypto.AMBER -> { enqueuePendingDecrypt(eventObj, eventId); return }
-            DMCrypto.BUNKER, DMCrypto.LOCAL -> Unit
+            // A signer: queue instead of decrypting now (see pendingDecryptQueue).
+            DMCrypto.AMBER, DMCrypto.BUNKER -> { enqueuePendingDecrypt(eventObj, eventId); return }
+            DMCrypto.LOCAL -> Unit
         }
 
         if (!seenGiftWrapIds.add(eventId)) return

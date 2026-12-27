@@ -35,12 +35,15 @@ import com.nostrvault.service.DMService.Companion.TAG
         val conversations = _conversations.value
         val pending = pendingDecryptQueue.toList()
         val oldKey = loadedCacheKey
+        // Still being read: the files are more complete than memory.
+        val inboxLoaded = !cacheLoading
+        val queueLoaded = !restoringPending
         switchSaveJob = scope.launch(Dispatchers.IO) {
             if (oldKey != null) {
-                writeCache(oldKey, conversations)
+                if (inboxLoaded) writeCache(oldKey, conversations)
                 // The old account's undecrypted backlog belongs to its own
                 // file; startListening is about to clear the queue.
-                writePendingQueue(oldKey, pending)
+                if (queueLoaded) writePendingQueue(oldKey, pending)
             }
         }
 
@@ -51,6 +54,7 @@ import com.nostrvault.service.DMService.Companion.TAG
         sentSelfWrapIds.clear()
         visibleConversation = null
         warnedNoDmKey.set(false)
+        relaysNeedingSignIn.value = emptySet()
         startListening()
     }
 
@@ -68,12 +72,13 @@ import com.nostrvault.service.DMService.Companion.TAG
         _pendingDecryptCount.value = 0
         _decryptBlocked.value = false
         lastBlockedSize = -1
+        bunkerFollowUp?.cancel()
+        bunkerTries.startOver()
         chatResubJob?.cancel()
 
-        loadCachedConversations()
-        // Pick the signer backlog back up before any socket work, so a
-        // restart does not depend on a relay re-serving those wraps.
-        restorePendingDecrypts(generation)
+        // Then the signer backlog, so a restart does not depend on a relay
+        // re-serving those wraps.
+        loadCachedConversations(generation)
         connectToLocalChatRelay(generation)
         connectToLocalNip04Relay(generation)
         // Persistent subscriptions to our public DM relays so inbound replies

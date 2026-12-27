@@ -126,7 +126,7 @@ class DMReadAuth(val mayAuth: Boolean, val signsByItself: Boolean = true) {
     fun signFailed(): Step {
         if (phase != Phase.Signing) return Step.None
         phase = Phase.Done
-        return Step.GiveUp("not signed")
+        return Step.GiveUp(NOT_SIGNED)
     }
 
     private fun startIfReady(): Step {
@@ -144,6 +144,8 @@ class DMReadAuth(val mayAuth: Boolean, val signsByItself: Boolean = true) {
     private fun JsonArray.str(i: Int): String? = runCatching { this[i].jsonPrimitive.contentOrNull }.getOrNull()
 
     companion object {
+        const val NOT_SIGNED = "not signed"
+
         /**
          * Where the external DM read looks, in order: your DM inbox relays first
          * (where DMs to you are published), then the rest. Duplicates (any

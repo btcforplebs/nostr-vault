@@ -1,0 +1,57 @@
+package com.nostrvault.ui.screens.dm
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.nostrvault.ui.theme.SecondaryGroupedBg
+import com.nostrvault.ui.theme.SecondaryText
+
+/** Requests exist, in one plain line. No count, no colour (Logen, 2026-11-04). */
+@Composable
+internal fun DMRequestsLine(onShowRequests: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(SecondaryGroupedBg)
+            .clickable(role = Role.Button, onClick = onShowRequests)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+    ) {
+        Text(DMInboxHints.REQUESTS, color = SecondaryText, fontSize = 14.sp, modifier = Modifier.weight(1f))
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = SecondaryText, modifier = Modifier.size(18.dp))
+    }
+}
+
+/**
+ * A relay of yours holds messages back until you sign in, and a bunker or
+ * Amber account never signs in unasked (Logen, 2026-11-30). It used to show
+ * only on the relay's own page, so the messages were missing without a word.
+ */
+@Composable
+internal fun DMRelaySignInBanner(relays: List<String>, onSignIn: () -> Unit) =
+    SignerBanner(DMInboxHints.signIn(relays), DMInboxHints.SIGN_IN_HINT, "Sign in", onSignIn)
+
+internal object DMInboxHints {
+    const val REQUESTS = "Message requests from people outside your web"
+    const val SIGN_IN_HINT = "Your signer may ask you to allow it."
+
+    fun signIn(relays: List<String>): String = when (relays.size) {
+        1 -> "${host(relays[0])} needs you to sign in before it shows your messages."
+        else -> "${relays.size} of your message relays need you to sign in before they show your messages."
+    }
+
+    private fun host(url: String) = url.substringAfter("://").trimEnd('/')
+}

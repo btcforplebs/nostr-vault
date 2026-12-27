@@ -153,8 +153,8 @@ import com.nostrvault.service.DMService.Companion.TAG
         // Key check before any seen claim — see handleIncomingGiftWrap.
         when (dmCryptoMode()) {
             DMCrypto.NONE -> { warnNoDmKeyOnce(); return }
-            DMCrypto.AMBER -> { enqueuePendingDecrypt(eventObj, eventId); return }
-            DMCrypto.BUNKER, DMCrypto.LOCAL -> Unit
+            DMCrypto.AMBER, DMCrypto.BUNKER -> { enqueuePendingDecrypt(eventObj, eventId); return }
+            DMCrypto.LOCAL -> Unit
         }
 
         if (!seenGiftWrapIds.add(eventId)) return
@@ -199,9 +199,10 @@ import com.nostrvault.service.DMService.Companion.TAG
                     DMCrypto.BUNKER ->
                         // Serialized: one bunker RPC at a time (see decryptGiftWrap).
                         bunkerDecryptMutex.withLock {
-                            if (ensureDmBunkerConnected(nostrService.activeHexPubkey)) {
-                                NIP46Service.nip04Decrypt(counterparty, content)
-                            } else null
+                            // A broken link to the signer is not a broken message.
+                            runCatching {
+                                if (ensureDmBunkerConnected(ownerHex)) NIP46Service.nip04Decrypt(counterparty, content) else null
+                            }.getOrNull()
                         } ?: run {
                             if (BuildConfig.DEBUG) Log.w(TAG, "DBG: nip04 ${eventId.take(8)} bunker decrypt unavailable")
                             return@withContext false // retryable
@@ -235,13 +236,18 @@ import com.nostrvault.service.DMService.Companion.TAG
         }
     }
 
-    /** Queue a raw inbound DM event for on-demand (Amber) decryption. */
+    /**
+     * Queue a raw inbound DM event for the signer. Amber opens the queue while a
+     * DM screen is up ([DMService.decryptPending]); a bunker starts on it now.
+     */
     internal fun DMService.enqueuePendingDecrypt(eventObj: JsonObject, eventId: String) {
         if (seenGiftWrapIds.contains(eventId)) return
+        if (!DMCiphertext.looksReal(eventObj.dmKind(), eventObj["content"]?.jsonPrimitive?.contentOrNull.orEmpty())) return
         if (!queuedDecryptIds.add(eventId)) return
         pendingDecryptQueue.add(eventObj)
         _pendingDecryptCount.value = pendingDecryptQueue.size
         // Survive a process death: the signer may not be reachable for hours.
         savePendingQueue()
+        openWithBunker()
         if (BuildConfig.DEBUG) Log.w(TAG, "DBG: queued ${eventId.take(8)} for decrypt (pending=${pendingDecryptQueue.size})")
     }
