@@ -160,6 +160,8 @@ export function ConversationScreen({ ctx, peer }) {
     if (failed.length) setStatus(sendFailure(failed[0]))
   }
 
+  // The signer stopped opening messages: said by the message box, as a chat opens at its newest message, far from its top.
+  const stuck = !!trouble && !note && !isBlocked
   return (
     <main class="screen dm-screen">
       <header class="screen-head">
@@ -169,9 +171,9 @@ export function ConversationScreen({ ctx, peer }) {
       </header>
       {room && <nav class="dm-members" aria-label="People in this conversation">{members.map(pk => <a key={pk} href={`#/profile/${pk}`}><MessageName pubkey={pk} /></a>)}</nav>}
       {note && <div class="status-line">Your messages can't be read here ({note}).</div>}
-      <SignerTrouble trouble={trouble} retry={retry} />
+      {!stuck && <SignerTrouble trouble={trouble} retry={retry} />}
       <AuthTrouble refresh={refresh} />
-      <OpenMore ctx={ctx} more={more} />
+      {!stuck && <OpenMore ctx={ctx} more={more} />}
       {hasLegacy(rows) && !legacyClosed && <div class="status-line dm-legacy-note" role="note">
         <span>Some messages use NIP-04 (legacy encryption). New messages default to NIP-17.</span>
         <button type="button" class="dm-legacy-close" aria-label="Dismiss" onClick={closeLegacy}>✕</button>
@@ -211,6 +213,7 @@ export function ConversationScreen({ ctx, peer }) {
           onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget)) setDragging(false) }}
           onDrop={e => { e.preventDefault(); setDragging(false); attach(e.dataTransfer?.files) }}>
           <ChatNewest pages={pages} />
+          {stuck && <><SignerTrouble trouble={trouble} retry={retry} /><OpenMore ctx={ctx} more={more} /></>}
           {(status || draft.status) && <div class="status-line error" role="status">{status || draft.status}</div>}
           <GroupAttachTray items={tray.items} busy={false} onRemove={tray.remove} />
           {replying && <DmReplyBar parent={replying} me={me} onCancel={() => { setReplying(null); field.current?.focus() }} />}
