@@ -422,6 +422,8 @@ The app calls the engine when a linked device comes into reach. The engine then:
    older files stay in the next round's window.
    - A cut fetch carries on with a `Range` request from what it holds. Once a day B lists every file, not only the
      window's, so a file missed or without a record is put right.
+   - An html, js, svg or xml file is listed and recorded as `application/octet-stream`: it counts as here and can be
+     passed on, and its own link still only downloads it.
    - **B's own files to A**, last in the round (`haven-go/copyv2_files.go`), only when both sides allow it
      (`SetCopyFilesC(take, give)`, both off until the app calls it):
      `POST /copy/v2/sync/files/want {files: […]}` (at most 500) answers `{take: bool, want: [{sha256, have}, …]}`,

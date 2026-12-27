@@ -69,6 +69,7 @@ internal class FakeNode : NsiteNode {
 /** A Vault holding [files] by hash, and the account's manifests. */
 internal class FakeVault(private val dir: File) : NsiteVault {
     @Volatile var sites: Map<String, List<NsiteHostLogic.Manifest>> = emptyMap()
+    @Volatile var deleted: Map<String, List<NsiteHostLogic.Deletion>> = emptyMap()
     @Volatile var fails = false
     @Volatile var asks = 0
 
@@ -78,6 +79,7 @@ internal class FakeVault(private val dir: File) : NsiteVault {
         if (fails) throw java.io.IOException("the Vault went away")
         return NsiteHostLogic.newest(sites[account].orEmpty())
     }
+    override suspend fun deletions(account: String, sites: List<NsiteSite>) = deleted[account].orEmpty()
     override fun blob(sha: String): File? = File(dir, sha).takeIf { it.isFile }
     override suspend fun held(blobs: List<String>) = blobs.mapNotNull { s -> blob(s)?.let { s to it.length() } }.toMap()
     override fun prune(sites: List<NsiteSite>) = Unit

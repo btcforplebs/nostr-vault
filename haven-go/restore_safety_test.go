@@ -461,7 +461,7 @@ func TestUnzipCapsSizeAndModes(t *testing.T) {
 // #1722 review: a blob record is unsigned, so a backup can hold any tags.
 // khatru reads Tags[0..2] by position, so a short record crashed Get and
 // List (List inside its goroutine, killing the process). What restores is
-// rebuilt in Keep's shape, and an active type (text/html) is refused.
+// rebuilt in Keep's shape, and an active type (text/html) goes in inert.
 func TestRestoreRebuildsBlobRecordShape(t *testing.T) {
 	f := newRestoreFixture(t)
 	record := func(tags nostr.Tags) string {
@@ -482,7 +482,10 @@ func TestRestoreRebuildsBlobRecordShape(t *testing.T) {
 	}
 
 	wrap := blossom.EventStoreBlobIndexWrapper{Store: f.blossom, ServiceURL: "http://x"}
-	for _, sha := range []string{short, html, strings.Repeat("d4", 32)} {
+	if got, err := wrap.Get(f.ctx, html); err != nil || got == nil || got.Type != blobInertType {
+		t.Fatalf("html restored as %+v (err %v), want application/octet-stream", got, err)
+	}
+	for _, sha := range []string{short, strings.Repeat("d4", 32)} {
 		if got, err := wrap.Get(f.ctx, sha); err != nil || got != nil {
 			t.Fatalf("%s restored as %+v (err %v), want refused", sha[:4], got, err)
 		}
@@ -499,8 +502,8 @@ func TestRestoreRebuildsBlobRecordShape(t *testing.T) {
 	for range ch {
 		n++
 	}
-	if n != 1 {
-		t.Fatalf("List gave %d records, want 1", n)
+	if n != 2 {
+		t.Fatalf("List gave %d records, want 2", n)
 	}
 }
 

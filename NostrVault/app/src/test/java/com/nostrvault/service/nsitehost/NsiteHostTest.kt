@@ -161,6 +161,46 @@ class NsiteHostTest {
         assertEquals("never back", "two", node.visit(12001))
     }
 
+    private fun deletes(d: String, at: Long = 1, account: String = ME) =
+        mapOf(account to listOf(NsiteHostLogic.Deletion(at, emptySet(), setOf(NsiteHostLogic.address(account, d)))))
+
+    @Test
+    fun `a deleted site goes down and off the list, and keeps its port if it comes back`() = runBlocking {
+        val h = loaded()
+        h.setOn(key("blog"), true)
+        waitFor("up") { h.isUp("blog") }
+        vault.sites = mapOf(ME to listOf(site("", "r")))
+        h.sync()
+        assertTrue("not in the answer is not deleted", h.isUp("blog"))
+        vault.deleted = deletes("blog", at = 0)
+        h.sync()
+        assertTrue("a delete from before this version", h.isUp("blog"))
+        vault.deleted = deletes("blog")
+        h.sync()
+        assertFalse(h.isUp("blog"))
+        assertFalse(12001 in node.open)
+        assertEquals(listOf(key("")), h.view.value.shown(ME).map { it.key })
+        assertEquals("gone after a restart too", listOf(key("")), loaded().view.value.book.sites.map { it.key })
+        vault.sites = mapOf(ME to listOf(site("", "r"), site("shop", "s"), site("blog", "b2", 2)))
+        h.sync()
+        assertEquals(12001, h.view.value.book.site(key("blog"))!!.port)
+        assertEquals(12002, h.view.value.book.site(key("shop"))!!.port)
+        assertFalse("off when it comes back", h.isUp("blog"))
+    }
+
+    @Test
+    fun `another account's deleted site that is still on goes down too`() = runBlocking {
+        val h = loaded()
+        h.setOn(key("blog"), true)
+        waitFor("up") { h.isUp("blog") }
+        account = OTHER
+        vault.sites = emptyMap()
+        vault.deleted = deletes("blog")
+        h.sync()
+        assertFalse(h.isUp("blog"))
+        assertEquals(null, h.view.value.book.site(key("blog")))
+    }
+
     @Test
     fun `another account's sites are its own`() {
         val h = loaded()

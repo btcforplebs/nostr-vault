@@ -15,6 +15,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
@@ -26,6 +27,12 @@ import okhttp3.Request
 interface NsiteVault {
     /** The account's sites as signed, newest version of each. */
     suspend fun manifests(account: String): List<NsiteHostLogic.Manifest>
+
+    /**
+     * The account's own delete requests that name one of [sites]. Only those: a site the Vault merely doesn't answer
+     * for (still starting, a relay set in its place) stays listed.
+     */
+    suspend fun deletions(account: String, sites: List<NsiteSite>): List<NsiteHostLogic.Deletion>
 
     /** A site file whose content hashes to [sha], or null when the Vault doesn't hold it. Blocks. */
     fun blob(sha: String): File?
@@ -80,14 +87,25 @@ class LiveNsiteVault(
     override fun prune(sites: List<NsiteSite>) = blobs.prune(sites)
 
     override suspend fun manifests(account: String): List<NsiteHostLogic.Manifest> {
-        val relay = config.config.value.nostrURL ?: return emptyList()
         val filter = """{"kinds":[${NsiteHostLogic.ROOT_SITE_KIND},${NsiteHostLogic.NAMED_SITE_KIND}],"authors":["$account"],"limit":200}"""
-        val found = if (NostrService.isLoopbackRelay(relay)) {
-            askOwn(nostr.lookupPool, relay, filter) { msg, subId, into -> nostr.handleRawQueryMessage(msg, subId, into) }
-        } else {
-            nostr.queryRawEvents(listOf(filter), listOf(relay))
-        }
+        val found = ask(listOf(filter))
         return withContext(Dispatchers.Default) { NsiteHostLogic.newest(found.mapNotNull { manifestOf(it, account) }) }
+    }
+
+    override suspend fun deletions(account: String, sites: List<NsiteSite>): List<NsiteHostLogic.Deletion> {
+        if (sites.isEmpty()) return emptyList()
+        fun list(of: List<String>) = of.joinToString(",") { JsonPrimitive(it).toString() }
+        val ids = list(sites.map { it.version.id })
+        // A root site's address is written with and without its last colon.
+        val addresses = list(sites.flatMap { s -> NsiteHostLogic.address(account, s.d).let { listOf(it, it.removeSuffix(":")) } }.distinct())
+        val found = ask(listOf("""{"kinds":[5],"authors":["$account"],"#e":[$ids]}""", """{"kinds":[5],"authors":["$account"],"#a":[$addresses]}"""))
+        return withContext(Dispatchers.Default) { found.mapNotNull { deletionOf(it, account) } }
+    }
+
+    private suspend fun ask(filters: List<String>): Collection<JsonObject> {
+        val relay = config.config.value.nostrURL ?: return emptyList()
+        if (!NostrService.isLoopbackRelay(relay)) return nostr.queryRawEvents(filters, listOf(relay))
+        return askOwn(nostr.lookupPool, relay, filters) { msg, subId, into -> nostr.handleRawQueryMessage(msg, subId, into) }
     }
 
     override suspend fun held(blobs: List<String>): Map<String, Long> = withContext(Dispatchers.IO) {
@@ -125,15 +143,26 @@ class LiveNsiteVault(
          * skips a relay for two minutes: this ask goes past that wait. Every other relay's wait stays.
          */
         internal suspend fun askOwn(
-            pool: LookupSocketPool, relay: String, filter: String, read: (msg: String, subId: String, into: MutableMap<String, JsonObject>) -> Unit,
+            pool: LookupSocketPool, relay: String, filters: List<String>, read: (msg: String, subId: String, into: MutableMap<String, JsonObject>) -> Unit,
         ): Collection<JsonObject> {
             val subId = "sites-${UUID.randomUUID().toString().take(8)}"
             val found = ConcurrentHashMap<String, JsonObject>()
-            pool.queryPastCooldown(relay, subId, listOf(filter), ASK_MS) { read(it, subId, found) }
+            pool.queryPastCooldown(relay, subId, filters, ASK_MS) { read(it, subId, found) }
             return found.values.toList()
         }
 
         private const val ASK_MS = 5_000L
+
+        /** Only a delete [account] itself signed. */
+        internal fun deletionOf(
+            event: JsonObject, account: String, signed: (JsonObject) -> Boolean = { VerifiedEvents.verify(it) },
+        ): NsiteHostLogic.Deletion? = runCatching {
+            if (event["pubkey"]?.jsonPrimitive?.contentOrNull != account || event["kind"]?.jsonPrimitive?.intOrNull != 5) return null
+            val tags = (event["tags"] as? JsonArray).orEmpty().map { tag -> (tag as JsonArray).map { it.jsonPrimitive.content } }
+            fun named(tag: String) = tags.filter { it.size > 1 && it[0] == tag }.mapTo(HashSet()) { it[1] }
+            NsiteHostLogic.Deletion(event["created_at"]?.jsonPrimitive?.longOrNull ?: return null, named("e"), named("a"))
+                .takeIf { signed(event) }
+        }.getOrNull()
 
         /** Only a site [account] itself signed: a relay set in the Vault's place could answer with anything. */
         internal fun manifestOf(

@@ -324,3 +324,52 @@ func TestSilentPullIsUnreachable(t *testing.T) {
 		t.Fatalf("%v (%s)", err, copyErrorCode(err))
 	}
 }
+
+// A site's files keep a record on the receiver, are offered on, and their
+// links still never run as a page.
+func TestSitePagesArriveAndGoOnInert(t *testing.T) {
+	owner := newTestKey(t)
+	openDeletesVault(t, owner.pk)
+	filesOn(t, true, false)
+	_, do := copySyncServerFor(t, owner)
+	for typ, body := range map[string]string{
+		"text/html; charset=utf-8": "<!doctype html><script>alert(1)</script>", "text/javascript": "alert(1)",
+		"image/svg+xml": "<svg xmlns='http://www.w3.org/2000/svg'><script>1</script></svg>", "application/xml": "<?xml version='1.0'?><a/>",
+	} {
+		f := ownFile(owner.pk, []byte(body), typ)
+		if rec := do(http.MethodPut, putPath(f, 0), []byte(body)); rec.Code != 200 {
+			t.Fatalf("%s: %d", typ, rec.Code)
+		}
+		if got := storedBlobType(f.SHA256); got != blobInertType {
+			t.Errorf("%s stored as %q", typ, got)
+		}
+		for _, ext := range []string{"", "html", "js", "svg", "xml", "xhtml"} {
+			if ct := blossomContentType(f.SHA256, ext); inertBlobType(ct) != ct || strings.Contains(ct, "html") {
+				t.Errorf("%s at .%s is served as %q", typ, ext, ct)
+			}
+		}
+		if rec := do(http.MethodGet, "/copy/v2/sync/file/"+f.SHA256, nil); rec.Code != 200 || rec.Body.String() != body {
+			t.Errorf("%s can't be passed on: %d", typ, rec.Code)
+		}
+	}
+	files, _, err := copyOwnFilesSince(context.Background(), 0, 0, "")
+	if err != nil || len(files) != 4 {
+		t.Fatalf("offers %d files, err %v", len(files), err)
+	}
+}
+
+// A page that arrived before this fix is there without a record: the next
+// round files it, without fetching it again.
+func TestPageWithoutARecordIsPutRight(t *testing.T) {
+	owner := newTestKey(t)
+	openDeletesVault(t, owner.pk)
+	body := []byte("<!doctype html>hello")
+	f := ownFile(owner.pk, body, "text/html")
+	if err := os.WriteFile(config.BlossomPath+f.SHA256, body, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c := newCopyClient("npub1peer", "http://127.0.0.1:1")
+	if _, err := c.syncFile(context.Background(), f, nil); err != nil || blobRecords(t, f.SHA256) != 1 {
+		t.Fatalf("records %d, err %v", blobRecords(t, f.SHA256), err)
+	}
+}

@@ -30,6 +30,25 @@ class NsiteVaultTest {
     }
 
     @Test
+    fun `only a delete the account signed counts, by id or by address`() {
+        fun del(pubkey: String = ME, at: Long = 5, tag: String) = Json.parseToJsonElement(
+            """{"id":"k5","pubkey":"$pubkey","created_at":$at,"kind":5,"tags":[$tag],"content":"","sig":"s"}""",
+        ).jsonObject
+        val site = NsiteSite(ME, "blog", "x", 12001, version = NsiteVersion("v1", 5, mapOf("/index.html" to SHA_A)))
+        val root = site.copy(d = "")
+        fun gone(event: kotlinx.serialization.json.JsonObject, of: NsiteSite = site, signed: Boolean = true) =
+            NsiteHostLogic.isDeleted(of, listOfNotNull(LiveNsiteVault.deletionOf(event, ME) { signed }))
+        assertTrue(gone(del(tag = """["e","v1"]""")))
+        assertTrue(gone(del(tag = """["a","35128:$ME:blog"]""")))
+        assertTrue(gone(del(tag = """["a","15128:$ME:"]"""), root))
+        assertTrue(gone(del(tag = """["a","15128:$ME"]"""), root))
+        assertFalse("another site", gone(del(tag = """["a","35128:$ME:shop"]""")))
+        assertFalse("published again since", gone(del(at = 4, tag = """["a","35128:$ME:blog"]""")))
+        assertFalse("someone else's", gone(del(pubkey = OTHER, tag = """["e","v1"]""")))
+        assertFalse("a bad signature", gone(del(tag = """["e","v1"]"""), signed = false))
+    }
+
+    @Test
     fun `a file is kept only when it hashes to its name`() {
         val dir = File(tmp.root, "copies")
         var asked = 0

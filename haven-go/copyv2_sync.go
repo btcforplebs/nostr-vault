@@ -391,7 +391,7 @@ func copyOwnFilesSince(ctx context.Context, since, until int64, after string) ([
 		}
 		f := copyFile{SHA256: sha, Pubkey: rec.PubKey, CreatedAt: int64(rec.CreatedAt)}
 		if t := rec.Tags.GetFirst([]string{"type", ""}); t != nil {
-			f.Type = (*t)[1]
+			f.Type = restoredBlobType((*t)[1]) // inert for a site page: a B from before refuses its record otherwise
 		}
 		if t := rec.Tags.GetFirst([]string{"size", ""}); t != nil {
 			f.Size = (*t)[1]
