@@ -43,7 +43,7 @@ import com.nostrvault.service.DMService.Companion.TAG
      * DM inbox relays first, so a long Read list can't push them past the cap
      * (iOS #1506). Every relay here is the account's own, so each may get an AUTH.
      */
-    private fun DMService.externalFetchRelays(ownerHex: String): List<String> {
+    internal fun DMService.externalFetchRelays(ownerHex: String): List<String> {
         val dmRelays = nostrService.dmRelayLists.value[ownerHex] ?: emptyList()
         val inboxRelays = nostrService.relayLists.value[ownerHex] ?: emptyList()
         val configured = ownDMInboxRelays(ownerHex)
@@ -82,6 +82,7 @@ import com.nostrvault.service.DMService.Companion.TAG
             if (!tapped) return
             delay(200)
         }
+        noteOlder(ownerHex, marks)
         var held = true
         fun release() { if (held) { held = false; relaysBeingRead.remove(busy) } }
         try {
@@ -97,6 +98,7 @@ import com.nostrvault.service.DMService.Companion.TAG
             }
         } finally {
             release()
+            noteOlder(ownerHex, marks)
         }
     }
 

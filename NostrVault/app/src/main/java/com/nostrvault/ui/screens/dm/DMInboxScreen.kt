@@ -42,6 +42,7 @@ import androidx.lifecycle.viewModelScope
 import com.nostrvault.data.local.ConfigStore
 import com.nostrvault.data.model.FeedProfile
 import com.nostrvault.service.DMConversation
+import com.nostrvault.ui.components.ChatOpenAt
 import com.nostrvault.service.DMService
 import com.nostrvault.service.NostrService
 import com.nostrvault.service.RelayAuthResponder
@@ -335,7 +336,10 @@ private fun DMInboxList(
             profiles = profiles,
             memberName = groups::memberName,
             onFetchProfiles = groups::fetchProfiles,
-            onGroupClick = openGroup,
+            onGroupClick = { ref ->
+                ChatOpenAt.set(ref.toString(), groupHits[ref]?.message?.id?.takeIf { searchingNow })
+                openGroup(ref)
+            },
             onGroupPicture = onGroupPage,
             unread = unreadGroups,
             muted = mutedGroups,
@@ -475,7 +479,10 @@ private fun DMInboxList(
                                 profiles = profiles,
                                 isSelected = conversation.id == selected,
                                 showChevron = showChevrons,
-                                onClick = { onConversationClick(conversation.id) },
+                                onClick = {
+                                    ChatOpenAt.set(conversation.id, if (searchingNow) DMInboxSearch.messageFound(conversation, query) else null)
+                                    onConversationClick(conversation.id)
+                                },
                             )
                         }
                         if (searchingNow) groupRows()

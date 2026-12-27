@@ -55,6 +55,7 @@ import com.nostrvault.service.DMService.Companion.TAG
         visibleConversation = null
         warnedNoDmKey.set(false)
         relaysNeedingSignIn.value = emptySet()
+        olderMessages.value = com.nostrvault.data.model.ChatOlder.MAYBE
         startListening()
     }
 

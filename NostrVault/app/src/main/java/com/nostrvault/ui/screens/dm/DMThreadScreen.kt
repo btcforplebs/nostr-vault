@@ -18,9 +18,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -57,7 +54,10 @@ import com.nostrvault.ui.components.MediaZoomSources
 import com.nostrvault.ui.components.MessageMentionText
 import com.nostrvault.ui.components.ChatMentionStrip
 import com.nostrvault.ui.components.ChatMentionTokens
-import com.nostrvault.ui.components.hideKeyboardOnDragDown
+import com.nostrvault.ui.components.ChatList
+import com.nostrvault.ui.components.ChatRows
+import com.nostrvault.ui.components.rememberChatPlace
+import com.nostrvault.service.fetchFromExternalRelays
 import com.nostrvault.service.sendDMReaction
 import com.nostrvault.service.removeDMReaction
 import com.nostrvault.ui.components.MessageReactionChips
@@ -97,6 +97,19 @@ class DMThreadViewModel @Inject constructor(
     val counterpartyPubkey: String = savedStateHandle["pubkey"] ?: ""
 
     val messages: StateFlow<List<DMMessage>> = dmService.messagesForConversation(counterpartyPubkey)
+
+    /** What the relays may still hold from before the oldest message here. */
+    val olderMessages: StateFlow<com.nostrvault.data.model.ChatOlder> = dmService.olderMessages
+    private var askedOlder = false
+
+    /** At the oldest message here: relays that didn't answer the look back are asked once more. */
+    fun loadOlder() {
+        if (askedOlder || olderMessages.value != com.nostrvault.data.model.ChatOlder.UNANSWERED) return
+        askedOlder = true
+        retryOlder()
+    }
+
+    fun retryOlder() = dmService.fetchFromExternalRelays()
 
     /** A conversation with several people (DMRoom): everyone gets each message, and bubbles name their sender. */
     val isRoom: Boolean = com.nostrvault.data.model.DMRoom.isRoom(counterpartyPubkey)
@@ -448,8 +461,6 @@ fun DMThreadScreen(
     val dmUnavailable by viewModel.dmUnavailable.collectAsState()
     val replyingTo by viewModel.replyingTo.collectAsState()
     val byRumorId = remember(messages) { messages.filter { it.rumorId != null }.associateBy { it.rumorId!! } }
-    val listState = rememberLazyListState()
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
     val colors = LocalNostrVaultColors.current
 
     sendError?.let { DMSendFailedDialog(it, onDismiss = viewModel::clearSendError) }
@@ -463,30 +474,9 @@ fun DMThreadScreen(
         }
     }
 
-    // Opens at the newest message without animating down from the top. A new
-    // message only scrolls the chat when you were already at the bottom or sent
-    // it yourself; reading older messages, nothing pulls you away.
-    // "At the bottom" is whether the previous newest message is still on
-    // screen: true at the bottom, false once scrolled up, whatever the layout
-    // has done with the new one meanwhile.
-    // The keyboard opening keeps the newest message above the box (B8).
-    KeepNewestAboveKeyboard(listState)
-    var previousNewestId by remember { mutableStateOf<String?>(null) }
-    val newest = messages.lastOrNull()
-    LaunchedEffect(newest?.id) {
-        if (newest == null) return@LaunchedEffect
-        val before = previousNewestId
-        previousNewestId = newest.id
-        if (before == null) {
-            listState.scrollToItem(messages.size - 1)
-            return@LaunchedEffect
-        }
-        val beforeIndex = messages.indexOfLast { it.id == before }
-        val visible = listState.layoutInfo.visibleItemsInfo.map { it.index }
-        if (DMThreadFollow.followsNewest(beforeIndex in visible, newest.isFromMe)) {
-            listState.animateScrollToItem(messages.size - 1)
-        }
-    }
+    // Opens at the newest message, or at a tapped search result, and stays at the end as new ones come (ChatPlace).
+    val place = rememberChatPlace(counterpartyPubkey)
+    val older by viewModel.olderMessages.collectAsState()
 
     Scaffold(
         topBar = {
@@ -608,44 +598,41 @@ fun DMThreadScreen(
                     )
                 }
             } else {
-                LazyColumn(
-                    state = listState,
+                ChatList(
+                    items = messages,
+                    rows = DM_ROWS,
+                    place = place,
+                    older = older,
+                    onOldest = viewModel::loadOlder,
+                    onRetryOlder = viewModel::retryOlder,
                     // iOS spacing: 10 between bubbles, 12 at the sides.
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    // Dragging the chat down lowers the keyboard (group chat UX item 5).
-                    modifier = Modifier.fillMaxSize().hideKeyboardOnDragDown(),
-                ) {
-                    items(
-                        items = messages,
-                        key = { it.id },
-                    ) { message ->
-                        MessageBubble(
-                            message = message,
-                            isFromMe = message.senderPubkey == viewModel.myPubkey,
-                            holdMedia = rememberHoldsMedia(viewModel.counterpartyPubkey),
-                            profiles = profiles,
-                            showSender = isRoom,
-                            onRetry = if (viewModel.canRetry(message)) {
-                                { viewModel.retrySend(message.id) }
-                            } else null,
-                            onRemove = { viewModel.removeUnsent(message.id) },
-                            onProfileClick = onProfileClick,
-                            chips = message.rumorId?.let { reactionChips[it] }.orEmpty(),
-                            // NIP-04 and older saved messages have no rumor id to react to.
-                            onReact = if (message.rumorId != null && message.sendState == null) {
-                                { content, tag -> viewModel.react(message, content, tag) }
-                            } else null,
-                            quote = DMReplyQuote.quote(message, byRumorId, viewModel.myPubkey, profiles),
-                            onQuote = {
-                                val i = messages.indexOfFirst { it.rumorId == message.replyTo }
-                                if (i >= 0) scope.launch { listState.animateScrollToItem(i) }
-                            },
-                            onReply = if (DMReplyQuote.canReply(message)) { { viewModel.replyingTo.value = message } } else null,
-                            me = viewModel.myPubkey,
-                            onNeedProfiles = { viewModel.fetchProfiles(it) },
-                        )
-                    }
+                    modifier = Modifier.fillMaxSize(),
+                ) { message ->
+                    MessageBubble(
+                        message = message,
+                        isFromMe = message.senderPubkey == viewModel.myPubkey,
+                        holdMedia = rememberHoldsMedia(viewModel.counterpartyPubkey),
+                        profiles = profiles,
+                        showSender = isRoom,
+                        onRetry = if (viewModel.canRetry(message)) {
+                            { viewModel.retrySend(message.id) }
+                        } else null,
+                        onRemove = { viewModel.removeUnsent(message.id) },
+                        onProfileClick = onProfileClick,
+                        chips = message.rumorId?.let { reactionChips[it] }.orEmpty(),
+                        // NIP-04 and older saved messages have no rumor id to react to.
+                        onReact = if (message.rumorId != null && message.sendState == null) {
+                            { content, tag -> viewModel.react(message, content, tag) }
+                        } else null,
+                        quote = DMReplyQuote.quote(message, byRumorId, viewModel.myPubkey, profiles),
+                        onQuote = {
+                            place.goTo = messages.firstOrNull { it.rumorId == message.replyTo }?.id
+                        },
+                        onReply = if (DMReplyQuote.canReply(message)) { { viewModel.replyingTo.value = message } } else null,
+                        me = viewModel.myPubkey,
+                        onNeedProfiles = { viewModel.fetchProfiles(it) },
+                    )
                 }
             }
         }
@@ -758,8 +745,4 @@ private fun MessageInputBar(
     }
 }
 
-/** When a new newest message makes the open chat scroll to it. */
-internal object DMThreadFollow {
-    /** Only if you were at the bottom already, or you sent it. */
-    fun followsNewest(wasAtBottom: Boolean, newestIsMine: Boolean): Boolean = wasAtBottom || newestIsMine
-}
+private val DM_ROWS = ChatRows<DMMessage>(id = { it.id }, at = { it.timestamp }, mine = { it.isFromMe })
