@@ -209,6 +209,7 @@ extension DMService {
     private func finishExternalCatchUp() {
         guard let run = externalCatchUp else { return }
         externalCatchUp = nil
+        guard ConfigService.shared.allAccountHexes.contains(run.account.lowercased()) else { return }
         let key = DMCatchUp.key(account: run.account)
         let previous = DMCatchUp.believable(Int64(UserDefaults.standard.integer(forKey: key)))
         let next = run.nextMark(previous: previous)

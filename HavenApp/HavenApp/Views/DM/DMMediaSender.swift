@@ -70,6 +70,7 @@ struct DMMediaSender {
         // Reading, compressing and sealing can take a while: asked again before anything leaves.
         try dmService.check(lock)
         let url = try await DMFileTransfer.upload(enc, configService: configService, nostrService: nostrService)
+        try dmService.check(lock)
         DMFileTransfer.keep(plain, for: DMFile.Sealed(url: url, key: enc.key, nonce: enc.nonce, x: enc.x,
                                                       ox: enc.ox, mime: mime))
         try await dmService.sendDMFile(url: url, encrypted: enc, mime: mime, dim: dim, to: to, at: stamp,

@@ -84,6 +84,8 @@ final class DMCacheWriter: @unchecked Sendable {
     private var pending: [URL: Encode] = [:]
     private var order: [URL] = []
     private var flushScheduled = false
+    /// Accounts deleted from this device (`DMAccountFiles.key`): nothing more is written for them.
+    private var deleted: Set<String> = []
 
     init(delay: TimeInterval = 1.0, write: @escaping Write) {
         self.delay = delay
@@ -94,6 +96,7 @@ final class DMCacheWriter: @unchecked Sendable {
     /// snapshot, so a save for the account just left still lands in its file.
     func schedule(_ url: URL, encode: @escaping Encode) {
         queue.async {
+            guard !self.isDeleted(url) else { return }
             if self.pending.updateValue(encode, forKey: url) == nil {
                 self.order.append(url)
             }
@@ -121,6 +124,27 @@ final class DMCacheWriter: @unchecked Sendable {
             self.flushPending()
             work()
         }
+    }
+
+    /// Delete Account: drops the saves of `keys`' files still waiting, runs
+    /// `delete`, and refuses later ones, so a message that was being opened
+    /// (or the account switch that follows) can't write them again.
+    func forget(_ keys: Set<String>, delete: @escaping @Sendable () -> Void) {
+        queue.async {
+            self.deleted.formUnion(keys)
+            self.order.removeAll(where: self.isDeleted)
+            self.pending = self.pending.filter { !self.isDeleted($0.key) }
+            delete()
+        }
+    }
+
+    /// The account is on this device (again): its files are written.
+    func allow(_ key: String) {
+        queue.async { self.deleted.remove(key) }
+    }
+
+    private func isDeleted(_ url: URL) -> Bool {
+        DMAccountFiles.key(file: url.lastPathComponent).map(deleted.contains) ?? false
     }
 
     private func flushPending() {
