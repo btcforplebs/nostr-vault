@@ -150,6 +150,8 @@ type CopyRun struct {
 	Sent     int    `json:"sent,omitempty"`
 	Files    int    `json:"files,omitempty"`
 	Gone     int    `json:"gone,omitempty"`
+	// FilesSent: the box's own files the device took.
+	FilesSent int `json:"filesSent,omitempty"`
 }
 
 // CopyDevice is the engine's state for one device.

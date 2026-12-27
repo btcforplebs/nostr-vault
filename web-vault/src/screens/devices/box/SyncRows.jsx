@@ -18,7 +18,8 @@ export function syncLine(d, { running, now = Date.now() / 1000 } = {}) {
   if (d.reach) return `Can't reach it right now. ${d.token ? "The box tries again on its next round." : ""}`.trim()
   if (d.last?.error) return syncErrorWords(d.last.error)
   if (!d.token) return "Not copied to this box yet."
-  const files = d.last?.files ? ` · ${d.last.files} new file${d.last.files === 1 ? "" : "s"}` : ""
+  const count = (n, word) => (n ? ` · ${n} ${word}${n === 1 ? "" : "s"}` : "")
+  const files = count(d.last?.files, "new file") + (d.last?.filesSent ? `${count(d.last.filesSent, "file")} sent` : "")
   return d.syncedAt ? `Copied ${ago(d.syncedAt, now)}${files}` : `Copied ${ago(d.last?.finished, now)}`
 }
 
