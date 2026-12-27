@@ -362,7 +362,10 @@ func copyOwnMediaSet(ctx context.Context) (map[string]bool, error) {
 		return nil, err
 	}
 	own := copyOwnMedia(uploaders, accounts)
-	deleted := copyDeletedAt()
+	deleted, err := copyDeletedAt()
+	if err != nil {
+		return nil, err
+	}
 	for sha := range own {
 		if rec := records[sha]; rec != nil && copyIsDeleted(deleted, sha, rec.PubKey, int64(rec.CreatedAt)) {
 			delete(own, sha)
@@ -383,7 +386,10 @@ func copyOwnFilesSince(ctx context.Context, since, until int64, after string) ([
 		return nil, false, err
 	}
 	own := copyOwnMedia(uploaders, accounts)
-	deleted := copyDeletedAt()
+	deleted, err := copyDeletedAt()
+	if err != nil {
+		return nil, false, err
+	}
 	var out []copyFile
 	for sha, rec := range records {
 		at := int64(rec.CreatedAt)
@@ -714,7 +720,11 @@ func (c *copyClient) syncFiles(ctx context.Context, since, checkBefore int64) (i
 	n, noSpace, unread := 0, 0, 0
 	seen := map[string]bool{}
 	// The delete list, read once for the round (it was swapped just before).
-	deleted, noted := copyDeletedAt(), copyNotedFrom()
+	deleted, err := copyDeletedAt()
+	if err != nil {
+		return 0, false, err
+	}
+	noted := copyNotedFrom()
 	until, after := int64(0), ""
 	for {
 		path := fmt.Sprintf("/copy/v2/sync/files?since=%d", since)
@@ -746,7 +756,7 @@ func (c *copyClient) syncFiles(ctx context.Context, since, checkBefore int64) (i
 			}
 			seen[f.SHA256] = true
 			fresh++
-			if copyRemovalsRead() != nil {
+			if _, err := copyRemovalsRead(); err != nil {
 				unread++ // can't tell what was removed: asked for again next round
 				continue
 			}

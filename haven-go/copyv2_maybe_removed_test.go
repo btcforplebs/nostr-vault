@@ -4,10 +4,12 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/nbd-wtf/go-nostr"
@@ -58,7 +60,7 @@ func TestDailyListBringsNoRemovedPhotoBack(t *testing.T) {
 		_, _ = w.Write([]byte(bytesOf[filepath.Base(r.URL.Path)]))
 	})
 	here := func(f copyFile) bool { return copyBlobFile(f.SHA256) != "" }
-	markCopySynced(copyNotedMark, daysBack(30))
+	markCopySynced(copyNotedMark, daysBack(20))
 	for range 2 {
 		markCopySynced("npub1peer", time.Now().Unix())
 		markCopySynced("npub1peer"+copySyncAllFilesMark, 0)
@@ -88,7 +90,7 @@ func TestReceiverTakesNoRemovedPhotoBack(t *testing.T) {
 	gone, missing := photoFrom(v.owner.pk, "gone", 90), photoFrom(v.owner.pk, "missing", 15)
 	savePhoto(t, gone, "gone")
 	savePhoto(t, missing, "missing")
-	markCopySynced(copyNotedMark, daysBack(30)) // the two vaults share it here
+	markCopySynced(copyNotedMark, daysBack(20)) // the two vaults share it here
 	for range 2 {
 		markCopySynced("npub1peer"+copySyncAllSentMark, 0)
 		if _, err := v.sync(); err != nil {
@@ -167,7 +169,7 @@ func TestOnlyANewVaultHasNotedEverything(t *testing.T) {
 func TestSwappedDeleteDoesNotDateThisDevice(t *testing.T) {
 	owner := newTestKey(t)
 	openDeletesVault(t, owner.pk)
-	if kept := keepCopyDelete(blobDeleteAuth(t, owner, nostr.Timestamp(daysBack(25)), hexid('a')), owner.pk, time.Unix(daysBack(25), 0)); len(kept) != 1 {
+	if kept, _ := keepCopyDelete(blobDeleteAuth(t, owner, nostr.Timestamp(daysBack(25)), hexid('a')), owner.pk, time.Unix(daysBack(25), 0)); len(kept) != 1 {
 		t.Fatal("not kept")
 	}
 	setCopyNoted()
@@ -188,6 +190,95 @@ func TestClockAheadDoesNotKeepNewPhotosOut(t *testing.T) {
 	}
 	if there, _ := v.onAHas(f.SHA256); !there {
 		t.Fatal("a new photo was refused")
+	}
+}
+
+// The clock is far behind at one start (synctest's begins in 2000), right after.
+func TestClockBehindKeepsTheDay(t *testing.T) {
+	owner := newTestKey(t)
+	openDeletesVault(t, owner.pk)
+	at := func(mark int64, wrong func()) int64 {
+		markCopySynced(copyNotedMark, mark)
+		synctest.Test(t, func(t *testing.T) { wrong() })
+		return copyNotedFrom()
+	}
+	day := daysBack(10)
+	if got := at(day, setCopyNoted); got != day {
+		t.Errorf("the day went from %v to %v", time.Unix(day, 0), time.Unix(got, 0))
+	}
+	if got := at(copyNotedAlways, setCopyNoted); got != copyNotedAlways {
+		t.Errorf("a new vault now notes from %v", time.Unix(got, 0))
+	}
+	// Meanwhile nothing older is taken, whatever its date.
+	synctest.Test(t, func(t *testing.T) {
+		markCopySynced(copyNotedMark, 0)
+		if !copyMaybeRemoved(context.Background(), photoFrom(owner.pk, "x", 0), copyNotedFrom()) {
+			t.Error("took a file with no day set")
+		}
+	})
+	// A backup restored then: the day is unknown, and set once the clock is right.
+	at(day, restartCopyNoted)
+	notedJustNow(t)
+}
+
+// A day an earlier build saved from a wrong clock counts as none.
+func TestDayFromAWrongClockIsRepaired(t *testing.T) {
+	openDeletesVault(t, newTestKey(t).pk)
+	for _, saved := range []int64{2, time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC).Unix(), copyNotedFirst - 1} {
+		markCopySynced(copyNotedMark, saved)
+		setCopyNoted()
+		notedJustNow(t)
+		if copySyncedAt(copyNotedMark) < copyNotedFirst {
+			t.Fatal("not written")
+		}
+	}
+	markCopySynced(copyNotedMark, copyNotedAlways)
+	setCopyNoted()
+	if copyNotedFrom() != copyNotedAlways {
+		t.Fatal("a new vault's marker went")
+	}
+}
+
+// A delete that arrives while the list can't be read isn't saved over it.
+func TestUnreadableDeleteListIsNotOverwritten(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads anything")
+	}
+	owner := newTestKey(t)
+	openDeletesVault(t, owner.pk)
+	_, do := copySyncServerFor(t, owner)
+	if _, err := keepCopyDelete(blobDeleteAuth(t, owner, nostr.Now(), hexid('a')), owner.pk, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(copyDeletesFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	copyDeletesCache = nil // a restart
+	if err := os.Chmod(copyDeletesFile, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(copyDeletesFile, 0o600) })
+	next := blobDeleteAuth(t, owner, nostr.Now(), hexid('b'))
+	body, _ := json.Marshal(copyDeleteList{Deletes: deleteItems(next)})
+	put := func() int { return do(http.MethodPut, "/copy/v2/sync/deletes", body).Code }
+	if code := put(); code != http.StatusInternalServerError {
+		t.Errorf("another device's delete: %d", code)
+	}
+	if rec := do(http.MethodGet, "/copy/v2/sync/deletes?since=0", nil); rec.Code != http.StatusInternalServerError {
+		t.Errorf("the list was handed out: %d", rec.Code)
+	}
+	if reject, _, code := noteCopyDeleteAuth(context.Background(), next, hexid('b'), ""); !reject || code != http.StatusServiceUnavailable {
+		t.Errorf("the owner's delete: reject=%v %d", reject, code)
+	}
+	if err := os.Chmod(copyDeletesFile, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if after, _ := os.ReadFile(copyDeletesFile); string(after) != string(before) {
+		t.Fatal("the list was saved over")
+	}
+	if code := put(); code != http.StatusOK || len(deletesKept(t)) != 2 {
+		t.Errorf("sent again: %d, %d kept", code, len(deletesKept(t)))
 	}
 }
 
@@ -231,8 +322,9 @@ func TestLostRemovalsKeepPhotosOut(t *testing.T) {
 			last := time.Now().Unix() - 60
 			round := func() bool {
 				markCopySynced("npub1peer", last)
-				if _, err := newCopyClient("npub1peer", url).sync(context.Background()); err != nil {
-					t.Fatal(err)
+				_, err := newCopyClient("npub1peer", url).sync(context.Background())
+				if _, unread := copyDeletedAt(); (err != nil) != (unread != nil) { // the lists are swapped first
+					t.Errorf("the round: %v, delete list: %v", err, unread)
 				}
 				return copyBlobFile(f.SHA256) != ""
 			}
@@ -249,7 +341,7 @@ func TestLostRemovalsKeepPhotosOut(t *testing.T) {
 				notedJustNow(t)
 				at := copySyncedAt(copyNotedMark)
 				time.Sleep(1100 * time.Millisecond)
-				if _ = copyRemovalsRead(); copySyncedAt(copyNotedMark) != at {
+				if _, _ = copyRemovalsRead(); copySyncedAt(copyNotedMark) != at {
 					t.Error("the same damaged list was counted twice")
 				}
 				return
@@ -287,7 +379,7 @@ func TestLostMarksAreNoFirstCopy(t *testing.T) {
 					_, _ = w.Write([]byte("recent"))
 				}
 			})
-			markCopySynced(copyNotedMark, daysBack(30))
+			markCopySynced(copyNotedMark, daysBack(20))
 			markCopySynced("npub1peer", time.Now().Unix())
 			switch how {
 			case "damaged":
@@ -303,7 +395,7 @@ func TestLostMarksAreNoFirstCopy(t *testing.T) {
 			}
 			if how == "unreadable" {
 				_ = os.Chmod(copySyncFile, 0o600)
-				if err == nil || copySyncedAt(copyNotedMark) != daysBack(30) && copySyncedAt(copyNotedMark) > daysBack(29) {
+				if err == nil || copySyncedAt(copyNotedMark) != daysBack(20) && copySyncedAt(copyNotedMark) > daysBack(19) {
 					t.Errorf("went on: %v, or the marks were written over", err)
 				}
 				return

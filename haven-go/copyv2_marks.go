@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"time"
 )
 
 // copyLostSuffix, after a peer's key: its marks were lost, so its next
@@ -32,7 +33,7 @@ func readCopySync() (map[string]int64, error) {
 			return out, nil
 		}
 		slog.Error("copy: the catch-up marks are damaged, starting them again")
-		out = map[string]int64{copyPeerKey(copyNotedMark): copyNotedNow()}
+		out = map[string]int64{copyPeerKey(copyNotedMark): time.Now().Unix()}
 	}
 	copyPeersMu.Lock()
 	peers := loadCopyPeers()

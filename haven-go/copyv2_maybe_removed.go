@@ -16,6 +16,7 @@ import (
 	"errors"
 	iofs "io/fs"
 	"log/slog"
+	"math"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -25,13 +26,19 @@ import (
 
 const (
 	// copyNotedMark: that day, in copy_sync.json.
-	copyNotedMark = "#removals-noted"
+	copyNotedMark = "#deletes-noted"
 	// copyNotedAlways: this vault began on a version that notes removals.
 	copyNotedAlways = 1
 	// copyRemovalsLostMark: when a damaged list of removals was found. What it
 	// held may be days old, so until then even a usual round's week is checked.
-	copyRemovalsLostMark = "#removals-lost"
+	copyRemovalsLostMark = "#deletes-lost"
 )
+
+// copyNotedFirst: no version noted removals before this day. A clock that
+// says earlier is wrong, and so is a day saved from it.
+var copyNotedFirst = time.Date(2026, 11, 28, 0, 0, 0, 0, time.UTC).Unix()
+
+var errCopyClock = errors.New("the clock is behind")
 
 // setCopyNoted sets the day once, before the stores open. A vault that begins
 // now has noted everything; any other counts from now, its first run of this
@@ -46,33 +53,46 @@ func setCopyNoted() {
 }
 
 // restartCopyNoted: removals from before now may be unknown here, as after a
-// restored backup.
-func restartCopyNoted() { markCopySynced(copyNotedMark, copyNotedNow()) }
-
-// copyNotedNow: now. A clock that is behind must not make the day earlier
-// than the first version that noted removals.
-func copyNotedNow() int64 {
-	return max(time.Now().Unix(), time.Date(2026, 11, 28, 0, 0, 0, 0, time.UTC).Unix())
+// restored backup. While the clock is behind no day is written: it is unset,
+// and set to the first right one (copyNotedFrom).
+func restartCopyNoted() {
+	at := time.Now().Unix()
+	if at < copyNotedFirst {
+		at = 0
+	}
+	markCopySynced(copyNotedMark, at)
 }
 
-// copyNotedFrom: the day; now when it was never set, or lies ahead (a clock
-// that was ahead).
+// copyNotedFrom: the day; now when none was set, or it can't be right (from
+// before the first, or ahead: a clock that was wrong). While the clock is
+// behind nothing is written, and with no day every missing file may be a
+// removed one.
 func copyNotedFrom() int64 {
-	now := copyNotedNow()
-	if at := copySyncedAt(copyNotedMark); at != 0 && at <= now {
+	at, now := copySyncedAt(copyNotedMark), time.Now().Unix()
+	if at == copyNotedAlways {
 		return at
 	}
-	restartCopyNoted()
-	return now
+	if now < copyNotedFirst {
+		return math.MaxInt64
+	}
+	if at < copyNotedFirst || at > now {
+		restartCopyNoted()
+		return now
+	}
+	return at
 }
 
 // noteRemovalsLost: file, a list of removals, is damaged. Counted once per
-// write of it. The apps set theirs aside as
+// write of it; an error when it can't be now. The apps set theirs aside as
 // <name>.corrupt-<unix time>, Android in ms.
-func noteRemovalsLost(file string) {
+func noteRemovalsLost(file string) error {
+	now := time.Now().Unix()
+	if now < copyNotedFirst {
+		return errCopyClock // can't be dated: nothing comes until it can
+	}
 	st, err := os.Stat(file)
 	if err != nil {
-		return
+		return err
 	}
 	found := st.ModTime().Unix()
 	if _, when, ok := strings.Cut(file, ".corrupt-"); ok {
@@ -82,37 +102,40 @@ func noteRemovalsLost(file string) {
 		}
 		found = max(found, n)
 	}
-	if copySyncedAt(copyRemovalsLostMark) >= min(found, copyNotedNow()) {
-		return
+	if copySyncedAt(copyRemovalsLostMark) >= min(found, now) {
+		return nil
 	}
 	slog.Error("copy: a list of removed files is damaged, older files are left alone", "file", file)
 	restartCopyNoted()
-	markCopySynced(copyRemovalsLostMark, copyNotedNow())
+	markCopySynced(copyRemovalsLostMark, now)
+	return nil
 }
 
-// copyRemovalsRead: an error while a list of removals is there but can't be
-// read. Nobody can tell then what may come, so nothing does.
-func copyRemovalsRead() error {
-	copyDeletedAt() // notes a damaged one
-	f, err := os.Open(copyDeletesFile)
-	if err == nil {
-		f.Close()
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return err
+// copyRemovalsRead: the delete list (copyDeletedAt), or an error while a list
+// of removals is there but can't be read. Nobody can tell then what may come,
+// so nothing does.
+func copyRemovalsRead() (map[string]int64, error) {
+	deleted, err := copyDeletedAt()
+	if err != nil {
+		return nil, err
 	}
 	aside, _ := filepath.Glob(copyRemovedHereFile + ".corrupt-*")
 	for _, file := range aside {
-		noteRemovalsLost(file)
+		if err := noteRemovalsLost(file); err != nil {
+			return nil, err
+		}
 	}
 	if _, err := os.ReadFile(copyRemovedHereFile); errors.Is(err, os.ErrNotExist) {
-		return nil
+		return deleted, nil
 	} else if err != nil {
-		return err
+		return nil, err
 	}
 	if _, ok := readCopyRemovedHere(); !ok {
-		noteRemovalsLost(copyRemovedHereFile)
+		if err := noteRemovalsLost(copyRemovedHereFile); err != nil {
+			return nil, err
+		}
 	}
-	return nil
+	return deleted, nil
 }
 
 // copyVaultIsNew: no vault was ever here. The apps make empty folders and
@@ -143,7 +166,7 @@ func copyVaultIsNew() bool {
 // round's own week comes as ever; a first copy (since 0) brings everything,
 // but not one that only looks first because the marks were lost.
 func copyMaybeRemovedBefore(marks map[string]int64, peer string, since int64) int64 {
-	_ = copyRemovalsRead() // finds a damaged list first
+	_, _ = copyRemovalsRead() // finds a damaged list first
 	if since == 0 {
 		if marks[copyPeerKey(peer)+copyLostSuffix] == 0 {
 			return 0
