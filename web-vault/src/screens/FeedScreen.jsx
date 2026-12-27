@@ -23,6 +23,7 @@ import { followingRelays, sharedFollowingPlan } from "../net/feed-outbox-plan.js
 import { watchFollowing, watchLive } from "../net/feed-live.js"
 import { DEFAULT_RELAYS, uniq } from "../net/pool.js"
 import { fetchOlder, olderPoints } from "../net/feed-older.js"
+import { countedQuery, feedEnd } from "../net/feed-end.js"
 import { fetchProfiles } from "../net/profiles.js"
 import { backgroundFill } from "../net/vault-ready.js"
 import { markSynced, syncedRecently } from "../net/feed-synced.js"
@@ -55,6 +56,7 @@ import { scrollToTop } from "../components/motion.js"
 if (import.meta.env) import("../styles/feeds.css")
 
 const PAGE = 100
+const OFFLINE = "you're offline"
 const LIVE_SINCE_S = 60 // a live REQ opens this far back, so a note whose author's clock is a little behind still arrives
 const POPULAR_RECHECK_MS = 10 * 60_000 // Popular is ranked again this often while it is on screen
 const OPEN_RETRY_MS = 1500 // new notes wait while a post is open in place; looked at again this often
@@ -159,7 +161,10 @@ export function FeedScreen({ ctx }) {
   // the whole page would go back in above the reader and push them down by every page they had scrolled past.
   const seenTop = useRef(0)
   const trimmed = useRef(null)
-  const pick = c => { c = withRelays(withScope(c), me); seq.current++; seenTop.current = 0; trimmed.current = null; saveChoice(c); setChoice(c); setStrange(heldNotes(c)); setStrangePending([]); setStatus(""); setOlderState("") }
+  // Older under way (an object of its own, null when none) and where the feed ends (net/feed-end.js).
+  const olderBusy = useRef(null), end = useRef(feedEnd())
+  const freshOlder = () => { olderBusy.current = null; end.current = feedEnd(); setOlderState("") }
+  const pick = c => { c = withRelays(withScope(c), me); seq.current++; seenTop.current = 0; trimmed.current = null; saveChoice(c); setChoice(c); setStrange(heldNotes(c)); setStrangePending([]); setStatus(""); freshOlder() }
   // Media's Following / Global buttons (FeedView+Toolbar.swift).
   const pickScope = scope => { if (scope !== choice.scope) { saveMediaScope(scope); pick({ ...choice, scope }) } }
   const sayer = () => statusGate(seq, setStatus)
@@ -275,24 +280,38 @@ export function FeedScreen({ ctx }) {
     finally { if (!ended) setSyncing(false) }
   }
   // Older, once at a time: it says when there is nothing older, and a failure leaves a Try again rather than a stuck line.
-  const olderBusy = useRef(false)
+  // `load` -> { added, asked, failed }: the notes the page had, and how many relays were asked and didn't answer.
   const runOlder = async load => {
     if (olderBusy.current) return
-    olderBusy.current = true
+    const run = olderBusy.current = {}, mine = () => olderBusy.current === run
+    const say = s => { if (mine()) { olderBusy.current = null; setOlderState(s) } } // the feed was switched: not its line any more
     setOlderState("busy")
-    try { const got = await load(); setOlderState(got === 0 ? "end" : "") }
-    catch (e) { setOlderState(String(e?.message ?? e)) }
-    finally { olderBusy.current = false }
+    try {
+      const got = await load()
+      if (!got) return say("") // overtaken by a newer load
+      if (!got.added && !navigator.onLine) return say(OFFLINE)
+      const { state, wait } = end.current.page(got)
+      if (wait) await new Promise(r => setTimeout(r, wait))
+      say(state)
+    } catch (e) { say(String(e?.message ?? e)) }
   }
+  // Back online, an Older that failed is asked again when it is in view, as on a scroll.
+  useEffect(() => {
+    if (!olderState || olderState === "busy" || olderState === "end" || !globalThis.addEventListener) return
+    const on = () => setOlderState("")
+    addEventListener("online", on)
+    return () => removeEventListener("online", on)
+  }, [olderState])
   // Older from the network every time, each relay from its own scroll-back point (net/feed-older.js), not only when
   // the vault is thin. A full page already in the vault shows at once and the network fills behind it.
   const olderAt = useRef(olderPoints())
   const older = () => runOlder(async () => {
     const until = notes.at(-1)?.created_at - 1
     let more = await readFeed(vault, follows, { limit: page, until })
+    const count = { asked: 0, failed: 0 }
     if (navigator.onLine) {
-      const fill = outboxes().then(plan => fetchOlder({ vault, follows, relays: followRelays, plan, until, points: olderAt.current }))
-      if (more.length < page) { await fill.catch(() => {}); more = await readFeed(vault, follows, { limit: page, until }) }
+      const fill = outboxes().then(plan => fetchOlder({ vault, follows, relays: followRelays, plan, until, points: olderAt.current, count }))
+      if (more.length < page) { await fill.catch(() => { count.asked = count.failed = 1 }); more = await readFeed(vault, follows, { limit: page, until }) }
       else fill.catch(() => {})
     }
     // Older joins at the bottom, so the ceiling trims the newest (feed-window.js capOlder): the page just read stays,
@@ -306,7 +325,7 @@ export function FeedScreen({ ctx }) {
       if (all.length && prev?.length && all[0].id !== prev[0].id) trimmed.current = trimmedTop(trimmed.current, all, Math.max(seenTop.current, prev[0].created_at))
       return all
     })
-    return more.length
+    return { added: more.length, ...count }
   })
   // While the Feed is on screen, the follows' new notes arrive live (net/feed-live.js), are saved to /feed and either go
   // straight in (Auto-load on: the iPhone's) or wait behind the pill (Auto-load off, Logen 2026-11-10). With Auto-load on
@@ -461,7 +480,12 @@ export function FeedScreen({ ctx }) {
     if (c.mode === "relays" && !c.relays?.length) return setStatus("")
     if (c.mode === "list" && !c.authors) return setStatus("Reading the list…")
     if ((c.mode === "popular" || c.mode === "underrated" || c.mode === "catchup" || globalLike(c) || c.mode === "discovery" || c.mode === "relays") && !follows.length) return setStatus("")
-    if (!navigator.onLine) return setStatus(`Offline: ${FEEDS.find(f => f.id === c.mode)?.label ?? c.label ?? "this feed"} needs the network`)
+    const count = until ? countedQuery() : null // an Older page says which relays answered
+    const asks = { until, ...(count ? { query: count.query } : {}) }
+    if (!navigator.onLine) {
+      if (until) throw new Error(OFFLINE)
+      return setStatus(`Offline: ${FEEDS.find(f => f.id === c.mode)?.label ?? c.label ?? "this feed"} needs the network`)
+    }
     setStatus(until ? "Fetching older notes…" : c.mode === "popular" ? "Ranking the last day's likes, reposts and zaps…"
       : c.mode === "discovery" && !network.current ? "Finding the people your follows follow…"
       : c.mode === "catchup" ? "Finding each follow's latest post…"
@@ -472,8 +496,8 @@ export function FeedScreen({ ctx }) {
         ? await fetchPopular({ me: ctx.session?.pubkey, follows, relays, vault, blocked, ctx }).then(got => { popularScores.current = got.scores; return got.notes })
         : c.mode === "catchup" ? await fetchCatchUp({ follows, relays, vault })
         : c.mode === "underrated" ? await fetchUnderrated({ me: ctx.session?.pubkey, follows, relays, vault, blocked, ctx }).then(got => { why = got.reason; return got.notes })
-        : c.mode === "discovery" ? await fetchDiscover(await discoverPeople(), account.relays.read, { until })
-        : await fetchStrangerFeed(c, account.relays.read, { until, limit: c.mode === "media" ? MEDIA_PAGE : PAGE, trust: trustScoped(c) ? await globalTrust(ctx.session?.pubkey, follows) : null,
+        : c.mode === "discovery" ? await fetchDiscover(await discoverPeople(), account.relays.read, asks)
+        : await fetchStrangerFeed(c, account.relays.read, { ...asks, limit: c.mode === "media" ? MEDIA_PAGE : PAGE, trust: trustScoped(c) ? await globalTrust(ctx.session?.pubkey, follows) : null,
           // Under the Everyone lock a hashtag opens screened (feeds.js screenedHashtag), so a new account can find people.
           screened: hashtagScreened(c), follows })
       if (n !== seq.current) return
@@ -487,12 +511,13 @@ export function FeedScreen({ ctx }) {
       if (spot && all.length && all[0].id !== (heldNotes(c) ?? [])[0]?.id) stay.current = spot
       holdNotes(c, all)
       setStrange(all)
-      if (!until) setStrangePending([]) // a fresh first page has them
+      if (!until) { setStrangePending([]); freshOlder() } // a fresh first page has them, and an end of its own
       setStatus("")
-      return page.length
+      return { added: page.length, asked: count?.asked, failed: count?.failed }
     } catch (e) {
       if (n !== seq.current) return
       if (c.mode === "underrated") underratedWhy.current = "" // not the last load's reason
+      if (until) { setStatus(""); throw e } // Older's own line says it, with Try again
       setStatus(`Couldn't load (${e?.message ?? e})`)
     }
   }

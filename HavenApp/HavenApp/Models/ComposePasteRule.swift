@@ -17,4 +17,13 @@ enum ComposePasteRule {
             || types.contains("NSStringPboardType") || types.contains("NSFilenamesPboardType")
         return media && !words
     }
+
+    /// Whether files copied in Finder or dropped on the text are attached:
+    /// all of them are photos or videos. Any other file stays text.
+    static func attaches(files: [URL]) -> Bool {
+        !files.isEmpty && files.allSatisfy {
+            guard let type = UTType(filenameExtension: $0.pathExtension) else { return false }
+            return type.conforms(to: .image) || type.conforms(to: .movie)
+        }
+    }
 }

@@ -71,7 +71,8 @@ var copyIdleTimeout = 60 * time.Second
 
 // copyFilesTake: another device's catch-up may put its files here ("Keep
 // everything", and Wi-Fi when only on Wi-Fi). copyFilesGive: this device's
-// catch-up sends its files. Both off until the app says (SetCopyFilesC).
+// catch-up sends its files. Both off until the app says (SetCopyFilesC); a
+// box turns both on at start (startBoxControlFromEnv).
 var copyFilesTake, copyFilesGive atomic.Bool
 
 // ─── parts ─────────────────────────────────────────────────────────────────

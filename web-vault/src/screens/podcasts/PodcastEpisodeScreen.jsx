@@ -3,10 +3,11 @@
 // media list (net/audio-publish.js publishAudio). No show yet: Start your show first. Posted only when you press Publish.
 import { useState } from "preact/hooks"
 import { actionContext, publishAction } from "../../net/actions.js"
+import { publishSame } from "../../net/send-again.js"
 import { titleFromFile } from "../song/song-publish.js"
 import { EMPTY_EPISODE, asMeBlocked, episodeProblem, episodeTemplate, findOwnShow, showFormFrom } from "./podcast-publish.js"
 import { PictureField, formChanged, useAudioUpload, useLeaveForm, useOwnShow } from "./PodcastFields.jsx"
-import { forgetForm, useKept } from "./kept-form.js"
+import { forgetForm, sameEachTry, useKept } from "./kept-form.js"
 if (import.meta.env) import("../../styles/song-publish.css")
 
 export function PodcastEpisodeScreen({ ctx = actionContext(), find = findOwnShow, publish = publishAction }) {
@@ -28,7 +29,8 @@ export function PodcastEpisodeScreen({ ctx = actionContext(), find = findOwnShow
   const problem = episodeProblem(form, upload, art)
   const doPublish = async () => {
     setBusy(true); setErr("")
-    try { await publish(ctx, episodeTemplate(form, upload.audio)); setDone(true); forgetForm(key) } catch (e) { setErr(String(e?.message ?? e)) } finally { setBusy(false) }
+    const { id: guid, at: now } = sameEachTry(key, upload.audio)
+    try { await publishSame(ctx, "episode", episodeTemplate(form, upload.audio, { guid, now }), { publish }); setDone(true); forgetForm(key) } catch (e) { setErr(String(e?.message ?? e)) } finally { setBusy(false) }
   }
   const another = () => { setForm(EMPTY_EPISODE); resetUpload(); setDone(false) }
 

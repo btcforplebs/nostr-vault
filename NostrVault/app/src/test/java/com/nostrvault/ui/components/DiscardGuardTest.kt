@@ -59,14 +59,16 @@ class DiscardGuardTest {
     }
 
     /** The screens can't run here, so this checks that each way out goes through the guard. */
-    @Test fun `every way out of the four forms asks`() {
+    @Test fun `every way out of the forms asks`() {
         val screens = File("src/main/java/com/nostrvault/ui/screens")
         fun src(path: String) = File(screens, path).readText()
         val sell = src("MarketplaceSellScreen.kt")
         assertTrue(sell.contains("IconButton(onClick = { guard.leave(onDone) }") && sell.contains("DiscardOnBack(guard, onDone)"))
         val episode = src("podcasts/publish/PodcastNewEpisodePage.kt")
-        assertTrue(episode.contains("MusicBackButton(onBack = { guard.leave(onBack) })") && episode.contains("DiscardOnBack(guard, onBack)"))
-        assertTrue(src("audio/publish/NewSongPage.kt").contains("TextButton(onClick = { guard.leave(onClose) })"))
+        assertTrue(episode.contains("guard.leave(onBack) })") && episode.contains("DiscardOnBack(guard, onBack)"))
+        assertTrue(src("audio/publish/NewSongPage.kt").contains("TextButton(onClick = { guard.leave(onClose) }"))
+        val divine = src("compose/ModeComposeScreen.kt")
+        assertTrue(divine.contains("drafts ?: return guard.leave(onDone)") && divine.contains("DiscardOnBack(guard, onDone)"))
         assertTrue(src("compose/meme/MemeSheet.kt").contains("guard.leave {"))
         // The song form opens only in the sheet that asks.
         val opens = screens.walkTopDown().filter { it.extension == "kt" && Regex("""(?<!fun )NewSongPage\(""").containsMatchIn(it.readText()) }

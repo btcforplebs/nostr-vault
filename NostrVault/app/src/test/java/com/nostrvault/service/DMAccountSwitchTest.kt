@@ -255,6 +255,48 @@ class DMAccountSwitchTest {
         assertFalse(service.readMarks.await().isDone(url))
         assertFalse(DMReadMarks(file).isDone(url))
         assertEquals("the inbox itself is fine", 1, shown())
+        assertEquals(listOf("""[{"id":"1","ki"""), setAside("dm_pending_$a").map { it.readText() })
+    }
+
+    private fun setAside(name: String) = dir.listFiles()!!.filter { it.name.startsWith("$name.json.unreadable-") }
+
+    @Test
+    fun `saved chats and reactions that can't be read are kept, and what comes is saved beside them`() = runBlocking {
+        val url = "wss://relay.example"
+        val marks = File(dir, DMReadMarks.fileName(a))
+        DMReadMarks(marks).run { readUpTo(url, now); DMStream.entries.forEach { finished(url, it) } }
+        File(dir, "dm_cache_$a.json").writeText("[{ half a fi")
+        File(dir, DMReactionStore.fileName(a)).writeText("{ half")
+        start()
+        assertFalse("read again", service.readMarks.await().isDone(url))
+        withContext(main) { service._conversations.value = listOf(DMConversation(id = bob, messages = listOf(message("1")))) }
+        assertTrue(service.writeCacheNow())
+        assertEquals(1, savedIn(a))
+        assertEquals(listOf("[{ half a fi"), setAside("dm_cache_$a").map { it.readText() })
+        assertEquals(listOf("{ half"), setAside("dm_reactions_$a").map { it.readText() })
+    }
+
+    @Test
+    fun `reactions that can't be read have the relays read again`() = runBlocking {
+        val url = "wss://relay.example"
+        service.writeCache(a, listOf(DMConversation(id = bob, messages = listOf(message("1")))))
+        val file = File(dir, DMReadMarks.fileName(a))
+        DMReadMarks(file).run { readUpTo(url, now); DMStream.entries.forEach { finished(url, it) } }
+        File(dir, DMReactionStore.fileName(a)).writeText("{ half")
+        start()
+        assertFalse(service.readMarks.await().isDone(url))
+    }
+
+    @Test
+    fun `saved chats that can't even be set aside are not replaced`() = runBlocking {
+        val file = File(dir, "dm_cache_$a.json").apply { writeText("[{ half a fi") }
+        assertTrue(dir.setWritable(false))
+        start()
+        assertTrue(dir.setWritable(true))
+        withContext(main) { service._conversations.value = listOf(DMConversation(id = bob, messages = listOf(message("1")))) }
+        assertFalse(service.writeCacheNow())
+        assertEquals("[{ half a fi", file.readText())
+        assertEquals("still shown", 1, shown())
     }
 
     @Test

@@ -20,7 +20,7 @@ import kotlin.concurrent.write
  * reactions and how far each relay was read. They go when the account is removed.
  */
 internal object DMAccountFiles {
-    private val NAME = Regex("""dm_(?:cache|pending|reactions|reads)_([0-9a-f]{64})\.json(?:\.tmp)?""")
+    private val NAME = Regex("""dm_(?:cache|pending|reactions|reads)_([0-9a-f]{64})\.json(?:\.tmp|\.unreadable-\d+)?""")
 
     /** The account (hex pubkey) a message file belongs to, or null when it isn't one. */
     fun accountOf(name: String): String? = NAME.matchEntire(name)?.groupValues?.get(1)
@@ -32,7 +32,17 @@ internal object DMAccountFiles {
 
     /** Runs [write] for [file], unless its account was removed. */
     fun unlessRemoved(file: File, write: () -> Unit) = lock.read {
-        if (accountOf(file.name) !in removed) write()
+        val account = accountOf(file.name)
+        if ((account == null || account !in removed) && (file.parentFile?.path ?: "") !in closed) write()
+    }
+
+    /** Folders a full reset is emptying. */
+    private val closed = ConcurrentHashMap.newKeySet<String>()
+
+    /** Full reset: deletes every message file in [dir], and nothing writes one there again in this run. */
+    fun close(dir: File) = lock.write {
+        closed += dir.path
+        dir.listFiles { f -> f.name.startsWith("dm_") }.orEmpty().forEach { it.delete() }
     }
 
     /** From here on nothing is written for [hex]. */
@@ -62,11 +72,11 @@ internal object DMAccountFiles {
         dir.listFiles { f -> accountOf(f.name)?.let(gone) == true }.orEmpty().count { it.delete() }
 
     /**
-     * Every account the config names, in use or signed out, as hex. Null unless the list was read, has
-     * an account in it, and all of it can be told apart: then no file may be called a leftover.
+     * Every account the config names, in use or signed out, as hex. Null unless the list was read, names
+     * its owner, and all of it can be told apart: then no file may be called a leftover.
      */
     fun accountsHere(config: HavenConfig): Set<String>? {
-        if (config.allAccountNpubs().isEmpty()) return null
+        if (config.ownerNpub.isBlank()) return null
         val named = config.allAccountNpubs() + listOfNotNull(config.activeAccountNpub) +
             config.accountSigningModes.keys + config.accountBunkerConfigs.keys + config.whitelistedNpubs.orEmpty()
         return named.map(String::trim).filter(String::isNotEmpty).map { hexOf(it) ?: return null }.toSet()
@@ -77,7 +87,7 @@ internal object DMAccountFiles {
 
     /** A key kept here for [hex] says it is still wanted, as does a key store that can't be asked. */
     fun mayHoldKey(hex: String, store: CredentialStore): Boolean =
-        try { store.getNsec(hex) != null } catch (_: Exception) { true }
+        try { store.unreadable.value || store.getNsec(hex) != null } catch (_: Exception) { true }
 }
 
 /**
@@ -109,6 +119,7 @@ internal fun DMService.sweepRemovedAccounts() {
         val swept = DMAccountFiles.sweep(dir) {
             if (!configStore.loaded.value) return@sweep null
             val here = DMAccountFiles.accountsHere(configStore.config.value) ?: return@sweep null
+            WotAccountFiles.keepOnly(dir, here)
             val holdsKey = dir.list().orEmpty().mapNotNull(DMAccountFiles::accountOf).toSet()
                 .filter { it !in here && DMAccountFiles.mayHoldKey(it, credentialStore) }
             here + holdsKey + listOfNotNull(loadedCacheKey, configStore.activeAccountHexPubkey.value)

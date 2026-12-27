@@ -3,11 +3,12 @@
 // net/audio-publish.js publishAudio), cover art, album and track number, genre, lyrics or notes, and who shares its
 // zaps (NIP-57 zap tags, SongSplitEditor.jsx). Opened from the Post fan's Song. Posted only when you press Publish.
 import { useState } from "preact/hooks"
-import { actionContext, publishAction } from "../../net/actions.js"
+import { actionContext } from "../../net/actions.js"
+import { publishSame } from "../../net/send-again.js"
 import { EMPTY_SONG, songProblem, songTemplate, titleFromFile } from "./song-publish.js"
 import { SongSplitEditor } from "./SongSplitEditor.jsx"
 import { PictureField, formChanged, useAudioUpload, useLeaveForm } from "../podcasts/PodcastFields.jsx"
-import { forgetForm, useKept } from "../podcasts/kept-form.js"
+import { forgetForm, sameEachTry, useKept } from "../podcasts/kept-form.js"
 if (import.meta.env) import("../../styles/song-publish.css")
 
 export function SongPublishScreen({ ctx = actionContext() }) {
@@ -27,7 +28,7 @@ export function SongPublishScreen({ ctx = actionContext() }) {
   const publish = async () => {
     setBusy(true); setErr("")
     try {
-      await publishAction(ctx, songTemplate(form, upload.audio, ctx.session.pubkey))
+      await publishSame(ctx, "song", songTemplate(form, upload.audio, ctx.session.pubkey, { d: sameEachTry(key, upload.audio).id }))
       setDone(true); forgetForm(key)
     } catch (e) { setErr(String(e?.message ?? e)) } finally { setBusy(false) }
   }

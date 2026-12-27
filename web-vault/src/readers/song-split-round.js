@@ -5,6 +5,7 @@
 // closing the sheet, Now Playing moving on or a reload doesn't forget who was paid. Each payment is written down before
 // the wallet is asked: a page that closed meanwhile can't know how it ended, so it comes back as "unclear".
 import { zapMayStillPay } from "../components/ZapButton.jsx"
+import { WalletChanged } from "../net/wallet.js"
 
 const rounds = new Map() // key -> { busy, kept: it is in localStorage, parts: [{ pubkey, sats, percent, state: "unpaid" | "paying" | "unclear" | "paid" }] }
 const listeners = new Set()
@@ -73,13 +74,14 @@ export function clearRound(key) {
  * from an earlier try, starts one from `shares` (zap-splits.js splitShares). `pay(part, { sure })` pays one person, and
  * throws as zapWithFeedback does (`e.settled`: whether a late payment's receipt turned up); `sure`: the user was just
  * asked about paying them again. `ask(part)` -> whether to pay someone who may have been paid already. `askUnsaved()` ->
- * whether to pay though this browser can't write down who was paid; asked once, before the wallet is.
+ * whether to pay though this browser can't write down who was paid; asked once, before the wallet is. A WalletChanged
+ * from `pay` ends the round: nobody after that is asked about or paid.
  */
 export async function payRound(key, shares, { pay, ask, askUnsaved }) {
   if (rounds.get(key)?.busy) return
   if (!leftIn(roundOf(key)).length) rounds.set(key, { parts: shares.filter(s => s.sats > 0).map(s => ({ ...s, state: "unpaid" })) })
   const round = rounds.get(key)
-  let unsavedIsFine = false, begun = false
+  let unsavedIsFine = false, begun = false, over = false
   round.busy = true; changed()
   try {
     for (const part of leftIn(round)) {
@@ -92,11 +94,13 @@ export async function payRound(key, shares, { pay, ask, askUnsaved }) {
       if (saved === "gone" || (saved === "failed" && !unsavedIsFine && !(unsavedIsFine = askUnsaved()))) { part.state = before; break }
       begun = true; changed()
       try { await pay(part, { sure }); part.state = "paid" } catch (e) {
+        over = e instanceof WalletChanged
         // One that was unclear stays unclear when paying it again fails: the first payment may still have gone through.
         part.state = part.found ? "paid" : sure || zapMayStillPay(e) ? "unclear" : "unpaid"
         e?.settled?.then(found => { if (!found) return; part.found = true; if (part.state !== "paying") part.state = "paid"; if (rounds.get(key) === round) keep(key, round); changed() })
       }
       keep(key, round); changed()
+      if (over) break
     }
   } finally {
     round.busy = false

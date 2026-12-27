@@ -17,6 +17,27 @@ final class MacComposerFixesTests: XCTestCase {
         XCTAssertFalse(ComposePasteRule.pastesMedia(types: ["NSStringPboardType", "public.png"]))
     }
 
+    /// Files copied in Finder or dropped on the text attach when all of them
+    /// are photos or videos; the editor used to type their paths.
+    func testPhotoAndVideoFilesAttachAndOthersStayText() throws {
+        let photo = URL(fileURLWithPath: "/Users/me/a photo.JPG"), clip = URL(fileURLWithPath: "/tmp/b.mov")
+        XCTAssertTrue(ComposePasteRule.attaches(files: [photo, clip]))
+        XCTAssertFalse(ComposePasteRule.attaches(files: []))
+        XCTAssertFalse(ComposePasteRule.attaches(files: [photo, URL(fileURLWithPath: "/tmp/c.pdf")]))
+        XCTAssertFalse(ComposePasteRule.attaches(files: [URL(fileURLWithPath: "/tmp/no-extension")]))
+        let editor = try AppSource.read("Views/Compose/ComposeTextView.swift")
+        XCTAssertTrue(editor.contains("attach(mediaFiles(sender.draggingPasteboard)) || super.performDragOperation(sender)"))
+        XCTAssertTrue(editor.contains("if attach(mediaFiles(.general)) { return }"))
+    }
+
+    /// A quoted post in a post opened from a message opens in that sheet, not
+    /// in the window behind it.
+    func testAQuoteInAPostFromAMessageOpensInItsSheet() throws {
+        let screen = try AppSource.part(of: "Views/DM/MessageLinkScreen.swift", from: "// A sheet: links", to: "        }\n")
+        XCTAssertTrue(screen.contains(".environment(\\.noteDetailSelection, nil)"))
+        XCTAssertFalse(screen.contains("#if"), "on the Mac too")
+    }
+
     /// Edit on the countdown pill from another tab goes to Feed, whose
     /// composer reopens the post.
     func testEditFromAnotherTabGoesToFeed() {

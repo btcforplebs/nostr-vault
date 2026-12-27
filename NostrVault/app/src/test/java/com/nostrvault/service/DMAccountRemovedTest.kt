@@ -65,6 +65,7 @@ class DMAccountRemovedTest {
         every { CredentialStore.getNsec(any()) } returns null
         every { CredentialStore.getCredentialHexKey(any()) } returns "c".repeat(64)
         every { CredentialStore.deleteNsec(any()) } returns true
+        every { CredentialStore.deleteKeychainPassword(any()) } returns true
         every { CredentialStore.deleteCredentialHexKey(any()) } returns true
         every { VerifiedEvents.verify(any<JsonObject>(), any()) } returns true
         config = MutableStateFlow(
@@ -74,6 +75,7 @@ class DMAccountRemovedTest {
             ),
         )
         configStore = mockk(relaxed = true)
+        coEvery { configStore.save() } returns true
         every { configStore.config } returns config
         every { configStore.loaded } returns loaded
         every { configStore.accountSwitches } returns active.drop(1)
@@ -113,7 +115,8 @@ class DMAccountRemovedTest {
     private suspend fun settled() { withContext(main) { }; if (service.hasStarted) service.readMarks.await(); service.switchSaveJob?.join() }
     /** As a tap on "Remove Account". */
     private suspend fun remove(hex: String) {
-        AccountSettingsViewModel(configStore, CredentialStore, mockk(relaxed = true), mockk(relaxed = true), { mockk(relaxed = true) }, { service })
+        val remover = AccountRemover(mockk { every { filesDir } returns dir }, configStore, CredentialStore, mockk(relaxed = true), { mockk(relaxed = true) }, { service })
+        AccountSettingsViewModel(configStore, CredentialStore, mockk(relaxed = true), remover)
             .removeAccount(npub(hex)).join()
         settled()
     }
@@ -125,6 +128,7 @@ class DMAccountRemovedTest {
         addBack(gone)
         listOf(owner, second, gone).forEach(::fill)
         File(dir, "dm_cache_$gone.json.tmp").writeText("half")
+        File(dir, "dm_cache_$gone.json.unreadable-17").writeText("set aside")
         val others = listOf("nostrvault_config.json", "drafts.json", "dm_other_$gone.json").onEach { File(dir, it).writeText("x") }
         remove(gone)
         assertEquals(listOf("dm_other_$gone.json"), filesOf(gone))
@@ -214,10 +218,14 @@ class DMAccountRemovedTest {
     @Test
     fun `files left by accounts removed earlier go at the next start`() = runBlocking {
         listOf(owner, second, gone).forEach(::fill)
+        // Written by a relay that was still running when the account went.
+        val trust = File(dir, "relay_data").apply { mkdirs() }
+        listOf(owner, second, gone).forEach { File(trust, "wot_cache_$it.json").writeText("{}") }
         start()
         for (i in 1..200) if (filesOf(gone).isNotEmpty()) delay(10)
         assertEquals(listOf(4, 0), listOf(filesOf(second).size, filesOf(gone).size))
         assertTrue(filesOf(owner).isNotEmpty())
+        assertEquals(setOf("wot_cache_$owner.json", "wot_cache_$second.json"), trust.list()!!.toSet())
     }
 
     private fun sweepKeeps(why: String, change: () -> Unit) {
@@ -235,6 +243,10 @@ class DMAccountRemovedTest {
     fun `when the account list isn't sure, nothing is deleted`() {
         sweepKeeps("still loading") { loaded.value = false }
         sweepKeeps("empty") { config.value = HavenConfig(appSupportDir = dir.absolutePath) }
+        sweepKeeps("no owner") { config.value = config.value.copy(ownerNpub = "") }
+        val unreadable = MutableStateFlow(true)
+        sweepKeeps("the key store doesn't open") { every { CredentialStore.unreadable } returns unreadable }
+        unreadable.value = false
         sweepKeeps("an account that can't be read") { config.value = config.value.copy(accountNpubs = listOf(npub(second), "npub1broken")) }
         sweepKeeps("signed out, its signer still saved") { config.value = config.value.copy(accountSigningModes = mapOf(npub(gone) to "nip46")) }
         sweepKeeps("its key is still here") { every { CredentialStore.getNsec(gone) } returns "c".repeat(64) }

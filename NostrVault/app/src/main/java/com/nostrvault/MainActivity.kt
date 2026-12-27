@@ -83,6 +83,7 @@ class MainActivity : FragmentActivity() {
     @Inject lateinit var configStore: ConfigStore
     @Inject lateinit var walletStatus: com.nostrvault.service.WalletStatus
     @Inject lateinit var dmService: DMService
+    @Inject lateinit var accountRemover: com.nostrvault.service.AccountRemover
     @Inject lateinit var groupService: com.nostrvault.service.groups.GroupService
     @Inject lateinit var groupUnread: com.nostrvault.service.groups.GroupUnread
     @Inject lateinit var groupLive: com.nostrvault.service.groups.GroupLive
@@ -123,6 +124,8 @@ class MainActivity : FragmentActivity() {
 
         // Load persisted config so hasCompletedSetup reflects saved state
         configStore.loadIfNeeded()
+        // A removed account the app was killed on before its key and messages were gone.
+        lifecycleScope.launch { accountRemover.finishCutOff() }
         com.nostrvault.relay.StartupMarks.mark("activity create")
         // The engine starts now, not after the first frame (the
         // LaunchedEffect below, which stays for a setup that finishes later).

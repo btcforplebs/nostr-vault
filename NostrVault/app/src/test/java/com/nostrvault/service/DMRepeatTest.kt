@@ -236,6 +236,12 @@ class DMRepeatTest {
         assertEquals("only the new one", 1, unreadOf(1, *a, *n))
         assertEquals("all new", 2, unreadOf(4, *a, *n))
         assertEquals("new, after a read one with a late copy", 1, unreadOf(2, *a, *n))
+        val late = copies("late", listOf("0"), now - 99).toTypedArray()
+        assertEquals("the late one may be it", 1, unreadOf(1, *late, *a))
+        assertEquals("even with every copy counted", 1, unreadOf(2, *late, *a))
+        val b = copies("b", listOf("5", "6"), now - 5).toTypedArray()
+        assertEquals("both were read", 0, unreadOf(1, *a, *b))
+        assertEquals("b may be new", 1, unreadOf(2, *b.map { it.copy(timestamp = now - 20, rumorId = "e".repeat(64)) }.toTypedArray(), *a))
         val mine = DMMessage(id = "m", content = "m", timestamp = now, senderPubkey = me, isFromMe = true)
         assertEquals("yours don't count", 1, unreadOf(1, *a, *n, mine))
     }

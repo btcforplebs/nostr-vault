@@ -98,6 +98,11 @@ class AppDelegate: NSObject, ObservableObject {
                                                     in: ConfigService.shared.relayDataDir)
         RelayProcessManager.shared.startupMark("app launch")
 
+        // The mesh copy v2: resume a cut copy, catch up with linked devices,
+        // hand files over. Before setup too, as on iOS: a Mac that was just
+        // set up did none of it until the app was opened again.
+        Task { @MainActor in MeshCopyV2Service.shared.startWatching() }
+
         // Check if setup is complete
         if !ConfigService.shared.config.hasCompletedSetup {
             openWelcomeWindow()
@@ -127,9 +132,6 @@ class AppDelegate: NSObject, ObservableObject {
                 if BackgroundMode.shared.runsWindowServices {
                     FillYourVaultCoordinator.shared.start()
                 }
-                // The mesh copy v2: resume a cut copy, catch up with linked
-                // devices, keep copy-settings.json in step.
-                MeshCopyV2Service.shared.startWatching()
                 // The Mac's mesh engine, if its switch is on: My Devices reach
                 // the relay port through it, and the relay starts just after.
                 MacFipsMeshService.shared.sync()

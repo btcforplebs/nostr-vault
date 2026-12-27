@@ -14,6 +14,7 @@ import com.nostrvault.service.NWCService
 import com.nostrvault.service.NWCTimeoutException
 import com.nostrvault.service.NWCWalletException
 import com.nostrvault.service.NostrService
+import com.nostrvault.service.PayingWallet
 import com.nostrvault.service.shareportal.handlers.PayShareHandler
 import com.nostrvault.shareportal.PayShareTarget
 import com.nostrvault.shareportal.ShareIntent
@@ -120,13 +121,13 @@ class PayReviewViewModel @Inject constructor(
      * cannot settle one payment hash twice.
      */
     fun payInvoice(intent: ShareIntent, invoice: String) {
-        run(intent) {
+        run(intent) { wallet ->
             val details = Bolt11Details.read(invoice) ?: return@run "This invoice can't be read."
             if (details.amount !is Bolt11Amount.Sats) return@run NO_AMOUNT
             if (details.isExpired()) return@run EXPIRED
             if (!isActive(intent)) return@run ACCOUNT_CHANGED
             attempts.mark(intent.id, PayShareAttempts.State.TRIED)
-            nwcService.payInvoice(invoice)
+            nwcService.payInvoice(invoice, started = wallet)
             attempts.mark(intent.id, PayShareAttempts.State.PAID)
             _done.value = "Paid."
             null
@@ -136,7 +137,7 @@ class PayReviewViewModel @Inject constructor(
     /** LNURL-pay: a plain payment, or a public zap when [zap] (only if offered). */
     fun payLnurl(intent: ShareIntent, target: PayShareTarget, pay: LNURLPayResponse, host: String,
                  amountMsat: Long, comment: String, zap: Boolean) {
-        run(intent) {
+        run(intent) { wallet ->
             if (attempts.state(intent.id) != null) return@run ALREADY_TRIED
             if (!isActive(intent)) return@run ACCOUNT_CHANGED
             val zapRequest = if (zap && zapOffered(target, pay)) {
@@ -153,23 +154,26 @@ class PayReviewViewModel @Inject constructor(
             if (Bolt11.msat(invoice) != amountMsat) return@run "$host returned an invoice for a different amount, so nothing was sent."
             if (Bolt11Details.read(invoice)?.isExpired() == true) return@run EXPIRED
             if (!isActive(intent)) return@run ACCOUNT_CHANGED
+            // Asked again: signing and the invoice took seconds, and another card of this share may have paid.
+            if (attempts.state(intent.id) != null) return@run ALREADY_TRIED
             // From here on a retry could pay twice: the card never offers one.
             attempts.mark(intent.id, PayShareAttempts.State.TRIED)
-            nwcService.payInvoice(invoice)
+            nwcService.payInvoice(invoice, started = wallet)
             attempts.mark(intent.id, PayShareAttempts.State.PAID)
             _done.value = "Sent ${"%,d".format(amountMsat / 1000)} sats."
             null
         }
     }
 
-    /** Runs [block]; a returned string is shown as the error. */
-    private fun run(intent: ShareIntent, block: suspend () -> String?) {
+    /** Runs [block] with the wallet linked at the tap, the one that pays; a returned string is shown as the error. */
+    private fun run(intent: ShareIntent, block: suspend (PayingWallet) -> String?) {
         if (_busy.value || _mayStillPay.value) return
+        val wallet = PayingWallet.of(configStore.config.value)
         _busy.value = true
         _error.value = null
         viewModelScope.launch {
             try {
-                _error.value = block()
+                _error.value = block(wallet)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: NWCTimeoutException) {

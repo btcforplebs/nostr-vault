@@ -1,5 +1,6 @@
 package com.nostrvault.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -10,6 +11,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -28,10 +30,17 @@ import com.nostrvault.service.NostrService
 import com.nostrvault.ui.theme.*
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.json.JSONObject
 import java.text.NumberFormat
 import javax.inject.Inject
@@ -41,7 +50,22 @@ import javax.inject.Inject
  * to an external address. Port of iOS BitcoinSweepView + BitcoinSweepDisclaimerView:
  * a 3-step safety disclaimer, live balance, fee-tier selection and a dust guard.
  */
-data class SweepFeeEstimates(val economy: Int, val normal: Int, val fast: Int)
+data class SweepFeeEstimates(val economy: Int, val normal: Int, val fast: Int) {
+    fun rate(tier: SweepFeeTier): Int = when (tier) {
+        SweepFeeTier.ECONOMY -> economy
+        SweepFeeTier.NORMAL -> normal
+        SweepFeeTier.FAST -> fast
+    }
+
+    companion object {
+        /** The engine's answer, or null when the lookup failed ({"error":…}) or a rate is missing: never a guess. */
+        fun parse(answer: String?): SweepFeeEstimates? = runCatching {
+            val fees = Json.parseToJsonElement(answer!!).jsonObject
+            fun rate(name: String) = fees.getValue(name).jsonPrimitive.int.also { require(it >= 1) }
+            SweepFeeEstimates(economy = rate("economyFee"), normal = rate("halfHourFee"), fast = rate("fastestFee"))
+        }.getOrNull()
+    }
+}
 data class SweepSuccess(val txid: String, val amount: Long, val fee: Long)
 
 /**
@@ -94,13 +118,18 @@ data class PendingSweep(
 enum class SweepFeeTier(val label: String) { ECONOMY("Economy"), NORMAL("Normal"), FAST("Fast") }
 
 @HiltViewModel
-class BitcoinSweepViewModel @Inject constructor(
+class BitcoinSweepViewModel internal constructor(
     private val nostrService: NostrService,
     private val mempoolApi: MempoolApiService,
+    addressOf: (String) -> String?,
+    private val fetchFees: () -> String?,
 ) : ViewModel() {
+    @Inject constructor(nostrService: NostrService, mempoolApi: MempoolApiService) :
+        this(nostrService, mempoolApi, HavenBridge::deriveTaprootAddress, HavenBridge::fetchFeeEstimates)
+
     val fromAddress: String? = nostrService.ownerHexPubkey
         .takeIf { it.isNotEmpty() }
-        ?.let { HavenBridge.deriveTaprootAddress(it) }
+        ?.let(addressOf)
 
     private val _balanceSats = MutableStateFlow<Long?>(null)
     val balanceSats = _balanceSats.asStateFlow()
@@ -121,43 +150,35 @@ class BitcoinSweepViewModel @Inject constructor(
     private val _success = MutableStateFlow<SweepSuccess?>(null)
     val success = _success.asStateFlow()
 
-    init {
-        refreshBalance()
-        loadFees()
-    }
+    /** The last balance or fee lookup failed, and no other is running: the page offers Try again. */
+    private val _lookupFailed = MutableStateFlow(false)
+    val lookupFailed = _lookupFailed.asStateFlow()
 
-    fun refreshBalance() {
-        val addr = fromAddress ?: return
-        viewModelScope.launch {
-            val funds = mempoolApi.fetchAddressFunds(addr)
-            _utxoCount.value = funds?.utxoCount ?: 1
-            _balanceSats.value = funds?.balanceSats
-        }
-    }
+    private var lookup: Job? = null
 
-    private fun loadFees() {
-        viewModelScope.launch {
-            val json = withContext(Dispatchers.IO) { HavenBridge.fetchFeeEstimates() } ?: return@launch
-            try {
-                val o = JSONObject(json)
-                _feeEstimates.value = SweepFeeEstimates(
-                    economy = o.optInt("economyFee", 1).coerceAtLeast(1),
-                    normal = o.optInt("halfHourFee", 5).coerceAtLeast(1),
-                    fast = o.optInt("fastestFee", 10).coerceAtLeast(1),
-                )
-            } catch (_: Exception) {
-                // leave estimates null; UI falls back to a default rate
+    init { lookUp() }
+
+    private companion object { const val FEE_LOOKUP_MS = 20_000L }
+
+    /** Asks for the balance and the fee rates, whichever isn't known yet. */
+    fun lookUp() {
+        if (lookup?.isActive == true) return
+        _lookupFailed.value = false
+        lookup = viewModelScope.launch {
+            val balance = launch {
+                if (_balanceSats.value != null) return@launch
+                val funds = fromAddress?.let { mempoolApi.fetchAddressFunds(it) } ?: return@launch
+                _utxoCount.value = funds.utxoCount
+                _balanceSats.value = funds.balanceSats
             }
+            if (_feeEstimates.value == null) {
+                // The engine's call has no time limit of its own: on a dead connection this stops waiting for it.
+                val answer = viewModelScope.async(Dispatchers.IO) { fetchFees() }
+                _feeEstimates.value = SweepFeeEstimates.parse(withTimeoutOrNull(FEE_LOOKUP_MS) { answer.await() })
+            }
+            balance.join()
+            _lookupFailed.value = _balanceSats.value == null || _feeEstimates.value == null
         }
-    }
-
-    fun rateFor(tier: SweepFeeTier): Int {
-        val e = _feeEstimates.value ?: return 5
-        return when (tier) {
-            SweepFeeTier.ECONOMY -> e.economy
-            SweepFeeTier.NORMAL -> e.normal
-            SweepFeeTier.FAST -> e.fast
-        }.coerceAtLeast(1)
     }
 
     /** Sends [sweep] after the confirm step; only an address that still checks out goes. */
@@ -225,15 +246,20 @@ fun BitcoinSweepScreen(
     val utxoCount by viewModel.utxoCount.collectAsState()
     val feeEstimates by viewModel.feeEstimates.collectAsState()
 
-    // 0 = warning page 1, 1 = warning page 2, 2 = disclaimer, 3 = sweep form
-    var step by remember { mutableStateOf(0) }
+    val lookupFailed by viewModel.lookupFailed.collectAsState()
+    // Leaving stops the page, and with it the answer to a sweep already on its way: it stays open until that is known.
+    val leave = { if (!busy) onBack() }
+    BackHandler(enabled = busy) {}
+
+    // 0 = warning page 1, 1 = warning page 2, 2 = disclaimer, 3 = sweep form. Kept when the phone is turned.
+    var step by rememberSaveable { mutableStateOf(0) }
 
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text("Sweep Bitcoin") },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    IconButton(onClick = leave, enabled = !busy) {
                         Icon(NostrVaultIcons.Back, contentDescription = "Back")
                     }
                 },
@@ -249,10 +275,12 @@ fun BitcoinSweepScreen(
         Box(modifier = Modifier.fillMaxSize().padding(padding)) {
             when {
                 success != null -> SweepSuccessView(success!!)
-                step == 0 -> SweepWarningPage1(onCancel = onBack, onContinue = { step = 1 })
+                step == 0 -> SweepWarningPage1(onCancel = leave, onContinue = { step = 1 })
                 step == 1 -> SweepWarningPage2(onBack = { step = 0 }, onContinue = { step = 2 })
                 step == 2 -> SweepDisclaimerPage(
                     balanceLoaded = balance != null,
+                    lookupFailed = balance == null && lookupFailed,
+                    onRetry = viewModel::lookUp,
                     onBack = { step = 1 },
                     onProceed = { step = 3 },
                 )
@@ -262,7 +290,8 @@ fun BitcoinSweepScreen(
                     feeEstimates = feeEstimates,
                     busy = busy,
                     error = error,
-                    rateFor = viewModel::rateFor,
+                    lookupFailed = lookupFailed,
+                    onRetry = viewModel::lookUp,
                     onSweep = viewModel::sweep,
                 )
             }
@@ -327,7 +356,13 @@ private fun SweepWarningPage2(onBack: () -> Unit, onContinue: () -> Unit) {
 
 // ── Disclaimer (step 2) ──────────────────────────────────────────
 @Composable
-private fun SweepDisclaimerPage(balanceLoaded: Boolean, onBack: () -> Unit, onProceed: () -> Unit) {
+private fun SweepDisclaimerPage(
+    balanceLoaded: Boolean,
+    lookupFailed: Boolean,
+    onRetry: () -> Unit,
+    onBack: () -> Unit,
+    onProceed: () -> Unit,
+) {
     Column(modifier = Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(20.dp),
@@ -388,11 +423,15 @@ private fun SweepDisclaimerPage(balanceLoaded: Boolean, onBack: () -> Unit, onPr
         Column(modifier = Modifier.padding(20.dp)) {
             SweepSecondaryButton("Go Back", onBack)
             Spacer(Modifier.height(12.dp))
-            SweepPrimaryButton(
-                text = if (balanceLoaded) "I Understand – Proceed to Sweep" else "Loading Balance…",
-                onClick = onProceed,
-                enabled = balanceLoaded,
-            )
+            if (lookupFailed) {
+                SweepLookupFailed("Couldn't load your balance.", onRetry)
+            } else {
+                SweepPrimaryButton(
+                    text = if (balanceLoaded) "I Understand – Proceed to Sweep" else "Loading Balance…",
+                    onClick = onProceed,
+                    enabled = balanceLoaded,
+                )
+            }
         }
     }
 }
@@ -436,7 +475,8 @@ private fun SweepForm(
     feeEstimates: SweepFeeEstimates?,
     busy: Boolean,
     error: String?,
-    rateFor: (SweepFeeTier) -> Int,
+    lookupFailed: Boolean,
+    onRetry: () -> Unit,
     onSweep: (PendingSweep) -> Unit,
 ) {
     val colors = LocalNostrVaultColors.current
@@ -447,11 +487,13 @@ private fun SweepForm(
     var pending by remember { mutableStateOf<PendingSweep?>(null) }
 
     val estimatedVsize = PendingSweep.estimatedVsize(utxoCount)
-    val currentRate = rateFor(tier)
-    val estimatedFee = estimatedVsize * currentRate
-    val sendAmount = ((balance ?: 0L) - estimatedFee).coerceAtLeast(0L)
+    // Null until the rates are known: no fee is shown or paid that nobody looked up.
+    val currentRate = feeEstimates?.rate(tier)
+    val estimatedFee = currentRate?.let { estimatedVsize * it }
+    val sendAmount = estimatedFee?.let { ((balance ?: 0L) - it).coerceAtLeast(0L) }
     val invalidAddress = dest.isNotBlank() && BitcoinAddress.normalizedMainnet(dest) == null
-    val canSweep = !busy && PendingSweep.from(dest, balance, utxoCount, currentRate) != null
+    val sweepNow = currentRate?.let { PendingSweep.from(dest, balance, utxoCount, it) }
+    val canSweep = !busy && sweepNow != null
 
     pending?.let { sweep ->
         AlertDialog(
@@ -494,7 +536,7 @@ private fun SweepForm(
             Column(modifier = Modifier.weight(1f)) {
                 Text("Available balance", color = SecondaryText, fontSize = 12.sp)
                 Text(
-                    text = balance?.let { formatSats(it) } ?: "Loading…",
+                    text = balance?.let { formatSats(it) } ?: if (lookupFailed) "Not loaded" else "Loading…",
                     color = Color(0xFFFFBF4D), fontSize = 22.sp, fontWeight = FontWeight.Bold,
                     fontFamily = FontFamily.Monospace,
                 )
@@ -527,7 +569,7 @@ private fun SweepForm(
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             SweepFeeTier.entries.forEach { t ->
-                val rate = feeEstimates?.let { rateFor(t) }
+                val rate = feeEstimates?.rate(t)
                 SweepFeeTierButton(
                     label = t.label,
                     rateLabel = rate?.let { "$it sat/vB" } ?: "–",
@@ -546,16 +588,21 @@ private fun SweepForm(
                 .padding(14.dp),
         ) {
             SweepPreviewRow(
-                label = "Fee ($currentRate sat/vB × ~$estimatedVsize vB)",
-                value = formatSats(estimatedFee),
+                label = currentRate?.let { "Fee ($it sat/vB × ~$estimatedVsize vB)" } ?: "Fee",
+                value = estimatedFee?.let(::formatSats) ?: "–",
                 color = SecondaryText,
             )
             HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = SecondaryText.copy(alpha = 0.15f))
             SweepPreviewRow(
                 label = "You'll send",
-                value = formatSats(sendAmount),
-                color = if (sendAmount > PendingSweep.DUST_LIMIT) PrimaryText else ErrorRed,
+                value = sendAmount?.let(::formatSats) ?: "–",
+                color = if (sendAmount == null || sendAmount > PendingSweep.DUST_LIMIT) PrimaryText else ErrorRed,
             )
+        }
+
+        if (lookupFailed) {
+            Spacer(Modifier.height(12.dp))
+            SweepLookupFailed(if (balance == null) "Couldn't load your balance." else "Couldn't load the fee rates.", onRetry)
         }
 
         if (error != null) {
@@ -568,13 +615,19 @@ private fun SweepForm(
 
         Spacer(Modifier.height(16.dp))
         Button(
-            onClick = { pending = PendingSweep.from(dest, balance, utxoCount, currentRate) },
+            onClick = { pending = sweepNow },
             enabled = canSweep,
             colors = ButtonDefaults.buttonColors(containerColor = ZapOrange),
             modifier = Modifier.fillMaxWidth().height(50.dp),
         ) { Text(if (busy) "Broadcasting…" else "Sweep", fontWeight = FontWeight.SemiBold) }
 
-        if (sendAmount in 1..PendingSweep.DUST_LIMIT) {
+        if (busy) {
+            Spacer(Modifier.height(8.dp))
+            Text("Stay on this page until it's sent.", color = SecondaryText, fontSize = 12.sp,
+                modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+        }
+
+        if (sendAmount != null && sendAmount in 1..PendingSweep.DUST_LIMIT) {
             Spacer(Modifier.height(8.dp))
             Text("Insufficient funds after fees", color = SecondaryText, fontSize = 12.sp,
                 modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
@@ -643,6 +696,17 @@ private fun SweepSuccessView(success: SweepSuccess) {
             Text("View on mempool ↗", color = LocalNostrVaultColors.current.primaryText, fontWeight = FontWeight.Medium)
         }
     }
+}
+
+/** A lookup failed: says which, with a way to ask again. */
+@Composable
+private fun SweepLookupFailed(what: String, onRetry: () -> Unit) {
+    Text(
+        "$what Check your connection.",
+        color = ErrorRed, fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(),
+    )
+    Spacer(Modifier.height(12.dp))
+    SweepPrimaryButton("Try again", onRetry)
 }
 
 // ── Shared buttons ───────────────────────────────────────────────

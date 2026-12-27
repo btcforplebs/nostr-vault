@@ -366,28 +366,42 @@ struct RelayMatrixView: View {
 
     // MARK: - Body
 
-    var body: some View {
-        List {
-            RelaysSimpleView(
-                draft: draft, checking: checking, online: network.online,
-                ownRelay: ownRelay, ownInboxes: ownInboxes, problems: problems, picks: picks,
-                result: { probe.result(for: $0) },
-                set: { url, list, on in edit { L.set($0, url: url, list: list, on: on) } },
-                add: { list in newRelay = ""; addingTo = list },
-                addPick: { pick in edit { RelayDraft.add($0, url: pick.url, jobs: pick.jobs) } },
-                fix: askFix,
-                checkAgain: checkAgain,
-                open: { relayPage = $0 },
-                openAdvanced: { showingAdvanced = true },
-                readOnly: readOnly)
-            if offersUsePublished {
-                Section {
-                    Button(L.usePublishedTitle, action: usePublished)
-                } footer: {
-                    Text(L.usePublishedFooter)
-                }
+    /// On the Mac a Form, like the other Settings pages: those sit in one
+    /// scroll view, where a List gets no height and the page was empty.
+    @ViewBuilder
+    private var list: some View {
+        #if os(macOS)
+        Form { sections }.groupedFormStyleCompat()
+        #else
+        List { sections }
+        #endif
+    }
+
+    @ViewBuilder
+    private var sections: some View {
+        RelaysSimpleView(
+            draft: draft, checking: checking, online: network.online,
+            ownRelay: ownRelay, ownInboxes: ownInboxes, problems: problems, picks: picks,
+            result: { probe.result(for: $0) },
+            set: { url, list, on in edit { L.set($0, url: url, list: list, on: on) } },
+            add: { list in newRelay = ""; addingTo = list },
+            addPick: { pick in edit { RelayDraft.add($0, url: pick.url, jobs: pick.jobs) } },
+            fix: askFix,
+            checkAgain: checkAgain,
+            open: { relayPage = $0 },
+            openAdvanced: { showingAdvanced = true },
+            readOnly: readOnly)
+        if offersUsePublished {
+            Section {
+                Button(L.usePublishedTitle, action: usePublished)
+            } footer: {
+                Text(L.usePublishedFooter)
             }
         }
+    }
+
+    var body: some View {
+        list
         #if os(iOS)
         .listStyle(.insetGrouped)
         // Speeds are kept app-wide for a few minutes; pulling asks again.

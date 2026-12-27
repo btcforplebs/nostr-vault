@@ -40,6 +40,12 @@ class ModePostsTest {
     }
 
     @Test
+    fun recipeAmountsKeepTheirDigits() {
+        assertEquals(listOf("1.5 cups flour", "0.25 tsp salt"), LongFormDraft.lines("1.5 cups flour\n- 0.25 tsp salt"))
+        assertEquals(listOf("Preheat", "Mix", "1.5 cups milk", "2"), LongFormDraft.lines("1. Preheat\n2.Mix\n3) 1.5 cups milk\n2"))
+    }
+
+    @Test
     fun articleSlugAndBody() {
         assertEquals("hello-world", LongFormDraft.slug("  Hello, World! "))
         assertEquals("post", LongFormDraft.slug("!!!"))
