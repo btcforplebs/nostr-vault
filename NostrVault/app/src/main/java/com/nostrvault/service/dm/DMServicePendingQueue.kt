@@ -63,6 +63,7 @@ internal fun DMService.signerQueueToSave(): List<JsonObject> {
 internal fun DMService.writePendingQueue(accountHex: String, events: List<JsonObject>): Boolean {
     val file = pendingFile(accountHex) ?: return false
     try {
+        if (!DMFiles.mayReplace(file)) return false
         if (events.isEmpty()) {
             file.delete()
             return true
@@ -86,19 +87,11 @@ internal fun DMService.writePendingQueue(accountHex: String, events: List<JsonOb
  * events route by the CURRENT signing mode, which may have changed since they
  * were queued.
  *
- * An unreadable file is lost, so [marks] go too: the relays are read again.
+ * An unreadable file is set aside, and [marks] go: the relays are read again.
  */
 internal suspend fun DMService.restorePendingDecrypts(key: String?, generation: Int, marks: DMReadMarks) {
         val file = key?.let(::pendingFile) ?: return
-        if (!file.exists()) return
-        val events = try {
-            json.parseToJsonElement(file.readText()).jsonArray
-        } catch (e: Exception) {
-            Log.w(TAG, "DM pending queue unreadable, dropping: ${e.message}")
-            marks.forget()
-            file.delete()
-            return
-        }
+        val events = DMFiles.read(file, onUnreadable = marks::forget) { json.parseToJsonElement(it).jsonArray } ?: return
         Log.i(TAG, "Restoring ${events.size} queued DM decrypt(s)")
         for (element in events.take(MAX_PERSISTED_PENDING)) {
             if (switchGeneration != generation) return

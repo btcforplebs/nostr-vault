@@ -105,27 +105,32 @@ export function actionTarget(event) {
  * slowest one's timeout (5 s). The rest finish in the background; `settled` has every relay's answer.
  * -> { event, relay: url, settled: Promise<[{ url, ok, message }]>, inbox: Promise (inbox-targets.js sendToInboxes) };
  * throws when signing fails or no relay took it. `deleted`: for a kind 5, the events it deletes, so the deletion reaches
- * the same inboxes they did (sendToInboxes) and the signer can see what goes (signer/app.js).
+ * the same inboxes they did (sendToInboxes) and the signer can see what goes (signer/app.js). `signed`: `unsigned` as
+ * signed by an earlier try that no relay took, sent as it is (send-again.js); that try's error has it as `unsent`.
  */
-export async function publishAction(ctx, unsigned, { deleted = [] } = {}) {
-  const signer = untilCancelled(ctx.signer)
-  // Relay hints on e, q and p tags (relay-hints.js, W-O4).
-  const hinted = await withRelayHints(unsigned.tags ?? [], unsigned.kind, { vault: ctx.vault, relays: ctx.account.relays.read ?? [] })
-  const template = { ...unsigned, tags: appendClientTag(hinted, unsigned.kind) }
-  const event = checkSigned(await signer.signEvent(template, unsigned.kind === 5 ? { deleted } : undefined), template, ctx.session.pubkey)
+export async function publishAction(ctx, unsigned, { deleted = [], signed = null } = {}) {
+  const event = signed ?? await signAction(ctx, unsigned, deleted)
   const { network, local } = publishRelays(ctx.account.relays.write)
   const urls = [...network, ...local]
   const sends = pool.publish(urls, event)
   const settled = Promise.allSettled(sends).then(results =>
     results.map((r, i) => ({ url: urls[i], ok: r.status === "fulfilled", message: r.status === "fulfilled" ? r.value : String(r.reason?.message ?? r.reason) })))
   const first = await firstTaken(sends.slice(0, network.length))
-  if (first < 0) throw new Error(`No relay took it (0 of ${network.length})`)
+  if (first < 0) throw Object.assign(new Error(`No relay took it (0 of ${network.length})`), { unsent: event })
   // Kept in Haven only once it went out: this copy is what shows it as sent after a reload.
   await ctx.vault.outbox.event(event).catch(() => {})
   announcePublished(event)
   // Then a copy to the inboxes of the people it tags (NIP-65), in the background: it never holds the heart.
   const inbox = sendToInboxes(event, { vault: ctx.vault, relays: ctx.account.relays.read ?? [], sentTo: urls, deleted })
   return { event, relay: urls[first], settled, inbox }
+}
+
+async function signAction(ctx, unsigned, deleted) {
+  const signer = untilCancelled(ctx.signer)
+  // Relay hints on e, q and p tags (relay-hints.js, W-O4).
+  const hinted = await withRelayHints(unsigned.tags ?? [], unsigned.kind, { vault: ctx.vault, relays: ctx.account.relays.read ?? [] })
+  const template = { ...unsigned, tags: appendClientTag(hinted, unsigned.kind) }
+  return checkSigned(await signer.signEvent(template, unsigned.kind === 5 ? { deleted } : undefined), template, ctx.session.pubkey)
 }
 
 /** The index of the first of these sends to succeed, or -1 once every one has failed (or there are none). */

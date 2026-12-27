@@ -336,4 +336,37 @@ class ConfigStoreSaveTest {
         forgetListState(filesDir) { cleared += it }
         assertEquals(listOf("interest_lists", "fresh_account_keys", "own_list_edits", "list_wipe_alarm"), cleared)
     }
+
+    @Test
+    fun `after a factory reset nothing still in memory saves the old chats again`() = runBlocking {
+        val chats = File(filesDir, "dm_cache_$ownerHex.json").apply { writeText("[]") }
+        val aside = File(filesDir, "dm_cache_$ownerHex.json.unreadable-1").apply { writeText("[") }
+        val store = store()
+        store.updateAsync { it.copy(ownerNpub = owner) }
+        store.resetApp()
+        com.nostrvault.service.DMFiles.write(chats, "[1]")
+        assertFalse(chats.exists() || aside.exists() || File(filesDir, "${chats.name}.tmp").exists())
+    }
+
+    @Test
+    fun `a save says whether it went through, and a dropped signer stays stored until the file is without it`() = runBlocking {
+        val held = mutableMapOf<String, String>()
+        val store = store().apply {
+            secretVault = object : ConfigStore.SecretVault {
+                override fun read(account: String) = held[account]
+                override fun write(account: String, value: String): Boolean { held[account] = value; return true }
+                override fun delete(account: String): Boolean { held.remove(account); return true }
+            }
+        }
+        store.updateAsync { it.copy(ownerNpub = owner, nwcURI = "nostr+walletconnect://x") }
+        assertTrue(store.save())
+        assertEquals(1, held.size)
+        val blocked = File(filesDir, "nostrvault_config.json.tmp").apply { mkdir() }
+        store.updateAsync { it.copy(nwcURI = null) }
+        assertFalse(store.save())
+        assertEquals("the file still names it", 1, held.size)
+        blocked.delete()
+        assertTrue(store.save())
+        assertTrue(held.isEmpty())
+    }
 }

@@ -1,7 +1,7 @@
 // Messages that arrive live open by themselves (net/dm-live.js): a burst with a key in small batches, through a bunker
 // one at a time and slower after 40, and a signer that refuses or is silent isn't asked on. Throwaway keys, no network.
 import "./support/no-network.mjs"
-import test, { after } from "node:test"
+import test, { after, afterEach } from "node:test"
 import assert from "node:assert/strict"
 import { finalizeEvent, generateSecretKey, getPublicKey } from "nostr-tools/pure"
 import * as nip44 from "nostr-tools/nip44"
@@ -18,20 +18,31 @@ const envB = { signer: { signEvent: async t => finalizeEvent(t, B) }, crypto: { 
 const wraps = (n, name = "m") => Promise.all(Array.from({ length: n }, (_, i) => wrapFor(rumorFor(getPublicKey(B), ME, name + i, 1000 + i), envB, ME)))
 const broken = (i, size = 80) => finalizeEvent({ kind: 1059, created_at: 1000 + i, tags: [["p", ME]], content: "broken" + i + "A".repeat(size) }, generateSecretKey())
 const tick = (ms = 0) => new Promise(r => setTimeout(r, ms))
+/** Waits for what comes next instead of a fixed time, which a busy machine can miss. */
+const until = async ok => { for (const end = Date.now() + 20_000; !ok() && Date.now() < end;) await tick(5) }
+
+// Also after a test that failed: its page stops, and what was still opening ends, before the next one starts.
+const pages = []
+afterEach(async () => {
+  const ended = pages.splice(0)
+  for (const s of ended) s.off()
+  resetMessages("e".repeat(64))
+  await Promise.allSettled(ended.flatMap(s => s.pushed))
+})
 
 /** A page listening. `s.fail`: what the signer throws; s.t the clock; s.later the pending timer. */
 function page(method) {
   resetMessages(ME)
-  const s = { asks: 0, atOnce: 0, most: 0, fail: null, max: Infinity, t: 1e6, later: null, draws: [], seen: 0 }
+  const s = { asks: 0, atOnce: 0, most: 0, fail: null, max: Infinity, t: 1e6, later: null, draws: [], seen: 0, pushed: [] }; pages.push(s)
   const crypto = { decrypt: async (p, c) => {
     const n = ++s.asks; s.most = Math.max(s.most, ++s.atOnce)
     try { await tick(); const planned = s.plan?.(n); if (planned) throw planned; if (s.fails > 0) { s.fails--; throw new Error("hiccup") } if (s.fail) throw s.fail; if (c.length > s.max) throw silent(); return nip44.decrypt(c, key(A, p)) } finally { s.atOnce-- }
   } }
   s.ctx = { vault: {}, session: { method, pubkey: ME }, signer: {} }
   s.opts = { crypto, chat: { event: async () => ({ ok: true }), query: async () => [] } }
-  watchMessages(s.ctx, ["wss://r"], { ...s.opts, clock: () => s.t, later: (f, ms) => { s.later = { f, ms }; return () => { s.later = null } }, subscribe: (r, f, o) => { s.push = o.onevent; return { close() {} } } })
+  watchMessages(s.ctx, ["wss://r"], { ...s.opts, clock: () => s.t, later: (f, ms) => { s.later = { f, ms }; return () => { s.later = null } }, subscribe: (r, f, o) => { s.push = ev => { const p = o.onevent(ev); s.pushed.push(p); return p }; return { close() {} } } })
   s.off = onMessages(() => { const n = getMessages().messages.size; if (n !== s.seen) { s.draws.push(n - s.seen); s.seen = n } })
-  s.fire = async () => { const l = s.later; s.later = null; s.t += l.ms; l.f(); await tick(20) }
+  s.fire = async () => { const l = s.later; s.later = null; s.t += l.ms; l.f(); await until(() => s.later || !getMessages().more) }
   return s
 }
 const open = () => getMessages().messages.size, names = () => [...getMessages().messages.values()].map(m => m.content)
@@ -70,7 +81,7 @@ test("a signer that is gone is asked nothing more; the rest wait with the reason
   await s.push((await wraps(1, "late"))[0]); assert.equal(s.asks, 2, "a new one doesn't ask either"); assert.equal(getMessages().more, 51)
   await openMore(s.ctx, s.opts); assert.equal(getMessages().more, 51, "still silent: nothing is dropped"); assert.equal(getMessages().trouble, TROUBLE_UNREACHABLE)
   s.fail = null
-  await openMore(s.ctx, s.opts); await tick(100)
+  await openMore(s.ctx, s.opts); await until(() => open() === 51)
   assert.equal(open(), 51, "40 by the button, the others by themselves"); assert.equal(getMessages().trouble, ""); assert.equal(getMessages().more, 0); s.off()
 })
 
@@ -114,7 +125,7 @@ test("a signer that goes away while it is asked once more: those messages wait, 
   s.plan = n => (n <= from + 7 ? new Error("no") : n === from + 8 ? null : n === from + 9 ? new Error("no") : wrong)
   await Promise.all(all.slice(1).map(w => s.push(w)))
   assert.equal(open(), 1); assert.equal(getMessages().more, 7, "none is dropped"); assert.equal(getMessages().trouble, WRONG_ACCOUNT)
-  s.plan = null; await openMore(s.ctx, s.opts); await tick(20)
+  s.plan = null; await openMore(s.ctx, s.opts); await until(() => open() === 8)
   assert.equal(open(), 8); assert.equal(getMessages().trouble, ""); s.off()
 })
 

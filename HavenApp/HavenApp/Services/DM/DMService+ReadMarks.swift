@@ -32,7 +32,9 @@ extension DMService {
         cacheWriter.flushThen { [weak self] in
             Task { @MainActor [weak self] in
                 guard let self else { return }
-                for read in reads where self.readProgress.isStillDone(read) {
+                // A deleted account gets no mark back: added again, it must read its relays in full.
+                let here = ConfigService.shared.allAccountHexes
+                for read in reads where self.readProgress.isStillDone(read) && here.contains(read.account.lowercased()) {
                     DMRelayMark.save(read.startedAt, read.kind, account: read.account, relay: read.relay)
                 }
                 self.updateOlderReads()

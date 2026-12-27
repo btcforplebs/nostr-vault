@@ -3,6 +3,7 @@
 // is out, relays that honour it (this browser's own Haven included) refuse the old id for good, so Un-delete posts the
 // same kind, text and tags as a new post, stamped now. Likes and replies on the old post stay with the old id.
 import { publishAction } from "./actions.js"
+import { publishSame } from "./send-again.js"
 
 export const KEEP_DAYS = 30
 export const UNDELETE_NOTE = "Un-delete posts it again as a new post. Likes and replies on the old post don't come back."
@@ -67,10 +68,11 @@ export async function deletedPosts(pubkey, store = storeFor(pubkey), at = now())
   return out.sort((a, b) => b.deletedAt - a.deletedAt)
 }
 
-/** Post the copy again as a new post; the copy goes only once a relay took it. -> the new event */
+/** Post the copy again as a new post; the copy goes only once a relay took it. Tried again after no relay did, the same
+ *  new post goes out, not a second one. -> the new event */
 export async function undelete(ctx, post, { store = storeFor(ctx.session.pubkey), publish = publishAction } = {}) {
   if (post.pubkey !== ctx.session.pubkey) throw new Error("This copy belongs to another account. Switch to it to post it again.")
-  const { event } = await publish(ctx, republishTemplate(post))
+  const { event } = await publishSame(ctx, `undelete:${post.id}`, republishTemplate(post), { publish })
   await store.remove(post.id)
   return event
 }

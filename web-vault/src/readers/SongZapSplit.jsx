@@ -10,9 +10,9 @@ import { percentLabel, splitShares } from "./zap-splits.js"
 import { useWallet, zapWithFeedback } from "../components/ZapButton.jsx"
 import { actionContext } from "../net/actions.js"
 import { fetchProfiles, getProfile, onProfiles } from "../net/profiles.js"
-import { lightningOf } from "../net/zaps.js"
+import { lightningOf, zap } from "../net/zaps.js"
 import { formatSats } from "../net/notifications.js"
-import { zapDefault } from "../net/wallet.js"
+import { walletState, zapDefault } from "../net/wallet.js"
 import { MAX_ZAP_SATS } from "../net/zaps.js"
 import { clearRound, leftIn, onRounds, payRound, roundKey, roundOf } from "./song-split-round.js"
 
@@ -73,9 +73,11 @@ export function SongZapSplit({ splits, address, artist, title = "", onOpen }) {
   const key = roundKey(ctx.session.pubkey, address), round = roundOf(key)
   const parts = round?.parts ?? [], left = leftIn(round), busy = !!round?.busy
   const leftSats = left.reduce((sum, p) => sum + p.sats, 0)
-  const send = () => payRound(key, shares, {
+  // The wallet linked at the tap pays. Once it's disconnected or switched the rest isn't sent; a new tap pays them.
+  const send = () => payFrom(walletState())
+  const payFrom = linked => payRound(key, shares, {
     // Each is its own zap request and invoice. Asked here already (`sure`), so the pending guard doesn't ask twice.
-    pay: (p, { sure }) => zapWithFeedback(ctx, { recipient: p.pubkey, sats: p.sats, name: nameOf(p.pubkey), item }, undefined, sure ? { ask: () => true } : undefined),
+    pay: (p, { sure }) => zapWithFeedback(ctx, { recipient: p.pubkey, sats: p.sats, name: nameOf(p.pubkey), item }, (c, z) => zap(c, z, { tapped: linked }), sure ? { ask: () => true } : undefined),
     ask: p => globalThis.confirm?.(`${nameOf(p.pubkey)} may already have been paid ${formatSats(p.sats)} sats. Check your wallet first. Zap them again?`) ?? false,
     askUnsaved: () => globalThis.confirm?.("This browser can't save who has been paid, so if the page reloads, the next zap could pay the same people twice. Zap anyway?") ?? false,
   })

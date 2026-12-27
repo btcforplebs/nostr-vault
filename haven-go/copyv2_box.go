@@ -55,6 +55,8 @@ type boxCopyRun struct {
 	Sent  int    `json:"sent,omitempty"`
 	Files int    `json:"files,omitempty"`
 	Gone  int    `json:"gone,omitempty"`
+	// FilesSent: this box's own files the device took.
+	FilesSent int `json:"filesSent,omitempty"`
 }
 
 // boxCopyDevice is what GET /copy/state says about one device.
@@ -122,7 +124,7 @@ func (b *boxCopies) end(peer string, res copySyncResult, err error) {
 	b.running = ""
 	run := b.last[copyPeerKey(peer)]
 	run.Finished = b.now().Unix()
-	run.Got, run.Sent, run.Files, run.Gone = res.Got, res.Sent, res.Files, res.Gone
+	run.Got, run.Sent, run.Files, run.Gone, run.FilesSent = res.Got, res.Sent, res.Files, res.Gone, res.FilesSent
 	if err != nil {
 		run.Error = copyErrorCode(err)
 	}
@@ -167,11 +169,19 @@ func boxFirstCopy(ctx context.Context, spawn func(string, func()), peer, base, a
 	})
 }
 
-// boxCatchUp: one full catch-up with peer (notes both ways, its own files).
+// boxCatchUp: one full catch-up with peer (notes and own files, both ways).
 func boxCatchUp(ctx context.Context, spawn func(string, func()), peer, base string) int {
 	return copyRuns.begin(ctx, spawn, "copyv2.boxSync", func(cctx context.Context) {
-		boxCopy.begin(peer, "sync")
-		res, err := newCopyClient(peer, base).sync(cctx)
+		c := newCopyClient(peer, base)
+		var res copySyncResult
+		err := c.finishFirstCopy(cctx) // one that was cut off (copyv2_box_resume.go)
+		if err == nil {
+			started := time.Now().Unix()
+			boxCopy.begin(peer, "sync")
+			if res, err = c.sync(cctx); err == nil {
+				c.dropFirstCopyDir(started)
+			}
+		}
 		boxCopy.end(peer, res, err)
 		if err != nil {
 			log.Printf("📦 box: catch-up with %s stopped: %s", copyPeerKey(peer), copyErrorCode(err))
@@ -240,12 +250,16 @@ func boxControl(ctx context.Context, spawn func(string, func())) http.Handler {
 }
 
 // startBoxControlFromEnv serves boxControl on HAVEN_BOX_CONTROL_SOCK until ctx
-// ends. Unset: nothing.
+// ends. Unset: nothing. Set, this engine is a box: it keeps everything and has
+// no switch for it, so files go both ways from the start (SetCopyFilesC is
+// the apps' way to say so). Even when the socket can't open: the other
+// devices' catch-ups still bring theirs here.
 func startBoxControlFromEnv(ctx context.Context, spawn func(string, func())) error {
 	path := strings.TrimSpace(hostGetenv("HAVEN_BOX_CONTROL_SOCK"))
 	if path == "" {
 		return nil
 	}
+	setCopyFiles(true, true)
 	if fi, err := os.Lstat(path); err == nil {
 		if fi.Mode()&os.ModeSocket == 0 {
 			return errors.New(path + " exists and is not a socket")
@@ -270,6 +284,7 @@ func startBoxControlFromEnv(ctx context.Context, spawn func(string, func())) err
 			log.Printf("🚫 box control: %v", err)
 		}
 	}()
+	startBoxCopySweeper(ctx)
 	log.Printf("📦 box control on %s", path)
 	return nil
 }

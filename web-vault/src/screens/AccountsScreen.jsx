@@ -18,6 +18,7 @@ import { SignInOptions, accountName, methodLabel } from "./SignInScreen.jsx"
 import { BOX } from "../box/mode.js"
 import { AccountsSection } from "../box/sections/AccountsSection.jsx"
 import "../styles/accounts.css"
+import { keptWords } from "../box/kept-words.js"
 
 // "Tap" on a touch screen (as on the iPhone), "Click" with a mouse or trackpad.
 const coarse = () => globalThis.matchMedia?.("(pointer: coarse)").matches ?? false
@@ -87,6 +88,7 @@ function AccountRow({ account, active, open, ctx, others, onToggle, onRemoved })
   const [confirm, setConfirm] = useState(false)
   const [err, setErr] = useState("")
   const name = accountName(account, p)
+  const words = keptWords({ method: account.method, name })
   const act = (label, fn) => async () => {
     setBusy(label); setErr("")
     try { await fn() } catch (e) { setErr(String(e?.message ?? e)) } finally { setBusy("") }
@@ -119,13 +121,13 @@ function AccountRow({ account, active, open, ctx, others, onToggle, onRemoved })
         {active
           ? confirm
             ? <>
-                <p class="muted small">Signing out deletes everything this browser keeps for {name}: its relay's notes, messages and files here, and its sign-in{account.method === "app" ? ", with its key on this computer. The app asks you about the key first" : ""}.{others ? " It also un-pairs this browser's paired vaults, for your other accounts too." : ""} Your notes on other relays and on your phone stay.</p>
+                <p class="muted small">{words?.signOutNote ?? <>Signing out deletes everything this browser keeps for {name}: its relay's notes, messages and files here, and its sign-in{account.method === "app" ? ", with its key on this computer. The app asks you about the key first" : ""}.{others ? " It also un-pairs this browser's paired vaults, for your other accounts too." : ""} Your notes on other relays and on your phone stay.</>}</p>
                 <div class="row"><button class="danger" onClick={ctx.signOut}>Sign out</button><button onClick={() => setConfirm(false)}>Cancel</button></div>
               </>
             : <div class="row">{backUp}<button class="danger" onClick={() => setConfirm(true)}>Sign out</button></div>
           : confirm
             ? <>
-                <p class="muted small">This removes {name} from Nostr Vault in this browser, along with its relay's copy here{account.method === "nip46" ? " and its bunker connection" : account.method === "app" ? " and its key on this computer (the app asks you about the key first)" : account.method === "local" ? " and the locked key kept here, which nobody can get back for you (switch to it first to copy it)" : ""}. Nothing on the relays changes, but you will need {account.method === "app" ? "the copy of its key you saved" : "its signer"} again to sign back in.</p>
+                <p class="muted small">{words?.removeNote ?? <>This removes {name} from Nostr Vault in this browser, along with its relay's copy here{account.method === "nip46" ? " and its bunker connection" : account.method === "app" ? " and its key on this computer (the app asks you about the key first)" : account.method === "local" ? " and the locked key kept here, which nobody can get back for you (switch to it first to copy it)" : ""}. Nothing on the relays changes, but you will need {account.method === "app" ? "the copy of its key you saved" : "its signer"} again to sign back in.</>}</p>
                 <div class="row"><button class="danger" disabled={!!busy} onClick={doRemove} aria-busy={busy === "remove" || undefined}>{busy === "remove" ? "Removing…" : "Remove Account"}</button><button disabled={!!busy} onClick={() => setConfirm(false)}>Cancel</button></div>
               </>
             : <div class="row">

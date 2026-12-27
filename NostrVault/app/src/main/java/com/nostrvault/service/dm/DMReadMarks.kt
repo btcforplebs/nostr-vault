@@ -110,9 +110,35 @@ internal class DMReadMarks(private val file: File?, private val now: () -> Long 
     }
 }
 
-/** Whole-file writes that a kill can't leave half done: the old file stays until the new one is complete. */
+/**
+ * Whole-file writes that a kill can't leave half done: the old file stays until the new one is complete.
+ * Nothing is written for a removed account ([DMAccountFiles]).
+ */
 internal object DMFiles {
-    fun write(file: File, text: String) {
+    /** Files that can't be read and couldn't be set aside: nothing replaces them. */
+    private val unread = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    fun mayReplace(file: File) = file.path !in unread
+
+    /**
+     * [file]'s text as [parse] reads it, or null when there is none. One that can't be read is not an empty one: it
+     * is set aside under its own name, so what is saved from now on doesn't replace it, and [onUnreadable] is told.
+     */
+    fun <T> read(file: File, onUnreadable: () -> Unit, parse: (String) -> T): T? {
+        if (!file.exists()) return null
+        return try {
+            parse(file.readText()).also { unread -= file.path }
+        } catch (e: Exception) {
+            android.util.Log.w("DMFiles", "${file.name.take(12)} unreadable, set aside: ${e.message}")
+            val aside = File(file.parentFile, "${file.name}.unreadable-${System.currentTimeMillis()}")
+            if (file.renameTo(aside)) unread -= file.path else unread += file.path
+            onUnreadable()
+            null
+        }
+    }
+
+    fun write(file: File, text: String) = DMAccountFiles.unlessRemoved(file) {
+        check(mayReplace(file)) { "${file.name} can't be read, and is kept" }
         val tmp = File(file.parentFile, file.name + ".tmp")
         tmp.writeText(text)
         if (!tmp.renameTo(file)) {

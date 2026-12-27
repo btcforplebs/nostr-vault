@@ -1,7 +1,6 @@
 #if os(macOS)
 import AppKit
 import SwiftUI
-import UniformTypeIdentifiers
 
 /// ⌘V in a Mac chat (DM thread, group chat) attaches what the clipboard
 /// holds when it is media: a photo or video copied in another app, or photo
@@ -31,7 +30,7 @@ struct MacPastesClipboardMedia: ViewModifier {
         let board = NSPasteboard.general
         let urls = (board.readObjects(forClasses: [NSURL.self],
                                       options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
-        if !urls.isEmpty, urls.allSatisfy(Self.isMediaFile) {
+        if ComposePasteRule.attaches(files: urls) {
             onFiles(urls.compactMap { NSItemProvider(contentsOf: $0) })
         } else if urls.isEmpty,
                   ComposePasteRule.pastesMedia(types: board.types?.map(\.rawValue) ?? []) {
@@ -39,11 +38,6 @@ struct MacPastesClipboardMedia: ViewModifier {
         } else {
             NSApp.sendAction(#selector(NSText.paste(_:)), to: nil, from: nil)
         }
-    }
-
-    private static func isMediaFile(_ url: URL) -> Bool {
-        guard let type = UTType(filenameExtension: url.pathExtension) else { return false }
-        return type.conforms(to: .image) || type.conforms(to: .movie)
     }
 }
 #endif

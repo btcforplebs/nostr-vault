@@ -1,6 +1,8 @@
 package com.nostrvault.service.emoji
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.util.Log
 import com.nostrvault.data.local.ConfigStore
@@ -184,6 +186,7 @@ class EmojiVaultStore @Inject constructor(
             ?: return run { _progress.value = Progress(error = "Could not sign the save into your vault. Nothing was saved.") }
         var tally = EmojiCopyRules.Tally()
         val dead = mutableListOf<Dead>()
+        val notTried = mutableSetOf<String>()
         val savedByUrl = savedByUrl()
         for ((i, w) in wanted.withIndex()) {
             val known = savedByUrl[w.url]
@@ -194,6 +197,7 @@ class EmojiVaultStore @Inject constructor(
                 when (val got = fetch(w.url)) {
                     is Fetch.Ok -> store(got, w, auth, tally)
                     is Fetch.Skipped -> {
+                        if (got.why == EmojiCopyRules.Skip.NOT_TRIED) notTried += w.url
                         if (got.why == EmojiCopyRules.Skip.DEAD) dead += Dead(w.url, w.codes.map { it[0] }, w.sets)
                         tally.skip(got.why)
                     }
@@ -201,8 +205,8 @@ class EmojiVaultStore @Inject constructor(
             }
             _progress.value = Progress(running = true, done = i + 1, total = wanted.size, tally = tally)
         }
-        // This run's answer replaces what an earlier run said about the same links.
-        val tried = wanted.map { it.url }.toSet()
+        // This run's answer replaces what an earlier run said about the same links; one it couldn't try has none.
+        val tried = wanted.map { it.url }.toSet() - notTried
         synchronized(lock) { disk = disk.copy(dead = disk.dead.filter { it.url !in tried } + dead) }
         offerOwedNotes()
         _progress.value = Progress(done = wanted.size, total = wanted.size, tally = tally)
@@ -318,7 +322,7 @@ class EmojiVaultStore @Inject constructor(
         val sha = EmojiCopyRules.hashInUrl(url)
         for (alt in EmojiCopyRules.searchUrls(url, configStore.config.value.activeBlossomMirrors)) {
             val got = download(alt, expect = sha)
-            if (got is Fetch.Ok) return@withContext got
+            if (got is Fetch.Ok || (got as Fetch.Skipped).why == EmojiCopyRules.Skip.NOT_TRIED) return@withContext got
         }
         Fetch.Skipped(EmojiCopyRules.Skip.DEAD)
     }
@@ -337,7 +341,13 @@ class EmojiVaultStore @Inject constructor(
             Fetch.Ok(bytes, sha, mime)
         }
     } catch (e: Exception) {
-        Fetch.Skipped(EmojiCopyRules.Skip.DEAD)
+        Fetch.Skipped(if (EmojiCopyRules.saysNothing(e, isOnline())) EmojiCopyRules.Skip.NOT_TRIED else EmojiCopyRules.Skip.DEAD)
+    }
+
+    /** A network that reaches the internet, not just a Wi-Fi that is up. True when Android can't say. */
+    private fun isOnline(): Boolean {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return true
+        return cm.activeNetwork?.let(cm::getNetworkCapabilities)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
     }
 
     /** At most [EmojiCopyRules.MAX_IMAGE_BYTES]; null when there is more. */

@@ -187,14 +187,111 @@ class DMRepeatTest {
         assertEquals("bubbles, unread, opened again", listOf(1, 0, 0), listOf(shown.size, unread, again))
     }
 
+    /** Copies as an older build saved them: each its own bubble, by its wrap's id. */
+    private fun copies(text: String, wraps: List<String>, at: Long = now) = wraps.map {
+        DMMessage(id = it, content = text, timestamp = at, senderPubkey = bob, isFromMe = false, rumorId = idOf(rumor(text, at)))
+    }
+    private fun idOf(rumor: String) = NostrEventId.of(Json.parseToJsonElement(rumor).jsonObject)
+    private fun save(unread: Int, vararg messages: DMMessage) = service.writeCache(me, listOf(DMConversation(id = bob, messages = messages.toList(), unreadCount = unread)))
+    private val file get() = File(dir, "dm_cache_$me.json")
+    private fun inFile() = Json.decodeFromString<List<DMConversation>>(file.readText()).flatMap { it.messages }
+
     @Test
-    fun `copies already saved stay`() = runBlocking {
-        val id = NostrEventId.of(Json.parseToJsonElement(rumor("hi")).jsonObject)
-        val saved = listOf("x", "y").map { DMMessage(id = it, content = "hi", timestamp = now, senderPubkey = bob, isFromMe = false, rumorId = id) }
-        service.writeCache(me, listOf(DMConversation(id = bob, messages = saved)))
+    fun `copies already saved become one, and none comes back`() = runBlocking {
+        val wraps = Array(4) { wrap(rumor("hi")) }
+        save(5, *copies("hi", wraps.map { it.dmId()!! }).toTypedArray(), *copies("bye", listOf("z")).toTypedArray())
+        File(dir, DMReactionStore.fileName(me)).writeText("""{"$bob":[{"id":"${"5".repeat(64)}","target":"${idOf(rumor("hi"))}","pubkey":"$me","content":"+","createdAt":$now}]}""")
         start()
+        assertEquals(listOf("hi", "bye"), shown.map { it.content })
+        assertEquals("unread, reactions", listOf(2, 1), listOf(unread, reactions))
+        repeat(2) {
+            arrive(*wraps)
+            assertEquals("bubbles, unread, opened again", listOf(2, 2, 0), listOf(shown.size, unread, opened.get()))
+            restart()
+            assertEquals("in the file", 2, inFile().size)
+        }
+        assertEquals("alerts", 0, alerts(first = false, wraps.toList()))
         arrive(wrap(rumor("hi")))
+        assertEquals("bubbles, unread", listOf(2, 2), listOf(shown.size, unread))
+    }
+
+    @Test
+    fun `more copies than are remembered as they come are all known`() = runBlocking {
+        val wraps = Array(120) { wrap(rumor("hi")) }
+        save(0, *copies("hi", wraps.map { it.dmId()!! }).toTypedArray())
+        start()
+        arrive(*wraps)
+        assertEquals("bubbles, unread, opened", listOf(1, 0, 0), listOf(shown.size, unread, opened.get()))
+        arrive(wrap(rumor("hi")))
+        assertEquals("bubbles, unread, wraps known", listOf(1, 0, 119), listOf(shown.size, unread, shown.single().otherWraps.size))
+    }
+
+    @Test
+    fun `what was read stays read, what wasn't stays unread`() {
+        fun unreadOf(unread: Int, vararg messages: DMMessage) = DMRepeat.withoutSavedCopies(DMConversation(bob, messages.toList(), unread)).unreadCount
+        val a = copies("a", listOf("1", "2", "3"), now - 9).toTypedArray()
+        val n = copies("n", listOf("4"), now).toTypedArray()
+        assertEquals("read", 0, unreadOf(0, *a, *n))
+        assertEquals("a late copy of a read one", 0, unreadOf(2, *a))
+        assertEquals("only the new one", 1, unreadOf(1, *a, *n))
+        assertEquals("all new", 2, unreadOf(4, *a, *n))
+        assertEquals("new, after a read one with a late copy", 1, unreadOf(2, *a, *n))
+        val late = copies("late", listOf("0"), now - 99).toTypedArray()
+        assertEquals("the late one may be it", 1, unreadOf(1, *late, *a))
+        assertEquals("even with every copy counted", 1, unreadOf(2, *late, *a))
+        val b = copies("b", listOf("5", "6"), now - 5).toTypedArray()
+        assertEquals("both were read", 0, unreadOf(1, *a, *b))
+        assertEquals("b may be new", 1, unreadOf(2, *b.map { it.copy(timestamp = now - 20, rumorId = "e".repeat(64)) }.toTypedArray(), *a))
+        val mine = DMMessage(id = "m", content = "m", timestamp = now, senderPubkey = me, isFromMe = true)
+        assertEquals("yours don't count", 1, unreadOf(1, *a, *n, mine))
+    }
+
+    @Test
+    fun `everything without a certain id, and what you sent from here, is left alone`() {
+        val one = copies("hi", listOf("1", "2")).toTypedArray()
+        val mine = one.map { it.copy(senderPubkey = me, isFromMe = true) }
+        fun same(why: String, vararg messages: DMMessage) =
+            DMConversation(bob, messages.toList(), 1).let { assertTrue(why, DMRepeat.withoutSavedCopies(it) === it) }
+        same("no id", *one.map { it.copy(rumorId = null) }.toTypedArray())
+        same("not an id", *one.map { it.copy(rumorId = "abc") }.toTypedArray())
+        same("kind 4", *one.map { it.copy(isNIP04 = true) }.toTypedArray())
+        same("another writer", one[0], one[1].copy(senderPubkey = me))
+        same("the same words, two messages", one[0], copies("hi", listOf("2"), now + 1)[0])
+        for (state in DMSendState.entries) same("$state", mine[0], mine[1].copy(sendState = state))
+        same("sent twice from here", mine[0].copy(selfWrapId = "s1"), mine[1].copy(selfWrapId = "s2"))
+        val sent = DMRepeat.withoutSavedCopies(DMConversation(bob, listOf(mine[0], mine[1].copy(selfWrapId = "s")))).messages.single()
+        assertEquals("the one sent from here stays", listOf("2", "s", listOf("1")), listOf(sent.id, sent.selfWrapId, sent.otherWraps))
+    }
+
+    @Test
+    fun `the same message in two chats stays in both`() = runBlocking {
+        val room = "$bob,${"c".repeat(64)}"
+        val (x, y) = copies("hi", listOf("x", "y"))
+        service.writeCache(me, listOf(DMConversation(bob, listOf(x)), DMConversation(room, listOf(y))))
+        start()
         assertEquals(listOf("x", "y"), shown.map { it.id })
+    }
+
+    @Test
+    fun `a save that fails, or a kill before it, leaves the old file whole`() = runBlocking {
+        save(0, *copies("hi", listOf("x", "y")).toTypedArray(), *copies("bye", listOf("z")).toTypedArray())
+        val before = file.readText()
+        // Nothing can be written: where the new file is put together is taken.
+        val tmp = File(dir, file.name + ".tmp").apply { mkdir(); File(this, "x").writeText("") }
+        start()
+        assertEquals(listOf("hi", "bye"), shown.map { it.content })
+        assertEquals("not saved", false, service.writeCacheNow())
+        assertEquals(before, file.readText())
+        // Killed here; the next start does it again, and this time it can be saved.
+        service.scope.cancel()
+        tmp.deleteRecursively()
+        // A half-written new file from a kill in the middle of a save is never read.
+        tmp.writeText("[{\"id\":")
+        service = newService()
+        start()
+        assertEquals(before, file.readText())
+        assertTrue(waitFor { inFile().size == 2 })
+        assertEquals(listOf("hi", "bye"), inFile().map { it.content })
     }
 
     @Test

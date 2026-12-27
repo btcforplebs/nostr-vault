@@ -83,6 +83,11 @@ export class WalletTimeout extends Error {}
  *  fail, so it is never "paid": a zap waits for its receipt (net/zap-receipt-watch.js), as after a timeout. */
 export class WalletPending extends WalletTimeout {}
 
+/** The wallet a payment started with was disconnected or switched before the request went out: nothing was sent. */
+export class WalletChanged extends Error {
+  constructor() { super("Your wallet was disconnected or switched, so nothing was sent.") }
+}
+
 // The wallet's answers that prove nothing was paid (iPhone and Mac: NWCReply.refusedCodes).
 const REFUSED = new Set(["PAYMENT_FAILED", "INSUFFICIENT_BALANCE", "QUOTA_EXCEEDED", "RATE_LIMITED", "RESTRICTED", "UNAUTHORIZED", "NOT_IMPLEMENTED", "UNSUPPORTED_ENCRYPTION"])
 /** Whether a payment that ended in `e` may have gone through: no answer in time, or an answer that doesn't rule it out.
@@ -101,9 +106,9 @@ export function publishRefused(e) {
 /**
  * One NIP-47 request -> its `result`. Opens the link's relay, subscribes for the wallet's answer, sends the request
  * and closes. Only a kind 23195 from the wallet's key that tags this request counts, and the relay checks its
- * signature (nostr-tools Relay verifyEvent).
+ * signature (nostr-tools Relay verifyEvent). `check` is called right before the request goes out; what it throws stops it.
  */
-export async function walletRequest(conn, method, params = {}, { timeoutMs = method === "pay_invoice" ? WALLET_PAY_TIMEOUT_MS : WALLET_TIMEOUT_MS, connect = url => Relay.connect(url) } = {}) {
+export async function walletRequest(conn, method, params = {}, { timeoutMs = method === "pay_invoice" ? WALLET_PAY_TIMEOUT_MS : WALLET_TIMEOUT_MS, connect = url => Relay.connect(url), check } = {}) {
   const sk = hexToBytes(conn.secret)
   const request = finalizeEvent({
     kind: 23194, created_at: Math.floor(Date.now() / 1000), tags: [["p", conn.walletPubkey]],
@@ -135,6 +140,7 @@ export async function walletRequest(conn, method, params = {}, { timeoutMs = met
           else done(resolve)(answer?.result ?? {})
         },
         oneose() {
+          try { check?.() } catch (e) { return done(reject)(e) }
           sent = true
           relay.publish(request).catch(e => done(reject)(pay && !publishRefused(e)
             // A publish that timed out or lost its socket may still have reached the wallet: never "failed", which
@@ -276,11 +282,24 @@ export function idbStore(pubkey, idb = globalThis.indexedDB) {
 
 // The signed-in account's wallet, for every zap button: { status: "loading" | "none" | "ready", conn?, defaultSats }.
 let current = { status: "loading", defaultSats: DEFAULT_ZAP_SATS }
-let store = null
+let store = null, storeOf = null // the record in use, and the account it is
 const listeners = new Set()
 export const walletState = () => current
+/** Whether `state` (a walletState() from earlier) is still the linked wallet. A wallet linked again is a new `conn`, the
+ *  same link too; a new default amount keeps it. */
+export const stillLinked = state => current.status === "ready" && current.conn === state.conn
 export function onWallet(f) { listeners.add(f); return () => listeners.delete(f) }
-function set(next) { current = next; for (const f of listeners) f(current) }
+let changes = 0
+function set(next) { changes++; current = next; for (const f of listeners) f(current) }
+
+// Every tab has the same wallet: one that links, unlinks or changes it names the account to the others (never the link),
+// and they read the saved record again. A tab that slept through that looks when it is shown again.
+const channel = globalThis.BroadcastChannel ? new BroadcastChannel("nv-wallet") : null
+if (channel) channel.onmessage = e => { if (storeOf && e.data === storeOf) readAgain() }
+channel?.unref?.() // Node only
+const tellOtherTabs = () => { try { channel?.postMessage(storeOf) } catch {} }
+globalThis.addEventListener?.("pageshow", () => readAgain())
+globalThis.document?.addEventListener?.("visibilitychange", () => { if (document.visibilityState === "visible") readAgain() })
 
 /** Read the account's saved wallet once per account; every zap button and the Wallet screen call it. */
 let loadedFor = null
@@ -292,14 +311,41 @@ export function ensureWallet(pubkey) {
 }
 
 /** Read the account's saved wallet. A record that no longer opens reads as no wallet. */
-export async function loadWallet(pubkey, s = idbStore(pubkey)) {
+let loading = Promise.resolve()
+export function loadWallet(pubkey, s = idbStore(pubkey)) {
   store = s
-  const rec = await s.get().catch(() => null)
+  storeOf = pubkey
+  const read = (async () => set(await stateOf(await s.get().catch(() => null))))()
+  loading = read.catch(() => {})
+  return read
+}
+
+/** What a saved record says: { status, conn?, defaultSats }. */
+async function stateOf(rec) {
   // No record yet: a new user, 21. A record without an amount (or a junk one): kept on the old 1 sat.
   const defaultSats = rec ? zapDefault(rec.defaultSats, OLD_DEFAULT_ZAP_SATS) : DEFAULT_ZAP_SATS
   let conn = null
   if (rec?.sealed) try { conn = withApp(parseWalletUri(await openUri(rec.sealed)), rec.app) } catch {}
-  set(conn ? { status: "ready", conn, defaultSats } : { status: "none", defaultSats })
+  return conn ? { status: "ready", conn, defaultSats } : { status: "none", defaultSats }
+}
+
+const sameConn = (a, b) => ["walletPubkey", "relay", "secret", "app"].every(k => a.conn?.[k] === b.conn?.[k])
+const sameState = (a, b) => a.status === b.status && a.defaultSats === b.defaultSats && sameConn(a, b)
+
+/** The saved record again, one look at a time. A change here while it was read is newer than what was read, so it looks
+ *  once more. The same wallet redraws nothing; a record that can't be read leaves the wallet as it is. */
+let looking = Promise.resolve()
+function readAgain() {
+  looking = Promise.all([looking, loading]).then(async () => {
+    while (store) {
+      const s = store, before = changes
+      const next = await stateOf(await s.get())
+      if (before !== changes) continue
+      if (sameState(next, current)) return
+      set(sameConn(next, current) ? { ...next, conn: current.conn } : next) // stillLinked goes by the conn
+      return
+    }
+  }).catch(() => {})
 }
 
 /** A parsed link with its wallet app tag, when the tag is one of WALLET_APPS. */
@@ -314,6 +360,7 @@ export async function connectWallet(uri, { app } = {}) {
   // The amount shown is written with the first link, so it reads back the same (a record without one reads as 1).
   await store.put({ defaultSats: current.defaultSats, ...rec, sealed: await sealUri(uri.trim()), ...(conn.app ? { app: conn.app } : {}) })
   set({ ...current, status: "ready", conn })
+  tellOtherTabs()
 }
 
 /** Forget the link. The default amount stays, as on the iPhone. */
@@ -321,6 +368,7 @@ export async function disconnectWallet() {
   const rec = (await store.get().catch(() => null)) ?? {}
   await store.put({ defaultSats: rec.defaultSats ?? current.defaultSats })
   set({ status: "none", defaultSats: current.defaultSats })
+  tellOtherTabs()
 }
 
 /** The amount a tap on a zap button sends, in whole sats (1 to 10,000,000, the iPhone's limits). */
@@ -330,6 +378,7 @@ export async function setDefaultZap(sats) {
   const rec = (await store.get().catch(() => null)) ?? {}
   await store.put({ ...rec, defaultSats: n })
   set({ ...current, defaultSats: n })
+  tellOtherTabs()
 }
 
 /** The secret's public key: the identity the wallet knows this app by. Shown so the user can match it in the wallet. */

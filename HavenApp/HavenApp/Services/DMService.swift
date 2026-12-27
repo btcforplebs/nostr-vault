@@ -189,6 +189,7 @@ class DMService: ObservableObject {
         loadedAccountPubkey = NostrService.shared.activeHexPubkey
         setupThrottling()
         loadConversations()
+        deleteLeftoverMessages()
         followUnreadBadge()
 
         // React to account switches only (not every config save). Keyed on the

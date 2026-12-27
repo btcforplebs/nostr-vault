@@ -12,7 +12,7 @@ import { checkSigned } from "./sync.js"
 import { getProfile } from "./profiles.js"
 import { freshLightningAddress } from "./profile-reach.js"
 import { bolt11Sats, zapRequest } from "./notifications.js"
-import { WalletTimeout, isMinibits, mayBePaid, payInvoice, walletApp, walletState } from "./wallet.js"
+import { WalletChanged, WalletTimeout, isMinibits, mayBePaid, payInvoice, stillLinked, walletApp, walletState } from "./wallet.js"
 import { invoiceMsat } from "./bolt11.js"
 import { untilCancelled } from "../signer/signer-retry.js"
 
@@ -189,13 +189,16 @@ export const zapRequestTemplate = ({ recipient, noteId, address, amountMsat, rel
 
 /**
  * Zap `recipient` (and `note`, when it is a note zap) `sats` from the connected wallet. Nothing is paid unless the
- * invoice asks for exactly the amount the user chose. -> { preimage }
+ * invoice asks for exactly the amount the user chose. `tapped`: the wallet linked at the tap. It pays, or nothing is
+ * sent: once it's disconnected or switched this throws WalletChanged. `wallet` is a test's own, never checked. -> { preimage }
  */
-export async function zap(ctx, { recipient, note, sats, address, comment, item }, { fetchImpl = globalThis.fetch, pay = payInvoice, wallet = walletState(), lnOf = pk => freshLightningAddress(ctx, pk, lightningOf) } = {}) {
+export async function zap(ctx, { recipient, note, sats, address, comment, item }, { fetchImpl = globalThis.fetch, pay = payInvoice, tapped = walletState(), wallet = tapped, lnOf = pk => freshLightningAddress(ctx, pk, lightningOf) } = {}) {
   const signer = untilCancelled(ctx.signer)
   // The address is read fresh from their write relays and the profile indexers, not the copy held: a changed lud16
   // paid the old one (net/profile-reach.js).
   if (wallet.status !== "ready") throw new Error("Connect a wallet first.")
+  const check = () => { if (wallet === tapped && !stillLinked(tapped)) throw new WalletChanged() }
+  check()
   if (!(Number.isInteger(sats) && sats >= 1 && sats <= MAX_ZAP_SATS)) throw new Error("A zap is 1 to 10,000,000 sats.")
   const ln = await lnOf(recipient)
   if (!ln) throw new Error("They haven't set up a lightning address.")
@@ -207,6 +210,7 @@ export async function zap(ctx, { recipient, note, sats, address, comment, item }
   // `item`: what an Audio zap is about (Audio plan B8): the song (a), the podcast item (i/k), the comment (e).
   const noteId = note?.id ?? item?.commentId ?? undefined
   const template = zapRequestTemplate({ recipient, noteId, address, amountMsat, relays: receiptRelays(ctx.account), lnurl: lnurl.lnurl, content: zapComment(comment), itemTags: item?.tags ?? [] })
+  check() // before the signer is asked
   const request = checkSigned(await signer.signEvent(template), template, ctx.session.pubkey)
   const cb = new URL(lnurl.callback)
   // The one JSON string of the request: the zap service hashes it into the invoice, and the wallet gets the same bytes
@@ -217,8 +221,9 @@ export async function zap(ctx, { recipient, note, sats, address, comment, item }
   cb.searchParams.set("lnurl", lnurl.lnurl)
   const { pr } = await getJson(cb.href, fetchImpl)
   if (invoiceMsat(pr) !== amountMsat) throw new Error("Their zap service sent an invoice for a different amount, so nothing was paid.")
+  check()
   let preimage
-  try { preimage = await pay(wallet.conn, pr, { zapRequest: requestJson }) } catch (e) {
+  try { preimage = await pay(wallet.conn, pr, { zapRequest: requestJson, check }) } catch (e) {
     // No answer in time, or an answer with no preimage yet (WalletPending): what the receipt watch needs (net/zap-receipt-watch.js), and what to do when it turns up.
     // An error that doesn't rule it out counts too, but then the wallet did get it: it isn't named as one that never did.
     if (mayBePaid(e)) e.zap = {

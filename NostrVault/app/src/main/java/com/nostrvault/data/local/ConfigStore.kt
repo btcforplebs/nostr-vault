@@ -67,7 +67,7 @@ class ConfigStore @Inject constructor(
     @ApplicationContext private val context: Context,
 ) {
     private val json = Json { ignoreUnknownKeys = true; prettyPrint = true }
-    private val configFile get() = File(context.filesDir, "nostrvault_config.json")
+    private val configFile get() = File(context.filesDir, CONFIG_FILE)
 
     private val _config = MutableStateFlow(HavenConfig())
     val config: StateFlow<HavenConfig> = _config.asStateFlow()
@@ -402,16 +402,16 @@ class ConfigStore @Inject constructor(
      * Persist current config to disk: to a temp file, then renamed over the
      * old one, so a kill or a full disk mid-write leaves the old file whole.
      */
-    suspend fun save() = withContext(Dispatchers.IO) {
+    suspend fun save(): Boolean = withContext(Dispatchers.IO) {
         loadFirst()
         saveLock.withLock {
             val cfg = _config.value
             try {
-                secretsInVault = secretSync.sync(
-                    ConfigSecrets.of(cfg),
-                    store = { account, value -> try { secretVault.write(account, value) } catch (_: Exception) { false } },
-                    delete = { account -> try { secretVault.delete(account) } catch (_: Exception) { false } },
-                )
+                val secrets = ConfigSecrets.of(cfg)
+                val store = { account: String, value: String -> try { secretVault.write(account, value) } catch (_: Exception) { false } }
+                val delete = { account: String -> try { secretVault.delete(account) } catch (_: Exception) { false } }
+                // A dropped secret goes only once the file no longer needs it (below).
+                secretsInVault = secretSync.sync(secrets, store) { it in secrets && delete(it) }
                 val keepInFile = vaultOwnerKeyForSave(cfg)
                 val onDisk = ConfigSecrets.stripped(cfg, secretsInVault)
                 val tmp = File(configFile.parentFile, configFile.name + ".tmp")
@@ -420,9 +420,12 @@ class ConfigStore @Inject constructor(
                     out.fd.sync()
                 }
                 Files.move(tmp.toPath(), configFile.toPath(), StandardCopyOption.ATOMIC_MOVE)
+                secretSync.sync(secrets, store, delete)
                 scrubSetAsideCopies(cfg)
+                true
             } catch (e: Exception) {
                 Log.e("ConfigStore", "config save failed: ${e.message}")
+                false
             }
         }
     }
@@ -453,7 +456,7 @@ class ConfigStore @Inject constructor(
     }
 
     private fun setAsideCopies(): List<File> =
-        configFile.parentFile?.listFiles()?.filter { it.name.startsWith("${configFile.name}.unreadable-") }.orEmpty()
+        configFile.parentFile?.listFiles()?.filter { it.name.startsWith(CONFIG_SET_ASIDE) }.orEmpty()
 
     private val _ownerKeyNotSaved = MutableStateFlow(false)
 
@@ -532,7 +535,7 @@ class ConfigStore @Inject constructor(
         Log.e("ConfigStore", "config unreadable, setting it aside: ${e.message}")
         try {
             if (!configFile.exists()) return
-            val aside = File(configFile.parentFile, "${configFile.name}.unreadable-${System.currentTimeMillis()}")
+            val aside = File(configFile.parentFile, "$CONFIG_SET_ASIDE${System.currentTimeMillis()}")
             val text = try { configFile.readText() } catch (_: Exception) { null }
             val key = text?.let { OWNER_KEY_IN_TEXT.find(it)?.groupValues?.get(1) }
             if (text != null && key != null && vaultOwnerKey(key, ownerNpubIn(text))) {
@@ -726,9 +729,11 @@ class ConfigStore @Inject constructor(
     suspend fun resetApp() = withContext(Dispatchers.IO) {
         saveLock.withLock {
             val cfg = _config.value
+            // First, and never written again: the inbox still in memory saved the old chats back after the wipe.
+            com.nostrvault.service.DMAccountFiles.close(context.filesDir)
             configFile.delete()
             configFile.parentFile?.listFiles()
-                ?.filter { it.name.startsWith("${configFile.name}.unreadable-") }
+                ?.filter { it.name.startsWith(CONFIG_SET_ASIDE) }
                 ?.forEach { it.delete() }
             // The key the config file used to hold goes with it.
             val pub = hexPubkey(cfg.ownerNpub) ?: cfg.ownerHexKey?.let(publicKeyOf)
@@ -752,6 +757,9 @@ class ConfigStore @Inject constructor(
     }
 }
 
+private const val CONFIG_FILE = "nostrvault_config.json"
+/** How the copy of a config that could not be read is named; the time follows. */
+internal const val CONFIG_SET_ASIDE = "$CONFIG_FILE.unreadable-"
 private const val OWNER_KEY_FIELD = "ownerHexKey"
 private val OWNER_KEY_IN_TEXT = Regex("\"$OWNER_KEY_FIELD\"\\s*:\\s*\"([0-9a-fA-F]{64})\"")
 

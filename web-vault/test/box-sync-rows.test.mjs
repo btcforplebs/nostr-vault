@@ -76,10 +76,25 @@ test("an account the box doesn't hold sees nothing and asks nothing", async () =
   assert.equal(api.calls.length, 0)
 })
 
+test("row wording: files in, files out, both", () => {
+  const line = last => syncLine({ peer: "p", token: true, syncedAt: 1000, last: { kind: "sync", ...last } }, { now: 1000 }).replace(/^Copied [^·]*?( · |$)/, "")
+  assert.equal(line({}), "")
+  assert.equal(line({ files: 2 }), "2 new files")
+  assert.equal(line({ filesSent: 1 }), "1 file sent")
+  assert.equal(line({ files: 1, filesSent: 3 }), "1 new file · 3 files sent")
+})
+
 test("row wording: running, unreachable, refused token", () => {
   assert.equal(syncLine({ peer: "p", token: true, last: { kind: "sync" } }, { running: "p" }), "Copying now…")
   assert.match(syncLine({ peer: "p", token: true, reach: "nv-mesh: x" }), /Can't reach it right now/)
   assert.match(syncLine({ peer: "p", token: true, last: { error: "auth_refused" } }), /no longer accepts this box/)
+})
+
+test("row wording: a first copy that was cut off carries on, one that never started doesn't", () => {
+  const cut = { kind: "first", error: "unreachable" }
+  assert.equal(syncLine({ peer: "p", token: true, last: cut }, {}), "The first copy was cut off. The box carries on with it on its next round.")
+  assert.equal(syncLine({ peer: "p", token: false, last: cut }, {}), "Couldn't reach it over the mesh.")
+  assert.equal(syncLine({ peer: "p", token: true, last: { kind: "sync", error: "unreachable" } }, {}), "Couldn't reach it over the mesh.")
 })
 
 test("syncApi turns a 429 into the wait", async () => {

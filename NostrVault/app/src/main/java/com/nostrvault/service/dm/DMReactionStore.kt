@@ -45,19 +45,22 @@ class DMReactionStore(private val scope: CoroutineScope) {
         _byRoom.value = emptyMap()
     }
 
-    /** Switches to [file]'s reactions (another account, or none with null). */
-    fun load(file: File?, current: () -> Boolean = { true }): Unit = synchronized(fileLock) {
-        val saved = file?.takeIf { it.exists() }
-            ?.let { f -> runCatching { json.decodeFromString(SERIALIZER, f.readText()) }.getOrNull() }
-            .orEmpty()
+    /**
+     * Switches to [file]'s reactions (another account, or none with null).
+     * @return false when the file could not be read: the relays have to be read again.
+     */
+    fun load(file: File?, current: () -> Boolean = { true }): Boolean = synchronized(fileLock) {
+        var whole = true
+        val saved = file?.let { f -> DMFiles.read(f, onUnreadable = { whole = false }) { json.decodeFromString(SERIALIZER, it) } }.orEmpty()
         synchronized(lock) {
-            if (!current()) return
+            if (!current()) return whole
             this.file = file
             _byRoom.value = file?.let(unsaved::get) ?: saved
             val waited = early.orEmpty()
             early = null
             waited.forEach { it() }
         }
+        whole
     }
 
     /** @return false when [current] says the reaction is another account's by now: it isn't filed. */

@@ -9,6 +9,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nostrvault.data.local.ConfigStore
 import com.nostrvault.data.model.FeedNote
+import com.nostrvault.data.model.OlderPages
 import com.nostrvault.data.model.TopicFeedFilter
 import com.nostrvault.data.model.WotUnlock
 import com.nostrvault.data.model.muteRulesForActiveAccount
@@ -152,7 +153,7 @@ abstract class HashtagNotesViewModel(
     private var followsFilters: List<JsonObject> = emptyList()
     private var othersFilters: List<JsonObject> = emptyList()
     private var pageContext: PageContext? = null
-    private val exhausted = HashSet<Section>()
+    private val olderPages = HashMap<Section, OlderPages>()
     private var pageClients = mutableListOf<WebSocketClient>()
     private var pageJobs = mutableListOf<Job>()
     @Volatile private var page = 0
@@ -295,9 +296,9 @@ abstract class HashtagNotesViewModel(
             // Screened, your follows keep the top group (a friend is never
             // screened out with the strangers); only Everyone is one list.
             topGroup = if (TopicFeedFilter.keepsFollowsGroup(trust != null, screen)) followSet else emptySet()
-            if (!resuming) exhausted.clear()
+            if (!resuming) olderPages.clear()
             // New people followed: their older posts may still be out there.
-            else if (followSet != previousFollows) exhausted.remove(Section.FOLLOWS)
+            else if (followSet != previousFollows) olderPages.remove(Section.FOLLOWS)
             generation
         }
         // Rebuilt below; a resumed list keeps what it learned about its end.
@@ -428,9 +429,10 @@ abstract class HashtagNotesViewModel(
             screening -> screener.oldest()
             else -> _fromOthers.value.lastOrNull()
         } ?: return
-        if (_loadingOlder.value != null || section in exhausted || base.isEmpty()) return
+        val pages = synchronized(lock) { olderPages.getOrPut(section) { OlderPages() } }
+        if (_loadingOlder.value != null || pages.reached || base.isEmpty()) return
         // Inclusive, so posts sharing the oldest second are not skipped; seen drops repeats.
-        val until = oldest.createdAt.time / 1000
+        val until = pages.until(oldest.createdAt.time / 1000)
         val filters = base.map { filter ->
             buildJsonObject {
                 filter.forEach { (k, v) -> if (k != "until") put(k, v) }
@@ -448,13 +450,22 @@ abstract class HashtagNotesViewModel(
             filters.forEach { add(it) }
         }.toString()
         var added = 0
-        val pending = HashSet(context.relays)
+        val asked = context.relays.toSet()
+        val pending = HashSet(asked)
+        // Each relay's oldest post of this page that didn't go into this group.
+        val hidden = HashMap<String, Long>()
+        var over = false
         fun finish() {
-            synchronized(lock) {
-                if (gen != generation || thisPage != page || _loadingOlder.value == null) return
-                if (added == 0) exhausted.add(section)
+            val again = synchronized(lock) {
+                if (gen != generation || thisPage != page || over) return
+                over = true
+                pages.pageDone(added, answered = asked.size - pending.size, asked = asked.size, hiddenOldest = hidden.values.toList())
             }
-            viewModelScope.launch { if (thisPage == page) stopPage() }
+            viewModelScope.launch {
+                if (gen != generation || thisPage != page) return@launch
+                stopPage()
+                if (again) loadOlder(section)
+            }
         }
         for (url in context.relays) {
             val client = WebSocketClient(url, viewModelScope, answersAuth = true)
@@ -475,9 +486,14 @@ abstract class HashtagNotesViewModel(
                         }
                         "EVENT" -> {
                             val event = array.getOrNull(2) as? JsonObject ?: return@collect
-                            val note = parseNote(event, context.blocked, context.wantedAuthors, context.wantedTags)
+                            // Posts at `until` itself come with every page; only older ones lead further back.
+                            fun hide(note: FeedNote) {
+                                val at = note.createdAt.time / 1000
+                                if (at < until) synchronized(lock) { hidden[url] = minOf(at, hidden[url] ?: at) }
+                            }
+                            val note = parseNote(event, context.blocked, context.wantedAuthors, context.wantedTags, ::hide)
                                 ?: return@collect
-                            if (insertOlder(note, section, gen)) synchronized(lock) { added += 1 }
+                            if (insertOlder(note, section, gen)) synchronized(lock) { added += 1 } else hide(note)
                         }
                     }
                 }
@@ -608,6 +624,8 @@ abstract class HashtagNotesViewModel(
         blocked: Set<String>,
         authors: Set<String>?,
         wantedTags: Set<String>,
+        /** Gets the signed posts with a wanted tag that aren't shown here (trust, blocks, muted words, spam). */
+        onHidden: ((FeedNote) -> Unit)? = null,
     ): FeedNote? = try {
         val id = event["id"]?.jsonPrimitive?.contentOrNull
         val pubkey = event["pubkey"]?.jsonPrimitive?.contentOrNull
@@ -617,18 +635,19 @@ abstract class HashtagNotesViewModel(
         val tags = event["tags"]?.jsonArray?.map { t -> t.jsonArray.map { it.jsonPrimitive.contentOrNull.orEmpty() } }
         if (id == null || pubkey == null || content == null || createdAt == null || kind != 1 || tags == null) {
             null
-        } else if (authors != null && pubkey !in authors) {
-            null
         } else if (tags.none { it.size >= 2 && it[0] == "t" && it[1].lowercase() in wantedTags }) {
-            null
-        } else if (FeedNote.isNoiseOrSpam(content, tags)) {
             null
         } else {
             val note = FeedNote.fromEvent(id, pubkey, content, tags, createdAt, kind)
-            note.takeIf {
-                !FeedFilterEngine.involvesBlocked(it, blocked) { ref -> feedService.findNote(ref)?.pubkey } &&
-                    !FeedFilterEngine.mutedFor(it, configStore.config.value.muteRulesForActiveAccount(), setOf(nostrService.activeHexPubkey)) &&
-                    VerifiedEvents.verify(event)
+            val shown = (authors == null || pubkey in authors) &&
+                !FeedNote.isNoiseOrSpam(content, tags) &&
+                !FeedFilterEngine.involvesBlocked(note, blocked) { ref -> feedService.findNote(ref)?.pubkey } &&
+                !FeedFilterEngine.mutedFor(note, configStore.config.value.muteRulesForActiveAccount(), setOf(nostrService.activeHexPubkey))
+            when {
+                !shown && onHidden == null -> null
+                !VerifiedEvents.verify(event) -> null
+                shown -> note
+                else -> { onHidden?.invoke(note); null }
             }
         }
     } catch (e: Exception) {

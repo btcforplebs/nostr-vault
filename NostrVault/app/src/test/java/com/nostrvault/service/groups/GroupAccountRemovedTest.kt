@@ -79,11 +79,17 @@ class GroupAccountRemovedTest {
     }
 
     private fun remove() {
+        val store = mockk<ConfigStore>(relaxed = true) {
+            io.mockk.coEvery { save() } returns true
+            every { config } returns MutableStateFlow(com.nostrvault.relay.HavenConfig(ownerNpub = "npub1owner"))
+        }
+        val messages = mockk<com.nostrvault.service.DMService>(relaxed = true) { every { configStore } returns store }
+        val dir = java.nio.file.Files.createTempDirectory("group-removed").toFile()
+        val remover = com.nostrvault.service.AccountRemover(
+            mockk { every { filesDir } returns dir }, store, mockk(relaxed = true), g, { mockk(relaxed = true) }, { messages },
+        ).also { it.disk = dispatcher }
         com.nostrvault.ui.screens.settings.AccountSettingsViewModel(
-            mockk<ConfigStore>(relaxed = true) {
-                every { config } returns MutableStateFlow(com.nostrvault.relay.HavenConfig(ownerNpub = "npub1owner"))
-            },
-            mockk(relaxed = true), mockk(relaxed = true), g, { mockk(relaxed = true) },
+            store, mockk(relaxed = true), mockk(relaxed = true), remover,
         ).removeAccount("npub1me")
     }
 
