@@ -104,6 +104,20 @@ final class MultiMacLogicTests: XCTestCase {
         XCTAssertTrue(YourDevicesLogic.catchUpMovesFiles(fullCopy: true, isDesktop: true, wifiOnly: true, onWiFi: false), "a Mac ignores Wi-Fi only")
     }
 
+    func testWhichFilesTheEngineMayMove() {
+        func files(keep: Bool?, wifiOnly: Bool?, onWiFi: Bool, spare: Bool = false, mac: Bool = false) -> [Bool] {
+            let f = YourDevicesLogic.copyFiles(isDesktop: mac, mobileVault: spare, stored: keep, wifiOnly: wifiOnly, onWiFi: onWiFi)
+            return [f.take, f.give]
+        }
+        XCTAssertEqual(files(keep: nil, wifiOnly: nil, onWiFi: true), [true, true], "a new phone on Wi-Fi: both ways")
+        XCTAssertEqual(files(keep: nil, wifiOnly: nil, onWiFi: false), [false, false], "both wait for Wi-Fi")
+        XCTAssertEqual(files(keep: true, wifiOnly: false, onWiFi: false), [true, true], "Only on Wi-Fi off")
+        XCTAssertEqual(files(keep: false, wifiOnly: nil, onWiFi: true), [false, true], "Keep everything off: takes none, still gives")
+        XCTAssertEqual(files(keep: false, wifiOnly: false, onWiFi: false), [false, true])
+        XCTAssertEqual(files(keep: false, wifiOnly: nil, onWiFi: true, spare: true), [true, true], "a spare phone keeps everything")
+        XCTAssertEqual(files(keep: false, wifiOnly: true, onWiFi: false, mac: true), [true, true], "a Mac always does both")
+    }
+
     func testTheSwitchesSurviveASaveAndAnOldConfigReadsUnset() throws {
         var config = HavenConfig()
         XCTAssertNil(config.keepFullCopy)
