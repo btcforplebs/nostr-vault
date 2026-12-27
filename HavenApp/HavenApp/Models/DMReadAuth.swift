@@ -111,6 +111,9 @@ struct DMReadAuth {
     /// Remember a REQ so it can be sent again after the AUTH.
     mutating func sent(subId: String, req: String) { reqs[subId] = req }
 
+    /// This REQ was answered and closed: nothing to send again.
+    mutating func ended(subId: String) { reqs[subId] = nil }
+
     /// Feed every non-EVENT frame from the relay through here.
     mutating func receive(type: String, json: [Any]) -> Step {
         switch type {

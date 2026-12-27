@@ -13,9 +13,7 @@ extension DMService {
         trimSeenGiftWrapIdsIfNeeded()
         readProgress.queued(event.id)
         // The relay's copy came back (a refresh): it is being tried now.
-        if signerWaiting.removeValue(forKey: event.id) != nil {
-            waitingForSignerCount = signerWaiting.count
-        }
+        leavesSignerWaiting(event)
 
         pendingGiftWraps.append(event)
         startGiftWrapWorkersIfNeeded()
@@ -52,10 +50,7 @@ extension DMService {
 
     /// Newest first, so the latest messages appear before the backlog.
     private func popNewestGiftWrap() -> NostrEvent? {
-        guard let index = pendingGiftWraps.indices.max(by: {
-            pendingGiftWraps[$0].created_at < pendingGiftWraps[$1].created_at
-        }) else { return nil }
-        return pendingGiftWraps.remove(at: index)
+        popNext(&pendingGiftWraps, kind: 1059)
     }
 
     private func processGiftWrap(_ event: NostrEvent, generation: UInt64, key: GiftWrapDrainKey) async {
@@ -72,7 +67,7 @@ extension DMService {
             return
         }
         // The signer is not answering: wait with the others, no request.
-        guard signerGate.mayAsk(event.id) else {
+        guard signerLines[1059, default: .init()].mayAsk(event.id, large: DMSignerLine.isLarge(event.content)) else {
             waitForSigner(event, autoRetry: true)
             return
         }
@@ -92,11 +87,11 @@ extension DMService {
             // Re-check after async decryption
             guard self.switchGeneration == generation else { return }
             // Before any early return below: a probe that opened releases the rest.
-            signerAnswered(event.id)
+            signerAnswered(event)
             // An alert waiting for this DM is decided once it is stored (or not).
             defer {
                 LocalNotificationService.shared.dmOpened(event.id)
-                dmsOpened([event.id])
+                settled(event)
             }
 
             let ownPubkey = self.loadedAccountPubkey
@@ -116,7 +111,6 @@ extension DMService {
                 } else {
                     receiveReactionDelete(opened, wrapId: event.id, in: counterpartyPubkey)
                 }
-                refusedWraps.answered(event.id)
                 return
             }
 
@@ -169,33 +163,12 @@ extension DMService {
             if isNew { adoptParkedReactions(counterpartyPubkey) }
             dmUpdateSubject.send()
             saveConversations()
-            refusedWraps.answered(event.id)
-            // The signer answered: the next failure starts the backoff over.
-            if signerWaiting.isEmpty { signerRetryAttempt = 0 }
         } catch {
             #if DEBUG
             print("Failed to unwrap gift wrap: \(error)")
             #endif
             guard self.switchGeneration == generation else { return }
-            dmNotOpened(event.id, error, usedKey: usedKey)
-            if Self.openFailure(error, usedKey: usedKey).isUnreadable(account: loadedAccountPubkey) {
-                // Not a chat message, or this account's own key can't open
-                // it: it will not change, so never try it again.
-                rememberUnreadableGiftWrap(event.id)
-                refusedWraps.answered(event.id)
-                signerAnswered(event.id)
-                return
-            }
-            // No key, or the signer was offline, timed out or refused: keep it.
-            let mayAnswerLater = Self.signerMayAnswerLater(error)
-            if mayAnswerLater {
-                signerGate.noAnswer()
-            } else {
-                // Refused or an error that asking again won't change.
-                refusedWraps.refused(event.id)
-                signerAnswered(event.id)
-            }
-            waitForSigner(event, autoRetry: mayAnswerLater)
+            notOpened(event, error, usedKey: usedKey)
         }
     }
 
@@ -216,111 +189,7 @@ extension DMService {
         return String(cString: pk)
     }
 
-    /// The probe got an answer, so the signer is back: send every waiting
-    /// wrap to it again.
-    private func signerAnswered(_ id: String) {
-        guard signerGate.answered(id) else { return }
-        signerRetryAttempt = 0
-        releaseWaitingForSigner()
-    }
-
-    /// No answer (offline, not connected, timed out) is worth asking again on
-    /// a timer. A refusal or a signer error is not: asking again unasked
-    /// would put the same request in front of the person every few minutes.
-    /// Those wait for Retry, a refresh or the next foreground.
-    static func signerMayAnswerLater(_ error: Error) -> Bool {
-        switch error as? NIP46Error {
-        case .timeout?, .offline?, .notConnected?: return true
-        default: return false
-        }
-    }
-
-    // MARK: - Messages waiting for the signer
-
-    private func waitForSigner(_ event: NostrEvent, autoRetry: Bool) {
-        // Out of the dedup set, so the relay's copy (on a refresh) or a retry
-        // can bring it back in.
-        seenGiftWrapIds.remove(event.id)
-        signerWaiting[event.id] = event
-        waitingForSignerCount = signerWaiting.count
-        if autoRetry { scheduleSignerRetry() }
-    }
-
-    /// 10 s, 30 s, 1.5 min, then every 3 min, at most `maxSignerRetries`
-    /// rounds (about 20 minutes). After that, Retry, a refresh or the next
-    /// foreground asks again.
-    static func signerRetryDelay(attempt: Int) -> TimeInterval {
-        [10, 30, 90, 180][min(attempt, 3)]
-    }
-
-    private func scheduleSignerRetry() {
-        guard signerRetryTask == nil, !signerWaiting.isEmpty,
-              signerRetryAttempt < Self.maxSignerRetries else { return }
-        let delay = Self.signerRetryDelay(attempt: signerRetryAttempt)
-        signerRetryAttempt += 1
-        signerRetryTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
-            guard let self, !Task.isCancelled else { return }
-            self.signerRetryTask = nil
-            self.retryWaitingForSigner(userAsked: false)
-        }
-    }
-
-    /// Sends every waiting message back through the queue. A success clears
-    /// it; a failure puts it back in `signerWaiting` and schedules the next try.
-    /// `userAsked`: the inbox's Retry. Only then do refused wraps go back to
-    /// the signer; an automatic round (a refresh, the next foreground, the
-    /// backoff timer) leaves them waiting, and with a bunker asks nothing at
-    /// all while the app is not in front (signer audit item 5).
-    func retryWaitingForSigner(userAsked: Bool = true) {
-        guard !signerWaiting.isEmpty else { return }
-        if userAsked {
-            refusedWraps.userAskedAgain()
-        } else if !mayAskActiveSigner {
-            // Not in front: the next didBecomeActive asks (resumeSignerWorkInFront).
-            signerWorkHeld = true
-            return
-        }
-        // Asked for (Retry, refresh): once the automatic rounds are used up,
-        // this allows one more, so a signer that comes back still gets asked.
-        if signerRetryTask == nil { signerRetryAttempt = min(signerRetryAttempt, Self.maxSignerRetries - 1) }
-        // Parked after a timeout: ask about the newest wrap only. Its answer
-        // releases the rest; no answer parks them all for the next round.
-        // The probe is a wrap the signer may be asked about: a refused one
-        // would wait unasked and hold the whole queue behind it.
-        if signerGate.parked,
-           let newest = signerWaiting.values
-               .filter({ userAsked || !refusedWraps.isRefused($0.id) })
-               .max(by: { $0.created_at < $1.created_at }) {
-            signerGate.probe(newest.id)
-            signerWaiting.removeValue(forKey: newest.id)
-            waitingForSignerCount = signerWaiting.count
-            handleIncomingGiftWrap(newest)
-            return
-        }
-        releaseWaitingForSigner()
-    }
-
-    private func releaseWaitingForSigner() {
-        let waiting = Array(signerWaiting.values)
-        signerWaiting.removeAll()
-        waitingForSignerCount = 0
-        for event in waiting {
-            handleIncomingGiftWrap(event)
-        }
-    }
-
-    func clearSignerWaiting() {
-        signerRetryTask?.cancel()
-        signerRetryTask = nil
-        signerRetryAttempt = 0
-        signerGate.reset()
-        refusedWraps.reset()
-        signerWaiting.removeAll()
-        waitingForSignerCount = 0
-    }
-
-    private func rememberUnreadableGiftWrap(_ id: String) {
+    func rememberUnreadableGiftWrap(_ id: String) {
         guard unreadableGiftWrapIds.insert(id).inserted else { return }
         if unreadableGiftWrapIds.count > maxUnreadableGiftWrapIds {
             unreadableGiftWrapIds = Set(unreadableGiftWrapIds.shuffled().prefix(maxUnreadableGiftWrapIds))

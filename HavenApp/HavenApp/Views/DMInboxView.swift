@@ -304,34 +304,6 @@ struct DMInboxView: View {
 
     // MARK: - DM Content
 
-    /// Messages the signer has not opened yet. Without this they were simply
-    /// missing: the notification arrived, the inbox showed nothing.
-    @ViewBuilder
-    private var signerWaitingBanner: some View {
-        let count = dmService.waitingForSignerCount
-        if count > 0 {
-            HStack(spacing: 10) {
-                Image(systemName: "key.horizontal")
-                    .font(.appSystem(size: 13, weight: .semibold))
-                    .foregroundColor(.orange)
-                Text(count == 1
-                     ? "1 message is waiting for your signer to open it."
-                     : "\(count) messages are waiting for your signer to open them.")
-                    .font(.appSystem(size: 13))
-                    .foregroundColor(.primary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 8)
-                Button("Retry") { dmService.retryWaitingForSigner() }
-                    .font(.appSystem(size: 13, weight: .semibold))
-                    .foregroundColor(.accentText)
-                    .buttonStyle(.plain)
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-            .background(Color.orange.opacity(0.12))
-        }
-    }
-
     @ViewBuilder
     private var dmContentView: some View {
         dmContentList
@@ -341,7 +313,7 @@ struct DMInboxView: View {
                     tabBar
                     Divider()
                     #endif
-                    if tab == .direct { signerWaitingBanner }
+                    if tab == .direct { DMInboxBanners(dmService: dmService) }
                 }
             }
             .onChange(of: tabRaw) { _, _ in if tab == .groups { showingRequestsInPane = false } }
@@ -438,6 +410,13 @@ struct DMInboxView: View {
                     GroupInboxSection(groups: groups, onJoin: { showingJoinGroup = true },
                                       onCreate: { showingCreateGroup = true })
                 } else {
+                if !dmService.requestConversations.isEmpty {
+                    DMRequestsRow { showingRequests = true }
+                        .id(DMRequestsRow.rowId)
+                        .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                }
                 ForEach(dmService.visibleConversations) { conversation in
                     NavigationLink(destination: DMThreadView(counterpartyPubkey: conversation.id)
                         .environmentObject(nostrService)
@@ -462,7 +441,8 @@ struct DMInboxView: View {
             }
             // Tapping the Messages tab again scrolls the inbox to its top.
             .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("MessagesScrollToTop"))) { _ in
-                let first = tab == .groups ? GroupInboxSection.joinRowId : dmService.visibleConversations.first?.id
+                let first = tab == .groups ? GroupInboxSection.joinRowId
+                    : dmService.requestConversations.isEmpty ? dmService.visibleConversations.first?.id : DMRequestsRow.rowId
                 guard let first else { return }
                 withAnimation(Motion.scrollJump) { proxy.scrollTo(first, anchor: .top) }
             }
@@ -557,6 +537,11 @@ extension DMInboxView {
                                           onCreate: { showingCreateGroup = true })
                     } else {
                     Section {
+                        if !showingRequestsInPane, !dmService.requestConversations.isEmpty {
+                            DMRequestsRow { showingRequestsInPane = true }
+                                .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+                                .listRowSeparator(.hidden)
+                        }
                         ForEach(showingRequestsInPane ? dmService.requestConversations : dmService.visibleConversations) { conversation in
                             ConversationRow(conversation: conversation, nostrService: nostrService,
                                             loadPicture: !showingRequestsInPane)
