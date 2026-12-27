@@ -403,6 +403,7 @@
 		196083000914752D7368FAE0 /* FileNotesLive.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B6DA4C382CFBC12FA3199EB /* FileNotesLive.swift */; };
 		196C432F95B5604CCCFA3D7C /* ShowKeyCopyStep.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B08087E3193F1E2261DAAD6 /* ShowKeyCopyStep.swift */; };
 		1985B8C247B3AE2E6F31127B /* LabelPublisher.swift in Sources */ = {isa = PBXBuildFile; fileRef = BBDF2964207ECC2BFAE27EBA /* LabelPublisher.swift */; };
+		19927EF966807D0844B6E776 /* DMService+NIP04.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3E3B2FECE9CBCB69A680423 /* DMService+NIP04.swift */; };
 		19B615A624A3B6CCAF026B82 /* VertexReputation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B5E98764373253F27F8526F /* VertexReputation.swift */; };
 		19BAE00F9B467D3EA7F4A28C /* BoostNoteResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2091AB8B059F009DAC9EF7DC /* BoostNoteResolver.swift */; };
 		19BDF752BAF456473D9AD1D9 /* DMThreadView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A0D442B3835900C7663D934 /* DMThreadView.swift */; };
@@ -1006,6 +1007,7 @@
 		3E29BA26158C9979FC763CE2 /* WebGate+Zaps.swift in Sources */ = {isa = PBXBuildFile; fileRef = 13A1DB1083E3B5E7E5B06310 /* WebGate+Zaps.swift */; };
 		3E53AB37D8C661294466026D /* VertexReputation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B5E98764373253F27F8526F /* VertexReputation.swift */; };
 		3E7DA4C5AC93B1F2CFF4AE06 /* OwnSignedLists.swift in Sources */ = {isa = PBXBuildFile; fileRef = B13172A6FD66FDEC86602027 /* OwnSignedLists.swift */; };
+		3E8133FF28612A96EDCF4D89 /* DMService+SignerWaiting.swift in Sources */ = {isa = PBXBuildFile; fileRef = D40555352A9B3F3924A8A6E7 /* DMService+SignerWaiting.swift */; };
 		3E87EEC2B0B45C4B4CAE2F25 /* MacVaultLockBanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B617FFD5AD4CF201C13C67D /* MacVaultLockBanner.swift */; };
 		3EACBF4A7760D39B6D07BFDA /* NoteRowParse.swift in Sources */ = {isa = PBXBuildFile; fileRef = A240B593DE2CCCBE5AA33789 /* NoteRowParse.swift */; };
 		3EB13AA6B20EA1BEE14EBBE8 /* PodcastShowReading.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E8574B1E9C225346A7E4B46 /* PodcastShowReading.swift */; };
@@ -1611,6 +1613,7 @@
 		62AFF895B82AD822AF280166 /* SharePortalReviewSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36581F99F445CBEAF161E867 /* SharePortalReviewSheet.swift */; };
 		62BDBB76CE5842393BE1095E /* ComposeView+Emoji.swift in Sources */ = {isa = PBXBuildFile; fileRef = 37E78E35BB936298192E20EA /* ComposeView+Emoji.swift */; };
 		62C721A822B294AB8245A339 /* PopularRankControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0FD61246C5617D0FAF9A4D5F /* PopularRankControls.swift */; };
+		62DCFFA3305DEF7B3D07E77D /* DMService+NIP04.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3E3B2FECE9CBCB69A680423 /* DMService+NIP04.swift */; };
 		631C31BEED53EECF651404CC /* PodcastSubscriptionList.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7ADA4B13DA006C32708BC00A /* PodcastSubscriptionList.swift */; };
 		6324D9804DBF5DBA1D10EDF1 /* AsksBeforeSwipe.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E0DF99BE28FC3F0222451F8 /* AsksBeforeSwipe.swift */; };
 		63358C46D9BC60F71BC06734 /* ShareInputReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = ADF8F3164C22102D0F9E9EAA /* ShareInputReader.swift */; };
@@ -2329,6 +2332,7 @@
 		8D844A007271DC4179A287D5 /* FeedService+FollowMany.swift in Sources */ = {isa = PBXBuildFile; fileRef = B57F2BA06072B2B23E26A0A8 /* FeedService+FollowMany.swift */; };
 		8D9D15668772AC59095D15B1 /* SetupStoredOwnerKey.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8DE4DB00EE293E45E5AFAD49 /* SetupStoredOwnerKey.swift */; };
 		8DABBA60D7746B1EF0F490B5 /* LiveStatusBook.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8181D15CA118AFF70A6E02A0 /* LiveStatusBook.swift */; };
+		8DD153282B76FB1AACE684D1 /* DMService+SignerWaiting.swift in Sources */ = {isa = PBXBuildFile; fileRef = D40555352A9B3F3924A8A6E7 /* DMService+SignerWaiting.swift */; };
 		8DD6F584E2BC4D9BDB542B18 /* MessagesUnreadDot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88331B25FF2CA8A04EFB1684 /* MessagesUnreadDot.swift */; };
 		8E1FC5ADD72B137AD16D546B /* MessageWords.swift in Sources */ = {isa = PBXBuildFile; fileRef = B508BDBE6E79A4BE6987645E /* MessageWords.swift */; };
 		8E4D715FC9DA25CBB47B5A9C /* VaultToolbar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2FE41D591439EC1513D51DAF /* VaultToolbar.swift */; };
@@ -5991,6 +5995,7 @@
 		D39BB3DA1D948E689E12C3E3 /* CaretFollower.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaretFollower.swift; sourceTree = "<group>"; };
 		D3B410605BF99F9DAB06729E /* OnThisDay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnThisDay.swift; sourceTree = "<group>"; };
 		D402A79FB4D7F03B9F67E1D2 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		D40555352A9B3F3924A8A6E7 /* DMService+SignerWaiting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "DMService+SignerWaiting.swift"; sourceTree = "<group>"; };
 		D41360C34494563B17669B27 /* GroupService+SendLock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GroupService+SendLock.swift"; sourceTree = "<group>"; };
 		D4214412C9047EAF88745D3C /* ZapPayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZapPayer.swift; sourceTree = "<group>"; };
 		D4428B268F51253A9AF4B8BC /* LocalDvmFeed.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalDvmFeed.swift; sourceTree = "<group>"; };
@@ -6233,6 +6238,7 @@
 		F384237B25AFC73114898C58 /* RelayProcessManager+Start.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "RelayProcessManager+Start.swift"; sourceTree = "<group>"; };
 		F3CB7B2714999775EC007E5A /* BlossomService+CopyStored.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BlossomService+CopyStored.swift"; sourceTree = "<group>"; };
 		F3D2013AEB38F680462597BB /* PillLane.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PillLane.swift; sourceTree = "<group>"; };
+		F3E3B2FECE9CBCB69A680423 /* DMService+NIP04.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "DMService+NIP04.swift"; sourceTree = "<group>"; };
 		F3E9D622FF803983260AA018 /* AudioEpisodeZapPill.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioEpisodeZapPill.swift; sourceTree = "<group>"; };
 		F3F496906984D6ECD30AED13 /* ComposeTextView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposeTextView.swift; sourceTree = "<group>"; };
 		F41FA7DF59CFE78DEBD5B276 /* MusicPlayerService+Live.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MusicPlayerService+Live.swift"; sourceTree = "<group>"; };
@@ -9004,6 +9010,7 @@
 				FF7F829220B15EED46D2CA7D /* DMService+LocalInjection.swift */,
 				D4FBCB45EE5F7F14C5CCFF74 /* DMService+MessageProcessing.swift */,
 				DA6563749AFA0C20D092EEB8 /* DMService+MutedWords.swift */,
+				F3E3B2FECE9CBCB69A680423 /* DMService+NIP04.swift */,
 				EAC81DE3E07D6D955930EB56 /* DMService+Persistence.swift */,
 				9B66DBC6F906E98DB63E2AAD /* DMService+Publishing.swift */,
 				048846355F0D11932DB1E9AE /* DMService+Reactions.swift */,
@@ -9016,6 +9023,7 @@
 				E190901293187475A54BE0E3 /* DMService+SendStatus.swift */,
 				847CDA71EF4F3237FBE8267C /* DMService+SignedInReads.swift */,
 				64BAF7CD86FC5EBA575A0824 /* DMService+SignerPolicy.swift */,
+				D40555352A9B3F3924A8A6E7 /* DMService+SignerWaiting.swift */,
 				17B8F381B12507EAB82C2B43 /* DMTrustSplitMemo.swift */,
 				8A0D8620A20A862A9AC2B821 /* GiftWrapDrainKey.swift */,
 				D4A2744E5C7DCAFE4E78D583 /* GiftWrapOpenFailure.swift */,
@@ -9886,6 +9894,7 @@
 				488D494114E341C186B085CF /* DMService+LocalInjection.swift in Sources */,
 				DB27F3B8347422198AD4B586 /* DMService+MessageProcessing.swift in Sources */,
 				DC0D8E5C4CF6E329764990B5 /* DMService+MutedWords.swift in Sources */,
+				62DCFFA3305DEF7B3D07E77D /* DMService+NIP04.swift in Sources */,
 				02E4607DB895BC1BF47BC315 /* DMService+Persistence.swift in Sources */,
 				358A1A18DE8227A6CC491966 /* DMService+Publishing.swift in Sources */,
 				67B4DC19BF4BA963244F7650 /* DMService+ReactionSending.swift in Sources */,
@@ -9898,6 +9907,7 @@
 				8FBA9847BECCEC77C835E371 /* DMService+Sending.swift in Sources */,
 				D206247FE5AAA656DC3EE41C /* DMService+SignedInReads.swift in Sources */,
 				A9B920B944467163F1F215D3 /* DMService+SignerPolicy.swift in Sources */,
+				3E8133FF28612A96EDCF4D89 /* DMService+SignerWaiting.swift in Sources */,
 				D4FEBF02D25AA17670907C36 /* DMService.swift in Sources */,
 				3B9603B55AA165569FDAF0D8 /* DMShareAccountRow.swift in Sources */,
 				76E2CAF186640D463BABC13B /* DMShareHandler.swift in Sources */,
@@ -11987,6 +11997,7 @@
 				0A2936729AA7F1B7BED2C374 /* DMService+LocalInjection.swift in Sources */,
 				55F1C5E7B8BC4E41CE94171E /* DMService+MessageProcessing.swift in Sources */,
 				9B53732A8A5D0E7BBABB9980 /* DMService+MutedWords.swift in Sources */,
+				19927EF966807D0844B6E776 /* DMService+NIP04.swift in Sources */,
 				4CB97B6BED6A0C7F9B4117B0 /* DMService+Persistence.swift in Sources */,
 				D6DB303C4F4CADFF7AF5053B /* DMService+Publishing.swift in Sources */,
 				5DA291BDEE67D19D58BE85B9 /* DMService+ReactionSending.swift in Sources */,
@@ -11999,6 +12010,7 @@
 				EE564FD8E0ABB41D221F9393 /* DMService+Sending.swift in Sources */,
 				489D983C2B26B8CFCEB5D675 /* DMService+SignedInReads.swift in Sources */,
 				20B79D60254DD561EAD2AB53 /* DMService+SignerPolicy.swift in Sources */,
+				8DD153282B76FB1AACE684D1 /* DMService+SignerWaiting.swift in Sources */,
 				73AE59BA2106FFA1751992DB /* DMService.swift in Sources */,
 				137B460766611AC47BFECD47 /* DMShareAccountRow.swift in Sources */,
 				4F84D2402F6BABCCBBB1ED72 /* DMShareHandler.swift in Sources */,

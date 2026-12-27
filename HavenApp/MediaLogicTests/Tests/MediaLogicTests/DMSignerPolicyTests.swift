@@ -169,14 +169,15 @@ final class DMSignerPolicyTests: XCTestCase {
         let process = try body(wrap, after: "private func processGiftWrap(")
         XCTAssertTrue(process.contains("guard mayAskActiveSigner else {\n            signerWorkHeld = true"))
         let processing = try source("HavenApp/Services/DM/DMService+MessageProcessing.swift")
-        let nip04 = try body(processing, after: "func handleIncomingNIP04(")
+        let nip04 = try body(source("HavenApp/Services/DM/DMService+NIP04.swift"), after: "func handleIncomingNIP04(")
         XCTAssertTrue(nip04.contains("nip04HeldForSigner = true\n            signerWorkHeld = true"))
         let auth = try body(processing, after: "private func handleAuthChallenge(")
         let authHold = try body(String(auth), after: "guard mayAskOwnerSigner else {", until: "return")
         XCTAssertTrue(authHold.contains("signerWorkHeld = true"))
         // An automatic round skipped while not active (refresh before .active,
         // the backoff timer in the background) is resumed in front.
-        let retryRound = try body(wrap, after: "func retryWaitingForSigner(")
+        let waiting = try source("HavenApp/Services/DM/DMService+SignerWaiting.swift")
+        let retryRound = try body(waiting, after: "func retryWaitingForSigner(")
         let skipped = try body(String(retryRound), after: "} else if !mayAskActiveSigner {", until: "return")
         XCTAssertTrue(skipped.contains("signerWorkHeld = true"))
     }
@@ -191,15 +192,16 @@ final class DMSignerPolicyTests: XCTestCase {
         XCTAssertLessThan(check.lowerBound, decrypt.lowerBound)
         XCTAssertLessThan(refused.lowerBound, decrypt.lowerBound)
         // The backoff timer's round is automatic.
-        XCTAssertTrue(wrap.contains("self.retryWaitingForSigner(userAsked: false)"))
-        XCTAssertTrue(wrap.contains("} else if !mayAskActiveSigner {"))
+        let waiting = try source("HavenApp/Services/DM/DMService+SignerWaiting.swift")
+        XCTAssertTrue(waiting.contains("self.retryWaitingForSigner(userAsked: false)"))
+        XCTAssertTrue(waiting.contains("} else if !mayAskActiveSigner {"))
 
         let processing = try source("HavenApp/Services/DM/DMService+MessageProcessing.swift")
         let auth = try body(processing, after: "private func handleAuthChallenge(")
         let authCheck = try XCTUnwrap(auth.range(of: "guard mayAskOwnerSigner else"))
         let sign = try XCTUnwrap(auth.range(of: "signEventAsync(kind: 22242"))
         XCTAssertLessThan(authCheck.lowerBound, sign.lowerBound)
-        let nip04 = try body(processing, after: "func handleIncomingNIP04(")
+        let nip04 = try body(source("HavenApp/Services/DM/DMService+NIP04.swift"), after: "func handleIncomingNIP04(")
         let nip04Check = try XCTUnwrap(nip04.range(of: "guard mayAskActiveSigner else"))
         let seen = try XCTUnwrap(nip04.range(of: "seenGiftWrapIds.insert(event.id)"))
         XCTAssertLessThan(nip04Check.lowerBound, seen.lowerBound, "a held NIP-04 DM must not be marked seen")
