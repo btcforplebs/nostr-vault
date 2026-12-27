@@ -47,7 +47,7 @@ test("a message far past the first load is found while searching, read on from w
   assert.equal(hits(), 1)
   assert.equal(searchChats([{ peer: PEER }], getMessages().messages, words, () => "").length, 1)
   assert.deepEqual(olderState(ME), { busy: false, done: true, failed: [] })
-  assert.equal(asks[0].until, 101_200, "from the oldest the first load had, not from the top again")
+  assert.equal(asks[0].until, 101_220, "from the end of what the first load had, less the overlap (dm-page-end.js), not from the top again")
   assert.equal(JSON.stringify(asks).includes(words), false)
   const n = asks.length
   await loadOlder(ctx(), [URL1], { crypto, chat: chat(), page: async (url, f) => { asks.push(f); return { evs: [], ok: true } } })

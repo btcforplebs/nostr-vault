@@ -8,6 +8,7 @@ import assert from "node:assert/strict"
 import { LivePool, pool } from "../src/net/pool.js"
 import { WRAP_WINDOW, reachBack } from "../src/net/wrap-window.js"
 import { BACK_PAGES, readBack } from "../src/net/dm-read-back.js"
+import { OVERLAP } from "../src/net/dm-page-end.js"
 import { WATCH_SINCE } from "../src/net/dms.js"
 import { AUTH_WAIT, authedSubscribe, forgetDeclinedAuth } from "../src/net/dm-read-auth.js"
 const { AuthTrouble } = await import("../src/screens/MessagesScreen.jsx")
@@ -91,7 +92,7 @@ test("away for more messages than a relay sends at once: read back until what wa
   for (const bad of [() => Promise.reject(new Error("down")), async () => Object.assign([], { short: true })]) {
     let asked = 0
     const cut = await readBack({ limit: 500 }, 10_200, f => (asked++ ? bad() : relay(300)(f)))
-    assert.equal(cut.short, true); assert.equal(cut.until, Math.min(...cut.map(e => e.created_at)))
+    assert.equal(cut.short, true); assert.equal(cut.until, Math.min(...cut.map(e => e.created_at)) + 300 * OVERLAP)
   }
   assert.equal((await readBack({ limit: 500 }, 10_200, relay(300))).short, undefined)
   await assert.rejects(readBack({ limit: 5 }, 1, async () => { throw new Error("down") }))

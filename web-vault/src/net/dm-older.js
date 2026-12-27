@@ -6,6 +6,7 @@
 // nothing in this file takes the words.
 import { AUTH_WAIT, authedSubscribe, refusedLegacy } from "./dm-read-auth.js"
 import { chatStore, cryptoFor, dmFilters, dmStops, getMessages, onMessages, openLimit, openMore, openOlder, readSigning } from "./dms.js"
+import { nextUntil } from "./dm-page-end.js"
 import { gapsLeft, takeGaps } from "./dm-read-back.js"
 import { pool, uniq } from "./pool.js"
 
@@ -48,13 +49,11 @@ export function olderState(pubkey) {
 }
 
 const HERE = "" // this browser's own copies
-/** A page moves an ask on: nothing older came is the end of it. `until` includes its own second, so a full page of one
- *  second steps past it. */
+/** A page moves an ask on (dm-page-end.js): nothing older came is the end of it. */
 export function movedOn(ask, evs) {
-  const oldest = evs.reduce((n, e) => Math.min(n, e.created_at), Infinity)
-  if (oldest === Infinity) return { ...ask, done: true }
-  if (ask.until !== null && oldest >= ask.until) return evs.length >= ask.filter.limit ? { ...ask, until: ask.until - 1 } : { ...ask, done: true }
-  return { ...ask, until: oldest }
+  const older = evs.some(e => ask.until === null || e.created_at < ask.until)
+  if (!older && evs.length < ask.filter.limit) return { ...ask, done: true }
+  return { ...ask, until: nextUntil(evs, ask.until) }
 }
 
 /**

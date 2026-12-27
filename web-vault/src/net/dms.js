@@ -488,7 +488,7 @@ async function load({ vault, session, signer }, relays, { crypto, net = pool, wa
       if (state.pubkey === me && got.every(whole)) {
         const newest = evs.reduce((n, e) => Math.max(n, e.created_at ?? 0), prev?.newest ?? 0)
         readFrom.set(url, { at: began, newest: newest || undefined })
-        if (since == null && !stoppedAt.has(url)) stoppedAt.set(url, Object.assign(got.map(g => (g.length ? g.reduce((n, e) => Math.min(n, e.created_at), Infinity) : null)), { few: got.every(g => g.length < MAYBE_CUT) }))
+        if (since == null && !stoppedAt.has(url)) stoppedAt.set(url, Object.assign(got.map(g => (g.length ? g.stop : null)), { few: got.every(g => g.length < MAYBE_CUT) }))
       }
       await open(evs)
       watch.answered()
