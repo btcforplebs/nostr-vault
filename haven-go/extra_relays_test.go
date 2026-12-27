@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http/httptest"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -133,11 +134,22 @@ func extraFixture(t *testing.T, wellKnown ...string) (dmFixture, *extraRelays, s
 	x := newExtraRelays(afero.NewMemMapFs(), func() []string { return nil },
 		eventstore.RelayWrapper{Store: inboxDB}, eventstore.RelayWrapper{Store: chatDB}, &tempRejects{})
 	x.wellKnown = wellKnown
+	x.known = testSwitch(t, true)
 	x.allowed = func(string) bool { return true }
 	x.resolves = func(context.Context, string) error { return nil }
 	x.ask = func(context.Context, nostr.Filter) ([]*nostr.Event, bool) { return nil, true }
 	x.start, x.quiet = 0, 500*time.Millisecond
 	return f, x, bSK
+}
+
+func testSwitch(t *testing.T, on bool) *extraSwitch {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), extraSwitchFile)
+	s := &extraSwitch{path: func() string { return path }, gate: newForegroundGate(false)}
+	if err := s.set(on); err != nil {
+		t.Fatal(err)
+	}
+	return s
 }
 
 func stores(t *testing.T, db DBBackend, ev *nostr.Event) bool {
@@ -173,7 +185,7 @@ func TestMessagesOnlyOnAnExtraRelayArrive(t *testing.T) {
 	asked := len(listed.asked())
 	x.check(f.ctx)
 	again := newExtraRelays(x.state.fs, x.reading, x.wdbInbox, x.wdbChat, x.rejects)
-	again.wellKnown, again.allowed, again.resolves, again.ask = x.wellKnown, x.allowed, x.resolves, x.ask
+	again.wellKnown, again.known, again.allowed, again.resolves, again.ask = x.wellKnown, x.known, x.allowed, x.resolves, x.ask
 	again.check(f.ctx)
 	if n := len(listed.asked()); n != asked {
 		t.Fatalf("asked %d more times within the hour", n-asked)
