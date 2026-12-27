@@ -22,6 +22,7 @@ import { DEFAULT_RELAYS, uniq } from "../net/pool.js"
 import { learn, sitePage } from "../shell.js"
 import { RESET_ALL_QUESTION } from "../net/reset-all.js"
 import { BOX, BoxLink } from "../box/BoxLink.jsx"
+import { keptWords } from "../box/kept-words.js"
 import { AppearancePage } from "./settings/AppearancePage.jsx"
 import { MediaCachePage } from "./settings/MediaCachePage.jsx"
 import { PrivacyPage } from "./settings/PrivacyPage.jsx"
@@ -242,31 +243,32 @@ function Import({ ctx }) {
 export const RESET_QUESTION = "Delete notes, messages, drafts and paired vaults from this browser and sign out? Your phone's vault is untouched."
 
 /** Asks first; nothing is deleted on Cancel. -> whether the wipe was started */
-export function resetBrowser(ctx, ask = q => globalThis.confirm(q)) {
-  if (!ask(RESET_QUESTION)) return false
+export function resetBrowser(ctx, ask = q => globalThis.confirm(q), words = keptWords({ method: ctx.session?.method })) {
+  if (!ask(words?.signOutAsk ?? RESET_QUESTION)) return false
   ctx.signOut()
   return true
 }
 
 /** The phone's Factory Reset: every account here and this app's settings. Asks first; nothing goes on Cancel. */
-export function resetAll(ctx, ask = q => globalThis.confirm(q)) {
-  if (!ask(RESET_ALL_QUESTION)) return false
+export function resetAll(ctx, ask = q => globalThis.confirm(q), words = keptWords()) {
+  if (!ask(words?.resetAsk ?? RESET_ALL_QUESTION)) return false
   ctx.signOut({ all: true })
   return true
 }
 
-/** The phone's Database & Reset: what this browser keeps, sign-out for this account, and Reset Everything. */
-function Database({ ctx }) {
+/** The phone's Database & Reset: what this browser keeps, sign-out for this account, and Reset Everything. On a box the
+ *  vault isn't in this browser, so there is no size here and the words say what stays (kept-words.js). */
+export function Database({ ctx, words = keptWords({ method: ctx.session?.method }) }) {
   const [usage, setUsage] = useState(null)
   useEffect(() => { navigator.storage?.estimate?.().then(e => setUsage((e.usage / 1048576).toFixed(1))).catch(() => {}) }, [])
   return (
     <div class="card">
-      <h3>This browser's copy</h3>
-      <div class="stats"><div><div class="k">storage</div><div class="v">{usage ?? "–"} MB</div></div></div>
-      <p class="muted small">Your vault's data lives in this browser's storage. Signing out deletes it all: notes, messages, keys and paired vaults. Your phone's vault is untouched.</p>
-      <button onClick={() => resetBrowser(ctx)}>Sign out and delete this browser's copy</button>
+      <h3>{words ? "Sign out" : "This browser's copy"}</h3>
+      {!words && <div class="stats"><div><div class="k">storage</div><div class="v">{usage ?? "–"} MB</div></div></div>}
+      <p class="muted small">{words?.signOutNote ?? "Your vault's data lives in this browser's storage. Signing out deletes it all: notes, messages, keys and paired vaults. Your phone's vault is untouched."}</p>
+      <button onClick={() => resetBrowser(ctx)}>{words ? "Sign out" : "Sign out and delete this browser's copy"}</button>
       <h3 class="danger-zone">Danger Zone</h3>
-      <p class="muted small">Reset Everything signs every account on this browser out and deletes all of it, keys kept here included, and puts every setting back.</p>
+      <p class="muted small">{words?.resetNote ?? "Reset Everything signs every account on this browser out and deletes all of it, keys kept here included, and puts every setting back."}</p>
       <button class="danger" onClick={() => resetAll(ctx)}>Reset Everything</button>
     </div>
   )
