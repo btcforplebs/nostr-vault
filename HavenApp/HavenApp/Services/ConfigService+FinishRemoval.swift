@@ -53,7 +53,7 @@ extension ConfigService {
     }
 
     /// `deleteMessages` gets the account's hex and calls back when they are gone.
-    func finishRemoval(_ npub: String, secrets: [String], deleteMessages: (String, @escaping () -> Void) -> Void) {
+    func finishRemoval(_ npub: String, secrets: [String], deleteMessages: @escaping (String, @escaping () -> Void) -> Void) {
         let hex = Bech32.decode(npub)?.hexString
         AccountRemovalFinish(
             isSaved: { self.isSavedWithout(npub) },
