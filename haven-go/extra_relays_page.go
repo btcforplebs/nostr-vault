@@ -17,6 +17,9 @@ import (
 // right before EOSE looks like the page's last.
 const extraOverlap = 10
 
+// extraOverlapMin: and at least this many, but no more than half of the page.
+const extraOverlapMin = 5
+
 // extraInOrder is the dates of evs that are in the page's order, oldest first:
 // the longest run, as they came, that never gets newer.
 func extraInOrder(evs []*nostr.Event) []int64 {
@@ -51,7 +54,8 @@ func extraPageEnd(evs []*nostr.Event, overlap bool) int64 {
 		slices.Sort(dates)
 	}
 	if overlap {
-		return dates[min(len(evs)/extraOverlap, len(dates)-1)]
+		again := max(len(evs)/extraOverlap, extraOverlapMin)
+		return dates[min(again, (len(dates)-1)/2)] // a small page still gets on
 	}
 	return dates[0]
 }
