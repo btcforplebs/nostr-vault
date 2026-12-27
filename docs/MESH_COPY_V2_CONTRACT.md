@@ -420,6 +420,15 @@ The app calls the engine when a linked device comes into reach. The engine then:
    skipped, any other answer ends the round unrecorded. B records the catch-up only when it read every page: an A
    that ignores the cursor (an older engine) sends the same page again, and B stops there without recording, so
    older files stay in the next round's window.
+   - A cut fetch carries on with a `Range` request from what it holds. Once a day B lists every file, not only the
+     window's, so a file missed or without a record is put right.
+   - **B's own files to A**, last in the round (`haven-go/copyv2_files.go`), only when both sides allow it
+     (`SetCopyFilesC(take, give)`, both off until the app calls it):
+     `POST /copy/v2/sync/files/want {files: […]}` (at most 500) answers `{take: bool, want: [{sha256, have}, …]}`,
+     then `PUT /copy/v2/sync/file/<sha256>?offset&size&pubkey&type&created_at` with at most 1 MB a piece. `409`
+     carries the right offset, `403` = not taken, `422` = the bytes don't match the hash, `507` = no space. A checks
+     on the list and on every piece: the switch, the token and that its device is still paired, that the file belongs
+     to one of its own accounts, and its own delete lists. An older A answers `404` and nothing is sent.
 4. **Settings** (§5).
 
 5. **Trust rank** (`haven-go/copyv2_trust.go`). A device that does not rank for itself (a phone) asks for each of

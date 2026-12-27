@@ -156,6 +156,7 @@ class NostrVaultApp : Application(), ImageLoaderFactory {
         copyAccountsSync.start()
         // And every hour, so a Mac's new trust rank its nudge missed still comes down (MeshRankNudge).
         meshCopyStarter.startHourlyCheck()
+        com.nostrvault.fips.CopyFilesSwitch.start(this, configStore, applicationScope)
         // The same when the relay comes up; a stopped relay ends its copy run (the engine keeps the state).
         applicationScope.launch {
             com.nostrvault.relay.RelayForegroundService.relayStatus.collect { st ->

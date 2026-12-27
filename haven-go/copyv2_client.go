@@ -801,10 +801,12 @@ func (c *copyClient) run(ctx context.Context, startAuth string) (err error) {
 	// A store that could not be read to the end is left out the same way.
 	// Any marker an earlier link left is dropped too, or the first catch-up
 	// would start a week before it and skip anything older (Tron #1864).
+	// Dropped after a whole copy too: this is a new start with A, and it gets
+	// the full list of this device's own files once.
+	clearCopySynced(c.peer)
 	if leftOut == 0 && len(notes.unreadable) == 0 {
 		markCopySynced(c.peer, m.CreatedAt)
 	} else {
-		clearCopySynced(c.peer)
 		slog.Warn("copy: left out, the first catch-up compares everything", "files", leftOut, "stores", notes.unreadable)
 	}
 

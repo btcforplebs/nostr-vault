@@ -20,6 +20,7 @@ func (s *copyServer) sweepNow() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.sweep()
+	sweepCopyParts(s.now())
 }
 
 // startCopySweeper sweeps once at engine start (no copy from an earlier run
