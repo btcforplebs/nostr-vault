@@ -77,7 +77,19 @@ object EmojiCopyRules {
         else -> null
     }
 
-    enum class Skip { NOT_IMAGE, TOO_BIG, DEAD, OVER_CAP, NO_MATCH, NOT_STORED }
+    enum class Skip { NOT_IMAGE, TOO_BIG, DEAD, OVER_CAP, NO_MATCH, NOT_STORED,
+        /** This device had no connection, so nothing is known about the link. */
+        NOT_TRIED,
+    }
+
+    /**
+     * Whether a failed download says nothing about its link: the run was stopped, this device is offline, or the
+     * connection dropped halfway. Anything else (no such host, refused) means the link is dead. Same as iPhone's
+     * `saysLinkIsDead`.
+     */
+    fun saysNothing(e: Throwable, online: Boolean): Boolean =
+        !online || e is kotlinx.coroutines.CancellationException ||
+            (e is java.net.SocketException && e !is java.net.ConnectException && e !is java.net.NoRouteToHostException)
 
     /** A run's tally, for the line under the button ("Saved 203 · 9 dead · 4 too big"). */
     data class Tally(
@@ -90,6 +102,7 @@ object EmojiCopyRules {
         val noMatch: Int = 0,
         /** The vault refused or failed the store (full disk, signer). */
         val notStored: Int = 0,
+        val notTried: Int = 0,
         val bytes: Long = 0,
     ) {
         fun capReached(nextBytes: Long): Boolean = saved >= MAX_FILES || bytes + nextBytes > MAX_TOTAL_BYTES
@@ -103,6 +116,7 @@ object EmojiCopyRules {
             overCap.takeIf { it > 0 }?.let { "$it over the limit" },
             noMatch.takeIf { it > 0 }?.let { "$it matched no set" },
             notStored.takeIf { it > 0 }?.let { "$it not stored by your vault" },
+            notTried.takeIf { it > 0 }?.let { "$it not checked, no connection" },
         ).joinToString(" · ")
 
         fun skip(why: Skip): Tally = when (why) {
@@ -112,6 +126,7 @@ object EmojiCopyRules {
             Skip.OVER_CAP -> copy(overCap = overCap + 1)
             Skip.NO_MATCH -> copy(noMatch = noMatch + 1)
             Skip.NOT_STORED -> copy(notStored = notStored + 1)
+            Skip.NOT_TRIED -> copy(notTried = notTried + 1)
         }
     }
 
