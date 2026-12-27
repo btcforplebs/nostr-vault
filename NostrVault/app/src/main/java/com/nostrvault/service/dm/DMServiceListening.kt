@@ -66,6 +66,7 @@ import com.nostrvault.service.DMService.Companion.TAG
         injectedDmIds.clear()
         openedMessages.clear()
         sentSelfWrapIds.clear()
+        quietRepeatWraps.clear()
         visibleConversation = null
         warnedNoDmKey.set(false)
         relaysNeedingSignIn.value = emptySet()

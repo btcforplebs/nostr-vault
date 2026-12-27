@@ -43,7 +43,7 @@ import com.nostrvault.service.DMService.Companion.TAG
      * publish touches main. If the list changed while merging (another
      * message, a markRead, a status), the merge runs again on the new list;
      * after an account switch the message is dropped, as it belongs to the
-     * other account ([generation]: the inbox it was read for).
+     * other account ([generation]: the inbox it was read for). Its alert can find it from then on.
      * @return false when it was dropped for that.
      */
     internal suspend fun DMService.mergeMessage(counterparty: String, message: DMMessage, generation: Int): Boolean {
@@ -57,10 +57,11 @@ import com.nostrvault.service.DMService.Companion.TAG
             val published = withContext(Dispatchers.Main.immediate) {
                 when {
                     switchGeneration != generation -> null // switched: not this inbox's message
-                    next === base -> true
                     _conversations.value !== base -> false
+                    next === base -> { recordOpened(counterparty, message); true }
                     else -> {
                         _conversations.value = next
+                        recordArrival(counterparty, message, next.firstOrNull { it.id == counterparty })
                         if (BuildConfig.DEBUG) Log.w(TAG, "DBG: mergeMessage cp=${counterparty.take(12)} → convos=${next.size}")
                         saveCachedConversations()
                         true
@@ -89,7 +90,7 @@ import com.nostrvault.service.DMService.Companion.TAG
 /**
  * This inbox with [message] filed under [counterparty], or this same list
  * when it is already there (same id, or the relay's echo of an optimistic
- * send). The list stays newest first and each chat oldest first; both are
+ * send). The same message in another gift wrap only adds that wrap's id (DMRepeat). The list stays newest first and each chat oldest first; both are
  * kept by inserting in place, not by sorting again.
  */
 internal fun List<DMConversation>.withMessage(
@@ -118,6 +119,11 @@ internal fun List<DMConversation>.withMessage(
                 isEchoOf(existing, message)
         }
         if (isDuplicate) return this
+        val repeated = DMRepeat.indexIn(conv.messages, message)
+        if (repeated >= 0) {
+            val chat = DMRepeat.remember(conv, repeated, message)
+            return if (chat === conv) this else toMutableList().also { it[existingIndex] = chat }
+        }
         // After every message with the same or an earlier time, as a stable sort would put it.
         val messages = conv.messages.toMutableList()
         var at = messages.size

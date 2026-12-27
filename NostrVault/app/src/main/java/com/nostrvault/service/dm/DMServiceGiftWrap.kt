@@ -148,7 +148,6 @@ import com.nostrvault.service.DMService.Companion.TAG
                     emoji = com.nostrvault.data.model.MessageEmoji.of(content, rumorTags),
                 )
 
-                recordOpened(counterparty, message)
                 if (!mergeMessage(counterparty, message, generation)) return@withContext false
                 onGiftWrapOpened?.invoke(eventId)
                 true

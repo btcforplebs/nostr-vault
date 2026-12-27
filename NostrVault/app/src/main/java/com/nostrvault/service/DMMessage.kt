@@ -29,6 +29,8 @@ data class DMMessage(
      * Null for NIP-04 and for messages saved before reactions.
      */
     val rumorId: String? = null,
+    /** The other gift wraps this same message came in (DMRepeat); never opened again. */
+    val otherWraps: List<String> = emptyList(),
     /** The rumor id of the message this one replies to (DMReply); null for none. */
     val replyTo: String? = null,
     /** Its custom emoji (MessageEmoji); none for messages saved before they were kept. */

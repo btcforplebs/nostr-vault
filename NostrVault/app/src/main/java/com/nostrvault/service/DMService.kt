@@ -199,6 +199,9 @@ class DMService @Inject constructor(
     /** Ids of the self-copy wraps this device sent. */
     internal val sentSelfWrapIds = ConcurrentHashMap.newKeySet<String>()
 
+    /** Wraps that only brought a message you already have (DMRepeat): no alert waits for them. */
+    internal val quietRepeatWraps = ConcurrentHashMap.newKeySet<String>()
+
     /** Recently decrypted DMs by event id → (counterparty, message). */
     internal val openedMessages = java.util.Collections.synchronizedMap(
         object : LinkedHashMap<String, Pair<String, DMMessage>>() {

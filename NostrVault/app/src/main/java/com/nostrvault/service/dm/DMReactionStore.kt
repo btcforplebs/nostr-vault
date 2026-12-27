@@ -29,6 +29,11 @@ class DMReactionStore(private val scope: CoroutineScope) {
     private val unsaved = HashMap<File, Map<String, List<MessageReaction>>>()
     /** What came before the account's file was read: put on top of it once it is. Null once read. */
     private var early: MutableList<() -> Unit>? = null
+    /**
+     * Taken back ("sender id"): another wrap of the same reaction must not bring it back. Not saved,
+     * as the phone's own relay sends the taking back again at every start.
+     */
+    private val takenBack = LinkedHashSet<String>()
     private val lock = Any()
     private val fileLock = Any()
 
@@ -36,6 +41,7 @@ class DMReactionStore(private val scope: CoroutineScope) {
     fun close() = synchronized(lock) {
         file = null
         early = ArrayList()
+        takenBack.clear()
         _byRoom.value = emptyMap()
     }
 
@@ -56,11 +62,21 @@ class DMReactionStore(private val scope: CoroutineScope) {
 
     /** @return false when [current] says the reaction is another account's by now: it isn't filed. */
     fun add(room: String, reaction: MessageReaction, current: () -> Boolean = { true }): Boolean =
-        change(room, current) { MessageReactions.add(it, reaction) }
+        change(room, current) { if (key(reaction.pubkey, reaction.id) in takenBack) it else MessageReactions.add(it, reaction) }
+
+    /** Your own tap: shown even if you took the same one back a moment ago. */
+    fun addOwn(room: String, reaction: MessageReaction, current: () -> Boolean = { true }): Boolean =
+        change(room, current) { takenBack -= key(reaction.pubkey, reaction.id); MessageReactions.add(it, reaction) }
 
     /** A kind 5 from [deleter] took back the reactions [ids]. Returns as [add]. */
     fun remove(room: String, deleter: String, ids: Collection<String>, current: () -> Boolean = { true }): Boolean =
-        change(room, current) { MessageReactions.remove(it, deleter, ids) }
+        change(room, current) {
+            ids.forEach { id -> takenBack += key(deleter, id) }
+            while (takenBack.size > MAX_TAKEN_BACK) takenBack -= takenBack.first()
+            MessageReactions.remove(it, deleter, ids)
+        }
+
+    private fun key(who: String, id: String) = who.lowercase() + " " + id
 
     private fun change(room: String, current: () -> Boolean, edit: (List<MessageReaction>) -> List<MessageReaction>): Boolean =
         synchronized(lock) {
@@ -91,6 +107,7 @@ class DMReactionStore(private val scope: CoroutineScope) {
     }
 
     companion object {
+        private const val MAX_TAKEN_BACK = 2_000
         private val json = Json { ignoreUnknownKeys = true }
         private val SERIALIZER = MapSerializer(String.serializer(), ListSerializer(MessageReaction.serializer()))
         fun fileName(accountKey: String) = "dm_reactions_$accountKey.json"
