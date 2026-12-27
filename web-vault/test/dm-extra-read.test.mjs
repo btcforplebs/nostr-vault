@@ -4,7 +4,7 @@ import "./support/no-network.mjs"
 import test from "node:test"
 import assert from "node:assert/strict"
 import { finalizeEvent, generateSecretKey } from "nostr-tools/pure"
-import { readExtraRelay, RECENT } from "../src/net/dm-extra-read.js"
+import { KINDS, readExtraRelay, RECENT } from "../src/net/dm-extra-read.js"
 
 const ME = "c".repeat(64), sk = generateSecretKey(), NOW = 1_800_000_000
 const ev = (created_at, content = "", kind = 1059, tags = [["p", ME]]) => finalizeEvent({ kind, created_at, tags, content }, sk)
@@ -21,7 +21,7 @@ function relay(events, { cap = 500, answer } = {}) {
       const [, id, f] = m, send = x => this.onmessage?.({ data: typeof x === "string" ? x : frames(x) })
       log.asks.push(f)
       setTimeout(() => {
-        const hits = events.filter(e => e.created_at >= (f.since ?? 0) && e.created_at <= (f.until ?? Infinity)).sort((a, b) => b.created_at - a.created_at).slice(0, Math.min(cap, f.limit))
+        const hits = events.filter(e => f.kinds.includes(e.kind) && e.created_at >= (f.since ?? 0) && e.created_at <= (f.until ?? Infinity)).sort((a, b) => b.created_at - a.created_at).slice(0, Math.min(cap, f.limit))
         const usual = () => { for (const e of hits) send(["EVENT", id, e]); send(["EOSE", id]) }
         if (answer) answer({ f, id, send, ws: this, n: log.asks.length, hits, usual }); else usual()
       })
@@ -31,11 +31,12 @@ function relay(events, { cap = 500, answer } = {}) {
   return { WS, log }
 }
 const none = { through: 0, at: 0, top: 0, until: 0 }
-async function read(r, { mark = none, save, ...o } = {}) {
-  const kept = [], marks = []
+/** Reads wraps only, unless `kinds` says otherwise; `marks` are those of the first kind. */
+async function read(r, { mark = none, save, kinds = [1059], ...o } = {}) {
+  const kept = [], marks = [], byKind = {}
   let error = null
-  await readExtraRelay("wss://r.example", ME, { mark, setMark: m => marks.push({ ...m }), save: save ?? (async evs => { kept.push(...evs); return true }), WS: r.WS, clock: () => NOW * 1000, quietMs: 60, dialMs: 60, ...o }).catch(e => { error = e })
-  return { kept, marks, error, last: marks.at(-1) }
+  await readExtraRelay("wss://r.example", ME, { kinds, marks: Object.fromEntries(kinds.map(k => [k, mark])), setMark: (k, m) => { (byKind[k] = { ...m }); if (k === kinds[0]) marks.push({ ...m }) }, save: save ?? (async evs => { kept.push(...evs); return true }), WS: r.WS, clock: () => NOW * 1000, quietMs: 60, dialMs: 60, ...o }).catch(e => { error = e })
+  return { kept, marks, byKind, error, last: marks.at(-1) }
 }
 
 test("a relay that sends fewer than asked for is read to the end, then marked", async () => {
@@ -44,7 +45,7 @@ test("a relay that sends fewer than asked for is read to the end, then marked", 
   assert.equal(got.error, null)
   assert.equal(new Set(got.kept.map(e => e.id)).size, 23)
   assert.deepEqual(got.last, { through: NOW, at: NOW, top: 0, until: 0 })
-  assert.deepEqual(r.log.asks[0], { kinds: [4, 1059], "#p": [ME], limit: 500 })
+  assert.deepEqual(r.log.asks[0], { kinds: [1059], "#p": [ME], limit: 500 })
   assert.ok(r.log.sent.every(m => m[0] === "REQ" || m[0] === "CLOSE"))
   assert.ok(r.log.asks.every(f => !f.ids))
   assert.equal(r.log.closed, 1)
@@ -92,13 +93,10 @@ test("cut off, silent, closed or flooded: what came is kept and the mark stays",
   }
 })
 
-test("oldest first is no answer to go by, but one kind after the other is fine", async () => {
+test("oldest first is no answer to go by", async () => {
   const list = Array.from({ length: 12 }, (_, i) => ev(NOW - 1000 + i, `${i}`))
   const bad = await read(relay(list, { answer: ({ send, id }) => { for (const e of list) send(["EVENT", id, e]); send(["EOSE", id]) } }))
   assert.equal(bad.error.why, "relay"); assert.equal(bad.kept.length, 12); assert.deepEqual(bad.marks, [])
-  const two = [...Array.from({ length: 12 }, (_, i) => ev(NOW - 5000 - i, `${i}`, 4)), ...Array.from({ length: 12 }, (_, i) => ev(NOW - i, `w${i}`))]
-  const fine = await read(relay(two, { answer: ({ f, send, id, hits }) => { for (const e of f.until ? hits : two) send(["EVENT", id, e]); send(["EOSE", id]) } }))
-  assert.equal(fine.error, null)
 })
 
 test("broken frames, forged and unasked-for events are passed over and block nothing", async () => {
@@ -160,20 +158,18 @@ test("no connection in time", async () => {
   assert.equal((await read({ WS: Dead })).error.why, "relay")
 })
 
-/** Reads `stored` from a relay with a page size of 100. `live(n)`: what arrives in the middle of answer n. `perKind`: each
- *  kind has its own 100, one kind after the other, or all by date (`mixed`). -> how many are missing after one check. */
-async function missing(stored, { live = () => null, perKind = false, mixed = false, verify = () => true } = {}) {
-  const newest = list => list.sort((a, b) => b.created_at - a.created_at)
+/** Reads `stored` whole, both kinds. `limits`: how many of each kind the relay sends, or `all` for both together. `live(n)`:
+ *  what arrives in the middle of answer n. -> how many are missing after one check. */
+async function missing(stored, { live = () => null, limits = { all: 100 }, verify = () => true } = {}) {
   const r = relay([], { answer: ({ f, id, send, n }) => {
-    const hits = stored.filter(e => e.created_at <= (f.until ?? Infinity)), kinds = perKind ? f.kinds.map(k => hits.filter(e => e.kind === k)) : [hits]
-    let page = kinds.flatMap(of => newest([...of]).slice(0, 100))
-    if (mixed) page = newest(page)
-    const l = live(n); if (l) page.splice(page.length >> 1, 0, l)
+    const newest = of => of.sort((a, b) => b.created_at - a.created_at), hits = stored.filter(e => e.created_at <= (f.until ?? Infinity))
+    const page = newest(f.kinds.flatMap(k => newest(hits.filter(e => e.kind === k)).slice(0, limits[k] ?? Infinity))).slice(0, limits.all ?? Infinity)
+    const l = live(n); if (l && f.kinds.includes(l.kind)) page.splice(page.length >> 1, 0, l)
     for (const e of page) send(["EVENT", id, e]); send(["EOSE", id])
   } })
-  const got = await read(r, { verify }), ids = new Set(got.kept.map(e => e.id))
-  assert.equal(got.error, null); assert.equal(got.last.through, NOW)
-  assert.ok(r.log.asks.length < 40, `${r.log.asks.length} asks`)
+  const got = await read(r, { verify, kinds: KINDS }), ids = new Set(got.kept.map(e => e.id))
+  assert.equal(got.error, null); for (const k of KINDS) assert.equal(got.byKind[k].through, NOW)
+  assert.ok(r.log.asks.every(f => f.kinds.length === 1)); assert.ok(r.log.asks.length < 60, `${r.log.asks.length} asks`); assert.equal(r.log.opened, 1)
   return stored.filter(e => !ids.has(e.id)).length
 }
 let made = 0
@@ -185,7 +181,20 @@ test("one message with an old date, live or forged, hides none of those in betwe
   assert.equal(await missing(many(1000, 3600), { live: n => (n === 1 ? old() : null), verify: e => e.content !== "old" }), 0, "forged")
 })
 
-test("a relay with a limit for each kind: the busy kind isn't skipped where the quiet one reaches further back", async () => {
-  for (const mixed of [false, true]) for (const [wraps, old] of [[many(600, 60), many(300, 86400, 4)], [many(300, 86400), many(600, 60, 4)], [many(600, 60), many(20, 86400, 4)]])
-    assert.equal(await missing([...wraps, ...old], { perKind: true, mixed }), 0, `${wraps.length} wraps, ${old.length} kind 4, ${mixed ? "by date" : "by kind"}`)
+test("whatever a relay's limits, for each kind or for both together, no message is skipped", async () => {
+  const DAY = 86400
+  for (const limits of [{ all: 100 }, { 1059: 100, 4: 100 }, { 1059: 100, 4: 40 }, { 1059: 40, 4: 100 }, { 1059: 100, 4: 50 }])
+    for (const [wraps, old] of [[[300, DAY], [600, 60]], [[600, 60], [300, DAY]], [[600, 3600], [20, DAY]]])
+      assert.equal(await missing([...many(...wraps), ...many(...old, 4)], { limits }), 0, JSON.stringify({ limits, wraps, old }))
+})
+
+test("each kind has its own mark: wraps read to the end stay read when kind 4 is cut off, and that goes on from there", async () => {
+  const wraps = many(5, 60), old = many(12, 86400, 4), all = [...wraps, ...old]
+  const first = await read(relay(all, { cap: 4, answer: ({ f, ws, usual }) => (f.kinds[0] === 4 && f.until < old[5].created_at ? ws.onclose() : usual()) }), { kinds: KINDS, verify: () => true })
+  assert.equal(first.error.why, "relay"); assert.equal(first.byKind[1059].through, NOW)
+  assert.equal(first.byKind[4].through, 0); assert.ok(first.byKind[4].until > 0)
+  const r = relay(all, { cap: 4 }), kept = new Set(first.kept.map(e => e.id)), marks = first.byKind
+  await readExtraRelay("wss://r.example", ME, { marks, setMark: (k, m) => { marks[k] = m }, save: async evs => { for (const e of evs) kept.add(e.id); return true }, WS: r.WS, verify: () => true, clock: () => (NOW + 7200) * 1000, quietMs: 60, dialMs: 60 })
+  assert.equal(kept.size, 17); assert.equal(marks[4].through, NOW + 7200)
+  assert.deepEqual(r.log.asks.map(f => f.kinds[0]).filter((k, i, a) => k !== a[i - 1]), [1059, 4])
 })

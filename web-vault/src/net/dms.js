@@ -403,8 +403,10 @@ export function forgetUnopened() {
 }
 
 // Loading and "Open more" run one at a time, so the same message is never asked about twice at once.
-let running = Promise.resolve()
-const oneAtATime = f => { const r = running.then(f, f); running = r.catch(() => {}); return r }
+let running = Promise.resolve(), runs = 0
+const oneAtATime = f => { runs++; const r = running.then(f, f).finally(() => { runs-- }); running = r.catch(() => {}); return r }
+/** A load or an "Open more" is on its way: what it hasn't opened yet isn't in `more` either. */
+export const stillOpening = () => runs > 0
 
 /** What may be opened without a tap: the waiting messages the signer hasn't refused, none once it stopped (dm-live.js). */
 export const signerStopped = () => live.stopped()

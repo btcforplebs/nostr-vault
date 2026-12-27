@@ -13,13 +13,13 @@ import { isPublicRelayUrl, normalizedHost } from "./public-relay.js"
 import { askRelay } from "./relay-ask.js"
 import { relayKey } from "./own-relays.js"
 import { inboxRelays } from "./dm-inbox-relays.js"
-import { chatStore, foundExtra, getMessages } from "./dms.js"
+import { chatStore, foundExtra, getMessages, stillOpening } from "./dms.js"
 import { wroteIn } from "./dm-trust.js"
 import { extraDms } from "./dm-extra-kept.js"
 import { extraState, hasNoList, noteInboxReadTo, setNoList, SKIP_DEAD, SKIP_SIGN_IN } from "./dm-extra-state.js"
 import { getBlocks } from "./blocks.js"
 import { onWellKnown, WELL_KNOWN, wellKnownOn } from "./dm-extra-switch.js"
-import { readExtraRelay } from "./dm-extra-read.js"
+import { KINDS, readExtraRelay } from "./dm-extra-read.js"
 import { keptStore } from "./vault-other-accounts.js"
 
 export const PER_ACCOUNT = 6
@@ -98,9 +98,9 @@ export async function keepMessages(events, { chat, kept, trusted, sure, show, no
 
 /** Whose old-style messages are never dropped, as the inbox has it: your network, and anyone you wrote to, blocked people
  *  never. `sure`: false while some messages aren't open yet, as one of them may be yours to that person. */
-export function whoToKeep(me, { trusted, blocked, written = new Set(), messages = getMessages() }) {
+export function whoToKeep(me, { trusted, blocked, written = new Set(), messages = getMessages(), opening = stillOpening() }) {
   const mine = messages.pubkey === me, wrote = mine ? wroteIn(messages.messages, me) : new Set()
-  return { sure: mine && messages.loaded && !messages.more && !messages.trouble, trusted: pk => pk === me || (!blocked.has(pk) && (trusted.has(pk) || written.has(pk) || wrote.has(pk))) }
+  return { sure: mine && messages.loaded && !opening && !messages.more && !messages.trouble, trusted: pk => pk === me || (!blocked.has(pk) && (trusted.has(pk) || written.has(pk) || wrote.has(pk))) }
 }
 
 let rest = { me: null, until: 0, known: false } // nothing is due before this
@@ -134,7 +134,8 @@ async function check(ctx, me, { signal, trusted, storage, now, read = readExtraR
     own: [...reading.filter(isDead), ...listedRelays(newest(own, 10050, me), newest(own, 10002, me))], wellKnown: wellKnownOn(storage) ? wellKnown : [], reading, never, here,
     skipped: url => state.skipped(url, now()), onHold: url => pool.neverConnect(url) || pool.coolingDown(`${url}/`) || pool.coolingDown(url) || pool.budget.left(url)?.day <= 0,
   })
-  const asks = picked.filter(({ url }) => { const age = now() - state.read(url).at; return age < 0 || age >= EVERY })
+  const readAt = url => Math.min(...KINDS.map(kind => state.read(url, kind).at)) // 0: one of them wasn't read to the end yet
+  const asks = picked.filter(({ url }) => { const age = now() - readAt(url); return age < 0 || age >= EVERY })
   // Switched off, what is asked of the well-known relays ends at once; what is asked of the person's own goes on.
   const off = new AbortController(), both = new AbortController()
   const leave = () => both.abort(), stop = () => { off.abort(); both.abort() }
@@ -157,7 +158,7 @@ async function check(ctx, me, { signal, trusted, storage, now, read = readExtraR
     await Promise.all(asks.map(async ({ url, own: mine }) => {
       try {
         await read(url, me, {
-          signal: mine ? signal : both.signal, mark: state.read(url), setMark: m => state.setRead(url, m),
+          signal: mine ? signal : both.signal, marks: Object.fromEntries(KINDS.map(kind => [kind, state.read(url, kind)])), setMark: (kind, m) => state.setRead(url, kind, m),
           mayAsk: () => !blocked(url) && (mine || wellKnownOn(storage)) && pool.budget.take(url),
           save: evs => keepMessages(evs, { ...store, ...whoToKeep(me, { trusted, blocked: blockedPeople, written }), now: now() }),
         })
@@ -173,7 +174,7 @@ async function check(ctx, me, { signal, trusted, storage, now, read = readExtraR
     // When every relay failed it may be this device that is offline. One this browser couldn't keep isn't the relay's doing.
     else if (why === "relay" && failed.length < asks.length - cut) state.skip(url, now() + SKIP_DEAD)
   }
-  if (!failed.length && !cut) rest = { me, until: Math.min(now(), ...picked.map(p => state.read(p.url).at)) + EVERY, known: known && !off.signal.aborted }
+  if (!failed.length && !cut) rest = { me, until: Math.min(now(), ...picked.map(p => readAt(p.url))) + EVERY, known: known && !off.signal.aborted }
   return { asked: asks.map(a => a.url), failed }
 }
 /** Tests: nothing was checked yet. */

@@ -11,32 +11,22 @@ export const RECENT = 54 * 3600
 const DIAL_MS = 10_000, QUIET_MS = 10_000, BUDGET_MS = 5 * 60_000
 // A relay that ignores the page size is read on to the end of its answer, to these limits.
 const ANSWER_MAX = 5000, ANSWER_MAX_BYTES = 16 << 20
-const ORDER_MIN = 10 // too few of a kind say nothing about the order
+const ORDER_MIN = 10 // too few say nothing about the order
 const JUNK_MAX = 100 // this many things we didn't ask for, and nothing we did: not an answer
-const KINDS = [4, 1059], HEX64 = /^[0-9a-f]{64}$/
+/** Read one after the other, each with asks and a mark of its own: a relay may limit each kind on its own, so how far one
+ *  got says nothing about the other. */
+export const KINDS = [1059, 4]
+const HEX64 = /^[0-9a-f]{64}$/
 
 /** Why a read stopped. `why`: "sign-in", "store", "stopped" (we left), or "relay" (dead, silent, cut off, no use). */
 const stop = (why, text, events = []) => Object.assign(new Error(text), { why, events })
 
-/** `ev` is a message for `me` as far as its shape goes; its signature is checked later. */
-const shaped = (ev, me) => !!ev && typeof ev === "object" && HEX64.test(ev.id) && KINDS.includes(ev.kind) && Number.isSafeInteger(ev.created_at) && ev.created_at >= 0 &&
+/** `ev` is a message of this kind for `me` as far as its shape goes; its signature is checked later. */
+const shaped = (ev, me, kind) => !!ev && typeof ev === "object" && HEX64.test(ev.id) && ev.kind === kind && Number.isSafeInteger(ev.created_at) && ev.created_at >= 0 &&
   Array.isArray(ev.tags) && ev.tags.some(t => Array.isArray(t) && t[0] === "p" && t[1] === me)
 
-/** Oldest first, a cut answer leaves out the newest, and the paging goes the other way. Within a kind, as a relay may
- *  answer from one store after the other. */
-export const oldestFirst = events => KINDS.some(kind => {
-  const of = events.filter(ev => ev.kind === kind)
-  return of.length >= ORDER_MIN && of[0].created_at < of.at(-1).created_at
-})
-
-/** How many of a page are of each kind, the most of any one: some relays limit each kind on its own. */
-const mostOfAKind = page => Math.max(0, ...KINDS.map(kind => page.filter(ev => ev.kind === kind).length))
-/** Where the next page starts (dm-page-end.js): one message with an old date, live or forged, doesn't move it. With a
- *  limit per kind, the kind that got least far back decides; a kind with few messages here wasn't cut. */
-function endOf(page, until) {
-  const most = mostOfAKind(page)
-  return Math.max(...KINDS.map(kind => page.filter(ev => ev.kind === kind)).filter(of => of.length && of.length * 2 >= most).map(of => nextUntil(of, until || null)))
-}
+/** Oldest first, a cut answer leaves out the newest, and the paging goes the other way. */
+const oldestFirst = events => events.length >= ORDER_MIN && events[0].created_at < events.at(-1).created_at
 
 function connect(url, { WS, signal, dialMs, quietMs }) {
   let ws, ask = null, n = 0, over = null // over: why the connection is no use any more
@@ -88,11 +78,11 @@ function connect(url, { WS, signal, dialMs, quietMs }) {
 const breathe = () => new Promise(r => setTimeout(r, 0))
 
 /**
- * Reads on from `mark` (dm-extra-state.js), telling `setMark` how far it got. `save(events)` keeps them and resolves to
- * whether every one is kept or settled: the mark never moves past one that isn't. `mayAsk()`: still allowed, asked
+ * Reads each kind on from its mark (`marks[kind]`, dm-extra-state.js), telling `setMark(kind, mark)` how far it got. `save(events)` keeps them and resolves to
+ * whether every one is kept or settled: a mark never moves past one that isn't. `mayAsk()`: still allowed, asked
  * before every page. Rejects with `why` when it stopped before the end.
  */
-export async function readExtraRelay(url, me, { mark, setMark, save, mayAsk = () => true, signal, WS = globalThis.WebSocket, verify = verifyRelayEvent,
+export async function readExtraRelay(url, me, { marks, setMark, save, kinds = KINDS, mayAsk = () => true, signal, WS = globalThis.WebSocket, verify = verifyRelayEvent,
   clock = Date.now, dialMs = DIAL_MS, quietMs = QUIET_MS, budgetMs = BUDGET_MS }) {
   const ctl = new AbortController(), leave = () => ctl.abort()
   signal?.addEventListener("abort", leave)
@@ -116,17 +106,17 @@ export async function readExtraRelay(url, me, { mark, setMark, save, mayAsk = ()
 
   // From `until` (0: the newest) down to `since`, until a page brings nothing new: a relay may send fewer than asked for
   // without saying so, so a short page proves nothing. `at(end)`: how far down everything is kept.
-  const down = async (since, until, at) => {
+  const down = async (kind, since, until, at) => {
     const seen = new Set()
     let largest = 0
     for (;;) {
       stopped()
       if (!mayAsk()) throw stop("stopped", "not allowed any more")
-      const wanted = evs => evs.filter(ev => shaped(ev, me) && ev.created_at >= since && (!until || ev.created_at <= until))
+      const wanted = evs => evs.filter(ev => shaped(ev, me, kind) && ev.created_at >= since && (!until || ev.created_at <= until))
       let got
       try {
-        got = await conn.page({ kinds: KINDS, "#p": [me], limit: PAGE, ...(since > 0 ? { since } : {}), ...(until > 0 ? { until } : {}) })
-        const mine = got.filter(ev => shaped(ev, me))
+        got = await conn.page({ kinds: [kind], "#p": [me], limit: PAGE, ...(since > 0 ? { since } : {}), ...(until > 0 ? { until } : {}) })
+        const mine = got.filter(ev => shaped(ev, me, kind))
         if (oldestFirst(mine)) throw stop("relay", "sent its oldest messages first", got)
         if (until && mine.some(ev => ev.created_at > until)) throw stop("relay", "sent newer ones than asked for", got)
       } catch (e) {
@@ -141,33 +131,37 @@ export async function readExtraRelay(url, me, { mark, setMark, save, mayAsk = ()
       }
       const fresh = page.filter(ev => !seen.has(ev.id) && seen.add(ev.id))
       if (!(await keep(fresh))) throw stop("store", "a message could not be kept")
-      const most = mostOfAKind(page)
-      if (!fresh.length && most < largest * (1 - OVERLAP)) return // it has room for more, so there is no more
-      largest = Math.max(largest, most)
-      const end = endOf(page, until) // always further back than this page's own
+      if (!fresh.length && page.length < largest * (1 - OVERLAP)) return // it has room for more, so there is no more
+      largest = Math.max(largest, page.length)
+      // Always further back than this page began. One message with an old date, live or forged, doesn't move it.
+      const end = nextUntil(page, until || null)
       if (end < since || end <= 0) return
       until = end
       at(end)
     }
   }
 
-  try {
-    conn = await connect(url, { WS, signal: ctl.signal, dialMs, quietMs })
+  const readKind = async kind => {
     const now = () => Math.floor(clock() / 1000), start = now(), recent = t => Math.max(t - RECENT, 0)
-    let m = { ...mark }
+    let m = { ...marks[kind] }
+    const set = to => { m = to; setMark(kind, m) }
     if (m.through > start || m.top > start) m = { through: 0, at: 0, top: 0, until: 0 } // the clock was ahead then: when it was is unknown
-    const at = oldest => { m = { ...m, until: oldest }; setMark(m) }
+    const at = end => set({ ...m, until: end })
     if (!m.until) {
       m.top = start
-      await down(recent(m.through), 0, at)
+      await down(kind, recent(m.through), 0, at)
     } else {
       // The last read was cut short at `until`: first what is new since it began, then the rest.
-      await down(recent(m.top), 0, () => {})
-      m.top = start
-      setMark(m)
-      await down(recent(m.through), m.until, at)
+      await down(kind, recent(m.top), 0, () => {})
+      set({ ...m, top: start })
+      await down(kind, recent(m.through), m.until, at)
     }
-    setMark({ through: m.top, at: now(), top: 0, until: 0 })
+    set({ through: m.top, at: now(), top: 0, until: 0 })
+  }
+
+  try {
+    conn = await connect(url, { WS, signal: ctl.signal, dialMs, quietMs })
+    for (const kind of kinds) await readKind(kind)
   } finally {
     clearTimeout(budget)
     signal?.removeEventListener("abort", leave)

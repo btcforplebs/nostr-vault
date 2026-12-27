@@ -11,7 +11,7 @@ const object = v => (v && typeof v === "object" && !Array.isArray(v) ? v : {})
 const time = v => (Number.isSafeInteger(v) && v > 0 ? v : 0)
 
 /**
- * One account's marks. A mark is { through, at, top, until } in seconds: read to the end up to `through`, last at `at`;
+ * One account's marks, one per relay and kind of message. A mark is { through, at, top, until } in seconds: read to the end up to `through`, last at `at`;
  * `until` set: a read that was cut short, which began at `top` and has got down to there.
  * Nothing is written once the account isn't the one signed in: that would leave its relays behind after a sign-out.
  */
@@ -23,8 +23,8 @@ export function extraState(me, storage = globalThis.localStorage) {
     try { if (loadSession(storage)?.pubkey === me) storage.setItem(`${READS}:${me}`, JSON.stringify({ reads, skips })) } catch {}
   }
   return {
-    read(url) { const r = object(reads[url]); return { through: time(r.through), at: time(r.at), top: time(r.top), until: time(r.until) } },
-    setRead(url, mark) { reads[url] = mark; save() },
+    read(url, kind) { const r = object(object(reads[url])[kind]); return { through: time(r.through), at: time(r.at), top: time(r.top), until: time(r.until) } },
+    setRead(url, kind, mark) { reads[url] = { ...object(reads[url]), [kind]: mark }; save() },
     /** Left out until then. A time further off than any skip lasts means the clock was ahead: not left out. */
     skipped(url, now) { const t = time(skips[url]); return t > now && t <= now + SKIP_SIGN_IN },
     skip(url, until) { skips[url] = until; save() },

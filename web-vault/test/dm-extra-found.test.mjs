@@ -3,6 +3,7 @@ import "./support/no-network.mjs"
 import test, { after } from "node:test"
 import assert from "node:assert/strict"
 import { finalizeEvent, generateSecretKey, getPublicKey } from "nostr-tools/pure"
+import { whoToKeep } from "../src/net/dm-extra-relays.js"
 import { foundExtra, getMessages, loadMessages, resetMessages, watchMessages } from "../src/net/dms.js"
 import { inboxReadTo, noteInboxReadTo } from "../src/net/dm-extra-state.js"
 import { pool } from "../src/net/pool.js"
@@ -50,4 +51,16 @@ test("a message from an extra relay doesn't make the inbox look read up to it", 
   assert.ok(Math.min(...floors) < week + 2 * 86400)
   assert.equal(inboxReadTo(me), null) // read whole: forgotten
   delete globalThis.localStorage
+})
+
+test("while a load still opens messages, nobody is taken for a stranger for sure", async () => {
+  resetMessages(me)
+  const r = rig("nip07"), sure = () => whoToKeep(me, { trusted: new Set(), blocked: new Set() }).sure
+  await r.load(); assert.equal(sure(), true)
+  // Loaded before, so `loaded` stays true, and `more` is 0 until this load knows what it leaves.
+  let go; const slow = loadMessages({ ...r.ctx, vault: { chat: { query: () => new Promise(ok => { go = () => ok([]) }), event: async () => ({ ok: true }) } } }, [], { crypto: r.crypto, cache: false })
+  await new Promise(ok => setTimeout(ok, 5))
+  assert.equal(getMessages().loaded, true); assert.equal(getMessages().more, 0); assert.equal(sure(), false)
+  go(); await slow; assert.equal(sure(), true)
+  await loadMessages(null, []).catch(() => {}); assert.equal(sure(), true, "one that failed isn't running any more")
 })

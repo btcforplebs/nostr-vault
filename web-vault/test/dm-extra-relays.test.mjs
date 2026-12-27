@@ -38,7 +38,7 @@ async function check({ own = OWN, reads = {}, accounts = [ME], at = NOW, stores 
       if (o.signal?.aborted || !o.mayAsk()) throw stopped()
       if (wait) await Promise.race([wait, new Promise((_, no) => o.signal?.addEventListener("abort", () => no(stopped())))])
       if (reads[url]) throw Object.assign(new Error("no"), { why: reads[url] })
-      o.setMark({ through: at, at, top: 0, until: 0 })
+      for (const kind of [1059, 4]) if (reads[url + kind] !== "not done") o.setMark(kind, { through: at, at, top: 0, until: 0 })
     },
   })
   return { calls, urls: calls.map(c => c.url), res, asked }
@@ -89,7 +89,7 @@ test("switched off mid-check: the well-known stop at once, the own ones go on", 
   const st = extraState(ME)
   for (const { url, o } of calls) {
     const own = ["wss://w1.example", "wss://nos.lol"].includes(url)
-    assert.equal(!!o.signal?.aborted, !own, url); assert.equal(o.mayAsk(), own, url); assert.equal(st.read(url).at, own ? NOW : 0, url); assert.equal(st.skipped(url, NOW), false)
+    assert.equal(!!o.signal?.aborted, !own, url); assert.equal(o.mayAsk(), own, url); assert.equal(st.read(url, 1059).at, own ? NOW : 0, url); assert.equal(st.skipped(url, NOW), false)
   }
 })
 
@@ -103,6 +103,12 @@ test("read to the end: not asked again for an hour, reload or not; then asked ag
   assert.equal((await check({ at: NOW + 3700 })).urls.length, 4) // switched on: those are due at once
 })
 
+test("a relay counts as read only once both kinds were read to the end", async () => {
+  const one = "wss://w1.example", all = (await check()).urls; forgetRest(); localStorage.removeItem(`nv-extra-relays:${ME}`)
+  await check({ reads: { [`${one}4`]: "not done" } })
+  forgetRest(); assert.deepEqual((await check({ at: NOW + 60 })).urls, [one]); assert.ok(all.length > 1)
+  forgetRest(); assert.deepEqual((await check({ at: NOW + 120 })).urls, [])
+})
 test("left out: a sign-in wish a week, dead a day; not when all failed, nor when it was this browser", async () => {
   const st = () => extraState(ME)
   await check({ reads: { "wss://w1.example": "sign-in" } })
@@ -156,7 +162,7 @@ test("a signed-out account's marks are not written again, and go with its keys",
   await check()
   assert.ok(accountKeys(ME, localStorage).includes(`nv-extra-relays:${ME}`))
   localStorage.setItem("nv-session", JSON.stringify(sess(OTHER))); localStorage.removeItem(`nv-extra-relays:${ME}`)
-  extraState(ME).setRead("wss://a.example", { through: 1, at: 1, top: 0, until: 0 })
+  extraState(ME).setRead("wss://a.example", 1059, { through: 1, at: 1, top: 0, until: 0 })
   assert.equal(localStorage.getItem(`nv-extra-relays:${ME}`), null)
   assert.ok((await storeNames(ME, {})).includes(`haven:${ME}:extradms`))
 })
@@ -205,6 +211,7 @@ test("people the account wrote to are no strangers; until every message is open,
   const who = o => whoToKeep(ME, { trusted, blocked, written, messages: { ...messages, ...o } })
   assert.deepEqual([ME, "friend", "answered", "by kind 4", "stranger", "blocked"].map(who().trusted), [true, true, true, true, false, false])
   assert.equal(who().sure, true)
+  assert.equal(whoToKeep(ME, { trusted, blocked, written, messages, opening: true }).sure, false, "a load still runs")
   for (const o of [{ loaded: false }, { more: 3 }, { trouble: "x" }, { pubkey: "other" }]) assert.equal(who(o).sure, false)
   assert.equal(who({ pubkey: "other" }).trusted("answered"), false, "another account's messages say nothing")
   const rows = Array.from({ length: UNSURE.messages + 2 }, (_, i) => ({ id: `${i}`, from: "s", at: i, saved: NOW - 91 * 86400, size: 10 }))
