@@ -110,13 +110,17 @@ export function useChatScroll({ end, thread, rows, me, key, live = true, onEnd =
   return { atEnd, toEnd }
 }
 
-/** The first row at least partly in view (each has data-id), and its height on screen. */
+/** The row in the middle of what you see (each has data-id), and its height on screen. Not the first in view: older
+ *  private messages can land between those at the top (their wraps are dated up to two days off). */
 function readingRow(thread) {
+  let row = null
   for (const el of thread?.querySelectorAll("[data-id]") ?? []) {
     const r = el.getBoundingClientRect()
-    if (r.bottom > 0) return { id: el.dataset.id, top: r.top }
+    if (r.bottom <= 0) continue
+    if (row && r.top > innerHeight / 2) break
+    row = { id: el.dataset.id, top: r.top }
   }
-  return null
+  return row
 }
 
 /** Scrolls so row `spot` is back at its height. -> false when it isn't drawn any more */

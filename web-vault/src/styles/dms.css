@@ -165,4 +165,4 @@
 .chat-newest-bare { position: sticky; bottom: calc(var(--tabbar-h) + var(--tabbar-gap) + 8px + var(--float-bars, 0px) + env(safe-area-inset-bottom)); height: 0; }
 .desk-pane .chat-newest-bare { bottom: 14px; }
 /* Over the first message: older ones are coming, or a relay didn't answer. */
-.chat-older { display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; min-height: 44px; font: var(--t-sub); color: var(--text-2); text-align: center; }
+.chat-older { display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; min-height: 64px; font: var(--t-sub); color: var(--text-2); text-align: center; }

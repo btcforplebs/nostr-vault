@@ -46,8 +46,9 @@ export function useChatPages({ end, thread, rows, me, key, older = null }) {
     if (!el?.getBoundingClientRect || waiting.current || !n.rows.length) return // (the tests draw without a layout)
     const view = viewOf(el), box = el.getBoundingClientRect(), near = view.bottom - view.top
     if (box.top > view.top - near) {
+      // Asked for while a page is still held, so it is mostly here before you are.
+      if (n.start < CHAT_PAGE && n.older?.auto) n.older.load()
       if (n.start > 0) { w.from = mark(n.rows[Math.max(0, n.start - CHAT_PAGE)]); waiting.current = true; return draw() }
-      if (n.older?.auto) n.older.load()
     }
     if (w.to && box.bottom < view.bottom + near) { w.to = mark(n.rows[Math.min(n.rows.length - 1, n.stop - 1 + CHAT_PAGE)]); waiting.current = true; draw() }
   }
