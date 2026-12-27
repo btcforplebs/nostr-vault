@@ -1,5 +1,6 @@
 package com.nostrvault.ui.screens.podcasts.publish
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -23,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.nostrvault.data.podcast.EpisodeAttempt
 import com.nostrvault.data.podcast.PodcastEventBuilder
 import com.nostrvault.data.podcast.ShowPublishFlow
 import com.nostrvault.service.audio.PublishedAudio
@@ -47,6 +49,9 @@ import java.io.File
 fun PodcastNewEpisodePage(show: String, model: PodcastPublishViewModel, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val upload = remember { model.newUpload() }
+    // One per form, so trying again never makes a second episode.
+    val attempt = remember { EpisodeAttempt() }
+    val guid = remember { PodcastEventBuilder.newGuid() }
     var title by remember { mutableStateOf("") }
     var about by remember { mutableStateOf("") }
     var notes by remember { mutableStateOf("") }
@@ -54,6 +59,7 @@ fun PodcastNewEpisodePage(show: String, model: PodcastPublishViewModel, onBack: 
     var file by remember { mutableStateOf<File?>(null) }
     var audio by remember { mutableStateOf<PublishedAudio?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var publishing by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var done by remember { mutableStateOf(false) }
     val guard = rememberDiscardGuard()
@@ -62,6 +68,8 @@ fun PodcastNewEpisodePage(show: String, model: PodcastPublishViewModel, onBack: 
     SideEffect { guard.changed = changed }
     DiscardOnBack(guard, onBack)
     DiscardPrompt(guard, "episode")
+    // It is on its way out: too late to discard, and the answer comes here.
+    BackHandler(enabled = publishing) {}
     // However the page closes, the copied file goes.
     DisposableEffect(Unit) { onDispose { file?.delete() } }
 
@@ -91,7 +99,7 @@ fun PodcastNewEpisodePage(show: String, model: PodcastPublishViewModel, onBack: 
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        MusicBackButton(onBack = { guard.leave(onBack) })
+        MusicBackButton(onBack = { if (!publishing) guard.leave(onBack) })
         Text("New episode", color = PrimaryText, fontSize = 22.sp, fontWeight = FontWeight.Bold)
         if (done) {
             Text("✓ Episode is out.", color = PrimaryText, fontSize = 15.sp)
@@ -113,12 +121,14 @@ fun PodcastNewEpisodePage(show: String, model: PodcastPublishViewModel, onBack: 
                 val a = audio ?: return@Button
                 val episode = PodcastEventBuilder.Episode(
                     title = title.trim(), description = about, notes = notes, image = cover.ifEmpty { null }, audio = a,
-                    publishedAt = System.currentTimeMillis() / 1000, guid = PodcastEventBuilder.newGuid(),
+                    publishedAt = System.currentTimeMillis() / 1000, guid = guid,
                 )
                 busy = true
+                publishing = true
+                error = null
                 scope.launch {
                     try {
-                        model.publisher.publishEpisode(episode, show, model.owner)
+                        model.publisher.publishEpisode(episode, show, model.owner, attempt)
                         file?.delete()
                         done = true
                         model.loader.load(show, force = true)
@@ -126,10 +136,11 @@ fun PodcastNewEpisodePage(show: String, model: PodcastPublishViewModel, onBack: 
                         if (e is kotlinx.coroutines.CancellationException) throw e
                         error = publishMessage(e)
                     } finally {
+                        publishing = false
                         busy = false
                     }
                 }
-            }) { Text("Publish episode") }
+            }) { Text(if (publishing) "Publishing…" else "Publish episode") }
             if (problem != null && (file != null || title.isNotEmpty())) Text(problem, color = SecondaryText, fontSize = 12.sp)
         }
         error?.let { Text("⚠ $it", color = SecondaryText, fontSize = 13.sp) }
