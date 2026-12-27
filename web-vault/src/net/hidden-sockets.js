@@ -4,7 +4,8 @@
 // - one with subscriptions still open on it (a live feed, a thread, live chat) is parked: its socket and ping timer
 //   are closed, but the relay stays in the pool with its subscriptions, marked as reconnecting, so nothing is told
 //   it closed (watchLive would only open it again 30 s later). Coming back to the tab reconnects it through the
-//   pool's gates (attemptReconnect), and nostr-tools re-sends each subscription from its last event (since).
+//   pool's gates (attemptReconnect), and nostr-tools re-sends each subscription from its last event (since), private
+//   messages from two days before it (wrap-window.js).
 // A signer's relay (a bunker's) is never parked: the signer answers only there.
 // A one-shot ask while hidden (the notification poll, every 5 min) still works: it reconnects what it needs, and
 // that relay is put down again PARK_AGAIN_MS after its last use.

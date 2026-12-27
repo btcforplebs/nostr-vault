@@ -29,7 +29,7 @@ import { groupFold } from "../net/group-web-fold.js"
 import { GroupsFound } from "../components/GroupsFound.jsx"
 import { RequestsButton, searchName } from "./MessagesTools.jsx"
 import { MessagesSearchBar, MessagesSearchButton } from "./MessagesSearchToggle.jsx"
-import { MessagesOlder, useOlderMessages } from "./MessagesOlder.jsx"
+import { MessagesOlder, MessagesOlderEnd, useOlder, useOlderMessages } from "./MessagesOlder.jsx"
 import { splitConversations } from "../net/dm-trust.js"
 import { openChatAt } from "../net/chat-open-at.js"
 
@@ -193,6 +193,8 @@ export function MessagesScreen({ ctx }) {
   const groupsTab = !showRequests && tab === "groups"
   // Older messages load while something is typed; the words stay on this page (net/dm-older.js).
   const older = useOlderMessages(ctx, searching && !!query.trim() && !groupsTab, loaded && !syncing)
+  // Not searching: a conversation whose newest message is older than the first load comes in at the end of the list.
+  const olderList = useOlder(ctx, { count: all.length, loaded: loaded && !syncing && !note, step: 5 })
   // Joined groups by name and by the messages already here; both tabs find them, Requests is people only. Folded as
   // the chat folds them (GroupsSection.jsx), so a message behind Reveal is never found. null: nothing typed.
   const foldOf = m => groupFold(m, { me, follows: ctx.account?.follows ?? [], trusted, blocked, blocksLoaded: blocksLoaded === true })
@@ -254,6 +256,8 @@ export function MessagesScreen({ ctx }) {
       {err && <div class="status-line error">{err}</div>}
       {searching && canSearch && searchBar}
       {searching && query.trim() && all.length > 0 && !note && <MessagesOlder older={older} />}
+      {/* They never notify, so the inbox says they are there; no count (Logen 11-04). */}
+      {!showRequests && !query && inbox.length > 0 && requests.length > 0 && <a class="status-line dm-requests-line" href="#/messages/requests">Messages from people outside your Web of Trust are in Requests ›</a>}
       {showRequests && <p class="status-line muted small">From people outside your Web of Trust. Replying moves a conversation to Messages.</p>}
       {!loaded && !all.length ? <>
           {ctx.session.method === "nip46" && <p class="status-line">Your signer may ask you to approve.</p>}
@@ -279,6 +283,7 @@ export function MessagesScreen({ ctx }) {
             </span>
           </a>
         ) })}
+      {!query && loaded && !note && messages.size > 0 && <MessagesOlderEnd older={olderList} />}
       {groupsFound && all.length > 0 && <GroupsFound g={g} found={groupsFound} foldOf={foldOf} title />}
       {showRequests && list.length > 0 && <p class="status-line muted small">These people are outside your Web of Trust, so their messages never notify you. Reply to move a conversation to your inbox.</p>}
       </>}

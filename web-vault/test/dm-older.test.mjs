@@ -47,7 +47,7 @@ test("a message far past the first load is found while searching, read on from w
   assert.equal(hits(), 1)
   assert.equal(searchChats([{ peer: PEER }], getMessages().messages, words, () => "").length, 1)
   assert.deepEqual(olderState(ME), { busy: false, done: true, failed: [] })
-  assert.equal(asks[0].until, 101_200, "from the oldest the first load had, not from the top again")
+  assert.equal(asks[0].until, 101_220, "from the end of what the first load had, less the overlap (dm-page-end.js), not from the top again")
   assert.equal(JSON.stringify(asks).includes(words), false)
   const n = asks.length
   await loadOlder(ctx(), [URL1], { crypto, chat: chat(), page: async (url, f) => { asks.push(f); return { evs: [], ok: true } } })
@@ -117,13 +117,16 @@ test("a page moves an ask on: past its oldest, past a full second, or to its end
 
 /** A relay as dm-read-auth.js drives one: `run(sub)` plays its answer. */
 const fakeNet = run => ({ relays: null, close() {}, ensureRelay: async url => ({ url, connectionPromise: {}, subscribe: (fs, o) => { const sub = { close() {} }; setTimeout(() => run(o), 0); return sub } }) })
-test("only a relay's own end counts as answered: a refusal, a lost connection and a time-out don't", async () => {
+test("only a relay's own end counts as answered: a lost connection, a time-out and most refusals don't", async () => {
   const f = { kinds: [4], limit: 2 }, sign = async () => { throw new Error("no") }, e = finalizeEvent({ kind: 4, content: "x", tags: [], created_at: 5 }, B)
   const ask = (run, o) => relayPage(fakeNet(run), URL1, f, { sign, maxWait: 200, ...o })
   const good = await ask(o => { o.onevent(e); o.oneose() })
   assert.deepEqual([good.ok, good.evs.length], [true, 1])
   assert.equal((await ask(o => o.oneose())).ok, true, "nothing more is an answer")
-  assert.equal((await ask(o => o.onclose("blocked: no"))).ok, false)
+  assert.equal((await ask(o => o.onclose("blocked: no"))).ok, true, "it has no legacy messages to give")
+  assert.equal((await ask(o => { o.onevent(e); o.onclose("blocked: no") })).ok, false, "stopped halfway")
+  assert.equal((await ask(o => o.onclose("error: busy"))).ok, false)
+  for (const other of [{ kinds: [1059], limit: 2 }, { ...f, until: 9 }]) assert.equal((await relayPage(fakeNet(o => o.onclose("blocked: no")), URL1, other, { sign, maxWait: 200 })).ok, false, "the wraps, or a later page")
   assert.equal((await ask(o => setTimeout(() => o.oneose(), 220))).ok, false)
   assert.equal((await relayPage({ ensureRelay: async () => { throw new Error("down") } }, URL1, f, { sign, maxWait: 200 })).ok, false)
 })

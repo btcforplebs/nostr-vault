@@ -37,6 +37,10 @@ export const LIVE_RETRY = [2000, 10_000, 30_000, 60_000]
 /** How long an AUTH may take: a bunker signs over its own relay. */
 export const AUTH_WAIT = { nip46: 20_000, other: 8000 }
 
+/** A relay that won't serve the legacy messages (kind 4) says so and is done: that is its answer to that ask. Not for a
+ *  sign-in, a dropped connection, a later page, or the wraps: those may well be there. */
+export const refusedLegacy = (filter, reason) => filter.until === undefined && filter.kinds?.every(k => k === 4) === true && /^(blocked|restricted|unsupported):/.test(reason ?? "")
+
 const norm = u => { try { return normalizeURL(u) } catch { return "" } }
 const declined = new Set() // relays whose AUTH the signer didn't sign (or left unanswered)
 
@@ -163,6 +167,7 @@ export function authedSubscribe(net, urls, filter, { onevent, oneose, onclose, m
   const open = (url, relay, r) => {
     if (closed) return
     r.eosed = false
+    const began = Date.now()
     const sub = relay.subscribe([filter], {
       eoseTimeout: maxWait,
       // Seen only once delivered: the relay asks this before it verifies a copy, so marking here let a forged first
@@ -170,7 +175,7 @@ export function authedSubscribe(net, urls, filter, { onevent, oneose, onclose, m
       alreadyHaveEvent: id => seen.has(id),
       onevent: ev => { if (seen.has(ev.id)) return; seen.add(ev.id); onevent?.(ev) },
       // A REQ the relay closed keeps its EOSE timer in nostr-tools: only the current REQ counts.
-      oneose: () => { if (r.sub === sub) { r.eosed = true; if (r.answered === relay.connectionPromise) r.tries = 0; check() } },
+      oneose: () => { if (r.sub === sub) { r.eosed = true; r.late = Date.now() - began >= maxWait - 5; if (r.answered === relay.connectionPromise) r.tries = 0; check() } },
       onclose: reason => {
         if (r.sub !== sub) return
         r.sub = null
@@ -225,6 +230,9 @@ export function authedSubscribe(net, urls, filter, { onevent, oneose, onclose, m
   }
   for (const url of list) start(url)
   return {
+    /** Did every relay send its own EOSE, or say it has no legacy messages to give? An EOSE at the time limit is
+     *  nostr-tools giving up, not the relay's answer. */
+    answered: () => [...relays.values()].every(r => (r.eosed && !r.late) || (!seen.size && refusedLegacy(filter, r.reason))),
     close() {
       closed = true
       for (const r of relays.values()) { clearTimeout(r.timer); r.release?.(); r.release = null; const s = r.sub; r.sub = null; try { s?.close() } catch {} }
@@ -236,7 +244,7 @@ export function authedSubscribe(net, urls, filter, { onevent, oneose, onclose, m
 const dropConnection = net => (url, relay) => { if (!net.relays || net.relays.get(norm(url)) === relay) net.close([url]) }
 
 /** A query that answers AUTH and always ends: the events in by EOSE everywhere, or by the time an AUTH and a full
- *  wait could take. -> events. Rejects when every relay was held for `Sign in now` (a bunker account): nothing was
+ *  wait could take. -> events, with `short: true` on them when a relay didn't answer to the end. Rejects when every relay was held for `Sign in now` (a bunker account): nothing was
  *  read, so the caller mustn't count those relays as read. */
 export function queryWithAuth(net, urls, filter, { maxWait = 8000, authWait = AUTH_WAIT.other, sign, who, drop = dropConnection(net), button = false } = {}) {
   return new Promise((resolve, reject) => {
@@ -245,7 +253,9 @@ export function queryWithAuth(net, urls, filter, { maxWait = 8000, authWait = AU
     // EOSE waits a microtask: when the relays all ended in one go, their closes (and why) come right after it.
     const finish = ends => {
       if (done) return
-      done = true; clearTimeout(timer); sub?.close()
+      done = true; clearTimeout(timer)
+      if (!sub?.answered()) events.short = true
+      sub?.close()
       if (ends?.length && ends.every(e => e.reason === HELD)) reject(new Error(HELD)); else resolve(events)
     }
     const timer = setTimeout(finish, maxWait + 2 * authWait + 2000) // a sign and an AUTH answer, each up to authWait

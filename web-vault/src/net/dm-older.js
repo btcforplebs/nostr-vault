@@ -4,8 +4,10 @@
 // copies first, then each inbox relay.
 // What is typed never comes here: the asks are the same whatever the search is, "your messages before <date>", and
 // nothing in this file takes the words.
-import { AUTH_WAIT, authedSubscribe } from "./dm-read-auth.js"
-import { chatStore, cryptoFor, dmFilters, dmStops, getMessages, openLimit, openMore, openOlder, readSigning } from "./dms.js"
+import { AUTH_WAIT, authedSubscribe, refusedLegacy } from "./dm-read-auth.js"
+import { chatStore, cryptoFor, dmFilters, dmStops, getMessages, onMessages, openLimit, openMore, openOlder, readSigning } from "./dms.js"
+import { nextUntil } from "./dm-page-end.js"
+import { gapsLeft, takeGaps } from "./dm-read-back.js"
 import { pool, uniq } from "./pool.js"
 
 /** Pages read from each place before it waits for "Load older messages": 20 of 500 is 10,000 messages. */
@@ -21,7 +23,7 @@ export function relayPage(net, url, filter, { maxWait = WAIT, ...signing } = {})
     // A relay that closed the ask ends it as an EOSE does, with its close right after: that is the one that counts. An
     // EOSE at the time limit is nostr-tools giving up, not the relay's answer.
     const timer = setTimeout(() => end(false), maxWait + 2 * (signing.authWait ?? AUTH_WAIT.other) + 2000)
-    sub = authedSubscribe(net, [url], filter, { ...signing, maxWait, onevent: ev => evs.push(ev), onclose: () => end(false),
+    sub = authedSubscribe(net, [url], filter, { ...signing, maxWait, onevent: ev => evs.push(ev), onclose: ends => end(!evs.length && refusedLegacy(filter, ends[0]?.reason)),
       oneose: () => { const inTime = Date.now() - began < maxWait || evs.length > 0; queueMicrotask(() => queueMicrotask(() => end(inTime))) } })
     if (over) sub.close()
   })
@@ -33,6 +35,9 @@ let look = { pubkey: null, places: new Map(), pages: 0, busy: false, round: 0 }
 const listeners = new Set()
 export function onOlder(cb) { listeners.add(cb); return () => listeners.delete(cb) }
 const tell = () => { for (const cb of listeners) cb() }
+// A look at the relays that was cut short, or closed such a gap, changes whether everything is here.
+let gapsSeen = false
+onMessages(() => { const g = gapsLeft() > 0; if (g !== gapsSeen) { gapsSeen = g; tell() } })
 const fresh = pubkey => { look = { pubkey, places: new Map(), pages: 0, busy: false, round: look.round + 1 } }
 export const forgetOlder = () => { fresh(null); tell() }
 
@@ -40,17 +45,15 @@ export const forgetOlder = () => { fresh(null); tell() }
 export function olderState(pubkey) {
   if (look.pubkey !== pubkey) return { busy: false, done: false, failed: [] }
   const places = [...look.places.values()]
-  return { busy: look.busy, done: places.length > 0 && places.every(p => p.failed || p.asks.every(a => a.done)), failed: [...look.places].filter(([, p]) => p.failed).map(([url]) => url) }
+  return { busy: look.busy, done: places.length > 0 && !gapsLeft() && places.every(p => p.failed || p.asks.every(a => a.done)), failed: [...look.places].filter(([, p]) => p.failed).map(([url]) => url) }
 }
 
 const HERE = "" // this browser's own copies
-/** A page moves an ask on: nothing older came is the end of it. `until` includes its own second, so a full page of one
- *  second steps past it. */
+/** A page moves an ask on (dm-page-end.js): nothing older came is the end of it. */
 export function movedOn(ask, evs) {
-  const oldest = evs.reduce((n, e) => Math.min(n, e.created_at), Infinity)
-  if (oldest === Infinity) return { ...ask, done: true }
-  if (ask.until !== null && oldest >= ask.until) return evs.length >= ask.filter.limit ? { ...ask, until: ask.until - 1 } : { ...ask, done: true }
-  return { ...ask, until: oldest }
+  const older = evs.some(e => ask.until === null || e.created_at < ask.until)
+  if (!older && evs.length < ask.filter.limit) return { ...ask, done: true }
+  return { ...ask, until: nextUntil(evs, ask.until) }
 }
 
 /**
@@ -77,6 +80,7 @@ export async function loadOlder(ctx, relays, { wanted = () => true, once = ctx.s
     const urls = online ? uniq(await Promise.resolve(relays).catch(() => [])) : []
     if (!same()) return
     for (const url of urls) { const stops = dmStops(url); add(url, dmFilters(me).map((filter, i) => ({ filter, until: stops?.[i] ?? null, done: !!stops && stops[i] === null }))) }
+    if (urls.length) for (const { url, i, since, until } of takeGaps(urls)) look.places.get(url).asks.push({ filter: { ...dmFilters(me)[i], since }, until, done: false })
     if (retry) for (const p of look.places.values()) p.failed = false
     const options = { crypto, chat, rest, limit: once ? openLimit(ctx.session) : Infinity }
     for (let n = 0; n < AUTO_PAGES && same() && wanted(); n++) {
