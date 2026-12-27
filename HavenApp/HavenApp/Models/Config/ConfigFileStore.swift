@@ -123,6 +123,18 @@ struct ConfigFileStore {
         return rewritten
     }
 
+    /// Delete Account: rewrites the backup as `change` leaves it. In one step,
+    /// so it holds everyone else's keys at any moment. False when it is there
+    /// and could not be rewritten; one that won't decode is left to `scrub`.
+    func changeBackup<Value: Codable>(_ type: Value.Type, _ change: (inout Value) -> Void) -> Bool {
+        guard fileManager.fileExists(atPath: backupURL.path) else { return true }
+        guard let data = try? Data(contentsOf: backupURL) else { return false }
+        guard var value = try? JSONDecoder().decode(type, from: data) else { return true }
+        change(&value)
+        guard let changed = try? JSONEncoder().encode(value) else { return false }
+        return (try? PrivateFile.write(changed, to: backupURL)) != nil
+    }
+
     /// Factory reset: config.json, its backup and the unreadable copies all
     /// go; any of them can hold a key.
     func removeAll() {

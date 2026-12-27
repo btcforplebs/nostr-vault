@@ -121,14 +121,14 @@ final class DMRepeatCleanupTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: url) }
         let before = [DMConversation(id: "p", messages: [msg("1", ra), msg("2", ra), msg("3", rb, at: 200)], unreadCount: 3)]
         try DMCacheFile.encode(before).write(to: url)
-        var list = DMCacheFile.read(url)
+        var list = try XCTUnwrap(DMCacheFile.decode(Data(contentsOf: url)))
         _ = DMRepeatCleanup.run(&list)
         let cleaned = list
         struct Full: Error {}
         let writer = DMCacheWriter(delay: 60) { _, _ in throw Full() }
         writer.schedule(url) { try DMCacheFile.encode(cleaned) }
         writer.flushAndWait()
-        var again = DMCacheFile.read(url)
+        var again = try XCTUnwrap(DMCacheFile.decode(Data(contentsOf: url)))
         XCTAssertEqual(again[0].messages.map(\.id), ["1", "2", "3"])
         XCTAssertEqual(DMRepeatCleanup.run(&again), ["2"], "the next launch does it again")
         XCTAssertEqual(again[0].messages.map(\.id), ["1", "3"])

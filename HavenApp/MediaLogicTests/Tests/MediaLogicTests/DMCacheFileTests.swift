@@ -170,7 +170,11 @@ final class DMCacheFileTests: XCTestCase {
         try torn.write(to: url)
 
         let when = Date(timeIntervalSince1970: 1_800_000_000)
-        XCTAssertEqual(DMCacheFile.read(url, now: when).count, 0)
+        var cleared = false
+        guard case .setAside = DMCacheFile.load(url, now: when, beforeSettingAside: {
+            cleared = FileManager.default.fileExists(atPath: url.path)
+        }) else { return XCTFail("not set aside") }
+        XCTAssertTrue(cleared, "the relay marks go before the file: a kill in between only repeats it")
         XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
         let aside = DMCacheFile.asideURL(for: url, at: when)
         XCTAssertEqual(aside.lastPathComponent, "dm_cache_test.unreadable-1800000000.json")
@@ -188,8 +192,39 @@ final class DMCacheFileTests: XCTestCase {
         let url = dir.appendingPathComponent("dm_cache_test.json")
         let (data, written) = try legacyCache()
         try data.write(to: url)
-        XCTAssertEqual(ids(DMCacheFile.read(url)), ids(written))
+        guard case .chats(let read) = DMCacheFile.load(url) else { return XCTFail("not read") }
+        XCTAssertEqual(ids(read), ids(written))
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: dir.path), ["dm_cache_test.json"])
+    }
+
+    /// A locked phone: the file is there, and not empty.
+    func testAFileThatCannotBeReadYetIsNeitherEmptyNorTouched() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appendingPathComponent("dm_cache_test.json")
+        guard case .missing = DMCacheFile.load(url) else { return XCTFail("no file yet") }
+        let (data, written) = try legacyCache()
+        try data.write(to: url)
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: url.path)
+        guard case .unreadable = DMCacheFile.load(url, beforeSettingAside: { XCTFail("not damaged") }) else { return XCTFail("read") }
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        guard case .chats(let read) = DMCacheFile.load(url) else { return XCTFail("not read after the unlock") }
+        XCTAssertEqual(ids(read), ids(written))
+    }
+
+    /// Damaged and it can't be moved: a save would go over it, so it doesn't count as set aside.
+    func testADamagedFileThatCannotBeMovedIsNotSavedOver() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appendingPathComponent("dm_cache_test.json")
+        try Data("[{".utf8).write(to: url)
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: dir.path)
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path)
+            try? FileManager.default.removeItem(at: dir)
+        }
+        guard case .unreadable = DMCacheFile.load(url) else { return XCTFail("it is still there") }
     }
 
     func testARealFileRoundTrips() throws {

@@ -32,6 +32,8 @@ class ConfigService: ObservableObject {
     /// Where this launch's account list came from (`deleteLeftoverMessages`).
     enum AccountListSource { case file, rebuilt, unreadable }
     private(set) var accountListSource = AccountListSource.rebuilt
+    /// Accounts being deleted, and the list as this launch found it (ConfigService+FinishRemoval).
+    var removals = AccountRemovals()
     /// Whether the config.json this session read or last wrote held a key.
     /// False after a failed load or a load from the backup, so a recovery
     /// save never deletes config.json.bak.
@@ -86,7 +88,7 @@ class ConfigService: ObservableObject {
     }
     
     // Config stored in App Support (standard macOS location for app preferences/state)
-    private let configURL: URL
+    let configURL: URL
     // Relay data stored in separate directory to avoid conflicts with source code
     let relayDataDir: URL
     
@@ -164,6 +166,7 @@ class ConfigService: ObservableObject {
         }
         
         loadRelayLists()
+        prepareRemovalsAtLaunch()
         config.dropDeadRelaysOnce()
         removeStarterPackPicksFromAccounts()
         
@@ -181,6 +184,7 @@ class ConfigService: ObservableObject {
         if loadedSuccessfully || recovered || !FileManager.default.fileExists(atPath: envURL.path) {
             save()
         }
+        finishRemovalsAtLaunch()
 
         // Sync relay info to MediaCacheService for thread-safe access
         MediaCacheService.shared.updateLocalHost(config.sanitizedRelayURL)
@@ -302,6 +306,7 @@ class ConfigService: ObservableObject {
             }
         }
 
+        removals.notes.cancel(for: config)
         nip46InKeychain = nip46Sync.sync(config.nip46ClientSecrets,
                                          store: { CredentialStore.store($0, account: $1) },
                                          delete: { CredentialStore.delete(account: $0) })
@@ -496,6 +501,7 @@ class ConfigService: ObservableObject {
     func resetApp() {
         let fileManager = FileManager.default
         let mainAccountHex = ownerHexPubkeyCached
+        forgetMessagesForReset()
         
         // 1. Delete relay data directory (contains DB, logs, .env)
         // Checks to ensure we aren't deleting root or home by accident
