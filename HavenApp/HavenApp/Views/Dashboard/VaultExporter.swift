@@ -107,10 +107,8 @@ final class VaultExporter: ObservableObject {
 
         if panel.runModal() == .OK, let destURL = panel.url {
             do {
-                if FileManager.default.fileExists(atPath: destURL.path) {
-                    try FileManager.default.removeItem(at: destURL)
-                }
-                try FileManager.default.moveItem(at: URL(fileURLWithPath: tempPath), to: destURL)
+                // The old backup goes only once the new one is complete.
+                try BackupFileReplace.move(URL(fileURLWithPath: tempPath), to: destURL)
                 setStatus("Saved to \(destURL.lastPathComponent)")
             } catch {
                 setStatus("Failed to save: \(error.localizedDescription)", isError: true)
