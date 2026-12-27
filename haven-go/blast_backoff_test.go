@@ -152,7 +152,7 @@ func TestRateLimitIsNotARejection(t *testing.T) {
 	if !isRejection(errorString("msg: blocked: no")) {
 		t.Fatal("blocked not counted as a rejection")
 	}
-	for _, msg := range []string{"msg: error: db busy", "msg: auth-required: sign in"} {
+	for _, msg := range []string{"msg: error: db busy", "msg: auth-required: sign in", "msg: ERROR: auth-required: sign in"} {
 		if isRejection(errorString(msg)) {
 			t.Fatalf("%q counted as a final rejection", msg)
 		}

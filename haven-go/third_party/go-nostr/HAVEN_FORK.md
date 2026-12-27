@@ -59,3 +59,7 @@ Changes from upstream are listed below. Keep every other file byte-identical to 
   which skips every gift wrap (dated up to two days back). Each relay now has its own copy of the
   filters: they were shared, so one relay's drop moved the `since` of relays yet to connect.
   `SubManyNotifyEOSE` is `SubscribeManyNotifyEOSE` for several filters. Test: `resume_window_test.go`.
+- `reason.go`: `IsAuthRequired` / `HasReason` read a relay's refusal in one place, also with one
+  word in front of the prefix (`ERROR: auth-required: ...`). `relay_autoauth.go` uses it. The
+  pool's own `authHandler` checks in `pool.go` are as upstream; Haven sets no `authHandler`.
+  Test: `reason_test.go`.
