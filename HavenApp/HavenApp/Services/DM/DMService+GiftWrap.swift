@@ -155,6 +155,12 @@ extension DMService {
                         return
                     }
                 }
+                // The same message in another wrap (DMRepeat): nothing new to
+                // show, count or alert for. Its wrap is not opened again.
+                if DMRepeat.isRepeat(message, in: conversations[idx].messages) {
+                    rememberUnreadableGiftWrap(event.id)
+                    return
+                }
             }
             // One write to the published list per message (DMConversationInsert).
             var list = conversations
@@ -189,6 +195,7 @@ extension DMService {
         return String(cString: pk)
     }
 
+    /// A wrap with nothing to add (unreadable, or a repeat): never opened again.
     func rememberUnreadableGiftWrap(_ id: String) {
         guard unreadableGiftWrapIds.insert(id).inserted else { return }
         if unreadableGiftWrapIds.count > maxUnreadableGiftWrapIds {

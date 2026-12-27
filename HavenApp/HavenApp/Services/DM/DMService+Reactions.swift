@@ -13,6 +13,11 @@ extension DMService {
                                              createdAt: Int64(opened.timestamp.timeIntervalSince1970),
                                              wrapId: wrapId) else { return }
         updateReactions(in: conversationId) { $0.insert(reaction) }
+        // The same reaction in another wrap: the set keeps only the first
+        // one's id, so remember this one or every launch opens it again.
+        if let set = conversations.first(where: { $0.id == conversationId })?.reactions, !set.wrapIds.contains(wrapId) {
+            rememberUnreadableGiftWrap(wrapId)
+        }
     }
 
     func receiveReactionDelete(_ opened: NIP17Service.Opened, wrapId: String, in conversationId: String) {
