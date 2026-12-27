@@ -27,4 +27,38 @@ extension HavenConfig {
         // Keyed by hex, unlike the others.
         relayListsPerAccount.removeValue(forKey: Self.relayAccountKey(npub))
     }
+
+    /// Everything `ConfigService.removeAccount` does to the config, in one
+    /// step: for a removal the app did not finish, and for config.json.bak.
+    mutating func dropAccount(npub: String) {
+        guard !npub.isEmpty, npub != ownerNpub else { return }
+        if activeAccountNpub.trimmingCharacters(in: .whitespacesAndNewlines) == npub { activeAccountNpub = "" }
+        let signer = accountBunkerConfigs[npub]
+        removeAccountEntries(npub: npub)
+        // The shared fields must not keep its link either.
+        if let signer { clearGlobalBunkerLink(ifHolds: signer) }
+    }
+
+    /// On this device: the main account, or one in the account list.
+    func lists(_ npub: String) -> Bool {
+        ([ownerNpub] + whitelistedNpubs).contains { $0.trimmingCharacters(in: .whitespacesAndNewlines) == npub }
+    }
+
+    /// Named anywhere an account's key, signer or place in the list is kept.
+    func holdsAccount(_ npub: String) -> Bool {
+        lists(npub) || activeAccountNpub == npub || accountCredentials[npub] != nil
+            || accountBunkerConfigs[npub] != nil || accountSigningModes[npub] != nil
+    }
+
+    /// The account's own secrets in this config. One that another account
+    /// here uses too is left out: the copies must keep it.
+    func ownSecrets(of npub: String) -> [String] {
+        let signer = accountBunkerConfigs[npub]
+        let own = [accountCredentials[npub], signer?.clientSecretKey, signer?.secret].compactMap { $0 }.filter { !$0.isEmpty }
+        var rest = self
+        rest.dropAccount(npub: npub)
+        let kept = Set(rest.accountCredentials.values).union(rest.nip46ClientSecrets.values)
+            .union(rest.accountBunkerConfigs.values.map(\.secret)).union([rest.ownerNcryptsec, rest.ownerNsec, rest.nip46Secret])
+        return own.filter { !kept.contains($0) }
+    }
 }

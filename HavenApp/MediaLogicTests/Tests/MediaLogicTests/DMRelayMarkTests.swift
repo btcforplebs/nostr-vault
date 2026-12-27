@@ -103,4 +103,24 @@ final class DMRelayMarkTests: XCTestCase {
         XCTAssertEqual(DMRelayMark.since(.nip04, mark: 1_000_000), 1_000_000 - 3_600)
         XCTAssertEqual(DMRelayMark.since(.wraps, mark: 1_000_000), 1_000_000 - 3_600 - 172_800)
     }
+
+    /// The saved chats were lost: every relay is read in full, this account's only.
+    func testForgetAllClearsEveryMarkOfOneAccount() throws {
+        let name = "forget-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        for account in ["me", "other"] {
+            for kind in DMRelayMark.Kind.allCases { DMRelayMark.save(100, kind, account: account, relay: "wss://r", in: defaults) }
+            defaults.set(100, forKey: DMCatchUp.key(account: account))
+            defaults.set(true, forKey: DMRelayMark.sentCopiesDoneKey(account: account))
+        }
+        DMRelayMark.forgetAll(account: "me", in: defaults)
+        for kind in DMRelayMark.Kind.allCases {
+            XCTAssertEqual(DMRelayMark.mark(kind, account: "me", relay: "wss://r", in: defaults), 0)
+            XCTAssertEqual(DMRelayMark.mark(kind, account: "other", relay: "wss://r", in: defaults), 100)
+        }
+        XCTAssertEqual(defaults.integer(forKey: DMCatchUp.key(account: "me")), 0)
+        XCTAssertFalse(defaults.bool(forKey: DMRelayMark.sentCopiesDoneKey(account: "me")))
+        XCTAssertTrue(defaults.bool(forKey: DMRelayMark.sentCopiesDoneKey(account: "other")))
+    }
 }

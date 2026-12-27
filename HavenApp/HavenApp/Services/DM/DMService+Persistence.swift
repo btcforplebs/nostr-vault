@@ -5,7 +5,8 @@ extension DMService {
     /// Reads this account's DM cache off the main thread, then hands it to
     /// main. Until then saves and gift wraps wait (`cacheLoaded`). The read
     /// queues behind any save still pending, so it always sees the newest file.
-    func loadConversations() {
+    /// `again`: the file couldn't be read before; what arrived since is kept.
+    func loadConversations(again: Bool = false) {
         let fileURL = cacheFileURL()
         let legacyURL = legacyCacheFileURL()
         let unreadableURL = besideCache("dm_unreadable_v2")
@@ -14,7 +15,8 @@ extension DMService {
         cacheLoadGeneration &+= 1
         let load = cacheLoadGeneration
         cacheLoaded = false
-        pendingNIP04.removeAll()
+        if !again { pendingNIP04.removeAll() }
+        let account = loadedAccountPubkey
         if let key = DMAccountFiles.key(account: loadedAccountPubkey) { cacheWriter.allow(key) }
 
         cacheWriter.flushThen { [weak self] in
@@ -43,21 +45,60 @@ extension DMService {
 
             var loaded: [DMConversation] = []
             var repeats = Set<String>()
-            if FileManager.default.fileExists(atPath: fileURL.path) {
+            var damaged = false
+            switch DMCacheFile.load(fileURL, beforeSettingAside: {
+                // Every message is needed again, also from relays read to the
+                // end, and every wrap that was put away unopened, a repeat's too.
+                DMRelayMark.forgetAll(account: account)
+                try? FileManager.default.removeItem(at: unreadableURL)
+            }) {
+            case .missing: break
+            case .chats(let chats):
                 // A cache written before PrivateFile is left out of backups now;
                 // its file protection follows on the next save.
                 PrivateFile.excludeFromBackup(fileURL)
-                // An undecodable file is moved aside, not overwritten.
-                loaded = DMCacheFile.read(fileURL)
-                // Moved aside: every wrap may be needed to get the chats back, a repeat's too.
-                if !FileManager.default.fileExists(atPath: fileURL.path) { unreadable = [] }
+                loaded = chats
                 repeats = DMRepeatCleanup.run(&loaded)
+            case .unreadable:
+                // `cacheLoaded` stays false, so nothing is saved over it.
+                Task { @MainActor [weak self] in self?.loadAgainSoon(load: load) }
+                return
+            case .setAside:
+                damaged = true
+                unreadable = []
             }
 
             Task { @MainActor [weak self] in
                 self?.applyLoadedCache(loaded, unreadable: unreadable, repeats: repeats, refused: refused, load: load)
+                if damaged { self?.readRelaysInFull(load: load) }
             }
         }
+    }
+
+    /// The file is there and can't be read yet: tried again until it can.
+    private func loadAgainSoon(load: UInt64) {
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            guard let self, load == self.cacheLoadGeneration, !self.cacheLoaded else { return }
+            self.loadConversations(again: true)
+        }
+    }
+
+    /// The chat file was damaged and set aside: a read already under way asks
+    /// only for the newest, so it is dropped with the mark it would save.
+    private func readRelaysInFull(load: UInt64) {
+        guard load == cacheLoadGeneration else { return }
+        DMRelayMark.forgetAll(account: loadedAccountPubkey)
+        backfillTried[loadedAccountPubkey] = nil
+        readProgress = DMReadProgress()
+        for event in pendingGiftWraps + pendingNIP04 { readProgress.queued(event.id) }
+        // None under way: the next fetch is due at once, with no mark left.
+        guard !externalClients.isEmpty else { return }
+        externalCatchUp = nil
+        for client in externalClients { client.disconnect() }
+        externalClients.removeAll()
+        closeSignedInReads()
+        fetchFromExternalRelays()
     }
 
     /// On main: the cache joins whatever arrived while it was read.
@@ -136,8 +177,9 @@ extension DMService {
                              state: DMSendState?, failure: String?) {
         let url = cacheFileURL(forPubkey: account)
         cacheWriter.flushThen {
-            var saved = DMCacheFile.read(url)
-            guard let c = saved.firstIndex(where: { $0.id == conversation }),
+            // Damaged: left for that account's own load, which asks the relays again.
+            guard let data = try? Data(contentsOf: url), var saved = DMCacheFile.decode(data),
+                  let c = saved.firstIndex(where: { $0.id == conversation }),
                   let m = saved[c].messages.firstIndex(where: { $0.id == messageId }) else { return }
             saved[c].messages[m].sendState = state
             saved[c].messages[m].sendFailure = failure
