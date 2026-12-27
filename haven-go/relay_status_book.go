@@ -124,17 +124,20 @@ func (b *relayStatusBook) liftRateLimit(rawURL string) {
 	b.mu.Unlock()
 }
 
-// relayHeld: url is refused (24 h) or rate-limited now. The skip check for
+// relayHeld: url is refused (24 h), rate-limited now or on the Never Connect list. The skip check for
 // code that dials a relay outside a gated pool (negentropy, import lanes,
 // outbox picks); a plain unreachable hold is left to the pool gate.
 func relayHeld(rawURL string) bool {
-	return relayBanned(rawURL) || relayStatuses.rateLimitLeft(nostr.NormalizeURL(rawURL)) > 0
+	return neverConnect.blocks(rawURL) || relayBanned(rawURL) || relayStatuses.rateLimitLeft(nostr.NormalizeURL(rawURL)) > 0
 }
 
 // blocked: nil when url may be dialled now, else why not. Checked by every
 // engine pool dial (relay_pool.go) and by the NIP-11 cache.
 func (b *relayStatusBook) blocked(rawURL string) error {
 	key := nostr.NormalizeURL(rawURL)
+	if err := neverConnect.dialErr(key); err != nil {
+		return err
+	}
 	if relayBanned(key) {
 		return fmt.Errorf("%s refused us, skipped for 24 h", key)
 	}

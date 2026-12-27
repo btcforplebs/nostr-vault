@@ -137,7 +137,8 @@ func extraFixture(t *testing.T, wellKnown ...string) (dmFixture, *extraRelays, s
 	x.known = testSwitch(t, true)
 	x.allowed = func(string) bool { return true }
 	x.resolves = func(context.Context, string) error { return nil }
-	x.ask = func(context.Context, nostr.Filter) ([]*nostr.Event, bool, bool) { return nil, true, true }
+	x.never = newNeverConnectLists()
+	x.never.ask = func(context.Context, nostr.Filter) ([]*nostr.Event, bool, bool) { return nil, true, true }
 	x.start, x.quiet = 0, 500*time.Millisecond
 	return f, x, bSK
 }
@@ -185,7 +186,7 @@ func TestMessagesOnlyOnAnExtraRelayArrive(t *testing.T) {
 	asked := len(listed.asked())
 	x.check(f.ctx)
 	again := newExtraRelays(x.state.fs, x.reading, x.wdbInbox, x.wdbChat, x.rejects)
-	again.wellKnown, again.known, again.allowed, again.resolves, again.ask = x.wellKnown, x.known, x.allowed, x.resolves, x.ask
+	again.wellKnown, again.known, again.allowed, again.resolves, again.never = x.wellKnown, x.known, x.allowed, x.resolves, x.never
 	again.check(f.ctx)
 	if n := len(listed.asked()); n != asked {
 		t.Fatalf("asked %d more times within the hour", n-asked)
@@ -548,12 +549,12 @@ func TestNeverConnectHoldsForEveryAccount(t *testing.T) {
 	block := relayListOf(t, f.aSK, nostr.KindBlockedRelayList, nostr.Tag{"relay", relay.url})
 	// B wants it, and A's list is not on this device yet.
 	save(t, outboxDB, relayListOf(t, bSK, nostr.KindDMRelayList, nostr.Tag{"relay", relay.url}))
-	x.ask = func(context.Context, nostr.Filter) ([]*nostr.Event, bool, bool) { asked++; return nil, false, false }
+	x.never.ask = func(context.Context, nostr.Filter) ([]*nostr.Event, bool, bool) { asked++; return nil, false, false }
 	x.check(f.ctx)
 	if n := relay.conns; n != 0 {
 		t.Fatalf("not knowing whether it is on the Never Connect list, it was dialled %d times", n)
 	}
-	x.ask = func(_ context.Context, q nostr.Filter) ([]*nostr.Event, bool, bool) {
+	x.never.ask = func(_ context.Context, q nostr.Filter) ([]*nostr.Event, bool, bool) {
 		asked++
 		if !slices.Equal(q.Kinds, []int{nostr.KindBlockedRelayList}) {
 			t.Errorf("asked for %v", q)
@@ -758,9 +759,9 @@ func TestExtraOldestFirst(t *testing.T) {
 func TestNoNeverConnectListIsRememberedOnlyWhenAllAnswered(t *testing.T) {
 	f, x, _ := extraFixture(t)
 	for _, all := range []bool{false, true} {
-		x.ask = func(context.Context, nostr.Filter) ([]*nostr.Event, bool, bool) { return nil, true, all }
-		if _, ok := x.accountLists(f.ctx, []string{f.a}); !ok || x.state.hasNoList(f.a, time.Now()) != all {
-			t.Errorf("all answered %v: usable %v, remembered %v", all, ok, x.state.hasNoList(f.a, time.Now()))
+		x.never.ask = func(context.Context, nostr.Filter) ([]*nostr.Event, bool, bool) { return nil, true, all }
+		if _, ok := x.accountLists(f.ctx, []string{f.a}); !ok || x.never.hasNoList(f.a) != all {
+			t.Errorf("all answered %v: usable %v, remembered %v", all, ok, x.never.hasNoList(f.a))
 		}
 	}
 }

@@ -29,6 +29,8 @@ import (
 //   - Only public wss:// relays: never a Vault of the owner's (LAN, loopback,
 //     DESKTOP_VAULT_URLS), never a .fips mesh address. The mesh never uses
 //     the account key.
+//   - Never a relay on the device's Never Connect list, and none at all while
+//     that list can't be read (never_connect.go).
 //   - Only with the owner's key, which the app hands over with
 //     SetRelaySignInKeyC when the owner's key is in the app. A bunker account,
 //     a read-only npub or a box has none: the relay is marked
@@ -226,6 +228,9 @@ func signRelayAuth(ctx context.Context, url string, ev *nostr.Event) error {
 		relaySignIns.mark(key, relaySignInNeeded, "")
 		return errSignInWrongKey
 	}
+	if err := neverConnect.signIn(ctx, url); err != nil {
+		return err
+	}
 	relaySignIns.mark(key, relaySignInAsked, "")
 	return ev.Sign(sk)
 }
@@ -241,7 +246,8 @@ func relayAuthDone(url string, err error) {
 		relaySignIns.mark(key, relaySignInOK, "")
 		log.Println("🔑 signed in to", key)
 	case errors.Is(err, errSignInNotOwnRelay), errors.Is(err, errSignInNoKey), errors.Is(err, errSignInWrongKey),
-		errors.Is(err, errSignInGaveUp), errors.Is(err, errSignInNoChallenge):
+		errors.Is(err, errSignInGaveUp), errors.Is(err, errSignInNoChallenge),
+		errors.Is(err, errSignInNeverConnect), errors.Is(err, errSignInNeverConnectUnknown):
 		// Nothing was sent; signRelayAuth marked what needs marking.
 	case strings.HasPrefix(err.Error(), "msg: "):
 		reason := strings.TrimPrefix(err.Error(), "msg: ")

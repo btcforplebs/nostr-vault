@@ -48,8 +48,7 @@ const (
 	// to these limits.
 	extraAnswerMax      = 5000
 	extraAnswerMaxBytes = 16 << 20
-	extraOrderMin       = 10             // too few of a kind say nothing about the order
-	extraNoListFor      = 24 * time.Hour // how long "no Never Connect list" is believed
+	extraOrderMin       = 10 // too few of a kind say nothing about the order
 	extraRelaysFile     = "db/extra_relays.json"
 	extraHeldFile       = "db/extra_relays_held.json"
 	extraRelaysRecent   = liveDMWindow // a wrap's backdate, and a late delivery
@@ -88,16 +87,15 @@ type extraRelays struct {
 	knew      bool                                        // and whether it could at the last check
 	allowed   func(url string) bool                       // a public address, by its look
 	resolves  func(ctx context.Context, url string) error // and by where its name leads
-	// ask is a lookup on the seed relays, and whether any and all of them answered.
-	ask      func(ctx context.Context, f nostr.Filter) (found []*nostr.Event, answered, all bool)
-	wdbInbox eventstore.RelayWrapper
-	wdbChat  eventstore.RelayWrapper
-	start    time.Duration
-	quiet    time.Duration
-	state    *extraRelayState
-	held     *extraHeld
-	rejects  *tempRejects
-	rest     time.Time // nothing is due before this
+	never     *neverConnectLists
+	wdbInbox  eventstore.RelayWrapper
+	wdbChat   eventstore.RelayWrapper
+	start     time.Duration
+	quiet     time.Duration
+	state     *extraRelayState
+	held      *extraHeld
+	rejects   *tempRejects
+	rest      time.Time // nothing is due before this
 
 	storing sync.Mutex // relays are read at once, their messages stored one by one
 }
@@ -105,7 +103,7 @@ type extraRelays struct {
 func newExtraRelays(appfs afero.Fs, reading func() []string, wdbInbox, wdbChat eventstore.RelayWrapper, rejects *tempRejects) *extraRelays {
 	return &extraRelays{
 		reading: reading, wellKnown: extraRelaysWellKnown, known: extraWellKnownSwitch,
-		allowed: extraRelayAllowed, resolves: extraRelayResolves, ask: extraAskSeeds,
+		allowed: extraRelayAllowed, resolves: extraRelayResolves, never: neverConnect,
 		wdbInbox: wdbInbox, wdbChat: wdbChat,
 		start: extraRelayStart, quiet: extraRelayQuiet, state: openExtraRelayState(appfs, extraRelaysFile), held: openExtraHeld(appfs, extraHeldFile), rejects: rejects,
 	}
@@ -240,14 +238,13 @@ func (x *extraRelays) pick(accounts []string, lists map[string]map[int]*nostr.Ev
 		own[extraRelayHost(v)] = true
 	}
 	// Never Connect is one list for the whole device in the apps.
-	never := map[string]bool{}
+	blocked := map[string]*nostr.Event{}
 	for _, account := range accounts {
 		if ev := lists[account][nostr.KindBlockedRelayList]; ev != nil {
-			for t := range ev.Tags.FindAll("relay") {
-				never[extraRelayHost(t[1])] = true
-			}
+			blocked[account] = ev
 		}
 	}
+	never := neverConnectEntries(blocked)
 	var wellKnown []string
 	if x.known.gate.isOn() {
 		wellKnown = x.wellKnown
@@ -262,7 +259,7 @@ func (x *extraRelays) pick(accounts []string, lists map[string]map[int]*nostr.Ev
 			}
 			relay := nostr.NormalizeURL(raw)
 			host := extraRelayHost(relay)
-			if taken[relay] || own[host] || never[host] || slices.Contains(wanted[account], relay) ||
+			if taken[relay] || own[host] || neverConnectHost(never, relay) || slices.Contains(wanted[account], relay) ||
 				!x.allowed(relay) || relayStatuses.blocked(relay) != nil || x.state.skipped(relay, now) {
 				continue
 			}
@@ -303,60 +300,18 @@ func (x *extraRelays) due(picked map[string][]string) map[string][]string {
 // accountLists is each account's relay lists and its Never Connect list. It
 // says no when it can't tell whether there is a Never Connect list.
 func (x *extraRelays) accountLists(ctx context.Context, accounts []string) (map[string]map[int]*nostr.Event, bool) {
+	never, ok := x.never.lookUp(ctx, accounts)
+	if !ok {
+		return nil, false
+	}
 	lists := accountRelayLists(ctx, accounts)
-	keep := func(ev *nostr.Event) {
-		if ev == nil || ev.Kind != nostr.KindBlockedRelayList || !slices.Contains(accounts, ev.PubKey) {
-			return
+	for account, ev := range never {
+		if lists[account] == nil {
+			lists[account] = map[int]*nostr.Event{}
 		}
-		if lists[ev.PubKey] == nil {
-			lists[ev.PubKey] = map[int]*nostr.Event{}
-		}
-		if cur := lists[ev.PubKey][ev.Kind]; cur == nil || ev.CreatedAt > cur.CreatedAt {
-			lists[ev.PubKey][ev.Kind] = ev
-		}
-	}
-	if outboxDB == nil {
-		return nil, false
-	}
-	ch, err := outboxDB.QueryEvents(ctx, nostr.Filter{Kinds: []int{nostr.KindBlockedRelayList}, Authors: accounts})
-	if err != nil {
-		return nil, false
-	}
-	for ev := range ch {
-		keep(ev)
-	}
-	var unknown []string
-	for _, account := range accounts {
-		if lists[account][nostr.KindBlockedRelayList] == nil && !x.state.hasNoList(account, time.Now()) {
-			unknown = append(unknown, account)
-		}
-	}
-	if len(unknown) > 0 {
-		found, answered, all := x.ask(ctx, nostr.Filter{Kinds: []int{nostr.KindBlockedRelayList}, Authors: unknown})
-		if !answered {
-			return nil, false
-		}
-		for _, ev := range found {
-			keep(ev)
-		}
-		for _, account := range unknown {
-			if all && lists[account][nostr.KindBlockedRelayList] == nil {
-				x.state.setNoList(account, time.Now())
-			}
-		}
+		lists[account][ev.Kind] = ev
 	}
 	return lists, ctx.Err() == nil
-}
-
-func extraAskSeeds(ctx context.Context, f nostr.Filter) (found []*nostr.Event, answered, all bool) {
-	if pool == nil {
-		return nil, false, false
-	}
-	ctx, cancel := context.WithTimeout(ctx, accountRelayListTimeout)
-	defer cancel()
-	seeds := importRelays()
-	n := fetchAnswered(ctx, seeds, f, func(ev nostr.RelayEvent) { found = append(found, ev.Event) })
-	return found, n > 0, n == len(seeds)
 }
 
 // listedRelays is every relay an account publishes: its message relays, then

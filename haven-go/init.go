@@ -607,6 +607,7 @@ func initRelays(ctx context.Context) error {
 	)
 
 	relayCtx := ctx
+	neverConnect.open(fs, neverConnectFile)
 	blastQ := openBlastQueue(blastPendingFile)
 	blastQ.local = outboxDB
 	runsafe.Go("blast-retry", func() { retryPendingBlasts(relayCtx, blastQ) })
