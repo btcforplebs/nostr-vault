@@ -71,6 +71,10 @@ class ConfigStore @Inject constructor(
     private val _config = MutableStateFlow(HavenConfig())
     val config: StateFlow<HavenConfig> = _config.asStateFlow()
 
+    /** Whether the saved config was read in this process. Until then [config] holds plain defaults, with no account. */
+    private val _loaded = MutableStateFlow(false)
+    val loaded: StateFlow<Boolean> = _loaded.asStateFlow()
+
     /** One write at a time, each of the config as it is then, so the last write is the newest. */
     private val saveLock = Mutex()
 
@@ -197,7 +201,17 @@ class ConfigStore @Inject constructor(
         restart = { RelayForegroundService.restartForSavedConfig() },
     )
 
+    /**
+     * The saved config is read before anything changes it. A process Android starts for a widget, a job or the relay
+     * has no screen to read it, and a change made to the defaults was saved over the owner's account.
+     */
+    @Synchronized
+    private fun loadFirst() {
+        if (!_loaded.value) reload()
+    }
+
     /** Load config from disk or create defaults. */
+    @Synchronized
     fun reload() {
         // Older builds saved the owner's key in the file; it moves to the
         // vault on the save below.
@@ -319,6 +333,7 @@ class ConfigStore @Inject constructor(
         val vaultsTaken = withVaults != loaded
         loaded = withVaults
         setConfig(loaded)
+        _loaded.value = true
         // Only the accounts there now keep the old streaming switch.
         ValueStreamSwitches.convertOnce(context, loaded)
         if (vaultsTaken || removedStarterPicks || droppedDamus || condensedLayouts != null || repliesBackOn || publicFallbackOn || keyInFile != null || secretsInFile.isNotEmpty()) CoroutineScope(Dispatchers.IO).launch { save() }
@@ -373,6 +388,7 @@ class ConfigStore @Inject constructor(
      * old one, so a kill or a full disk mid-write leaves the old file whole.
      */
     suspend fun save() = withContext(Dispatchers.IO) {
+        loadFirst()
         saveLock.withLock {
             val cfg = _config.value
             try {
@@ -518,6 +534,7 @@ class ConfigStore @Inject constructor(
 
     /** Update config and auto-save (suspend). */
     suspend fun updateAsync(transform: (HavenConfig) -> HavenConfig) {
+        loadFirst()
         setConfig(transform(_config.value))
         save()
         relayApplier.configSaved(_config.value)
@@ -531,6 +548,7 @@ class ConfigStore @Inject constructor(
 
     /** Update config synchronously (saves in background). */
     fun update(transform: (HavenConfig) -> HavenConfig) {
+        loadFirst()
         setConfig(transform(_config.value))
         kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
             save()
