@@ -153,8 +153,8 @@ import com.nostrvault.service.DMService.Companion.TAG
         // Key check before any seen claim — see handleIncomingGiftWrap.
         when (dmCryptoMode()) {
             DMCrypto.NONE -> { warnNoDmKeyOnce(); return }
-            DMCrypto.AMBER -> { enqueuePendingDecrypt(eventObj, eventId); return }
-            DMCrypto.BUNKER, DMCrypto.LOCAL -> Unit
+            DMCrypto.AMBER, DMCrypto.BUNKER -> { enqueuePendingDecrypt(eventObj, eventId, generation); return }
+            DMCrypto.LOCAL -> Unit
         }
 
         if (!seenGiftWrapIds.add(eventId)) return
@@ -164,11 +164,11 @@ import com.nostrvault.service.DMService.Companion.TAG
     /**
      * Decrypts a kind-4 NIP-04 DM and folds it into the conversation list.
      * Caller has already claimed [eventId] in seenGiftWrapIds.
-     * @return true if processed; false ONLY if the signer was unavailable for a
-     *   silent decrypt (retryable).
+     * @return true if processed; false if the signer was unavailable for a silent
+     *   decrypt (retryable), or the account changed: then nothing was recorded.
      */
     internal suspend fun DMService.decryptNip04(eventObj: JsonObject, eventId: String, generation: Int): Boolean {
-        if (switchGeneration != generation) return true
+        if (!isInboxOf(generation)) return false
         return withContext(Dispatchers.IO) {
             try {
                 val pubkey = eventObj["pubkey"]?.jsonPrimitive?.contentOrNull ?: return@withContext true
@@ -199,9 +199,10 @@ import com.nostrvault.service.DMService.Companion.TAG
                     DMCrypto.BUNKER ->
                         // Serialized: one bunker RPC at a time (see decryptGiftWrap).
                         bunkerDecryptMutex.withLock {
-                            if (ensureDmBunkerConnected(nostrService.activeHexPubkey)) {
-                                NIP46Service.nip04Decrypt(counterparty, content)
-                            } else null
+                            // A broken link to the signer is not a broken message.
+                            runCatching {
+                                if (ensureDmBunkerConnected(ownerHex)) NIP46Service.nip04Decrypt(counterparty, content) else null
+                            }.getOrNull()
                         } ?: run {
                             if (BuildConfig.DEBUG) Log.w(TAG, "DBG: nip04 ${eventId.take(8)} bunker decrypt unavailable")
                             return@withContext false // retryable
@@ -209,11 +210,14 @@ import com.nostrvault.service.DMService.Companion.TAG
                     DMCrypto.LOCAL -> {
                         val privkey = resolvePrivateKey() ?: return@withContext false
                         NIP04Service.decrypt(content, counterparty, privkey)
-                            ?: run { if (BuildConfig.DEBUG) Log.w(TAG, "DBG: nip04 ${eventId.take(8)} decrypt returned NULL"); return@withContext true }
+                            ?: run { if (BuildConfig.DEBUG) Log.w(TAG, "DBG: nip04 ${eventId.take(8)} decrypt returned NULL"); return@withContext isInboxOf(generation) }
                     }
                     DMCrypto.NONE -> return@withContext false
                 }
                 if (BuildConfig.DEBUG) Log.w(TAG, "DBG: nip04 ${eventId.take(8)} decrypted len=${plaintext.length}")
+
+                // Opened, but for an account that isn't on screen any more.
+                if (!isInboxOf(generation)) return@withContext false
 
                 val message = DMMessage(
                     id = eventId,
@@ -226,8 +230,7 @@ import com.nostrvault.service.DMService.Companion.TAG
                 )
 
                 recordOpened(counterparty, message)
-                mergeMessage(counterparty, message)
-                true
+                mergeMessage(counterparty, message, generation)
             } catch (e: Exception) {
                 Log.w(TAG, "NIP-04 decrypt failed: ${e.message}")
                 true // bad data — don't requeue
@@ -235,13 +238,20 @@ import com.nostrvault.service.DMService.Companion.TAG
         }
     }
 
-    /** Queue a raw inbound DM event for on-demand (Amber) decryption. */
-    internal fun DMService.enqueuePendingDecrypt(eventObj: JsonObject, eventId: String) {
+    /**
+     * Queue a raw inbound DM event for the signer. Amber opens the queue while a
+     * DM screen is up ([DMService.decryptPending]); a bunker starts on it now.
+     */
+    internal fun DMService.enqueuePendingDecrypt(eventObj: JsonObject, eventId: String, generation: Int) {
         if (seenGiftWrapIds.contains(eventId)) return
-        if (!queuedDecryptIds.add(eventId)) return
-        pendingDecryptQueue.add(eventObj)
-        _pendingDecryptCount.value = pendingDecryptQueue.size
+        if (!DMCiphertext.looksReal(eventObj.dmKind(), eventObj["content"]?.jsonPrimitive?.contentOrNull.orEmpty())) return
+        synchronized(switchLock) {
+            if (switchGeneration != generation || !queuedDecryptIds.add(eventId)) return
+            pendingDecryptQueue.add(eventObj)
+        }
+        noteSignerQueue(going = true)
         // Survive a process death: the signer may not be reachable for hours.
         savePendingQueue()
+        openWithBunker()
         if (BuildConfig.DEBUG) Log.w(TAG, "DBG: queued ${eventId.take(8)} for decrypt (pending=${pendingDecryptQueue.size})")
     }

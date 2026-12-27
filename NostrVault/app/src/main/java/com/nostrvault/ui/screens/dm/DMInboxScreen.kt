@@ -44,6 +44,9 @@ import com.nostrvault.data.model.FeedProfile
 import com.nostrvault.service.DMConversation
 import com.nostrvault.service.DMService
 import com.nostrvault.service.NostrService
+import com.nostrvault.service.RelayAuthResponder
+import com.nostrvault.service.isAmberMode
+import com.nostrvault.service.messageRelaysToSignIn
 import com.nostrvault.service.signInToChat
 import com.nostrvault.ui.components.AvatarImage
 import com.nostrvault.ui.components.GlassPill
@@ -87,10 +90,18 @@ class DMInboxViewModel @Inject constructor(
     /** True when the signer can't silently decrypt — user must enable Amber's
      *  background/auto signing for this app. */
     val decryptBlocked: StateFlow<Boolean> = dmService.decryptBlocked
+    val tooBigForSigner: StateFlow<Int> = dmService.tooBigForSigner
+    val setAsideForSigner: StateFlow<Int> = dmService.setAsideForSigner
 
     /** The phone's /chat relay waits for a login Amber must ask about. */
     val chatSignInWaiting: StateFlow<Boolean> = dmService.chatSignInWaiting
     fun signInToChat() = dmService.signInToChat()
+
+    /** Message relays that hold DMs back until a tap lets the signer sign in. */
+    val relaysToSignIn: StateFlow<List<String>> = dmService.messageRelaysToSignIn
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    fun signInToRelays(urls: List<String>) = urls.forEach { RelayAuthResponder.signInNow(it) }
+    fun usesAmber(): Boolean = dmService.isAmberMode()
 
     /** Why this account can't use DMs, or null when it can. See DMService.dmUnavailable. */
     val dmUnavailable: StateFlow<String?> = dmService.dmUnavailable
@@ -261,8 +272,11 @@ private fun DMInboxList(
     val isRefreshing by viewModel.isRefreshing.collectAsState()
     val pendingDecrypt by viewModel.pendingDecryptCount.collectAsState()
     val decryptBlocked by viewModel.decryptBlocked.collectAsState()
+    val tooBig by viewModel.tooBigForSigner.collectAsState()
+    val setAside by viewModel.setAsideForSigner.collectAsState()
     val chatSignInWaiting by viewModel.chatSignInWaiting.collectAsState()
     val retrying by viewModel.retrying.collectAsState()
+    val relaysToSignIn by viewModel.relaysToSignIn.collectAsState()
     val dmUnavailable by viewModel.dmUnavailable.collectAsState()
     val colors = LocalNostrVaultColors.current
     val groups: com.nostrvault.ui.screens.groups.GroupsViewModel = hiltViewModel()
@@ -391,9 +405,12 @@ private fun DMInboxList(
             when (DMSignerWaiting.banner(chatSignInWaiting, decryptBlocked || retrying, pendingDecrypt)) {
                 DMSignerWaiting.Banner.SIGN_IN -> DMChatSignInBanner(onSignIn = viewModel::signInToChat)
                 DMSignerWaiting.Banner.MESSAGES ->
-                    DMSignerWaitingBanner(count = pendingDecrypt, onRetry = viewModel::retryWaitingForSigner)
-                DMSignerWaiting.Banner.NONE -> Unit
+                    DMSignerWaitingBanner(count = pendingDecrypt, amber = viewModel.usesAmber(), onRetry = viewModel::retryWaitingForSigner)
+                DMSignerWaiting.Banner.NONE ->
+                    if (relaysToSignIn.isNotEmpty()) DMRelaySignInBanner(relaysToSignIn) { viewModel.signInToRelays(relaysToSignIn) }
             }
+            if (tooBig > 0) DMTooBigLine(tooBig)
+            if (setAside > 0) DMSetAsideLine(setAside, viewModel::retryWaitingForSigner)
             // iOS has no loading state: the list, or its empty state, straight away.
             PullToRefreshBox(
                 isRefreshing = isRefreshing,
@@ -433,7 +450,7 @@ private fun DMInboxList(
                 } else if (!searchingNow && conversations.isEmpty() && requests.isEmpty() && muted.isEmpty()) {
                     DMInboxEmptyState()
                 } else if (dmInboxOnlyRequests(conversations.isEmpty(), requests.size, inRequests, searchingNow)) {
-                    DMRequestsOnlyNotice(requests.size) { viewModel.showRequests(true) }
+                    DMRequestsOnlyNotice { viewModel.showRequests(true) }
                 } else {
                     // iOS: one grouped surface, no separators between rows.
                     LazyColumn(
@@ -446,6 +463,9 @@ private fun DMInboxList(
                         // Requests opens from the tray in the header (Logen c2bba1de); this heads its list.
                         if (inRequests && !searchingNow) {
                             item(key = "requests-header") { DMRequestsHeader { viewModel.showRequests(false) } }
+                        }
+                        if (requests.isNotEmpty() && !inRequests && !searchingNow) {
+                            item(key = "requests-line") { DMRequestsLine { viewModel.showRequests(true) } }
                         }
                         items(
                             items = conversations,

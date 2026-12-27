@@ -26,28 +26,28 @@ import kotlinx.serialization.json.longOrNull
 
 /**
  * A sealed kind 7 or kind 5 from [senderPubkey], already checked against its seal: filed under the
- * chat a message with these `p` tags would be (DMRoom).
+ * chat a message with these `p` tags would be (DMRoom), in the inbox of [me].
+ * @return false when the account changed since [generation]: nothing was filed.
  */
-internal fun DMService.receiveDMReaction(rumorObj: JsonObject, senderPubkey: String) {
-    val tags = rumorObj["tags"]?.jsonArray?.map { t -> t.jsonArray.map { it.jsonPrimitive.contentOrNull ?: "" } } ?: return
-    val me = nostrService.activeHexPubkey
+internal fun DMService.receiveDMReaction(rumorObj: JsonObject, senderPubkey: String, me: String, generation: Int): Boolean {
+    val current = { switchGeneration == generation }
+    val tags = rumorObj["tags"]?.jsonArray?.map { t -> t.jsonArray.map { it.jsonPrimitive.contentOrNull ?: "" } } ?: return true
     val pTags = tags.filter { it.size >= 2 && it[0] == "p" }.map { it[1] }
-    if (senderPubkey == me && pTags.isEmpty()) return
+    if (senderPubkey == me && pTags.isEmpty()) return true
     val room = DMRoom.id(senderPubkey, pTags, me)
     val kind = rumorObj["kind"]?.jsonPrimitive?.intOrNull
     if (kind == DELETE_KIND) {
-        reactions.remove(room, senderPubkey, tags.filter { it.size >= 2 && it[0] == "e" }.map { it[1].lowercase() })
-        return
+        return reactions.remove(room, senderPubkey, tags.filter { it.size >= 2 && it[0] == "e" }.map { it[1].lowercase() }, current)
     }
     val reaction = MessageReactions.from(
         kind = MessageReactions.KIND,
-        id = NostrEventId.of(rumorObj) ?: return,
+        id = NostrEventId.of(rumorObj) ?: return true,
         pubkey = senderPubkey,
-        content = rumorObj["content"]?.jsonPrimitive?.contentOrNull ?: return,
+        content = rumorObj["content"]?.jsonPrimitive?.contentOrNull ?: return true,
         tags = tags,
-        createdAt = rumorObj["created_at"]?.jsonPrimitive?.longOrNull ?: return,
-    ) ?: return
-    reactions.add(room, reaction)
+        createdAt = rumorObj["created_at"]?.jsonPrimitive?.longOrNull ?: return true,
+    ) ?: return true
+    return reactions.add(room, reaction, current)
 }
 
 /**
@@ -64,9 +64,11 @@ suspend fun DMService.sendDMReaction(roomId: String, message: DMMessage, content
     val rumor = DMReactionRumor.of(roomId, me, MessageReactions.KIND, tags, at) ?: return CANT_SEND
     val id = rumor.id(me, rumor.firstRecipient(roomId, me), content) ?: return CANT_SEND
     val reaction = MessageReaction(id, target, me, content.trim(), emojiTag?.getOrNull(2), at)
-    reactions.add(roomId, reaction)
+    val generation = switchGeneration
+    val current = { switchGeneration == generation }
+    reactions.add(roomId, reaction, current)
     val why = sendSealed(roomId, rumor, content)
-    if (why != null) reactions.remove(roomId, me, listOf(id))
+    if (why != null) reactions.remove(roomId, me, listOf(id), current)
     return why
 }
 
@@ -76,9 +78,11 @@ suspend fun DMService.removeDMReaction(roomId: String, reaction: MessageReaction
     if (reaction.pubkey != me) return null
     val tags = listOf(listOf("e", reaction.id), listOf("k", MessageReactions.KIND.toString()))
     val rumor = DMReactionRumor.of(roomId, me, DELETE_KIND, tags, System.currentTimeMillis() / 1000) ?: return CANT_SEND
-    reactions.remove(roomId, me, listOf(reaction.id))
+    val generation = switchGeneration
+    val current = { switchGeneration == generation }
+    reactions.remove(roomId, me, listOf(reaction.id), current)
     val why = sendSealed(roomId, rumor, "")
-    if (why != null) reactions.add(roomId, reaction)
+    if (why != null) reactions.add(roomId, reaction, current)
     return why
 }
 

@@ -14,17 +14,63 @@ import com.nostrvault.service.DMService.Companion.TAG
     // Persistence
     // ══════════════════════════════════════════════════════════════════
 
-    internal fun DMService.loadCachedConversations() {
+    /**
+     * Loads the active account's saved inbox, then its signer queue, then lets
+     * the relay reads start ([DMService.readMarks]): the marks say what those
+     * two files already hold.
+     */
+    internal fun DMService.loadCachedConversations(generation: Int) {
         val key = currentCacheKey()
         loadedCacheKey = key
+        cacheLoading = true
+        restoringPending = true
+        val ready = CompletableDeferred<DMReadMarks>()
+        readMarks = ready
+        val oldSave = switchSaveJob
         scope.launch(Dispatchers.IO) {
+            // Back to an account whose save is still being written.
+            oldSave?.join()
+            val dir = configStore.config.value.appSupportDir
+            val marks = DMReadMarks(if (key != null && dir != null) File(dir, DMReadMarks.fileName(key)) else null)
+            if (switchGeneration == generation) quietBefore = marks.quietBefore
+            try {
+                if (!loadInbox(key, generation)) marks.forget()
+                ifInboxOf(generation) {
+                    quietBefore = marks.quietBefore
+                    cacheLoading = false
+                }
+                if (switchGeneration == generation) restorePendingDecrypts(key, generation, marks)
+            } finally {
+                ifInboxOf(generation) {
+                    quietBefore = marks.quietBefore
+                    cacheLoading = false
+                    restoringPending = false
+                }
+                ready.complete(marks)
+            }
+        }
+    }
+
+    /** Runs [change] only while [generation]'s inbox is the loaded one; a switch waits for it. */
+    internal inline fun DMService.ifInboxOf(generation: Int, change: () -> Unit) =
+        synchronized(switchLock) { if (switchGeneration == generation) change() }
+
+    /**
+     * Whether what was read for [generation] still belongs to the inbox on screen. The active
+     * account changes a moment before the inbox follows; its key must not count for the old one.
+     */
+    internal fun DMService.isInboxOf(generation: Int): Boolean =
+        switchGeneration == generation && loadedCacheKey.let { it == null || it == nostrService.activeHexPubkey }
+
+    /** False when there was no whole saved inbox to load, so the relays have to be read again. */
+    private suspend fun DMService.loadInbox(key: String?, generation: Int): Boolean {
             try {
                 deleteOldKeyCaches()
-                reactions.load(key?.let { k -> configStore.config.value.appSupportDir?.let { File(it, DMReactionStore.fileName(k)) } })
-                if (key == null) return@launch // no account: nothing to load
-                val dir = configStore.config.value.appSupportDir ?: run { if (BuildConfig.DEBUG) Log.w(TAG, "DBG: loadCache appSupportDir NULL"); return@launch }
+                reactions.load(key?.let { k -> configStore.config.value.appSupportDir?.let { File(it, DMReactionStore.fileName(k)) } }) { switchGeneration == generation }
+                if (key == null) return true // no account: nothing to load
+                val dir = configStore.config.value.appSupportDir ?: run { if (BuildConfig.DEBUG) Log.w(TAG, "DBG: loadCache appSupportDir NULL"); return true }
                 val file = File(dir, "dm_cache_$key.json")
-                if (!file.exists()) { if (BuildConfig.DEBUG) Log.w(TAG, "DBG: loadCache no file key=$key"); return@launch }
+                if (!file.exists()) { if (BuildConfig.DEBUG) Log.w(TAG, "DBG: loadCache no file key=$key"); return false }
 
                 val content = file.readText()
                 // A send cut off before any relay answered loads as "Not sent" (DMDelivery).
@@ -55,20 +101,41 @@ import com.nostrvault.service.DMService.Companion.TAG
                     }
                 }
 
-                withContext(Dispatchers.Main.immediate) {
-                    // A switch while this was reading: the file belongs to the old account.
-                    if (loadedCacheKey == key) _conversations.value = convos
-                }
+                publishLoaded(convos, generation)
 
-                if (repaired > 0) {
-                    // Persist the cleaned cache and pull the dropped wraps back so
-                    // they decrypt with the fixed path.
-                    writeCacheNow()
-                    fetchFromExternalRelays()
-                }
+                // Persist the cleaned cache; the relays are read again in full, so the
+                // dropped wraps come back and decrypt with the fixed path.
+                if (repaired > 0) saveCachedConversations()
+                return repaired == 0
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.w(TAG, "DM cache load failed: ${e.message}")
+                return false
             }
+    }
+
+    /** Puts the saved inbox on screen, with what arrived while the file was read filed into it. */
+    private suspend fun DMService.publishLoaded(saved: List<DMConversation>, generation: Int) {
+        while (true) {
+            val arrived = _conversations.value
+            var merged = saved
+            for (conv in arrived) for (message in conv.messages) {
+                merged = merged.withMessage(conv.id, message, mayAlert(message), visibleConversation == conv.id)
+            }
+            val done = withContext(Dispatchers.Main.immediate) {
+                when {
+                    // A switch while this was reading: the file belongs to the old account.
+                    switchGeneration != generation -> true
+                    _conversations.value !== arrived -> false
+                    else -> {
+                        _conversations.value = merged
+                        if (arrived.isNotEmpty()) saveCachedConversations()
+                        true
+                    }
+                }
+            }
+            if (done) return
         }
     }
 
@@ -92,30 +159,38 @@ import com.nostrvault.service.DMService.Companion.TAG
         }
     }
 
-    private fun DMService.writeCacheNow() {
-        unsavedSince = 0L
-        val key = loadedCacheKey ?: return
+    /** True when the file holds the inbox as it is now. */
+    internal fun DMService.writeCacheNow(): Boolean = synchronized(cacheWriteLock) {
+        val generation = switchGeneration
+        val key = loadedCacheKey ?: return false
         val snapshot = _conversations.value
+        // The file is still being read: writing the few messages that came meanwhile would replace it.
+        // Asked last, with the switch: neither can have come between the account and its list.
+        if (cacheLoading || switchGeneration != generation) return false
+        unsavedSince = 0L
         // Nothing changed since the last write of this inbox (e.g. a status set back).
-        if (lastWrittenCache.let { it != null && it.first == key && it.second === snapshot }) return
-        writeCache(key, snapshot)
+        if (lastWrittenCache.let { it != null && it.first == key && it.second === snapshot }) return true
+        if (!writeCache(key, snapshot)) return false
         lastWrittenCache = key to snapshot
         if (BuildConfig.DEBUG) Log.w(TAG, "DBG: writeCache msgs=${snapshot.sumOf { it.messages.size }}")
+        return true
     }
 
-    internal fun DMService.writeCache(key: String, conversations: List<DMConversation>) {
+    internal fun DMService.writeCache(key: String, conversations: List<DMConversation>): Boolean {
         try {
-            val dir = configStore.config.value.appSupportDir ?: return
+            val dir = configStore.config.value.appSupportDir ?: return false
             val dirFile = File(dir)
             if (!dirFile.exists()) dirFile.mkdirs()
 
             val file = File(dir, "dm_cache_$key.json")
-            file.writeText(json.encodeToString(
+            DMFiles.write(file, json.encodeToString(
                 kotlinx.serialization.builtins.ListSerializer(DMConversation.serializer()),
                 conversations
             ))
+            return true
         } catch (e: Exception) {
             Log.w(TAG, "DM cache save failed: ${e.message}")
+            return false
         }
     }
 
