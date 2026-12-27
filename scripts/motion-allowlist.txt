@@ -105,6 +105,7 @@ apple 2 HavenApp/HavenApp/Views/Audio/Publish/AudioPublishSheet.swift
 apple 2 HavenApp/HavenApp/Views/BitcoinSweepDisclaimerView.swift
 apple 1 HavenApp/HavenApp/Views/Bookmarks/OpensBookmarksMode.swift
 apple 2 HavenApp/HavenApp/Views/ByPerson/ByPersonSwipeBack.swift
+apple 2 HavenApp/HavenApp/Views/Chat/ChatMessageList.swift
 apple 2 HavenApp/HavenApp/Views/Components/AccountSwitchFlash.swift
 apple 1 HavenApp/HavenApp/Views/Components/AuthorQuickMenu.swift
 apple 2 HavenApp/HavenApp/Views/Components/CondensedNoteLine.swift
@@ -145,7 +146,7 @@ apple 2 HavenApp/HavenApp/Views/Compose/Meme/MemeTimeline.swift
 apple 1 HavenApp/HavenApp/Views/DM/DMEndHoldView.swift
 apple 1 HavenApp/HavenApp/Views/DM/MessagesPickerMenu.swift
 apple 1 HavenApp/HavenApp/Views/DMInboxView.swift
-apple 4 HavenApp/HavenApp/Views/DMThreadView.swift
+apple 2 HavenApp/HavenApp/Views/DMThreadView.swift
 apple 4 HavenApp/HavenApp/Views/Dashboard/DashboardRelayRow.swift
 apple 1 HavenApp/HavenApp/Views/Dashboard/MacVaultImportProgress.swift
 apple 2 HavenApp/HavenApp/Views/Dashboard/MediaServersModel.swift
@@ -175,7 +176,7 @@ apple 1 HavenApp/HavenApp/Views/Feed/RepostsToggleButton.swift
 apple 4 HavenApp/HavenApp/Views/FeedMediaView.swift
 apple 2 HavenApp/HavenApp/Views/FollowListView.swift
 apple 2 HavenApp/HavenApp/Views/GifPickerSheet.swift
-apple 3 HavenApp/HavenApp/Views/Groups/GroupChatView.swift
+apple 1 HavenApp/HavenApp/Views/Groups/GroupChatView.swift
 apple 1 HavenApp/HavenApp/Views/Groups/GroupMedia.swift
 apple 2 HavenApp/HavenApp/Views/Groups/GroupVoiceRoomView.swift
 apple 1 HavenApp/HavenApp/Views/Groups/VoiceFaceReactionMark.swift

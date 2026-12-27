@@ -7,6 +7,8 @@ import PhotosUI
 /// Remove when it doesn't. Android twin: ui/screens/groups/GroupChatScreen.kt.
 struct GroupChatView: View {
     let ref: GroupRef
+    /// The message to open at, from a search result; nil for the newest.
+    var openAt: String?
     @ObservedObject private var groups = GroupService.shared
     /// Types learnt for bare Blossom links, so they show as photos and videos.
     @ObservedObject private var mediaProbe = ChatMediaTypeProbe.shared
@@ -41,10 +43,6 @@ struct GroupChatView: View {
     @State private var deleting: GroupMessage?
     /// Messages folded by `GroupWebFold` that were opened with Reveal, for as long as the chat is open.
     @State private var revealed: Set<String> = []
-    /// Whether the reader is at the bottom, and what was in the chat at the
-    /// last change. A plain class in `@State`, as in DMThreadView: the bottom
-    /// marker writes it on every scroll frame, which must not redraw the list.
-    @State private var followTracker = FollowTracker()
     @Environment(\.dismiss) private var dismiss
 
     /// Still one of the active account's groups (left, or another account now: the chat closes).
@@ -212,129 +210,34 @@ struct GroupChatView: View {
 
     // MARK: - Messages
 
-    private static let scrollSpace = "groupChatScroll"
-
-    private final class FollowTracker {
-        /// The end of the list is on screen. Starts true: a chat opens there.
-        var endIsNear = true
-        /// Our own scroll down is on its way until then. A tall message or a
-        /// quick run of them pushes the end off screen meanwhile, which is not
-        /// the reader leaving; their finger or a jump to a quote is (`left`).
-        private var headingDownUntil = Date.distantPast
-        private var fingerIsDown = false
-        var newestID: String?
-        var outgoingIDs: Set<String> = []
-
-        func update(markerY: CGFloat, visibleHeight: CGFloat) {
-            endIsNear = DMThreadFollow.isNearBottom(bottomMarkerY: markerY, visibleHeight: visibleHeight)
-        }
-
-        /// Runs `scroll`, and once more if it landed short: rows the list had
-        /// not measured yet can move the end while it runs.
-        func headDown(_ scroll: @escaping () -> Void) {
-            scroll()
-            guard !fingerIsDown else { return }
-            let until = Date().addingTimeInterval(0.6)
-            headingDownUntil = until
-            // Only where a finger is reported (OnFingerScroll): never against one.
-            guard #available(iOS 18.0, macOS 15.0, *) else { return }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
-                guard let self, self.headingDownUntil == until, !self.endIsNear else { return }
-                self.headingDownUntil = Date().addingTimeInterval(0.6)
-                scroll()
-            }
-        }
-
-        func left() { headingDownUntil = .distantPast }
-
-        func finger(_ down: Bool) {
-            fingerIsDown = down
-            if down { left() }
-        }
-
-        /// Whether the change to `items` scrolls down (DMThreadFollow). A send
-        /// of ours counts even when a message with a later clock sorts below it.
-        func follows(_ items: [GroupChatItem]) -> Bool {
-            var newestIsFromMe = false
-            switch items.last {
-            case .message(let m): newestIsFromMe = m.isFromMe
-            case .outgoing: newestIsFromMe = true
-            case nil: break
-            }
-            // The newest one deleted or removed: what is newest now isn't new.
-            if let newestID, !items.contains(where: { $0.id == newestID }) { newestIsFromMe = false }
-            let sending = Set(items.compactMap { item -> String? in
-                if case .outgoing(let o) = item { return o.id }
-                return nil
-            })
-            let follow = DMThreadFollow.shouldFollow(wasNearBottom: endIsNear || Date() < headingDownUntil,
-                                                     previousNewestID: newestID,
-                                                     newestID: items.last?.id, newestIsFromMe: newestIsFromMe)
-                || !sending.isSubset(of: outgoingIDs)
-            newestID = items.last?.id
-            outgoingIDs = sending
-            return follow
-        }
-    }
-
     private var messages: some View {
-        GeometryReader { geometry in
-            messageList(visibleHeight: geometry.size.height)
+        let items = items
+        // Read at draw time, so a follow or a block applies at once.
+        let gate = FeedService.shared.feedGate
+        return ChatMessageList(items: items, newestIsFromMe: items.last?.isFromMe ?? false,
+                               sending: Set(items.compactMap(\.outgoingID)),
+                               older: state?.older ?? .loading, openAt: openAt, shortSitsLow: true,
+                               onOlder: { groups.loadOlder(ref) }) { item, jump in
+            bubble(item, gate: gate, jump: jump)
         }
-    }
-
-    private func messageList(visibleHeight: CGFloat) -> some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(spacing: 10) {
-                    if state?.loaded != true && items.isEmpty {
-                        ProgressView().padding(.top, 40)
-                    } else if items.isEmpty {
+        .overlay(alignment: .top) {
+            if items.isEmpty {
+                Group {
+                    if state?.loaded != true {
+                        ProgressView()
+                    } else {
                         Text("No messages yet. Say hello.")
                             .font(.appSystem(size: 14))
                             .foregroundColor(.secondary)
-                            .padding(.top, 40)
                     }
-                    // Read at draw time, so a follow or a block applies at once.
-                    let gate = FeedService.shared.feedGate
-                    ForEach(items) { item in
-                        bubble(item, gate: gate, proxy: proxy).id(item.id)
-                    }
-                    Color.clear.frame(height: 1).id("bottom")
-                        // Where the end of the list sits on screen, so a new message
-                        // only pulls you down when you are already at the bottom.
-                        .background {
-                            GeometryReader { marker in
-                                let y = marker.frame(in: .named(Self.scrollSpace)).minY
-                                Color.clear
-                                    .onAppear { followTracker.update(markerY: y, visibleHeight: visibleHeight) }
-                                    .onChange(of: y) { _, newY in
-                                        followTracker.update(markerY: newY, visibleHeight: visibleHeight)
-                                    }
-                            }
-                        }
-                        .onDisappear { followTracker.endIsNear = false }
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 12)
-            }
-            .coordinateSpace(name: Self.scrollSpace)
-            .modifier(OnFingerScroll { followTracker.finger($0) })
-            .defaultScrollAnchor(.bottom)
-            // Drag the chat down and the keyboard follows the finger, as in DMs.
-            .scrollDismissesKeyboard(.interactively)
-            .onAppear { _ = followTracker.follows(items) }
-            .onChange(of: items.count) { _, _ in
-                guard followTracker.follows(items) else { return }
-                followTracker.headDown {
-                    withAnimation(Motion.scrollJump) { proxy.scrollTo("bottom", anchor: .bottom) }
-                }
+                .padding(.top, 52)
             }
         }
     }
 
     @ViewBuilder
-    private func bubble(_ item: GroupChatItem, gate: WebGate.Web, proxy: ScrollViewProxy) -> some View {
+    private func bubble(_ item: GroupChatItem, gate: WebGate.Web, jump: @escaping (String) -> Void) -> some View {
         switch item {
         case .message(let m) where fold(m, gate: gate) != .shown:
             let held = fold(m, gate: gate)
@@ -361,10 +264,7 @@ struct GroupChatView: View {
                         mediaTypes: mediaTypes(m), mediaAspects: m.mediaAspects, emoji: m.emoji, onOpenMedia: openMedia, mediaZoom: mediaZoom,
                         onReply: groups.canSign ? { replyingTo = m } : nil,
                         replyTo: m.replyTo, quote: quote(for: m, gate: gate),
-                        onQuote: parent(of: m).map { p in {
-                            followTracker.left()
-                            withAnimation(Motion.scrollJump) { proxy.scrollTo(p.id, anchor: .center) }
-                        } })
+                        onQuote: parent(of: m).map { p in { jump(p.id) } })
                 // The sender and everyone the words @mention: a group is not sealed, so names may be fetched.
                 .onAppear {
                     nostrService.fetchMissingProfiles(for: GroupChatProfiles.wanted(m))
@@ -619,19 +519,5 @@ struct GroupChatView: View {
               let held = ChatHeldMessages.shared.take(account: groups.account, chat: ref.canonicalId) else { return }
         (draft, mentions) = held.back(into: draft, mentions: mentions)
         ChatHeldMessages.shared.keepRest(tray.putBack(held.items), account: groups.account, chat: ref.canonicalId)
-    }
-}
-
-/// Tells `action` when the reader's own finger, trackpad or wheel starts and
-/// stops moving the list. Before iOS 18 / macOS 15 there is no such signal.
-private struct OnFingerScroll: ViewModifier {
-    let action: (Bool) -> Void
-
-    func body(content: Content) -> some View {
-        if #available(iOS 18.0, macOS 15.0, *) {
-            content.onScrollPhaseChange { _, phase in action(phase == .interacting) }
-        } else {
-            content
-        }
     }
 }

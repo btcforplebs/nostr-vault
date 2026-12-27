@@ -10,10 +10,13 @@ struct DMThreadView: View {
     /// Presented as a sheet (profile, WoT, marketplace): a Close button on
     /// iOS too. The Mac always has one; pushed from the inbox, Back is enough.
     var showsClose: Bool = false
+    /// The message to open at, from a search result; nil for the newest.
+    var openAt: String? = nil
 
     @EnvironmentObject var nostrService: NostrService
     @EnvironmentObject var configService: ConfigService
     @StateObject private var dmService = DMService.shared
+    @ObservedObject private var olderReads = DMOlderReads.shared
 
     @State private var messageInput: String = ""
     /// The `@Name`s in the box, sent as nprofile (ChatMentionTokens).
@@ -22,9 +25,6 @@ struct DMThreadView: View {
     /// What a long send is doing (compressing, then sending a video), shown above the message box.
     @State private var sendStage: String?
     @State private var sendError: String?
-    @State private var scrollPosition: String?
-    /// Whether the reader is at the bottom of the chat, and the newest message seen.
-    @State private var followTracker = DMFollowTracker()
     @State private var useNIP04: Bool = false
     /// The NIP-04 banner's ✕, tapped once on this device: hidden in every chat (NIP04Banner).
     @AppStorage(NIP04Banner.storageKey) private var nip04BannerDismissed = false
@@ -65,10 +65,11 @@ struct DMThreadView: View {
     /// five times a body (MSG-3).
     @State private var conversation: DMConversation?
 
-    init(counterpartyPubkey: String, initialMessage: String? = nil, showsClose: Bool = false) {
+    init(counterpartyPubkey: String, initialMessage: String? = nil, showsClose: Bool = false, openAt: String? = nil) {
         self.counterpartyPubkey = counterpartyPubkey
         self.initialMessage = initialMessage
         self.showsClose = showsClose
+        self.openAt = openAt
         _conversation = State(initialValue: DMThreadView.resolve(DMService.shared.conversations, counterpartyPubkey))
     }
 
@@ -131,89 +132,8 @@ struct DMThreadView: View {
                     .background(Color.orange.opacity(0.08))
                 }
 
-                // Messages ScrollView
                 GeometryReader { geometry in
-                    ScrollViewReader { proxy in
-                        ScrollView {
-                            LazyVStack(alignment: .leading, spacing: 10) {
-                                ForEach(messages) { message in
-                                    MessageBubbleView(
-                                        message: message,
-                                        profile: isRoom ? nostrService.profiles[message.senderPubkey] : counterpartyProfile,
-                                        senderName: isRoom && !message.isFromMe
-                                            ? nostrService.profiles[message.senderPubkey]?.shownName ?? String(message.senderPubkey.prefix(8)) + "…"
-                                            : nil,
-                                        containerWidth: geometry.size.width,
-                                        mediaZoom: mediaZoom,
-                                        onOpenImage: { url, all in
-                                            showingMediaUrl = IdentifiableURL(url: url, allURLs: all)
-                                        },
-                                        canRetry: dmService.canResend(message),
-                                        onRetry: { await dmService.resendFailed(message.id, in: counterpartyPubkey) },
-                                        onRemove: { dmService.removeFailed(message.id, in: counterpartyPubkey) },
-                                        mentionNames: MessageMentions.known(in: message.content, profiles: nostrService.profiles),
-                                        onProfile: { showingProfile = IdentifiableString(id: $0) },
-                                        reactions: dmService.reactionChips(on: message, in: counterpartyPubkey),
-                                        me: dmService.loadedAccountPubkey,
-                                        myReactions: dmService.myReactions(on: message, in: counterpartyPubkey),
-                                        onReact: { pick in react(pick, to: message) },
-                                        onUnreact: { reaction in unreact(reaction) },
-                                        onReply: mayReply(to: message) ? { replyingTo = message } : nil,
-                                        quote: DMReplyQuoteText.quote(for: message, in: messages, name: senderName),
-                                        onQuote: DMReplyQuoteText.parent(of: message, in: messages).map { p in
-                                            { withAnimation(Motion.scrollJump) { proxy.scrollTo(p.id, anchor: .center) } }
-                                        },
-                                        mediaWaits: !dmService.isInboxConversation(counterpartyPubkey)
-                                    )
-                                    .equatable()
-                                    .id(message.id)
-                                }
-
-                                Spacer()
-                                    .frame(height: 0)
-                                    .id("bottom")
-                                    // Where the end of the list sits on screen, so a
-                                    // new message only pulls you down when you are
-                                    // already at the bottom (A3, 2026-11-18).
-                                    .background {
-                                        GeometryReader { marker in
-                                            let y = marker.frame(in: .named(Self.scrollSpace)).minY
-                                            Color.clear
-                                                .onAppear { followTracker.hold.moved(markerY: y, height: geometry.size.height) }
-                                                .onChange(of: y) { _, newY in
-                                                    followTracker.hold.moved(markerY: newY, height: geometry.size.height)
-                                                }
-                                        }
-                                    }
-                                    .onDisappear { followTracker.hold.leftEnd(height: geometry.size.height) }
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 16)
-                        }
-                        .coordinateSpace(name: Self.scrollSpace)
-                        // Dragging the chat puts the keyboard away (B8).
-                        .scrollDismissesKeyboard(.interactively)
-                        // The newest message stays above the keyboard.
-                        .modifier(DMEndHoldModifier(height: geometry.size.height, tracker: followTracker) {
-                            proxy.scrollTo("bottom", anchor: .bottom)
-                        })
-                        .onAppear {
-                            followTracker.newestID = messages.last?.id
-                            scrollToBottom(proxy)
-                        }
-                        .onChange(of: messages.count) { _, _ in
-                            let newest = messages.last
-                            let follow = DMThreadFollow.shouldFollow(
-                                wasNearBottom: followTracker.isNearBottom,
-                                previousNewestID: followTracker.newestID,
-                                newestID: newest?.id,
-                                newestIsFromMe: newest?.isFromMe ?? false
-                            )
-                            followTracker.newestID = newest?.id
-                            if follow { scrollToBottom(proxy) }
-                        }
-                    }
+                    messageList(width: geometry.size.width)
                 }
                 .overlay {
                     if isBlocked {
@@ -407,6 +327,7 @@ struct DMThreadView: View {
                         ?? initialMessage ?? ""
                 }
                 takeHeld()
+                dmService.updateOlderReads()
                 dmService.markRead(conversationWith: counterpartyPubkey)
                 dmService.visibleConversation = counterpartyPubkey
                 // The header's name for someone not loaded yet (B6).
@@ -440,13 +361,39 @@ struct DMThreadView: View {
     private static let becameActive = NSApplication.didBecomeActiveNotification
     #endif
 
-    private static let scrollSpace = "dmThreadScroll"
-
-    private func scrollToBottom(_ proxy: ScrollViewProxy) {
-        // Heading to the bottom: a message landing mid-scroll still follows.
-        followTracker.hold.headsToEnd()
-        withAnimation {
-            proxy.scrollTo("bottom", anchor: .bottom)
+    private func messageList(width: CGFloat) -> some View {
+        let messages = messages
+        return ChatMessageList(items: messages, newestIsFromMe: messages.last?.isFromMe ?? false,
+                               older: isBlocked ? .nothing : olderReads.state, openAt: openAt,
+                               padding: EdgeInsets(top: 16, leading: 12, bottom: 16, trailing: 12),
+                               onOlder: { dmService.askForOlderAgain() }) { message, jump in
+            MessageBubbleView(
+                message: message,
+                profile: isRoom ? nostrService.profiles[message.senderPubkey] : counterpartyProfile,
+                senderName: isRoom && !message.isFromMe
+                    ? nostrService.profiles[message.senderPubkey]?.shownName ?? String(message.senderPubkey.prefix(8)) + "…"
+                    : nil,
+                containerWidth: width,
+                mediaZoom: mediaZoom,
+                onOpenImage: { url, all in
+                    showingMediaUrl = IdentifiableURL(url: url, allURLs: all)
+                },
+                canRetry: dmService.canResend(message),
+                onRetry: { await dmService.resendFailed(message.id, in: counterpartyPubkey) },
+                onRemove: { dmService.removeFailed(message.id, in: counterpartyPubkey) },
+                mentionNames: MessageMentions.known(in: message.content, profiles: nostrService.profiles),
+                onProfile: { showingProfile = IdentifiableString(id: $0) },
+                reactions: dmService.reactionChips(on: message, in: counterpartyPubkey),
+                me: dmService.loadedAccountPubkey,
+                myReactions: dmService.myReactions(on: message, in: counterpartyPubkey),
+                onReact: { pick in react(pick, to: message) },
+                onUnreact: { reaction in unreact(reaction) },
+                onReply: mayReply(to: message) ? { replyingTo = message } : nil,
+                quote: DMReplyQuoteText.quote(for: message, in: messages, name: senderName),
+                onQuote: DMReplyQuoteText.parent(of: message, in: messages).map { p in { jump(p.id) } },
+                mediaWaits: !dmService.isInboxConversation(counterpartyPubkey)
+            )
+            .equatable()
         }
     }
 

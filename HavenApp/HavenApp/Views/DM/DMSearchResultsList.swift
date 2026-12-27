@@ -8,6 +8,8 @@ struct DMSearchHit: Identifiable {
     /// The matched words when the hit is in the message text; nil when the
     /// name matched, so the row shows the latest message as usual.
     let excerpt: String?
+    /// The matched message, which the chat opens at.
+    var messageID: String? = nil
     var id: String { conversation.id }
 }
 
@@ -28,10 +30,25 @@ enum DMSearchHits {
                 let texts = conversation.messages.map { MessageLinks.readable(DMFile.displayText($0.content), names: MessageMentions.known(in: $0.content, profiles: profiles)) } // never search or show a locked photo's key
                 guard let i = DMSearch.newestTextMatch(query, texts: texts) else { return nil }
                 return DMSearchHit(conversation: conversation, isRequest: isRequest,
-                                   excerpt: DMSearch.excerpt(texts[i], query: query))
+                                   excerpt: DMSearch.excerpt(texts[i], query: query),
+                                   messageID: conversation.messages[i].id)
             }
         }
         return hits(inbox, isRequest: false) + hits(requests, isRequest: true)
+    }
+}
+
+extension DMSearchHits {
+    /// The message a chat picked from the results in the iPad's two panes
+    /// opens at; nil without a search, or when the name matched.
+    @MainActor
+    static func openAt(_ id: String, query: String, profiles: [String: FeedProfile]) -> String? {
+        guard !DMSearch.normalizedQuery(query).isEmpty else { return nil }
+        if id.hasPrefix("group:") {
+            return GroupService.shared.searchHits(query, profiles: profiles).first { $0.id == id }?.messageID
+        }
+        let picked = DMService.shared.conversations.filter { $0.id == id }
+        return find(query, inbox: picked, requests: [], profiles: profiles).first?.messageID
     }
 }
 
@@ -78,7 +95,7 @@ struct DMSearchResultsList: View {
     }
 
     private func link(_ hit: DMSearchHit) -> some View {
-        NavigationLink(destination: DMThreadView(counterpartyPubkey: hit.id)
+        NavigationLink(destination: DMThreadView(counterpartyPubkey: hit.id, openAt: hit.messageID)
             .environmentObject(nostrService)
             .environmentObject(configService)) {
             row(hit)

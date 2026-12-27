@@ -63,6 +63,9 @@ final class GroupService: ObservableObject {
     var heldPutUsers: [GroupRef: [GroupWireEvent]] = [:]
     /// The membership watch of each waiting request, by group (GroupService+Requests).
     var requestWatches: [GroupRef: String] = [:]
+    /// How far back each group was read (GroupService+Older).
+    var histories: [GroupRef: GroupHistory] = [:]
+    var reactionsAsked: [GroupRef: Set<String>] = [:]
     /// Groups a preview screen is showing, and how many (GroupService+Requests).
     var previewing: [GroupRef: Int] = [:]
     /// The newest 10009 read or written here (GroupService+List.swift).
@@ -160,6 +163,8 @@ final class GroupService: ObservableObject {
         cancelledJoins.removeAll()
         heldPutUsers.removeAll()
         requestWatches.removeAll()
+        histories.removeAll()
+        reactionsAsked.removeAll()
         previewing.removeAll()
         requested = []
         resetRelayInvite()
@@ -258,6 +263,7 @@ final class GroupService: ObservableObject {
             sockets[sub.ref.relayURL]?.unsubscribe(id)
             subscriptions[id] = nil
             states[sub.ref] = nil
+            forgetHistory(sub.ref)
         }
         for ref in wanted { watch(ref, content: true) }
         for ref in previewing.keys { followPageChat(ref) }
@@ -292,6 +298,8 @@ final class GroupService: ObservableObject {
             subscriptions[id] = nil
         }
         states[ref]?.problem = nil
+        if states[ref]?.older == .loading, states[ref]?.loaded == true { states[ref]?.older = .ask }
+        forgetHistory(ref)
         watch(ref, content: true)
     }
 
@@ -315,6 +323,9 @@ final class GroupService: ObservableObject {
         s.onState = { [weak self] state in
             guard let self, gen == self.generation else { return }
             self.relayStates[url] = state
+            if state == .connected {
+                for ref in self.histories.keys where ref.relayURL == url { self.histories[ref]?.reconnected() }
+            }
         }
         sockets[url] = s
         return s
@@ -362,7 +373,9 @@ final class GroupService: ObservableObject {
             }
         case let .eose(sub):
             guard let (ref, role) = GroupRouting.route(sub, from: socket.url, in: subscriptions) else { return }
-            if role == .content { states[ref]?.loaded = true }
+            if role == .older { return olderEnded(sub, ref: ref) }
+            if role == .olderReactions { return olderReactionsEnded(sub, ref: ref) }
+            if role == .content { liveEnded(ref) }
             if role == .metadata { states[ref]?.metadataLoaded = true }
             if let state = states[ref], state.problem != nil,
                SubRole.recovers(refused: state.problemRole, answered: role) {
@@ -372,6 +385,8 @@ final class GroupService: ObservableObject {
             guard let (ref, role) = GroupRouting.route(sub, from: socket.url, in: subscriptions),
                   role != .joinWatch else { return }
             if GroupFrames.isAuthRequired(message), socket.awaitsAuthRetry(sub) { return }
+            if role == .older { return olderGaveUp(sub, ref: ref) }
+            if role == .olderReactions { return olderReactionsEnded(sub, ref: ref) }
             states[ref]?.problem = GroupFrames.isAuthRequired(message)
                 ? Self.asksToSignIn(ref) : GroupFrames.reason(message)
             states[ref]?.problemRole = role
@@ -401,19 +416,20 @@ final class GroupService: ObservableObject {
     private func receive(_ event: GroupWireEvent, ref: GroupRef, role: SubRole) {
         switch event.kind {
         case GroupKinds.chat:
-            guard role == .content, let message = GroupMessage(event: event, ref: ref, me: account) else { return }
+            guard role == .content || role == .older, let message = GroupMessage(event: event, ref: ref, me: account) else { return }
+            noteHistory(message, ref: ref, role: role, isKnown: states[ref]?.timeline.contains(message.id) == true)
             // One write to the published states per new message (none for a
             // repeat): each write redraws every observer and copies the timeline.
             if var state = states[ref], state.timeline.insert(message) {
                 state.problem = nil
                 states[ref] = state
                 // After the history's EOSE it is new: the DM-style notice (LocalNotificationService+Groups).
-                LocalNotificationService.shared.groupMessageArrived(message, ref: ref, live: state.loaded && isMember(ref))
+                LocalNotificationService.shared.groupMessageArrived(message, ref: ref, live: role == .content && state.loaded && isMember(ref))
             }
             if outgoing[event.id] != nil { outgoing[event.id] = nil; keepUnsent() }
         case GroupKinds.reaction:
             // Its `h` must be this group, like a message's.
-            guard role == .content, event.firstTagValue("h") == ref.groupId,
+            guard role == .content || role == .olderReactions, event.firstTagValue("h") == ref.groupId,
                   let reaction = MessageReaction(id: event.id, pubkey: event.pubkey, content: event.content,
                                                  tags: event.tags, createdAt: Int64(event.createdAt)) else { return }
             states[ref]?.reactions.insert(reaction)

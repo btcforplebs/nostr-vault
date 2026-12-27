@@ -10,6 +10,8 @@ extension GroupService {
         var members: [GroupMember]?
         /// The history REQ answered EOSE.
         var loaded = false
+        /// What the relay may have above the oldest message (GroupService+Older).
+        var older = ChatOlder.loading
         /// The metadata REQ answered EOSE.
         var metadataLoaded = false
         /// Why the relay won't show this group (its CLOSED reason), shown on the row.

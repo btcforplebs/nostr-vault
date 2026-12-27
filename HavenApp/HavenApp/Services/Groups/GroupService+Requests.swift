@@ -55,6 +55,8 @@ extension GroupService {
         state.reactions = MessageReactionSet()
         state.removals = GroupRemovals()
         state.loaded = false
+        state.older = .loading
+        forgetHistory(ref)
         if state.problemRole == .content { state.problem = nil }
         states[ref] = state
     }

@@ -9,6 +9,8 @@ import Foundation
 /// Pure, so `MediaLogicTests` compiles it. Android twin: service/groups/GroupService.kt.
 enum GroupSubRole: Equatable {
     case content, metadata, joinWatch
+    /// One page of older messages, and the reactions to it (GroupService+Older).
+    case older, olderReactions
 
     /// Whether a relay's answer to `answered` ends the warning its refusal of
     /// `refused` put up. Only the same request counts: a private group's

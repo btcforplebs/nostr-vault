@@ -17,7 +17,7 @@ final class DMMessagesBatchTests: XCTestCase {
 
     /// B8: dragging the chat puts the keyboard away.
     func testDraggingTheChatDismissesTheKeyboard() throws {
-        XCTAssertTrue(try source("HavenApp/Views/DMThreadView.swift").contains(".scrollDismissesKeyboard(.interactively)"))
+        XCTAssertTrue(try source("HavenApp/Views/Chat/ChatMessageList.swift").contains(".scrollDismissesKeyboard(.interactively)"))
     }
 
     /// B6: rows and the chat header fetch a profile that isn't loaded.
