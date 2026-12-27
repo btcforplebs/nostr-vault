@@ -323,6 +323,8 @@ class DMService @Inject constructor(
     internal var pendingSaveJob: Job? = null
     /** The last account switch's save of the old inbox (see takeBackOptimisticSend). */
     internal var switchSaveJob: Job? = null
+    /** The last removed account's delete ([forgetAccount]); an account added back is read after it. */
+    @Volatile internal var forgetting: Job? = null
     /** The saved inbox, and the saved signer queue, are still being read: their files are not written yet. */
     @Volatile internal var cacheLoading = false
     @Volatile internal var restoringPending = false

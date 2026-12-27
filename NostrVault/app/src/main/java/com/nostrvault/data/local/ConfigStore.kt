@@ -67,7 +67,7 @@ class ConfigStore @Inject constructor(
     @ApplicationContext private val context: Context,
 ) {
     private val json = Json { ignoreUnknownKeys = true; prettyPrint = true }
-    private val configFile get() = File(context.filesDir, "nostrvault_config.json")
+    private val configFile get() = File(context.filesDir, CONFIG_FILE)
 
     private val _config = MutableStateFlow(HavenConfig())
     val config: StateFlow<HavenConfig> = _config.asStateFlow()
@@ -453,7 +453,7 @@ class ConfigStore @Inject constructor(
     }
 
     private fun setAsideCopies(): List<File> =
-        configFile.parentFile?.listFiles()?.filter { it.name.startsWith("${configFile.name}.unreadable-") }.orEmpty()
+        configFile.parentFile?.listFiles()?.filter { it.name.startsWith(CONFIG_SET_ASIDE) }.orEmpty()
 
     private val _ownerKeyNotSaved = MutableStateFlow(false)
 
@@ -532,7 +532,7 @@ class ConfigStore @Inject constructor(
         Log.e("ConfigStore", "config unreadable, setting it aside: ${e.message}")
         try {
             if (!configFile.exists()) return
-            val aside = File(configFile.parentFile, "${configFile.name}.unreadable-${System.currentTimeMillis()}")
+            val aside = File(configFile.parentFile, "$CONFIG_SET_ASIDE${System.currentTimeMillis()}")
             val text = try { configFile.readText() } catch (_: Exception) { null }
             val key = text?.let { OWNER_KEY_IN_TEXT.find(it)?.groupValues?.get(1) }
             if (text != null && key != null && vaultOwnerKey(key, ownerNpubIn(text))) {
@@ -728,7 +728,7 @@ class ConfigStore @Inject constructor(
             val cfg = _config.value
             configFile.delete()
             configFile.parentFile?.listFiles()
-                ?.filter { it.name.startsWith("${configFile.name}.unreadable-") }
+                ?.filter { it.name.startsWith(CONFIG_SET_ASIDE) }
                 ?.forEach { it.delete() }
             // The key the config file used to hold goes with it.
             val pub = hexPubkey(cfg.ownerNpub) ?: cfg.ownerHexKey?.let(publicKeyOf)
@@ -752,6 +752,9 @@ class ConfigStore @Inject constructor(
     }
 }
 
+private const val CONFIG_FILE = "nostrvault_config.json"
+/** How the copy of a config that could not be read is named; the time follows. */
+internal const val CONFIG_SET_ASIDE = "$CONFIG_FILE.unreadable-"
 private const val OWNER_KEY_FIELD = "ownerHexKey"
 private val OWNER_KEY_IN_TEXT = Regex("\"$OWNER_KEY_FIELD\"\\s*:\\s*\"([0-9a-fA-F]{64})\"")
 
