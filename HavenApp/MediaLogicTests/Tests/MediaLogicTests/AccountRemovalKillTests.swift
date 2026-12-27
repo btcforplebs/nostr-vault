@@ -63,9 +63,15 @@ final class AccountRemovalKillTests: XCTestCase {
                     return !saved.holdsAccount(npub)
                 },
                 cleanCopies: { [self] in
-                    var done = false, all = secrets
-                    run { done = store.changeBackup(HavenConfig.self) { all += $0.ownSecrets(of: npub); $0.dropAccount(npub: npub) } }
-                    run { store.scrub(HavenConfig.scrubNeedles(for: all), replacingWith: HavenConfig.emptyJSONString) }
+                    var done = false
+                    run {
+                        done = store.cleanCopies(HavenConfig.self, secrets: secrets, replacingWith: HavenConfig.emptyJSONString,
+                                                 needles: HavenConfig.scrubNeedles) {
+                            let own = $0.ownSecrets(of: npub)
+                            $0.dropAccount(npub: npub)
+                            return own
+                        }
+                    }
                     return done
                 },
                 deleteSecrets: { [self] in
@@ -193,7 +199,7 @@ final class AccountRemovalKillTests: XCTestCase {
 
     /// The launch that finishes is killed too, at each of its steps.
     func testTheFinishingLaunchCanBeKilledToo() throws {
-        for kill in 0..<10 {
+        for kill in 0..<9 {
             let device = try device()
             device.left = device.used + 3
             XCTAssertThrowsError(try device.remove(Self.gone))
@@ -273,6 +279,36 @@ final class AccountRemovalKillTests: XCTestCase {
         XCTAssertFalse(text.contains("ncryptsec1gone"))
         XCTAssertTrue(text.contains("ncryptsec1owner"))
         XCTAssertTrue(text.contains("ncryptsec1other"))
+    }
+
+    /// A signer link whose secret is a word config.json uses itself.
+    func testASecretThatIsAFieldNameLeavesTheBackupWhole() throws {
+        for word in ["secret", "bunkerURI", "nip46Secret", "ownerNcryptsec"] {
+            let device = try device()
+            device.config.accountBunkerConfigs[Self.gone]?.secret = word
+            device.config.accountBunkerConfigs[Self.other] = AccountBunkerConfig(
+                bunkerURI: "bunker://o", signerPubkey: "o", relayURL: "wss://r", secret: "othersecret",
+                clientSecretKey: "otherclient", clientPubkey: "otherpub")
+            try device.save()
+            try Data(contentsOf: device.store.url).write(to: device.store.backupURL)
+            try device.remove(Self.gone)
+            try assertOthersWhole(device, word)
+            try assertGone(device, word)
+            let backup = try JSONDecoder().decode(HavenConfig.self, from: Data(contentsOf: device.store.backupURL))
+            XCTAssertEqual(backup.accountBunkerConfigs[Self.other]?.secret, "othersecret", word)
+        }
+    }
+
+    /// Set up again and an account deleted without a restart in between.
+    func testNotesWorkAfterAFactoryReset() throws {
+        let device = try device()
+        device.notes.add(Self.other)
+        device.notes.removeAll()
+        XCTAssertEqual(AccountRemovalNotes(folder: device.folder).npubs, [])
+        device.notes.add(Self.gone)
+        XCTAssertEqual(AccountRemovalNotes(folder: device.folder).npubs, [Self.gone])
+        let reset = try AppSource.part(of: "Services/ConfigService+FinishRemoval.swift", from: "func forgetMessagesForReset()", to: "DMService.shared")
+        XCTAssertTrue(reset.contains("AccountRemovals(notes: notes)"))
     }
 
     func testARefusedKeychainKeepsTheNote() {

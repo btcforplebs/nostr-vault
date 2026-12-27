@@ -33,6 +33,12 @@ struct AccountRemovalNotes {
         write()
     }
 
+    /// Factory Reset.
+    mutating func removeAll() {
+        npubs = []
+        write()
+    }
+
     /// An account that is on the device (added again, or now the main one) is
     /// not being deleted. Call it before `config` is written: the other way
     /// round, a kill in between would delete the account just added.
