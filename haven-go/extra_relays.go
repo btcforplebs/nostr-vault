@@ -73,6 +73,7 @@ var extraRelaysWellKnown = []string{
 
 var (
 	errExtraSignIn = errors.New("wants a sign-in")
+	errExtraClosed = errors.New("closed the ask")
 	errExtraSilent = errors.New("no answer")
 	errExtraFlood  = errors.New("sent far more than asked for")
 	errExtraOrder  = errors.New("sent its oldest messages first")
@@ -436,11 +437,17 @@ func (r *extraRead) run(ctx context.Context) error {
 		if !r.x.state.due(r.url, r.account, kind, time.Now()) {
 			continue
 		}
-		if err := r.runKind(ctx, kind); errors.Is(err, errExtraStore) {
-			failed = err // not the relay's doing, and the other kind may do
-		} else if err != nil {
-			return err
+		err := r.runKind(ctx, kind)
+		if failed == nil {
+			failed = err
 		}
+		switch {
+		case err == nil, errors.Is(err, errExtraStore), errors.Is(err, errExtraSignIn):
+		case errors.Is(err, errExtraClosed) && relayStatuses.blocked(r.url) == nil:
+		default:
+			return failed // the line, or the relay wants no more asks at all
+		}
+		// The relay may refuse one kind only, and a store may fail for one.
 	}
 	return failed
 }
@@ -576,7 +583,7 @@ func (r *extraRead) page(ctx context.Context, f nostr.Filter) ([]*nostr.Event, e
 				return page, errExtraSignIn
 			}
 			relayStatuses.noteClosed(r.url, reason)
-			return page, fmt.Errorf("closed: %s", reason)
+			return page, fmt.Errorf("%w: %s", errExtraClosed, reason)
 		case <-quiet.C:
 			return page, errExtraSilent
 		case <-ctx.Done():

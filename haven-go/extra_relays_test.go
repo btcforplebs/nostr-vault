@@ -289,8 +289,8 @@ func TestBadExtraRelaysDoNoHarm(t *testing.T) {
 	if !x.state.skipped(signIn.url, time.Now().Add(6*24*time.Hour)) {
 		t.Error("the sign-in relay is asked again within the week")
 	}
-	if n := len(signIn.asked()); n != 1 {
-		t.Errorf("the sign-in relay was asked %d times, want once", n)
+	if n := len(signIn.asked()); n != len(dmKinds) {
+		t.Errorf("the sign-in relay was asked %d times, want once per kind", n)
 	}
 }
 

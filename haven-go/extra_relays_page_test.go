@@ -244,3 +244,50 @@ func TestAShortExtraPageIsNotTheEnd(t *testing.T) {
 		t.Fatal("nothing behind the last one, and it did not end")
 	}
 }
+
+// As many as a small page asks for again.
+func TestLiveMessagesRightBeforeTheEndOfASmallExtraPage(t *testing.T) {
+	for _, n := range []int{2, 5} {
+		f, x, relay, wraps := oneAccountRead(t, 60)
+		var late []*nostr.Event
+		for i := range n {
+			late = append(late, extraWrap(t, f.a, nostr.Now()-nostr.Timestamp(50+i)*day))
+		}
+		relay.live = func(ask int, page []*nostr.Event) []*nostr.Event {
+			if ask == 1 {
+				return append(page, late...)
+			}
+			return page
+		}
+		x.check(f.ctx)
+		wantAllRead(t, f, x, relay, append(wraps, late...))
+	}
+}
+
+func TestAnExtraRelayThatRefusesOnlyTheWraps(t *testing.T) {
+	for reason, kinds := range map[string]int{
+		"blocked: no gift wraps": 2, "auth-required: gift wraps are private": 2, "rate-limited: slow down": 1,
+	} {
+		t.Run(reason, func(t *testing.T) {
+			f, x, relay, _ := oneAccountRead(t, 0)
+			old := dm(t, f.aSK, f.a, nostr.Now()-90*day, "x")
+			relay.add(old)
+			relay.page = func(n int) string {
+				if n == 1 {
+					return reason
+				}
+				return ""
+			}
+			x.check(f.ctx)
+			if got := stores(t, inboxDB, old); got != (kinds == 2) {
+				t.Errorf("the kind 4 arrived: %v", got)
+			}
+			if x.state.read(relay.url, f.a, nostr.KindGiftWrap).At != 0 {
+				t.Error("the wraps count as read")
+			}
+			if n := len(relay.asked()); kinds == 1 && n != 1 {
+				t.Errorf("asked %d times after a rate limit", n)
+			}
+		})
+	}
+}
