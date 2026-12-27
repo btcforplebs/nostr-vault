@@ -4,12 +4,14 @@ import SwiftUI
 /// one button that helps.
 struct DMInboxBanner: View {
     let text: String
-    let button: String
-    let action: () -> Void
+    var icon = "key.horizontal"
+    /// Nil: nothing to press, it goes on by itself.
+    var button: String?
+    var action: () -> Void = {}
 
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: "key.horizontal")
+            Image(systemName: icon)
                 .font(.appSystem(size: 13, weight: .semibold))
                 .foregroundColor(.orange)
                 .accessibilityHidden(true)
@@ -18,28 +20,34 @@ struct DMInboxBanner: View {
                 .foregroundColor(.primary)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
-            Button(action: action) {
-                Text(button)
-                    .font(.appSystem(size: 13, weight: .semibold))
-                    .foregroundColor(.accentText)
-                    .padding(.vertical, 8)
-                    .contentShape(Rectangle())
+            if let button {
+                Button(action: action) {
+                    Text(button)
+                        .font(.appSystem(size: 13, weight: .semibold))
+                        .foregroundColor(.accentText)
+                        .padding(.vertical, 8)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 4)
+        .padding(.vertical, button == nil ? 10 : 4)
         .background(Color.orange.opacity(0.12))
     }
 }
 
 /// Messages the signer has not opened yet (without this they were simply
 /// missing: the notification arrived, the inbox showed nothing), and relays
-/// that want a sign-in before they hand out messages.
+/// that want a sign-in before they hand out messages. First of all: saved
+/// chats this device can't open yet, so an empty list doesn't look like lost chats.
 struct DMInboxBanners: View {
     @ObservedObject var dmService: DMService
 
     var body: some View {
+        if dmService.savedChatsWait {
+            DMInboxBanner(text: Self.savedChatsWait, icon: "lock")
+        }
         let waiting = dmService.waitingForSignerCount
         if waiting > 0 {
             DMInboxBanner(text: waiting == 1
@@ -52,6 +60,8 @@ struct DMInboxBanners: View {
             DMInboxBanner(text: Self.signInText(relays), button: "Sign in") { dmService.signInToAskingRelays() }
         }
     }
+
+    static let savedChatsWait = "Your saved chats can't be opened yet. They're still on this device, and Vault keeps trying."
 
     static func signInText(_ relays: [String]) -> String {
         if relays.count == 1, let host = URL(string: relays[0])?.host {

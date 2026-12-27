@@ -174,7 +174,7 @@ enum RelayCheck {
     /// A CLOSED reply: NIP-01 machine-readable prefix "auth-required:" means
     /// it wants sign-in; anything else, it won't serve this request.
     static func closedResult(reason: String?) -> Result {
-        (reason ?? "").hasPrefix("auth-required") ? .needsSignIn : .refused
+        AuthRequired.asks(reason) ? .needsSignIn : .refused
     }
 
     /// The picks split for saving: `fixed` (default and added relays, the

@@ -170,7 +170,7 @@ struct RelayStatusBook {
         guard let (start, _) = current(url) else { return }
         var s = start
         defer { put(s) }
-        if reason.hasPrefix("auth-required"), s.signIn == .notAsked { s.signIn = .asked }
+        if AuthRequired.asks(reason), s.signIn == .notAsked { s.signIn = .asked }
         s.logged(clock(), "Closed: \(Self.clip(reason))")
     }
 

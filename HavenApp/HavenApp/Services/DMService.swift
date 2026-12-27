@@ -158,6 +158,8 @@ class DMService: ObservableObject {
     /// switch). Saves wait — the file holds history not in memory yet — and so
     /// do gift wraps, whose cached ids say which are already open.
     var cacheLoaded = false
+    /// The saved chats are there but can't be opened yet (`loadAgainSoon`): the inbox says so.
+    @Published var savedChatsWait = false
     /// A save asked for while `cacheLoaded` was false; done once it is.
     var cacheSaveWanted = false
     /// Which `loadConversations` call may apply its result: the newest.

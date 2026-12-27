@@ -334,6 +334,9 @@ struct DMInboxView: View {
                                         profiles: nostrService.profiles),
                 query: searchText,
                 selection: usesTwoPane ? $selectedConversation : nil)
+        } else if tab == .direct && dmService.savedChatsWait && dmService.conversations.isEmpty {
+            // Not "No Messages Yet": the line above says why it's empty.
+            Color.clear
         } else if tab == .direct && dmService.isLoading && dmService.conversations.isEmpty && !isSearching {
             // Still coming in: not "No Messages Yet" on launch, a switch or
             // while the relays don't answer (B7).

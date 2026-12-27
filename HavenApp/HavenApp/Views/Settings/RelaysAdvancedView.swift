@@ -3,10 +3,11 @@ import SwiftUI
 /// Settings › Relays › Advanced (RESEARCH/NV_RELAY_SETTINGS_SIMPLE_2026_12_11.md
 /// §4): the edge cases, none needed for a working account. Relays used only on
 /// this device (look-ups, Search and Import, never published), Blocked relays
-/// (published as your blocked list), a changed certificate on one of your
+/// (published as your blocked list), Check well-known relays for messages
+/// (`WellKnownRelaysSection`, kept by the engine), a changed certificate on one of your
 /// relays, and Start over with recommended relays. Edits the Relays page's
-/// draft, except Blocked relays and the certificate, which act at once as
-/// before. Replaces the old grid (RelayMatrixView's Advanced toggle). Twin of
+/// draft, except Blocked relays, the messages switch and the certificate, which
+/// act at once. Replaces the old grid (RelayMatrixView's Advanced toggle). Twin of
 /// web `settings/RelaysAdvanced.jsx` (#3508) and Android `RelaysAdvancedScreen.kt`.
 struct RelaysAdvancedView: View {
     typealias A = RelaysPageLogic.Advanced
@@ -67,6 +68,8 @@ struct RelaysAdvancedView: View {
                 } footer: {
                     Text(A.blockedFooter)
                 }
+
+                WellKnownRelaysSection()
 
                 if !refusedCertificates.isEmpty {
                     Section(A.certificate) {

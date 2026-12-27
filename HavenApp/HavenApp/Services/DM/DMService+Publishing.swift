@@ -97,6 +97,12 @@ extension DMService {
         return list.filter { !NostrService.isLoopbackRelay($0) }
     }
 
+    /// Someone else's relay gets a sign-in only for the standard words, as
+    /// before; the loose ones are read for your own.
+    nonisolated static func asksToSignIn(_ note: String, own: Bool) -> Bool {
+        own ? AuthRequired.asks(note) : AuthRequired.first(note)
+    }
+
     /// Publishes to a relay that may require NIP-42 AUTH before it accepts a
     /// write. A Haven inbox (the Mac relay) does: it rejects the event with
     /// "auth-required" until the owner authenticates, and the plain
@@ -161,7 +167,7 @@ extension DMService {
                     guard id == event.id else { return }
                     if accepted || note.hasPrefix("duplicate") {
                         finish(true, note)
-                    } else if note.hasPrefix("auth-required"), !authSent, let challenge {
+                    } else if Self.asksToSignIn(note, own: RelayAuthResponder.shared.isOwnRelay(url)), !authSent, let challenge {
                         authSent = true
                         Task { @MainActor in
                             guard let (authId, msg) = await self.signRelayAuth(url: url, challenge: challenge, as: sender) else {
