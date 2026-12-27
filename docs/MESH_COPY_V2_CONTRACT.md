@@ -434,6 +434,17 @@ The app calls the engine when a linked device comes into reach. The engine then:
      After `422` or `507` B goes on with its other files.
    - A fetch asks for no file that would leave less than 1 GB free, and drops its part then. It stops when the app
      switches taking files off. Both sides look at their delete lists once more after a file is in place.
+   - **A removed file does not come back** (`haven-go/copyv2_maybe_removed.go`). Each device keeps the day from which it
+     has noted every removal (`#removals-noted` in `copy_sync.json`): always, for a vault that began on a version with
+     this; else its first run of one. A restored backup or a damaged list of removals (the delete list,
+     `removed_here.json`) sets it to now, and it is never later than now. A file missing
+     here is left alone when it is older than that day, or when its record is here without it (one set aside as damaged
+     is still fetched). This holds for the part of the daily full list from before the usual week, and for each file
+     another device offers. The usual week and a first copy work as before.
+     - After a damaged list even the usual week is checked this way, up to when the damage was found. A list that is
+       there but can't be read just now: no file is taken, and the round is not marked, so it is tried again.
+     - A paired device whose `copy_sync.json` is damaged or gone does not count as one that never copied: its next
+       catch-up brings the usual week, and older files by the rule above. Can't it be read, the round fails.
 4. **Settings** (§5).
 
 5. **Trust rank** (`haven-go/copyv2_trust.go`). A device that does not rank for itself (a phone) asks for each of

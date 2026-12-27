@@ -33,6 +33,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -94,8 +95,15 @@ func loadCopyDeletes() map[string]copyDelete {
 		return copyDeletesCache
 	}
 	out := map[string]copyDelete{}
-	if raw, err := os.ReadFile(copyDeletesFile); err == nil {
-		_ = json.Unmarshal(raw, &out)
+	raw, err := os.ReadFile(copyDeletesFile)
+	if err == nil {
+		if json.Unmarshal(raw, &out) != nil {
+			noteRemovalsLost(copyDeletesFile)
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		// Not now: read again next time (copyRemovalsRead).
+		copyDeletesCache = nil
+		return out
 	}
 	for k, d := range out {
 		if d.Ev == nil || d.Owner == "" {
