@@ -322,6 +322,7 @@ button.reload-feed:active { transform: none; }
 .relays-pick .relay-name { flex: 1; min-width: 0; }
 .relays-pick .settings-sub, .relays-advanced-link .settings-sub { display: block; font-weight: 400; white-space: normal; }
 /* Settings › Relays › Check well-known relays: the names, a few to a line. */
+.well-known-relays .settings-title { white-space: normal; }
 .well-known-list { display: flex; flex-wrap: wrap; gap: 2px 14px; margin-top: 0; padding-left: 0; list-style: none; }
 .relays-advanced-link, .relays-vault-row { color: inherit; text-decoration: none; }
 .relays-vault-row .relay-probe { margin-left: auto; }

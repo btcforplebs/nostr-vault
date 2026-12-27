@@ -7,7 +7,7 @@ const KEY = "nv-well-known-relays"
  *  never a default anywhere. The same list as haven-go/extra_relays.go extraRelaysWellKnown. */
 export const WELL_KNOWN = ["wss://relay.primal.net", "wss://relay.btcforplebs.com", "wss://relay.snort.social", "wss://relay.nos.social",
   "wss://relay.ditto.pub", "wss://nos.lol", "wss://nostr.bitcoiner.social", "wss://nostr.mom", "wss://offchain.pub"]
-export const WELL_KNOWN_LABEL = "Check well-known relays"
+export const WELL_KNOWN_LABEL = "Check well-known relays for messages"
 export const WELL_KNOWN_NOTE = "When you open the app, Vault also looks for your messages on these relays. They can see your internet address and that it checks messages for your account, but not what the messages say. Old-style messages show who wrote to whom."
 
 const listeners = new Set()
