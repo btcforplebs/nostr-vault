@@ -244,8 +244,9 @@ enum MeshCopyV2 {
     static let unreachableRetryFor = 5 * 60
 
     /// The other device's own answer in a running line: from `fetching` on,
-    /// B holds its token and has saved what to resume. `building` is too
-    /// early: B has saved nothing yet, so a cut there needs the start again.
+    /// B holds its token and part of the copy. `building` is too early: a
+    /// build that fails there needs a new start, and the engine uses a kept
+    /// one only when it has to.
     static func isAnswer(_ p: Progress) -> Bool { ["fetching", "restoring", "relays"].contains(p.stage) }
 
     /// Seconds until a first copy that stopped with `error` starts again on
