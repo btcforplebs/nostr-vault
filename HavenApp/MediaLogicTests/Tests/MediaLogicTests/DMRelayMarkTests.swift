@@ -35,6 +35,22 @@ final class DMRelayMarkTests: XCTestCase {
         XCTAssertEqual(mark("wss://one", .wraps), 0)
     }
 
+    /// The catch-up never asks a feed relay that isn't in your lists: a chat
+    /// must not say "older messages may be missing" because of that.
+    func testReadInFullDoesNotNeedTheSentCopyCatchUp() {
+        func full() -> Bool { DMRelayMark.isReadInFull(account: "a", relay: "wss://one", in: defaults, now: 10_000) }
+        save(5_000, .sentCopies)
+        XCTAssertFalse(full())
+        save(5_000, .wraps)
+        XCTAssertFalse(full(), "kind 4 is still to be read")
+        save(5_000, .nip04)
+        XCTAssertTrue(full())
+        defaults.removePersistentDomain(forName: suite)
+        save(5_000, .wraps)
+        save(5_000, .nip04)
+        XCTAssertTrue(full(), "no catch-up")
+    }
+
     func testAMarkNeverMovesBack() {
         save(5_000)
         save(4_000)

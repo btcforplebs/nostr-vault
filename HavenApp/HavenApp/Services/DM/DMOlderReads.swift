@@ -17,7 +17,7 @@ extension DMService {
         let me = loadedAccountPubkey
         guard !me.isEmpty else { return setOlderReads(.nothing) }
         let allRead = DMReadAuth.fetchRelays(ownReadRelayGroups(me), cap: 15).allSatisfy { relay in
-            DMRelayMark.Kind.allCases.allSatisfy { DMRelayMark.mark($0, account: me, relay: relay) > 0 }
+            DMRelayMark.isReadInFull(account: me, relay: relay)
         }
         setOlderReads(allRead ? .nothing : externalClients.isEmpty ? .retry : .loading)
     }
