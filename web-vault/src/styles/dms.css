@@ -166,3 +166,6 @@
 .desk-pane .chat-newest-bare { bottom: 14px; }
 /* Over the first message: older ones are coming, or a relay didn't answer. */
 .chat-older { display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; min-height: 64px; font: var(--t-sub); color: var(--text-2); text-align: center; }
+/* The inbox's line about Requests: the whole line opens them. */
+.dm-requests-line { display: block; color: var(--text-2); text-decoration: none; }
+.dm-requests-line:hover { color: var(--text); }

@@ -33,6 +33,8 @@ import { clean } from "./clean-mode.js"
 import { convHidden, deliverToRoom, isPeerId, isRoom, membersOf, roomNotDelivered, roomOf, sealRoom, sendMembers } from "./dm-room.js"
 import { isPublicRelayUrl } from "./public-relay.js"
 import { notDeliveredText, RELAY_TIMEOUT } from "./dm-delivery.js"
+import { WRAP_WINDOW } from "./wrap-window.js"
+import { MAYBE_CUT, readBack } from "./dm-read-back.js"
 
 const HEX64 = /^[0-9a-f]{64}$/
 const now = () => Math.floor(Date.now() / 1000)
@@ -251,6 +253,8 @@ const readFrom = new Map()
 // dmFilters' order, null once it sent nothing.
 const stoppedAt = new Map()
 export const dmStops = url => stoppedAt.get(url) ?? null
+/** Every inbox read so far sent only a few messages: seeing that nothing is older costs one short ask each. */
+export const dmFewSent = () => stoppedAt.size > 0 && [...stoppedAt.values()].every(s => s.few)
 /** What an inbox is asked for: wraps to you, then the legacy messages to and from you. */
 export const dmFilters = me => [{ kinds: [1059], "#p": [me], limit: 500 }, { kinds: [4], "#p": [me], limit: 200 }, { kinds: [4], authors: [me], limit: 200 }]
 const listeners = new Set()
@@ -450,6 +454,8 @@ async function load({ vault, session, signer }, relays, { crypto, net = pool, wa
   spend(await take(await store.query({ kinds: [1059], "#p": [me] }).catch(() => []), c, me, { limit: budget }))
   // What Haven held is on screen: no skeleton while the relays are asked.
   if (state.messages.size && !state.loaded) { state = { ...state, loaded: true }; changed() }
+  // The newest message this browser held before the relays are asked: they are read back at least that far.
+  const held = [...state.messages.values()].reduce((n, m) => (m.pending || m.failed ? n : Math.max(n, m.at)), 0)
   relays = await Promise.resolve(relays).catch(() => [])
   let stored = 0
   if (globalThis.navigator?.onLine !== false && relays.length) {
@@ -469,14 +475,16 @@ async function load({ vault, session, signer }, relays, { crypto, net = pool, wa
       const prev = full ? null : readFrom.get(url)
       const since = inboxSince(prev)
       const f = filter => (since == null ? filter : { ...filter, since })
-      const got = await Promise.all(dmFilters(me).map(filter => query([url], f(filter), { maxWait: wait })).map(p => Promise.resolve(p).catch(() => null)))
+      // An answer is at most 500, or the relay's own limit: away for longer than that, the rest is asked for too.
+      const floor = since ?? (held ? held - WATCH_SINCE : null)
+      const got = await Promise.all(dmFilters(me).map(filter => readBack(f(filter), floor, page => query([url], page, { maxWait: wait })).catch(() => null)))
       if (got.every(g => g === null)) return watch.failed()
       const evs = got.flatMap(g => g ?? [])
       // Counted as read only when all three asks answered: a relay that missed one is read in full next time.
       if (state.pubkey === me && got.every(g => g !== null)) {
         const newest = evs.reduce((n, e) => Math.max(n, e.created_at ?? 0), prev?.newest ?? 0)
         readFrom.set(url, { at: began, newest: newest || undefined })
-        if (since == null && !stoppedAt.has(url)) stoppedAt.set(url, got.map(g => (g.length ? Math.min(...g.map(e => e.created_at)) : null)))
+        if (since == null && !stoppedAt.has(url)) stoppedAt.set(url, Object.assign(got.map(g => (g.length ? g.reduce((n, e) => Math.min(n, e.created_at), Infinity) : null)), { few: got.every(g => g.length < MAYBE_CUT) }))
       }
       await open(evs)
       watch.answered()
@@ -504,7 +512,7 @@ async function restoreKept(me, c, opts) {
 
 /** How far back a live subscription looks: a wrap's created_at is up to two days in the past (NIP-59), so `since`
  *  must reach that far or a relay never pushes a wrap that was just sent. Already-opened ids are skipped. */
-export const WATCH_SINCE = 2 * 86400 + 3600
+export const WATCH_SINCE = WRAP_WINDOW
 
 /** How many live messages a minute are opened as they arrive; past that they wait for "Open more". Anyone can send
  *  a wrap, and through a bunker each one is requests (maybe prompts) on the user's signer. */

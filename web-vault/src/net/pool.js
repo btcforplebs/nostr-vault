@@ -8,6 +8,7 @@ import { blocklist } from "./never-connect.js"
 import { relayBudget } from "./relay-budget.js"
 import { HIDDEN_PARK_MS, hiddenSockets } from "./hidden-sockets.js"
 import * as status from "./relay-status.js"
+import { reachBack } from "./wrap-window.js"
 import { onAccountChange, publishSignedIn, sawEvent, signedByAccountNow, subscribeSignedIn } from "./relay-auth.js"
 
 // Hosts the iPhone app strips from saved lists because they stopped answering (HavenConfig.deadRelayHosts).
@@ -342,7 +343,7 @@ export class LivePool extends SimplePool {
       let byRelay = false
       const sub = subscribe(filters, { ...p, onclose: reason => { if (byRelay) status.relayClosedReq(r.url, reason); onclose?.(reason, byRelay) } })
       byRelayClose(sub, () => { byRelay = true })
-      return sub
+      return reachBack(sub, filters)
     }
     r.subscribe = (filters, params) => {
       const p = params?.[SEEN_VERIFIED] ? { ...params, alreadyHaveEvent: params[SEEN_VERIFIED] } : params

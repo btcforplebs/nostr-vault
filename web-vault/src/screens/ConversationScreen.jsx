@@ -21,6 +21,8 @@ import { dismissNip04Banner, nip04BannerDismissed } from "../net/nip04-banner.js
 import { lockedFileServers, mediaServers, uploadPhoto } from "../net/upload.js"
 import { useMessages, SignerTrouble, AuthTrouble, OpenMore } from "./MessagesScreen.jsx"
 import { useChatPages } from "../components/chat-pages.js"
+import { DmOlder } from "../components/ChatOlder.jsx"
+import { useOlder } from "./MessagesOlder.jsx"
 import { ChatNewest } from "../components/ChatNewest.jsx"
 import { canGoBack } from "../components/nav-depth.js"
 import { withType } from "./compose/media-kind.js"
@@ -63,7 +65,7 @@ const isAttachable = f => isImageFile(f) || isVideoFile(f)
 const typed = files => [...(files ?? [])].map(withType).map(f => f.type ? f : new File([f], f.name || "pasted.png", { type: "image/png" }))
 
 export function ConversationScreen({ ctx, peer }) {
-  const { messages, note, trouble, retry, refresh, more, loaded } = useMessages(ctx)
+  const { messages, note, trouble, retry, refresh, more, loaded, syncing } = useMessages(ctx)
   const { blocked } = useBlocks(ctx)
   const lift = keyboardLift(useKeyboardFrame(coarse()), globalThis.document?.documentElement.clientHeight ?? 0)
   // The half-written message, its photos and its reply outlive this screen (net/chat-drafts.js).
@@ -118,7 +120,9 @@ export function ConversationScreen({ ctx, peer }) {
   useEffect(() => { if (!note) warmDmRelays(ctx, peer) }, [peer, note])
   // A page at a time, from the newest up (chat-pages.js). To the bottom only while you are there or just sent; reading
   // older ones, nothing moves you (chat-scroll.js, A3).
-  const pages = useChatPages({ end, thread, rows, me, key: peer })
+  // Scrolled up past what this browser has read, the inbox relays are asked for older ones (net/dm-older.js).
+  const older = useOlder(ctx, { count: rows.length, loaded: loaded && !syncing && !note })
+  const pages = useChatPages({ end, thread, rows, me, key: peer, older: { auto: older.auto, whenUp: true, load: older.load } })
   // What's on screen is read: on opening, and as messages land while the tab is in front (DMThreadView markAsRead).
   useEffect(() => {
     const read = () => { if (document.visibilityState !== "hidden" && !isBlocked) markRead(me, rows) }
@@ -175,6 +179,7 @@ export function ConversationScreen({ ctx, peer }) {
       {isBlocked && <div class="status-line">{room ? "You blocked everyone else here, so their messages are hidden and you can't message them." : "You blocked this person, so their messages are hidden here and you can't message them."}</div>}
       <div class="dm-thread" ref={thread}>
         {!rows.length && !note && (loaded ? <p class="empty">Start a conversation</p> : <BubbleSkeletons />)}
+        {rows.length > 0 && !note && <DmOlder atTop={pages.atTop} older={older} loaded={loaded && !syncing} />}
         {pages.shown.map(m => {
           const bubble = (
           <ReactBubble key={m.from === me ? m.id : undefined} dataId={m.from === me ? m.id : undefined} class={`dm-bubble${m.from === me ? " mine" : ""}${m.pending ? " pending" : ""}${m.failed ? " failed" : ""}`}

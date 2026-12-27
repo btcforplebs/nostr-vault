@@ -16,7 +16,8 @@ const viewOf = el => {
 
 /**
  * For a chat screen: `end`, `thread`, `rows`, `me` and `key` as in useChatScroll. `older`: { auto, load } asks for messages
- * older than the first of `rows`; `auto` false waits for a tap.
+ * older than the first of `rows`; `auto` false waits for a tap;
+ * `whenUp` waits until the reader has scrolled up (each private chat's page asks for the whole inbox's older ones).
  * -> { shown: the rows to draw, atTop: the first of `rows` is drawn, newest: "" | "new" | "away" (what the button to the
  * bottom is for), toNewest(), show(id): to a message, drawn or not }
  */
@@ -47,7 +48,7 @@ export function useChatPages({ end, thread, rows, me, key, older = null }) {
     const view = viewOf(el), box = el.getBoundingClientRect(), near = view.bottom - view.top
     if (box.top > view.top - near) {
       // Asked for while a page is still held, so it is mostly here before you are.
-      if (n.start < CHAT_PAGE && n.older?.auto) n.older.load()
+      if (n.start < CHAT_PAGE && n.older?.auto && !(n.older.whenUp && scroll.atEnd.current)) n.older.load()
       if (n.start > 0) { w.from = mark(n.rows[Math.max(0, n.start - CHAT_PAGE)]); waiting.current = true; return draw() }
     }
     if (w.to && box.bottom < view.bottom + near) { w.to = mark(n.rows[Math.min(n.rows.length - 1, n.stop - 1 + CHAT_PAGE)]); waiting.current = true; draw() }
