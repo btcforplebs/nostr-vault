@@ -402,16 +402,16 @@ class ConfigStore @Inject constructor(
      * Persist current config to disk: to a temp file, then renamed over the
      * old one, so a kill or a full disk mid-write leaves the old file whole.
      */
-    suspend fun save() = withContext(Dispatchers.IO) {
+    suspend fun save(): Boolean = withContext(Dispatchers.IO) {
         loadFirst()
         saveLock.withLock {
             val cfg = _config.value
             try {
-                secretsInVault = secretSync.sync(
-                    ConfigSecrets.of(cfg),
-                    store = { account, value -> try { secretVault.write(account, value) } catch (_: Exception) { false } },
-                    delete = { account -> try { secretVault.delete(account) } catch (_: Exception) { false } },
-                )
+                val secrets = ConfigSecrets.of(cfg)
+                val store = { account: String, value: String -> try { secretVault.write(account, value) } catch (_: Exception) { false } }
+                val delete = { account: String -> try { secretVault.delete(account) } catch (_: Exception) { false } }
+                // A dropped secret goes only once the file no longer needs it (below).
+                secretsInVault = secretSync.sync(secrets, store) { it in secrets && delete(it) }
                 val keepInFile = vaultOwnerKeyForSave(cfg)
                 val onDisk = ConfigSecrets.stripped(cfg, secretsInVault)
                 val tmp = File(configFile.parentFile, configFile.name + ".tmp")
@@ -420,9 +420,12 @@ class ConfigStore @Inject constructor(
                     out.fd.sync()
                 }
                 Files.move(tmp.toPath(), configFile.toPath(), StandardCopyOption.ATOMIC_MOVE)
+                secretSync.sync(secrets, store, delete)
                 scrubSetAsideCopies(cfg)
+                true
             } catch (e: Exception) {
                 Log.e("ConfigStore", "config save failed: ${e.message}")
+                false
             }
         }
     }
@@ -726,6 +729,8 @@ class ConfigStore @Inject constructor(
     suspend fun resetApp() = withContext(Dispatchers.IO) {
         saveLock.withLock {
             val cfg = _config.value
+            // First, and never written again: the inbox still in memory saved the old chats back after the wipe.
+            com.nostrvault.service.DMAccountFiles.close(context.filesDir)
             configFile.delete()
             configFile.parentFile?.listFiles()
                 ?.filter { it.name.startsWith(CONFIG_SET_ASIDE) }

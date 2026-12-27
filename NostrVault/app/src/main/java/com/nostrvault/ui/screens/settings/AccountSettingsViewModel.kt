@@ -100,6 +100,8 @@ class AccountSettingsViewModel @Inject constructor(
             configStore.update { it.copy(ownerHexKey = skHex, ownerNcryptsec = encrypted) }
             credentialStore.storeKeychainPassword(password = password, npub = npub)
         } else {
+            // A removal of this account that is still running can't take the new key.
+            if (!remover.keepKey(npub)) return AccountAdder.KEY_NOT_SAVED
             credentialStore.storeCredentialHexKey(skHex, npub)
         }
         credentialStore.saveNsec(skHex, pkHex)

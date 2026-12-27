@@ -33,7 +33,7 @@ internal class AccountAdder(
     private val lookUpName: suspend (String) -> Nip05Lookup.Result = Nip05Lookup::resolve,
     /** The account was added, or a look-only one got its key. */
     private val onAdded: (npub: String) -> Unit = {},
-    /** A new account's key is about to be stored (AccountRemover.keepKey). False: it can't be kept for sure. */
+    /** A key is about to be stored for an account (AccountRemover.keepKey). False: it can't be kept for sure. */
     private val beforeNewKey: suspend (npub: String) -> Boolean = { true },
 ) {
     private val config: HavenConfig get() = configStore.config.value
@@ -86,7 +86,7 @@ internal class AccountAdder(
             // The Vault's own key is kept locked with a password, which Import Private Key asks for.
             if (here == config.ownerNpub) return OWNER_NEEDS_IMPORT
             // Look-only until now: this is its key.
-            if (!storeKey(hex, pub, here)) return KEY_NOT_SAVED
+            if (!beforeNewKey(here) || !storeKey(hex, pub, here)) return KEY_NOT_SAVED
             configStore.setSigningMode(here, "local")
             // Its key is new here: the vault takes this account as its own (VaultWhitelist).
             configStore.accountKeysChanged()
