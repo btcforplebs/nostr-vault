@@ -83,12 +83,18 @@ import com.nostrvault.service.DMService.Companion.TAG
                 // catch-up subscriptions re-deliver them and the two-layer unwrap
                 // decrypts them correctly. NIP-04 messages were never affected.
                 var repaired = 0
-                val convos = rawConvos.mapNotNull { conv ->
+                val whole = rawConvos.mapNotNull { conv ->
                     val good = conv.messages.filterNot { msg ->
                         (!msg.isNIP04 && looksLikeNip44Ciphertext(msg.content)).also { if (it) repaired++ }
                     }
                     if (good.isEmpty()) null else conv.copy(messages = good)
                 }
+                // Copies older builds saved, one per wrap (DMRepeat). Until the save below replaces the
+                // file it still has them all, so a kill or a full disk only means this runs again.
+                val convos = whole.map(DMRepeat::withoutSavedCopies)
+                val copies = whole.sumOf { it.messages.size } - convos.sumOf { it.messages.size }
+                if (copies > 0) Log.i(TAG, "took $copies repeated messages out of the saved chats")
+
                 if (BuildConfig.DEBUG) Log.w(TAG, "DBG: loadCache key=$key convos=${convos.size} msgs=${convos.sumOf { it.messages.size }} repairedDropped=$repaired")
 
                 // Seed dedup set with the messages we KEPT (the dropped ones must be
@@ -106,7 +112,7 @@ import com.nostrvault.service.DMService.Companion.TAG
 
                 // Persist the cleaned cache; the relays are read again in full, so the
                 // dropped wraps come back and decrypt with the fixed path.
-                if (repaired > 0) saveCachedConversations()
+                if (repaired > 0 || copies > 0) saveCachedConversations()
                 return repaired == 0
             } catch (e: CancellationException) {
                 throw e
