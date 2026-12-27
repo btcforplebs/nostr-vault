@@ -33,11 +33,9 @@ final class MacComposerFixesTests: XCTestCase {
     /// A quoted post in a post opened from a message opens in that sheet, not
     /// in the window behind it.
     func testAQuoteInAPostFromAMessageOpensInItsSheet() throws {
-        let screen = try AppSource.read("Views/DM/MessageLinkScreen.swift")
-        XCTAssertTrue(screen.contains("""
-                    .environment(\\.pushNoteID, nil)
-                    .environment(\\.noteDetailSelection, nil)
-            """))
+        let screen = try AppSource.part(of: "Views/DM/MessageLinkScreen.swift", from: "// A sheet: links", to: "        }\n")
+        XCTAssertTrue(screen.contains(".environment(\\.noteDetailSelection, nil)"))
+        XCTAssertFalse(screen.contains("#if"), "on the Mac too")
     }
 
     /// Edit on the countdown pill from another tab goes to Feed, whose
