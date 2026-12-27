@@ -31,13 +31,13 @@ extension GroupService {
     }
 
     /// A message of an older page, or of the live subscription.
-    func noteHistory(_ message: GroupMessage, ref: GroupRef, role: SubRole, isKnown: Bool) {
+    func noteHistory(_ message: GroupMessage, ref: GroupRef, role: SubRole) {
         var history = histories[ref] ?? GroupHistory()
         let time = Int64(message.createdAt)
         if role == .older {
-            history.arrived(message.id, at: time, isKnown: isKnown)
+            history.arrived(message.id, at: time)
         } else {
-            history.liveArrived(at: time, isKnown: isKnown)
+            history.liveArrived(message.id, at: time)
         }
         histories[ref] = history
     }
@@ -55,9 +55,14 @@ extension GroupService {
     func liveEnded(_ ref: GroupRef) {
         let wasLoaded = states[ref]?.loaded == true
         states[ref]?.loaded = true
-        let hasGap = histories[ref]?.liveEnded(hadMessages: wasLoaded) ?? false
+        let hasGap = histories[ref]?.liveEnded() ?? false
         if !wasLoaded { states[ref]?.older = .ask }
-        guard hasGap, histories[ref]?.asking == nil else { return }
+        guard hasGap else { return }
+        // Asked before the line dropped: no answer to that will come.
+        if let lost = histories[ref]?.asking {
+            guard histories[ref]?.askingIsLost == true else { return }
+            olderGaveUp(lost, ref: ref)
+        }
         states[ref]?.older = .ask
         loadOlder(ref)
     }

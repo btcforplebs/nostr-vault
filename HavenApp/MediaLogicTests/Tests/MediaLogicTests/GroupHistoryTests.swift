@@ -3,23 +3,48 @@ import XCTest
 
 /// A group's relay sends its newest messages only; older ones come a page at a time.
 final class GroupHistoryTests: XCTestCase {
-    /// A relay with messages at the seconds `times`, `cap` at most per answer.
-    private func page(_ times: [Int64], until: Int64, cap: Int) -> [Int64] {
-        Array(times.filter { $0 <= until }.sorted(by: >).prefix(cap))
+    /// A relay and the app's side of it, with the calls GroupService+Older makes.
+    private struct Rig {
+        var relay: [Int64], held = Set<Int64>(), h = GroupHistory(), asks = 0
+        let cap = 200
+        init(_ relay: ClosedRange<Int64>) { self.relay = Array(relay) }
+
+        func page(_ until: Int64 = .max) -> [Int64] { Array(relay.filter { $0 <= until }.sorted(by: >).prefix(cap)) }
+
+        /// Connects; `cutAfter`: the line drops after that many messages.
+        @discardableResult
+        mutating func connect(cutAfter: Int? = nil, with extra: [Int64] = []) -> Bool {
+            h.reconnected()
+            for t in page().prefix(cutAfter ?? cap) + extra { h.liveArrived("m\(t)", at: t); held.insert(t) }
+            return cutAfter == nil && h.liveEnded()
+        }
+
+        /// New ones on the open connection.
+        mutating func live(_ times: [Int64]) {
+            relay += times
+            for t in times { h.liveArrived("m\(t)", at: t); held.insert(t) }
+        }
+
+        @discardableResult
+        mutating func ask() -> GroupHistory.Next {
+            asks += 1
+            for t in page(h.ask("s", oldest: held.min()!)) { h.arrived("m\(t)", at: t); held.insert(t) }
+            return h.ended()
+        }
+
+        mutating func fill() { while ask() == .askNow, asks < 60 {} }
+        mutating func toTheTop() { while ask() != .nothingOlder, asks < 60 {} }
+        /// What the app doesn't have from `from` on.
+        func missing(from: Int64 = 0) -> Int { Set(relay).filter { $0 >= from && !held.contains($0) }.count }
     }
 
     func testWalksBackToTheFirstMessage() {
-        let times = (1...950).map { Int64($0) }
-        var held = Set(page(times, until: .max, cap: 200)), h = GroupHistory(), asks = 0
-        while asks < 20 {
-            asks += 1
-            let until = h.ask("s", oldest: held.min()!)
-            for t in page(times, until: until, cap: 200) { h.arrived("m\(t)", at: t, isKnown: held.contains(t)); held.insert(t) }
-            if h.ended() == .nothingOlder { break }
-        }
-        XCTAssertEqual(held.count, 950)
-        XCTAssertLessThan(asks, 10)
-        XCTAssertNil(h.asking)
+        var r = Rig(1...950)
+        XCTAssertFalse(r.connect())
+        r.toTheTop()
+        XCTAssertEqual(r.missing(), 0)
+        XCTAssertLessThan(r.asks, 10)
+        XCTAssertNil(r.h.asking)
     }
 
     func testNoAnswerIsNotTheEndAndTheSamePageIsAskedAgain() {
@@ -30,41 +55,117 @@ final class GroupHistoryTests: XCTestCase {
         XCTAssertEqual(h.ask("s2", oldest: 500), 500)
     }
 
-    func testMoreMissedThanOneAnswerHoldsAreFetchedUpToWhatWeHave() {
-        let times = (1...1000).map { Int64($0) }
-        var held = Set(times.filter { (201...400).contains($0) }), h = GroupHistory()
-        h.reconnected()
-        for t in page(times, until: .max, cap: 200) { h.liveArrived(at: t, isKnown: held.contains(t)); held.insert(t) }
-        XCTAssertTrue(h.liveEnded(hadMessages: true))
-        var next = GroupHistory.Next.askNow, asks = 0
-        while next == .askNow, asks < 20 {
-            asks += 1
-            let until = h.ask("g", oldest: held.min()!)
-            for t in page(times, until: until, cap: 200) { h.arrived("m\(t)", at: t, isKnown: held.contains(t)); held.insert(t) }
-            next = h.ended()
+    func testMoreMissedThanOneAnswerHoldsAreFetchedDownToWhatWeHave() {
+        var r = Rig(1...400)
+        r.connect()
+        r.relay += 401...1_400
+        XCTAssertTrue(r.connect())
+        r.fill()
+        XCTAssertEqual(r.missing(from: 201), 0)
+        XCTAssertGreaterThan(r.missing(), 0, "what is older waits for the reader")
+        r.toTheTop()
+        XCTAssertEqual(r.missing(), 0)
+    }
+
+    /// The line drops at any point of the fill, and more are missed.
+    func testASecondGapDuringTheFillLeavesNothingOut() {
+        for pagesFirst in 0...4 {
+            var r = Rig(1...300)
+            r.connect()
+            r.relay += 301...1_300
+            XCTAssertTrue(r.connect())
+            for _ in 0..<pagesFirst { r.ask() }
+            _ = r.h.ask("lost", oldest: 1)
+            r.relay += 1_301...1_700
+            r.h.reconnected()
+            XCTAssertTrue(r.h.askingIsLost)
+            r.h.gaveUp()
+            XCTAssertTrue(r.connect())
+            r.fill()
+            XCTAssertEqual(r.missing(from: 101), 0, "\(pagesFirst)")
+            r.toTheTop()
+            XCTAssertEqual(r.missing(), 0)
         }
-        XCTAssertEqual(next, .mayHaveOlder)
-        XCTAssertTrue(held.isSuperset(of: Set(201...1000)))
-        XCTAssertEqual(h.ask("o", oldest: 201), 201, "then on from the oldest")
     }
 
-    func testNoGapWhenTheAnswerReachesWhatWeHaveOrIsTheFirst() {
-        var h = GroupHistory()
-        h.liveArrived(at: 10, isKnown: false)
-        XCTAssertFalse(h.liveEnded(hadMessages: false))
-        h.liveArrived(at: 12, isKnown: false); h.liveArrived(at: 10, isKnown: true)
-        XCTAssertFalse(h.liveEnded(hadMessages: true))
-        XCTAssertFalse(h.liveEnded(hadMessages: true), "nothing came")
+    /// A page that was on its way while a new gap opened counts for its own stretch.
+    func testAPageEndingAfterANewGapOpened() {
+        var r = Rig(1...900)
+        r.connect()
+        let until = r.h.ask("older", oldest: 1)
+        r.relay += 901...1_500
+        XCTAssertTrue(r.connect())
+        for t in r.page(until) { r.h.arrived("m\(t)", at: t); r.held.insert(t) }
+        XCTAssertEqual(r.h.ended(), .askNow)
+        r.fill()
+        r.toTheTop()
+        XCTAssertEqual(r.missing(), 0)
     }
 
-    func testThePageStartingAtASecondWeHaveDoesNotCloseTheGap() {
+    /// The answer was cut short: its messages are here, the ones under it aren't.
+    func testAnAnswerCutShortIsNotTheEndOfTheGap() {
+        for cut in [1, 100, 200] {
+            var r = Rig(1...300)
+            r.connect()
+            r.relay += 301...1_300
+            r.connect(cutAfter: cut)
+            XCTAssertTrue(r.connect(), "\(cut)")
+            r.fill()
+            XCTAssertEqual(r.missing(from: 101), 0)
+        }
+    }
+
+    /// Written without a connection, sent later: it sits in the middle of the gap.
+    func testAnOwnMessageInTheGapIsNotItsEnd() {
+        var r = Rig(1...300)
+        r.connect()
+        r.held.insert(900)
+        r.relay += 301...1_300
+        XCTAssertTrue(r.connect())
+        r.fill()
+        XCTAssertEqual(r.missing(from: 101), 0)
+        // The same with it arriving during the relay's answer.
+        r.relay += 1_301...2_300
+        XCTAssertTrue(r.connect(with: [1_400]))
+        r.fill()
+        XCTAssertEqual(r.missing(from: 101), 0)
+    }
+
+    /// A message with an old time, before the reader scrolls up.
+    func testAnOldTimeDoesNotMoveWhereOlderPagesStart() {
+        var r = Rig(1...950)
+        r.connect()
+        r.live([951, 200, 952])
+        r.toTheTop()
+        XCTAssertEqual(r.missing(), 0)
+    }
+
+    func testWhatCameLiveIsNotMissing() {
+        var r = Rig(1...300)
+        r.connect()
+        r.live(Array(301...700))
+        r.relay += 701...720
+        XCTAssertFalse(r.connect())
+        XCTAssertFalse(r.connect())
+        XCTAssertEqual(r.missing(from: 101), 0)
+    }
+
+    /// A clock that runs ahead must not hide what is missed after it.
+    func testAMessageFromTheFutureDoesNotHideAGap() {
         var h = GroupHistory()
-        h.liveArrived(at: 900, isKnown: false)
-        XCTAssertTrue(h.liveEnded(hadMessages: true))
-        _ = h.ask("g", oldest: 1)
-        h.arrived("m900", at: 900, isKnown: true)
-        h.arrived("m850", at: 850, isKnown: false)
-        XCTAssertEqual(h.ended(), .askNow)
+        h.liveArrived("a", at: 100, now: 100)
+        h.liveArrived("ahead", at: 9_000, now: 100)
+        XCTAssertFalse(h.liveEnded())
+        h.reconnected()
+        for t in 400...600 { h.liveArrived("m\(t)", at: Int64(t), now: 700) }
+        XCTAssertTrue(h.liveEnded())
+    }
+
+    func testAnEmptyGroupHasNoGap() {
+        var h = GroupHistory()
+        XCTAssertFalse(h.liveEnded())
+        h.reconnected()
+        XCTAssertFalse(h.liveEnded())
     }
 
     func testFilters() {

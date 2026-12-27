@@ -417,7 +417,7 @@ final class GroupService: ObservableObject {
         switch event.kind {
         case GroupKinds.chat:
             guard role == .content || role == .older, let message = GroupMessage(event: event, ref: ref, me: account) else { return }
-            noteHistory(message, ref: ref, role: role, isKnown: states[ref]?.timeline.contains(message.id) == true)
+            noteHistory(message, ref: ref, role: role)
             // One write to the published states per new message (none for a
             // repeat): each write redraws every observer and copies the timeline.
             if var state = states[ref], state.timeline.insert(message) {
