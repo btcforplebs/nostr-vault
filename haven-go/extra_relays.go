@@ -36,17 +36,21 @@ const (
 	extraRelayEvery = time.Hour
 	// extraRelayBudget bounds one relay's part of a check. A longer history
 	// goes on from there at the next one.
-	extraRelayBudget  = 5 * time.Minute
-	extraRelayDial    = 10 * time.Second
-	extraRelayQuiet   = 10 * time.Second
-	extraRelayStart   = 3 * time.Second // the normal inbox dials first
-	extraRelayPage    = 500
-	extraSkipSignIn   = 7 * 24 * time.Hour
-	extraSkipDead     = 24 * time.Hour
-	extraRefusedMax   = 500
-	extraRefusedDrop  = 90 * 24 * time.Hour
-	extraRelaysFile   = "db/extra_relays.json"
-	extraRelaysRecent = liveDMWindow // a wrap's backdate, and a late delivery
+	extraRelayBudget = 5 * time.Minute
+	extraRelayDial   = 10 * time.Second
+	extraRelayQuiet  = 10 * time.Second
+	extraRelayStart  = 3 * time.Second // the normal inbox dials first
+	extraRelayPage   = 500
+	extraSkipSignIn  = 7 * 24 * time.Hour
+	extraSkipDead    = 24 * time.Hour
+	// A relay that ignores the page size is read on to the end of its answer,
+	// to these limits.
+	extraAnswerMax      = 5000
+	extraAnswerMaxBytes = 16 << 20
+	extraNoListFor      = 24 * time.Hour // how long "no Never Connect list" is believed
+	extraRelaysFile     = "db/extra_relays.json"
+	extraHeldFile       = "db/extra_relays_held.json"
+	extraRelaysRecent   = liveDMWindow // a wrap's backdate, and a late delivery
 )
 
 // extraRelaysWellKnown are asked after an account's own relays, best first.
@@ -67,6 +71,9 @@ var extraRelaysWellKnown = []string{
 var (
 	errExtraSignIn = errors.New("wants a sign-in")
 	errExtraSilent = errors.New("no answer")
+	errExtraFlood  = errors.New("sent far more than asked for")
+	errExtraOrder  = errors.New("sent its oldest messages first")
+	errExtraStore  = errors.New("a message could not be stored")
 )
 
 // extraRelays is one relay cycle's checks.
@@ -75,13 +82,16 @@ type extraRelays struct {
 	wellKnown []string
 	allowed   func(url string) bool                       // a public address, by its look
 	resolves  func(ctx context.Context, url string) error // and by where its name leads
-	wdbInbox  eventstore.RelayWrapper
-	wdbChat   eventstore.RelayWrapper
-	start     time.Duration
-	quiet     time.Duration
-	state     *extraRelayState
-	rejects   *tempRejects
-	rest      time.Time // nothing is due before this
+	// ask is a lookup on the seed relays, and whether any of them answered.
+	ask      func(ctx context.Context, f nostr.Filter) ([]*nostr.Event, bool)
+	wdbInbox eventstore.RelayWrapper
+	wdbChat  eventstore.RelayWrapper
+	start    time.Duration
+	quiet    time.Duration
+	state    *extraRelayState
+	held     *extraHeld
+	rejects  *tempRejects
+	rest     time.Time // nothing is due before this
 
 	storing sync.Mutex // relays are read at once, their messages stored one by one
 }
@@ -89,9 +99,9 @@ type extraRelays struct {
 func newExtraRelays(appfs afero.Fs, reading func() []string, wdbInbox, wdbChat eventstore.RelayWrapper, rejects *tempRejects) *extraRelays {
 	return &extraRelays{
 		reading: reading, wellKnown: extraRelaysWellKnown,
-		allowed: extraRelayAllowed, resolves: extraRelayResolves,
+		allowed: extraRelayAllowed, resolves: extraRelayResolves, ask: extraAskSeeds,
 		wdbInbox: wdbInbox, wdbChat: wdbChat,
-		start: extraRelayStart, quiet: extraRelayQuiet, state: openExtraRelayState(appfs, extraRelaysFile), rejects: rejects,
+		start: extraRelayStart, quiet: extraRelayQuiet, state: openExtraRelayState(appfs, extraRelaysFile), held: openExtraHeld(appfs, extraHeldFile), rejects: rejects,
 	}
 }
 
@@ -112,16 +122,24 @@ func (x *extraRelays) loop(ctx context.Context) {
 
 // check asks every relay that is due, all at once so the radio is on once.
 func (x *extraRelays) check(ctx context.Context) {
+	accounts := slices.Sorted(maps.Keys(whitelist()))
+	x.state.prune(accounts, time.Now())
+	notifier := &batchNotifier{}
+	if x.recheckHeld(ctx, accounts, notifier) > 0 {
+		finishRound(notifier, false)
+	}
 	if time.Now().Before(x.rest) {
 		return
 	}
-	accounts := slices.Sorted(maps.Keys(whitelist()))
-	x.state.prune(accounts, time.Now())
-	asks := x.due(x.pick(accounts, x.accountLists(ctx, accounts)))
+	lists, ok := x.accountLists(ctx, accounts)
+	if !ok {
+		log.Println("📬 extra relays: Never Connect list unknown, not asking anyone")
+		return
+	}
+	asks := x.due(x.pick(accounts, lists))
 	if len(asks) == 0 || ctx.Err() != nil {
 		return
 	}
-	notifier := &batchNotifier{}
 	var wg sync.WaitGroup
 	var mu sync.Mutex
 	failed := map[string]error{}
@@ -144,6 +162,7 @@ func (x *extraRelays) check(ctx context.Context) {
 	wg.Wait()
 	for relay, err := range failed {
 		switch {
+		case errors.Is(err, errExtraStore): // not the relay's doing
 		case errors.Is(err, errExtraSignIn):
 			x.state.skip(relay, time.Now().Add(extraSkipSignIn))
 		case len(failed) < len(asks): // else it may be this device that is offline
@@ -172,16 +191,19 @@ func (x *extraRelays) pick(accounts []string, lists map[string]map[int]*nostr.Ev
 	for _, v := range config.DesktopVaultURLs {
 		own[extraRelayHost(v)] = true
 	}
-	now := time.Now()
-	wanted := map[string][]string{}
-	longest := 0
+	// Never Connect is one list for the whole device in the apps.
+	never := map[string]bool{}
 	for _, account := range accounts {
-		never := map[string]bool{}
 		if ev := lists[account][nostr.KindBlockedRelayList]; ev != nil {
 			for t := range ev.Tags.FindAll("relay") {
 				never[extraRelayHost(t[1])] = true
 			}
 		}
+	}
+	now := time.Now()
+	wanted := map[string][]string{}
+	longest := 0
+	for _, account := range accounts {
 		for _, raw := range slices.Concat(listedRelays(lists[account]), x.wellKnown) {
 			if len(wanted[account]) == extraRelaysPerAccount {
 				break
@@ -226,17 +248,14 @@ func (x *extraRelays) due(picked map[string][]string) map[string][]string {
 	return out
 }
 
-// accountLists is each account's relay lists and its Never Connect list.
-func (x *extraRelays) accountLists(ctx context.Context, accounts []string) map[string]map[int]*nostr.Event {
+// accountLists is each account's relay lists and its Never Connect list. It
+// says no when it can't tell whether there is a Never Connect list.
+func (x *extraRelays) accountLists(ctx context.Context, accounts []string) (map[string]map[int]*nostr.Event, bool) {
 	lists := accountRelayLists(ctx, accounts)
-	if outboxDB == nil {
-		return lists
-	}
-	ch, err := outboxDB.QueryEvents(ctx, nostr.Filter{Kinds: []int{nostr.KindBlockedRelayList}, Authors: accounts})
-	if err != nil {
-		return lists
-	}
-	for ev := range ch {
+	keep := func(ev *nostr.Event) {
+		if ev == nil || ev.Kind != nostr.KindBlockedRelayList || !slices.Contains(accounts, ev.PubKey) {
+			return
+		}
 		if lists[ev.PubKey] == nil {
 			lists[ev.PubKey] = map[int]*nostr.Event{}
 		}
@@ -244,7 +263,47 @@ func (x *extraRelays) accountLists(ctx context.Context, accounts []string) map[s
 			lists[ev.PubKey][ev.Kind] = ev
 		}
 	}
-	return lists
+	if outboxDB == nil {
+		return nil, false
+	}
+	ch, err := outboxDB.QueryEvents(ctx, nostr.Filter{Kinds: []int{nostr.KindBlockedRelayList}, Authors: accounts})
+	if err != nil {
+		return nil, false
+	}
+	for ev := range ch {
+		keep(ev)
+	}
+	var unknown []string
+	for _, account := range accounts {
+		if lists[account][nostr.KindBlockedRelayList] == nil && !x.state.hasNoList(account, time.Now()) {
+			unknown = append(unknown, account)
+		}
+	}
+	if len(unknown) > 0 {
+		found, answered := x.ask(ctx, nostr.Filter{Kinds: []int{nostr.KindBlockedRelayList}, Authors: unknown})
+		if !answered {
+			return nil, false
+		}
+		for _, ev := range found {
+			keep(ev)
+		}
+		for _, account := range unknown {
+			if lists[account][nostr.KindBlockedRelayList] == nil {
+				x.state.setNoList(account, time.Now())
+			}
+		}
+	}
+	return lists, ctx.Err() == nil
+}
+
+func extraAskSeeds(ctx context.Context, f nostr.Filter) (found []*nostr.Event, answered bool) {
+	if pool == nil {
+		return nil, false
+	}
+	ctx, cancel := context.WithTimeout(ctx, accountRelayListTimeout)
+	defer cancel()
+	n := fetchAnswered(ctx, importRelays(), f, func(ev nostr.RelayEvent) { found = append(found, ev.Event) })
+	return found, n > 0
 }
 
 // listedRelays is every relay an account publishes: its message relays, then
@@ -307,16 +366,29 @@ func extraRelayResolves(ctx context.Context, relay string) error {
 	return nil
 }
 
-// readRelay asks one relay for each account in turn over one connection, and
-// closes it. It returns how many messages were new.
+// readRelay asks one relay for each account in turn, and returns how many
+// messages were new.
 func (x *extraRelays) readRelay(ctx context.Context, url string, accounts []string, notifier *batchNotifier) (stored int, err error) {
 	if err := x.resolves(ctx, url); err != nil {
 		return 0, err
 	}
+	for _, account := range accounts {
+		n, err := x.readAccount(ctx, url, account, notifier)
+		stored += n
+		if err != nil {
+			return stored, err
+		}
+	}
+	return stored, nil
+}
+
+// readAccount asks for one account over a connection of its own: two accounts
+// on one connection would tell the relay they belong together.
+func (x *extraRelays) readAccount(ctx context.Context, url, account string, notifier *batchNotifier) (int, error) {
 	relay := nostr.NewRelay(ctx, url, nostr.WithRequestHeader{"User-Agent": []string{config.UserAgent}},
 		nostr.WithNoticeHandler(func(string) {}))
 	dctx, cancel := context.WithTimeout(ctx, extraRelayDial)
-	err = relay.Connect(dctx)
+	err := relay.Connect(dctx)
 	cancel()
 	if err != nil {
 		if ctx.Err() == nil {
@@ -326,15 +398,9 @@ func (x *extraRelays) readRelay(ctx context.Context, url string, accounts []stri
 	}
 	defer relay.Close()
 	relayStatuses.dialOK(url)
-	for _, account := range accounts {
-		r := &extraRead{x: x, relay: relay, url: url, account: account, notifier: notifier}
-		err = r.run(ctx)
-		stored += r.stored
-		if err != nil {
-			return stored, err
-		}
-	}
-	return stored, nil
+	r := &extraRead{x: x, relay: relay, url: url, account: account, notifier: notifier}
+	err = r.run(ctx)
+	return r.stored, err
 }
 
 // extraRead reads one account's messages from one relay.
@@ -347,11 +413,11 @@ type extraRead struct {
 }
 
 func (r *extraRead) run(ctx context.Context) error {
-	if err := r.refusedBefore(ctx); err != nil {
-		return err
-	}
 	start := time.Now().Unix()
 	mark := r.x.state.read(r.url, r.account)
+	if mark.Through > start || mark.Top > start {
+		mark = extraRelayRead{} // the clock was ahead then: when it was is unknown
+	}
 	recent := func(t int64) int64 { return max(t-int64(extraRelaysRecent/time.Second), 0) }
 	if mark.Until == 0 {
 		// Everything since the last read, or all of it the first time. Cut
@@ -400,8 +466,9 @@ func (r *extraRead) window(ctx context.Context, since, until int64, at func(olde
 		page, err := r.page(ctx, f)
 		if err != nil {
 			for _, ev := range page {
-				r.take(ctx, ev) // it still arrived; how far this got doesn't move
+				_ = r.take(ctx, ev) // it still arrived; how far this got doesn't move
 			}
+			r.x.held.save()
 			return err
 		}
 		if len(page) == 0 {
@@ -413,11 +480,14 @@ func (r *extraRead) window(ctx context.Context, since, until int64, at func(olde
 			if !seen[ev.ID] {
 				seen[ev.ID] = true
 				fresh++
-				r.take(ctx, ev)
+				if err := r.take(ctx, ev); err != nil {
+					r.x.held.save()
+					return err
+				}
 			}
 		}
-		if ctx.Err() != nil {
-			return ctx.Err() // some of the page may not be stored
+		if err := r.x.held.save(); err != nil {
+			return errExtraStore
 		}
 		if fresh == 0 {
 			if len(page) < largest {
@@ -452,6 +522,7 @@ func (r *extraRead) page(ctx context.Context, f nostr.Filter) ([]*nostr.Event, e
 	quiet := time.NewTimer(r.x.quiet)
 	defer quiet.Stop()
 	var page []*nostr.Event
+	size := 0
 	for {
 		select {
 		case ev, ok := <-sub.Events:
@@ -459,11 +530,17 @@ func (r *extraRead) page(ctx context.Context, f nostr.Filter) ([]*nostr.Event, e
 				return page, errExtraSilent
 			}
 			page = append(page, ev)
-			if f.Limit > 0 && len(page) >= f.Limit {
-				return page, nil
+			size += len(ev.Content)
+			if len(page) > extraAnswerMax || size > extraAnswerMaxBytes {
+				return page, errExtraFlood
 			}
 			quiet.Reset(r.x.quiet)
 		case <-sub.EndOfStoredEvents:
+			// Oldest first, a cut answer leaves out the newest, and the paging
+			// goes the other way.
+			if len(page) > 0 && page[0].CreatedAt < page[len(page)-1].CreatedAt {
+				return page, errExtraOrder
+			}
 			return page, nil
 		case reason := <-sub.ClosedReason:
 			if extraWantsSignIn(reason) {
@@ -479,47 +556,67 @@ func (r *extraRead) page(ctx context.Context, f nostr.Filter) ([]*nostr.Event, e
 	}
 }
 
-// take stores ev by the same rules as any other message. A stranger's kind 4
-// is refused as elsewhere; its id is kept, since this relay won't be asked for
-// that date again and the person may follow or write to them later.
-func (r *extraRead) take(ctx context.Context, ev *nostr.Event) {
-	if ctx.Err() != nil {
-		return
-	}
-	r.x.storing.Lock()
-	defer r.x.storing.Unlock()
-	if ev.Kind == nostr.KindEncryptedDirectMessage && classifyInboxEvent(ctx, ev).reason == rejectNotInWot {
-		r.x.state.refuse(ev.ID, extraRefusal{Relay: r.url, Account: r.account, Pubkey: ev.PubKey, At: int64(ev.CreatedAt)})
-		return
-	}
-	db := r.x.wdbInbox
-	if ev.Kind == nostr.KindGiftWrap {
-		db = r.x.wdbChat
-	}
-	if isDuplicate(ctx, db, ev) {
-		return
-	}
-	processInboxEvent(ctx, nostr.RelayEvent{Event: ev, Relay: r.relay}, r.x.wdbInbox, r.x.wdbChat, r.notifier, r.x.rejects, false)
-	if isDuplicate(ctx, db, ev) {
+func (r *extraRead) take(ctx context.Context, ev *nostr.Event) error {
+	stored, err := r.x.take(ctx, nostr.RelayEvent{Event: ev, Relay: r.relay}, r.notifier)
+	if stored {
 		r.stored++
 	}
+	return err
 }
 
-// refusedBefore fetches the refused messages whose author may now write here.
-func (r *extraRead) refusedBefore(ctx context.Context) error {
-	may := rejectRecheck(ctx)
-	ids := r.x.state.refusals(r.url, r.account, func(e extraRefusal) bool {
-		return may(rejectEntry{ts: nostr.Timestamp(e.At), pubkey: e.Pubkey, accounts: []string{e.Account}, kind: nostr.KindEncryptedDirectMessage})
-	})
-	for some := range slices.Chunk(ids, 100) {
-		page, err := r.page(ctx, nostr.Filter{IDs: some, Kinds: []int{nostr.KindEncryptedDirectMessage}, Tags: nostr.TagMap{"p": []string{r.account}}})
-		if err != nil {
-			return err
+// take stores ev by the same rules as any other message, and says whether it
+// was new. A kind 4 from a stranger or someone blocked is refused as elsewhere,
+// but kept aside still encrypted: this relay won't be asked for that date
+// again, and asking for it by id would tell the relay you wrote to them. An
+// error means ev is neither stored nor settled.
+func (x *extraRelays) take(ctx context.Context, ev nostr.RelayEvent, notifier *batchNotifier) (stored bool, err error) {
+	x.storing.Lock()
+	defer x.storing.Unlock()
+	if ctx.Err() != nil {
+		return false, ctx.Err()
+	}
+	c := classifyInboxEvent(ctx, ev.Event)
+	if !c.accept {
+		if ev.Kind == nostr.KindEncryptedDirectMessage && !c.reason.permanent() {
+			x.held.hold(ev.Event)
 		}
-		r.x.state.forgetRefusals(some)
-		for _, ev := range page {
-			r.take(ctx, ev)
+		return false, ctx.Err()
+	}
+	db := x.wdbInbox
+	if c.chat {
+		db = x.wdbChat
+	}
+	if isDuplicate(ctx, db, ev.Event) || isDeleted(ctx, db.Store, ev.Event) {
+		return false, ctx.Err()
+	}
+	processInboxEvent(ctx, ev, x.wdbInbox, x.wdbChat, notifier, x.rejects, false)
+	if !isDuplicate(ctx, db, ev.Event) {
+		return false, errExtraStore
+	}
+	return true, nil
+}
+
+// recheckHeld stores the kept messages whose author may write here by now. It
+// asks no relay. It returns how many it stored.
+func (x *extraRelays) recheckHeld(ctx context.Context, accounts []string, notifier *batchNotifier) (stored int) {
+	may := rejectRecheck(ctx)
+	for _, ev := range x.held.all(accounts, time.Now()) {
+		if ctx.Err() != nil {
+			break
+		}
+		if !may(rejectEntry{ts: ev.CreatedAt, pubkey: ev.PubKey, accounts: taggedAccounts(ev), kind: ev.Kind}) {
+			continue
+		}
+		// Its last copy: it goes only once the store has it.
+		isNew, err := x.take(ctx, nostr.RelayEvent{Event: ev}, notifier)
+		if err != nil || !classifyInboxEvent(ctx, ev).accept {
+			continue
+		}
+		x.held.drop(ev.ID)
+		if isNew {
+			stored++
 		}
 	}
-	return nil
+	x.held.save()
+	return stored
 }

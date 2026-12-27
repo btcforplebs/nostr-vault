@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"net/http/httptest"
 	"slices"
@@ -23,8 +24,11 @@ type extraFake struct {
 	mu     sync.Mutex
 	events []*nostr.Event
 	asks   []nostr.Filter
+	conns  int
 	writes int
 	page   func(n int) (refusal string) // before the n-th answer
+
+	ignoreLimit, oldestFirst bool
 }
 
 func newExtraFake(t *testing.T, limit int, events ...*nostr.Event) *extraFake {
@@ -32,6 +36,11 @@ func newExtraFake(t *testing.T, limit int, events ...*nostr.Event) *extraFake {
 	skipWithoutSockets(t)
 	r := &extraFake{events: events}
 	rl := khatru.NewRelay()
+	rl.OnConnect = append(rl.OnConnect, func(context.Context) {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		r.conns++
+	})
 	rl.RejectFilter = append(rl.RejectFilter, func(_ context.Context, f nostr.Filter) (bool, string) {
 		r.mu.Lock()
 		r.asks = append(r.asks, f)
@@ -59,9 +68,12 @@ func newExtraFake(t *testing.T, limit int, events ...*nostr.Event) *extraFake {
 			}
 		}
 		slices.SortStableFunc(out, func(a, b *nostr.Event) int { return cmp.Compare(b.CreatedAt, a.CreatedAt) })
+		if r.oldestFirst {
+			slices.Reverse(out)
+		}
 		ch := make(chan *nostr.Event, len(out))
 		for i, ev := range out {
-			if i < limit && (f.Limit == 0 || i < f.Limit) {
+			if i < limit && (f.Limit == 0 || r.ignoreLimit || i < f.Limit) {
 				ch <- ev
 			}
 		}
@@ -123,6 +135,7 @@ func extraFixture(t *testing.T, wellKnown ...string) (dmFixture, *extraRelays, s
 	x.wellKnown = wellKnown
 	x.allowed = func(string) bool { return true }
 	x.resolves = func(context.Context, string) error { return nil }
+	x.ask = func(context.Context, nostr.Filter) ([]*nostr.Event, bool) { return nil, true }
 	x.start, x.quiet = 0, 500*time.Millisecond
 	return f, x, bSK
 }
@@ -160,7 +173,7 @@ func TestMessagesOnlyOnAnExtraRelayArrive(t *testing.T) {
 	asked := len(listed.asked())
 	x.check(f.ctx)
 	again := newExtraRelays(x.state.fs, x.reading, x.wdbInbox, x.wdbChat, x.rejects)
-	again.wellKnown, again.allowed, again.resolves = x.wellKnown, x.allowed, x.resolves
+	again.wellKnown, again.allowed, again.resolves, again.ask = x.wellKnown, x.allowed, x.resolves, x.ask
 	again.check(f.ctx)
 	if n := len(listed.asked()); n != asked {
 		t.Fatalf("asked %d more times within the hour", n-asked)
@@ -285,6 +298,9 @@ func TestExtraRelaysKeepAccountsApart(t *testing.T) {
 	if got := about(shared); !slices.Equal(got, both) {
 		t.Errorf("the well-known relay was asked about %v, want both", got)
 	}
+	if shared.conns != len(shared.asked()) || len(shared.asked()) != 2 {
+		t.Errorf("%d asks over %d connections, want one connection per account", len(shared.asked()), shared.conns)
+	}
 	if !stores(t, chatDB, toA) || !stores(t, chatDB, toB) {
 		t.Error("a message did not arrive")
 	}
@@ -344,24 +360,202 @@ func TestALongExtraReadGoesOnWhereItStopped(t *testing.T) {
 	}
 }
 
+// later makes x due again, as an hour later.
+func later(x *extraRelays, relay, account string) {
+	mark := x.state.read(relay, account)
+	if mark.At > 0 {
+		mark.At = 1
+		x.state.setRead(relay, account, mark)
+	}
+	x.rest = time.Time{}
+}
+
 func TestAStrangersKind4OnAnExtraRelayComesOnceYouWrite(t *testing.T) {
 	now := nostr.Now()
 	f, x, _ := extraFixture(t)
+	blockedSK := nostr.GeneratePrivateKey()
+	blocked, _ := nostr.GetPublicKey(blockedSK)
+	config.BlacklistedPubKeys[blocked] = struct{}{}
 	theirs, other := dm(t, f.sSK, f.a, now-90*3600, "hi"), dm(t, nostr.GeneratePrivateKey(), f.a, now-90*3600, "buy")
-	relay := newExtraFake(t, 500, theirs, other)
+	fromBlocked := dm(t, blockedSK, f.a, now-90*3600, "hey")
+	relay := newExtraFake(t, 500, theirs, other, fromBlocked)
 	x.wellKnown = []string{relay.url}
 	x.check(f.ctx)
-	if stores(t, inboxDB, theirs) || stores(t, inboxDB, other) {
-		t.Fatal("a stranger's kind 4 was let in")
+	if stores(t, inboxDB, theirs) || stores(t, inboxDB, other) || stores(t, inboxDB, fromBlocked) {
+		t.Fatal("a kind 4 from a stranger or someone blocked was let in")
 	}
-	save(t, outboxDB, dm(t, f.aSK, f.stranger, now, "hello"))
-	mark := x.state.read(relay.url, f.a)
-	mark.At = 1
-	x.state.setRead(relay.url, f.a, mark)
-	x.rest = time.Time{}
+	asked := len(relay.asked())
+
+	// Answered over NIP-17, or by kind 4: theirs is stored on the next return,
+	// also after a restart, and no relay is asked for it.
+	save(t, chatDB, extraWrap(t, f.stranger, now))
+	x.held = openExtraHeld(x.state.fs, extraHeldFile)
+
+	// While nothing can be stored it is not let go.
+	good := x.wdbInbox
+	x.wdbInbox = eventstore.RelayWrapper{Store: fullDisk{inboxDB}}
 	x.check(f.ctx)
-	if !stores(t, inboxDB, theirs) || stores(t, inboxDB, other) {
-		t.Fatalf("after writing to them: theirs %v, the other stranger's %v, want only theirs", stores(t, inboxDB, theirs), stores(t, inboxDB, other))
+	x.wdbInbox = good
+	if stores(t, inboxDB, theirs) || len(x.held.data) != 3 {
+		t.Fatalf("with a full disk %d are held, want all 3", len(x.held.data))
+	}
+	x.check(f.ctx)
+	if !stores(t, inboxDB, theirs) || stores(t, inboxDB, other) || stores(t, inboxDB, fromBlocked) {
+		t.Fatal("after writing to them, want theirs stored and nobody else's")
+	}
+	delete(config.BlacklistedPubKeys, blocked)
+	save(t, outboxDB, dm(t, f.aSK, blocked, now, "sorry"))
+	x.check(f.ctx)
+	if !stores(t, inboxDB, fromBlocked) {
+		t.Error("unblocked and written to, their message did not come")
+	}
+	if n := len(relay.asked()); n != asked {
+		t.Errorf("the relay was asked %d more times", n-asked)
+	}
+	for _, ask := range relay.asked() {
+		if len(ask.IDs) > 0 {
+			t.Error("a relay was asked for one message by its id")
+		}
+	}
+	if len(x.held.data) != 1 {
+		t.Errorf("%d messages are held, want only the other stranger's", len(x.held.data))
+	}
+}
+
+func TestHeldMessagesAreBounded(t *testing.T) {
+	now := time.Now()
+	h := openExtraHeld(afero.NewMemMapFs(), extraHeldFile)
+	put := func(id string, at int, size int, seen time.Time) {
+		h.hold(&nostr.Event{ID: id, CreatedAt: nostr.Timestamp(at), Tags: nostr.Tags{{"p", "a"}}, Content: strings.Repeat("x", size)})
+		m := h.data[id]
+		m.Seen = seen.Unix()
+		h.data[id] = m
+	}
+	for i := range extraHeldMax + 5 {
+		put(fmt.Sprint(i), i, 10, now)
+	}
+	put("huge", 1<<30, extraHeldMaxBytes+1, now)
+	if err := h.save(); err != nil {
+		t.Fatal(err)
+	}
+	if _, oldest := h.data["0"]; oldest || h.data["huge"].Event != nil || len(h.data) < extraHeldMax-1 {
+		t.Errorf("%d held, the oldest still there: %v", len(h.data), oldest)
+	}
+	put("long ago", 1, 10, now.Add(-extraHeldFor-time.Hour))
+	if n := len(h.all([]string{"a"}, now)); n != len(h.data) || h.data["long ago"].Event != nil {
+		t.Error("one held too long was kept")
+	}
+	if n := len(h.all([]string{"b"}, now)); n != 0 || len(h.data) != 0 {
+		t.Error("messages stayed after their account was removed")
+	}
+}
+
+// fullDisk is a store that takes nothing.
+type fullDisk struct{ DBBackend }
+
+func (fullDisk) SaveEvent(context.Context, *nostr.Event) error { return errors.New("disk full") }
+
+func TestAMessageThatIsNotStoredIsAskedForAgain(t *testing.T) {
+	now := nostr.Now()
+	f, x, _ := extraFixture(t)
+	wrap := extraWrap(t, f.a, now-90*3600)
+	relay := newExtraFake(t, 500, wrap)
+	x.wellKnown = []string{relay.url}
+	good := x.wdbChat
+	x.wdbChat = eventstore.RelayWrapper{Store: fullDisk{chatDB}}
+	x.check(f.ctx)
+	if mark := x.state.read(relay.url, f.a); mark != (extraRelayRead{}) {
+		t.Errorf("with a full disk the place moved: %+v", mark)
+	}
+	if x.state.skipped(relay.url, time.Now()) {
+		t.Error("the relay is left out for this device's full disk")
+	}
+	x.wdbChat = good
+	later(x, relay.url, f.a)
+	x.check(f.ctx)
+	if !stores(t, chatDB, wrap) {
+		t.Error("the message did not come once there was room")
+	}
+}
+
+func TestExtraRelaysThatIgnoreTheLimit(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		n           int
+		oldestFirst bool
+		read        bool // to the end, so its place moves
+	}{{"newest first", 1500, false, true}, {"oldest first", 1500, true, false}, {"far too many", extraAnswerMax + 100, false, false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, x, _ := extraFixture(t)
+			delete(config.WhitelistedPubKeys, f.b)
+			var evs []*nostr.Event
+			now := nostr.Now()
+			for i := range tc.n {
+				evs = append(evs, extraWrap(t, f.a, now-nostr.Timestamp(i+1)*600))
+			}
+			relay := newExtraFake(t, 1<<30, evs...)
+			relay.ignoreLimit, relay.oldestFirst = true, tc.oldestFirst
+			good := newExtraFake(t, 500)
+			x.wellKnown = []string{relay.url, good.url}
+			x.check(f.ctx)
+			if mark := x.state.read(relay.url, f.a); (mark.At > 0) != tc.read || !tc.read && mark != (extraRelayRead{}) {
+				t.Errorf("its place is %+v", mark)
+			}
+			if x.state.skipped(relay.url, time.Now()) == tc.read {
+				t.Errorf("left out for a day: %v", !tc.read)
+			}
+			if tc.n <= extraAnswerMax {
+				for i, ev := range evs {
+					if !stores(t, chatDB, ev) {
+						t.Fatalf("message %d of %d is missing", i, tc.n)
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestAClockThatWasAhead(t *testing.T) {
+	now := nostr.Now()
+	f, x, _ := extraFixture(t)
+	wrap := extraWrap(t, f.a, now-20*day)
+	relay := newExtraFake(t, 500, wrap)
+	x.wellKnown = []string{relay.url}
+	ahead := time.Now().Add(10 * 24 * time.Hour)
+	x.state.setRead(relay.url, f.a, extraRelayRead{Through: ahead.Unix(), At: ahead.Unix()})
+	x.state.skip(relay.url, ahead.Add(extraSkipSignIn))
+	x.check(f.ctx)
+	if mark := x.state.read(relay.url, f.a); !stores(t, chatDB, wrap) || mark.Through > time.Now().Unix() {
+		t.Errorf("arrived %v, its place is %+v", stores(t, chatDB, wrap), mark)
+	}
+}
+
+func TestNeverConnectHoldsForEveryAccount(t *testing.T) {
+	relay, asked := newExtraFake(t, 500), 0
+	f, x, bSK := extraFixture(t, relay.url)
+	block := relayListOf(t, f.aSK, nostr.KindBlockedRelayList, nostr.Tag{"relay", relay.url})
+	// B wants it, and A's list is not on this device yet.
+	save(t, outboxDB, relayListOf(t, bSK, nostr.KindDMRelayList, nostr.Tag{"relay", relay.url}))
+	x.ask = func(context.Context, nostr.Filter) ([]*nostr.Event, bool) { asked++; return nil, false }
+	x.check(f.ctx)
+	if n := relay.conns; n != 0 {
+		t.Fatalf("not knowing whether it is on the Never Connect list, it was dialled %d times", n)
+	}
+	x.ask = func(_ context.Context, q nostr.Filter) ([]*nostr.Event, bool) {
+		asked++
+		if !slices.Equal(q.Kinds, []int{nostr.KindBlockedRelayList}) {
+			t.Errorf("asked for %v", q)
+		}
+		return []*nostr.Event{block}, true
+	}
+	x.check(f.ctx)
+	save(t, outboxDB, block)
+	x.check(f.ctx)
+	if n := relay.conns; n != 0 {
+		t.Fatalf("a relay account A blocked was dialled %d times", n)
+	}
+	if asked != 2 {
+		t.Errorf("looked for the lists %d times, want 2: B has none, A's is stored", asked)
 	}
 }
 
