@@ -29,9 +29,8 @@ type extraRelayState struct {
 	fs   afero.Fs
 	path string
 	data struct {
-		Reads  map[string]extraRelayRead `json:"reads"`             // extraReadKey
-		Skip   map[string]int64          `json:"skip,omitempty"`    // relay: left out until
-		NoList map[string]int64          `json:"no_list,omitempty"` // account: when it had no Never Connect list
+		Reads map[string]extraRelayRead `json:"reads"`          // extraReadKey
+		Skip  map[string]int64          `json:"skip,omitempty"` // relay: left out until
 	}
 }
 
@@ -46,7 +45,7 @@ func openExtraRelayState(appfs afero.Fs, file string) *extraRelayState {
 	if raw, err := afero.ReadFile(appfs, path); err == nil {
 		if err := json.Unmarshal(raw, &s.data); err != nil {
 			slog.Warn("⚠️ unreadable extra relay state, starting fresh", "path", path, "error", err)
-			s.data.Reads, s.data.Skip, s.data.NoList = nil, nil, nil
+			s.data.Reads, s.data.Skip = nil, nil
 		}
 	}
 	if s.data.Reads == nil {
@@ -54,9 +53,6 @@ func openExtraRelayState(appfs afero.Fs, file string) *extraRelayState {
 	}
 	if s.data.Skip == nil {
 		s.data.Skip = map[string]int64{}
-	}
-	if s.data.NoList == nil {
-		s.data.NoList = map[string]int64{}
 	}
 	return s
 }
@@ -99,19 +95,6 @@ func (s *extraRelayState) skipped(relay string, now time.Time) bool {
 	return s.data.Skip[relay] > now.Unix()
 }
 
-func (s *extraRelayState) setNoList(account string, now time.Time) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.data.NoList[account] = now.Unix()
-}
-
-func (s *extraRelayState) hasNoList(account string, now time.Time) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	age := now.Sub(time.Unix(s.data.NoList[account], 0))
-	return age >= 0 && age < extraNoListFor
-}
-
 // prune drops what belongs to an account no longer here, and skips that are
 // over, or further off than any skip is (set while the clock was ahead).
 func (s *extraRelayState) prune(accounts []string, now time.Time) {
@@ -125,7 +108,6 @@ func (s *extraRelayState) prune(accounts []string, now time.Time) {
 	maps.DeleteFunc(s.data.Skip, func(_ string, until int64) bool {
 		return until <= now.Unix() || until > now.Add(extraSkipSignIn).Unix()
 	})
-	maps.DeleteFunc(s.data.NoList, func(account string, _ int64) bool { return !slices.Contains(accounts, account) })
 }
 
 func (s *extraRelayState) save() {

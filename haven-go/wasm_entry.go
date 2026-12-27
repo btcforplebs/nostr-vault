@@ -190,7 +190,7 @@ func havenStart(cfg js.Value) error {
 		cancel()
 		return fmt.Errorf("blossom path: %w", err)
 	}
-	pool = nostr.NewSimplePool(ctx)
+	pool = nostr.NewSimplePool(ctx, nostr.WithDialGate(neverConnect.dialErr, nil))
 	if err := initRelays(ctx); err != nil {
 		cancel()
 		CloseDBs()

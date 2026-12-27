@@ -122,11 +122,18 @@ type liveInboxRelays struct {
 // made while the start fetched the account's inbox relays is not missed.
 func watchInboxRelays(ctx context.Context, reload <-chan struct{}, initial []string) *liveInboxRelays {
 	l := &liveInboxRelays{relays: initial, changed: make(chan struct{})}
+	late := neverConnect.answeredLate()
 	runsafe.Go("inbox.relays", func() {
 		for {
 			select {
 			case <-ctx.Done():
 				return
+			case <-late:
+				// Relays closed their part of a session, for good, when the
+				// sign-in was refused (never_connect_lookup.go).
+				late = neverConnect.answeredLate()
+				l.reopen()
+				continue
 			case <-reload:
 			}
 			// Taken before the work below, so a reload made meanwhile is not missed.
@@ -149,9 +156,20 @@ func (l *liveInboxRelays) set(next []string) {
 		return
 	}
 	l.relays = next
+	l.reopenLocked()
+	log.Println("📢 inbox relays changed, resubscribing on", len(next), "relays")
+}
+
+// reopen ends the open sessions; each starts again on the same relays.
+func (l *liveInboxRelays) reopen() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.reopenLocked()
+}
+
+func (l *liveInboxRelays) reopenLocked() {
 	close(l.changed)
 	l.changed = make(chan struct{})
-	log.Println("📢 inbox relays changed, resubscribing on", len(next), "relays")
 }
 
 func (l *liveInboxRelays) get() []string {
