@@ -51,11 +51,10 @@ struct MessageLinkScreen: View {
                 .navigationDestination(for: FeedNote.self) { NoteDetailView(note: $0) }
                 .navigationDestination(for: ArticleRoute.self) { ArticleReaderView(note: $0.note) }
             }
-            // A sheet: links stay out of the stack it covers (NoteDetailViewWrapper).
+            // A sheet: links and quoted posts open in it, not in the page or
+            // window it covers (NoteDetailViewWrapper).
             .environment(\.pushNoteID, nil)
-            #if os(iOS)
             .environment(\.noteDetailSelection, nil)
-            #endif
         }
     }
 }

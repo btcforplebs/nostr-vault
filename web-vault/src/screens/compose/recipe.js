@@ -10,14 +10,12 @@ export const EMPTY_RECIPE = { title: "", summary: "", body: "", prepTime: "", co
 const FIELDS = ["title", "summary", "body", "prepTime", "cookTime", "servings", "ingredients", "directions", "categories"]
 
 /** LongFormComposeView.lines: one item per non-empty line, a pasted bullet (-, *, •) or number ("1." / "1)") dropped,
- *  so the list doesn't print "- - 2 eggs" or "1. 1. Preheat". */
+ *  so the list doesn't print "- - 2 eggs" or "1. 1. Preheat". A digit right after the dot is an amount ("1.5 cups"). */
 export function lines(text) {
   return String(text ?? "").split("\n").map(line => {
     let l = line.trim()
     if (/^[-*•]/.test(l)) l = l.slice(1)
-    const m = /^(\d+)[.)]/.exec(l)
-    if (m) l = l.slice(m[0].length)
-    return l.trim()
+    return l.trimStart().replace(/^\d+(?:\)|\.(?!\d))/, "").trim()
   }).filter(Boolean)
 }
 

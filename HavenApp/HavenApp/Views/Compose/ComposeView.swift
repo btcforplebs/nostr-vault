@@ -473,7 +473,8 @@ struct ComposeView: View {
                                 fontSize: ComposeView.editorFontSize,
                                 minHeight: 200,
                                 isLocked: isPosting,
-                                onPasteMedia: isPosting ? nil : { handlePasteFromClipboard() }
+                                onPasteMedia: isPosting ? nil : { handlePasteFromClipboard() },
+                                onMediaFiles: isPosting ? nil : { files in Task { await attachDropped(files) } }
                             )
                                 #if os(iOS)
                                 .background(CaretFollower(trigger: "\(content.count)|\(mentionResults.isEmpty)|\(attachments.count)"))

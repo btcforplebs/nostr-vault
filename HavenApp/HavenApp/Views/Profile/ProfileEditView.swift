@@ -44,6 +44,8 @@ struct ProfileEditView: View {
     @State private var saveTask: Task<Void, Never>?
     @State private var errorMessage: String?
     @State private var confirmingDiscard = false
+    /// Where the Mac goes once the changes are discarded (MacPageHold).
+    @State private var goAfterDiscard: (() -> Void)?
     /// What the form showed when opened, by kind-0 key: a save applies only fields changed from it.
     @State private var initialFields: [String: String] = [:]
     /// The account that was active when the form loaded. Save refuses to
@@ -128,8 +130,12 @@ struct ProfileEditView: View {
         // anything to lose.
         .asksBeforeSwipe(hasChanges || isSaving || uploading != nil, ask: leave)
         .confirmationDialog("Discard your changes?", isPresented: $confirmingDiscard, titleVisibility: .visible) {
-            Button("Discard", role: .destructive) { onDiscard?(); close() }
+            Button("Discard", role: .destructive) { onDiscard?(); close(); goAfterDiscard?() }
             Button("Keep Editing", role: .cancel) {}
+        }
+        .holdsMacPage(changed: hasChanges || isSaving || uploading != nil) { go in
+            goAfterDiscard = go
+            confirmingDiscard = true
         }
         #if os(iOS)
         .onChange(of: pickedPicture) { _, item in upload(item, to: .picture) }
@@ -592,6 +598,7 @@ struct ProfileEditView: View {
 
     /// Cancel or a swipe down: closes an untouched form, asks about any other.
     private func leave() {
+        goAfterDiscard = nil
         if hasChanges || uploading != nil { confirmingDiscard = true } else { close() }
     }
 

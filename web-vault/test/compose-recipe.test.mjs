@@ -35,6 +35,11 @@ test("lines: one per non-empty line, a pasted bullet or number dropped", () => {
   assert.deepEqual(lines("  \n"), [])
 })
 
+test("an amount at the start of a line keeps its digits; a number in front of one still goes (Web 1)", () => {
+  assert.deepEqual(lines("1.5 cups flour\n0.5 tsp salt\n- 2.25 l milk\n350.5 degrees for 20 min"), ["1.5 cups flour", "0.5 tsp salt", "2.25 l milk", "350.5 degrees for 20 min"])
+  assert.deepEqual(lines("1. 1.5 cups flour\n2) 2.5 eggs\n3.Bake\n4)5 eggs\n10. Serve"), ["1.5 cups flour", "2.5 eggs", "Bake", "5 eggs", "Serve"])
+})
+
 test("recipeContent: Chef's notes, Details, Ingredients, numbered Directions, as LongFormDraft.content() writes them", () => {
   assert.equal(recipeContent(full), [
     "## Chef's notes\n\nUse ripe #tomatoes.",

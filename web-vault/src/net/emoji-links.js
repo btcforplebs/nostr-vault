@@ -45,15 +45,23 @@ export function probeImage(url, ms = PROBE_MS) {
   })
 }
 
+// How often the connection has dropped: a link that failed over a drop says nothing about the link, even once it is back.
+let drops = 0
+globalThis.addEventListener?.("offline", () => { drops++ })
+const isOnline = () => globalThis.navigator?.onLine !== false
+
 /**
  * Each link's state: "ok" | { moved: url on another server, checked against its hash } | "dead". `servers(url)` -> the
- * server lists to try for it ([[origin]]); `onResult(url, state)` as each one settles. `probe` and `fetch` are for
- * tests. -> Map url -> state
+ * server lists to try for it ([[origin]]); `onResult(url, state)` as each one settles. A link that fails
+ * while this browser is offline has no state: it isn't dead, it wasn't checked (Apple #4266). `probe`, `fetch` and
+ * `online` are for tests. -> Map url -> state
  */
-export async function checkLinks(urls, { servers = async () => [], probe = probeImage, fetch = globalThis.fetch, onResult = () => {}, parallel = PARALLEL } = {}) {
+export async function checkLinks(urls, { servers = async () => [], probe = probeImage, fetch = globalThis.fetch, onResult = () => {}, parallel = PARALLEL, online = isOnline } = {}) {
   const out = new Map()
   const queue = uniq(urls)
   const one = async url => {
+    if (!online()) return
+    const before = drops
     let state = "dead"
     if (await probe(url)) state = "ok"
     else {
@@ -64,6 +72,7 @@ export async function checkLinks(urls, { servers = async () => [], probe = probe
         if (got) state = { moved: `${got.server}/${h.sha256}.${h.ext}` }
       }
     }
+    if (state === "dead" && (!online() || drops !== before)) return
     out.set(url, state)
     onResult(url, state)
   }

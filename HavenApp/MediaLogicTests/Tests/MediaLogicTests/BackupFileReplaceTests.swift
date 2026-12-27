@@ -55,11 +55,14 @@ final class BackupFileReplaceTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted(), ["backup.zip", "fresh.zip"])
     }
 
-    func testTheSavePanelUsesIt() throws {
-        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .deletingLastPathComponent().appendingPathComponent("HavenApp/Views/Settings/BackupSettingsView.swift")
-        let view = try String(contentsOf: url, encoding: .utf8)
-        XCTAssertTrue(view.contains("try BackupFileReplace.move(srcURL, to: destURL)"))
-        XCTAssertFalse(view.contains("removeItem(at: destURL)"))
+    /// Every page that saves a backup file: Settings, the Vault Dashboard.
+    func testEverySavePanelUsesIt() throws {
+        let app = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("HavenApp/Views")
+        for page in ["Settings/BackupSettingsView.swift", "Dashboard/VaultExporter.swift"] {
+            let view = try String(contentsOf: app.appendingPathComponent(page), encoding: .utf8)
+            XCTAssertTrue(view.contains("try BackupFileReplace.move("), page)
+            XCTAssertFalse(view.contains("removeItem(at: destURL)"), page)
+        }
     }
 }
