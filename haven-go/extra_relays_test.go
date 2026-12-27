@@ -194,7 +194,7 @@ func TestBadExtraRelaysDoNoHarm(t *testing.T) {
 	stop := make(chan struct{})
 	t.Cleanup(func() { close(stop) })
 	silent.page = func(int) string { <-stop; return "" }
-	signIn.page = func(int) string { return "auth-required: who are you" }
+	signIn.page = func(int) string { return "ERROR: auth-required: who are you" }
 	wrap := extraWrap(t, f.a, now)
 	good.add(wrap)
 	// The account's own relay: the pool would sign in to it.

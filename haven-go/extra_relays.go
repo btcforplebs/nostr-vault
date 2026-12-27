@@ -49,16 +49,19 @@ const (
 	extraRelaysRecent = liveDMWindow // a wrap's backdate, and a late delivery
 )
 
-// extraRelaysWellKnown are asked after an account's own relays. Not
+// extraRelaysWellKnown are asked after an account's own relays, best first.
+// Each answered an ask for messages without a sign-in on 2026-12-27; the last
+// three also offer one, so they may be keeping some back. Not
 // relay.damus.io or nos.lol: neither is ever a default.
 var extraRelaysWellKnown = []string{
 	"wss://relay.primal.net",
 	"wss://relay.btcforplebs.com",
 	"wss://relay.snort.social",
+	"wss://relay.nos.social",
+	"wss://relay.ditto.pub",
+	"wss://nostr.bitcoiner.social",
 	"wss://nostr.mom",
 	"wss://offchain.pub",
-	"wss://relay.nostr.net",
-	"wss://nostr.bitcoiner.social",
 }
 
 var (
@@ -431,6 +434,12 @@ func (r *extraRead) window(ctx context.Context, since, until int64, at func(olde
 	}
 }
 
+// extraWantsSignIn: some relays put a word of their own before the reason
+// (relay.nostr.net: "ERROR: auth-required: ...").
+func extraWantsSignIn(reason string) bool {
+	return strings.Contains(reason, "auth-required:") || strings.Contains(reason, "restricted:")
+}
+
 // page is one REQ: what came, and an error unless the relay ended its answer.
 func (r *extraRead) page(ctx context.Context, f nostr.Filter) ([]*nostr.Event, error) {
 	ctx, cancel := context.WithTimeout(ctx, importPageMax)
@@ -457,7 +466,7 @@ func (r *extraRead) page(ctx context.Context, f nostr.Filter) ([]*nostr.Event, e
 		case <-sub.EndOfStoredEvents:
 			return page, nil
 		case reason := <-sub.ClosedReason:
-			if strings.HasPrefix(reason, "auth-required:") || strings.HasPrefix(reason, "restricted:") {
+			if extraWantsSignIn(reason) {
 				return page, errExtraSignIn
 			}
 			relayStatuses.noteClosed(r.url, reason)
