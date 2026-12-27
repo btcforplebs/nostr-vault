@@ -88,13 +88,20 @@ func (s *extraSwitch) set(on bool) error {
 	return nil
 }
 
-// json is what Settings shows: the setting, and the relays it is about.
-func (s *extraSwitch) json() string {
+// extraSwitchView is what Settings shows: the setting, and the relays it is
+// about. WellKnownRelaysC and the box's route (extra_relays_box.go) give it.
+type extraSwitchView struct {
+	On     bool     `json:"on"`
+	Ready  bool     `json:"ready"`
+	Relays []string `json:"relays"`
+}
+
+func (s *extraSwitch) view() extraSwitchView {
 	on, known := s.load()
-	raw, _ := json.Marshal(struct {
-		On     bool     `json:"on"`
-		Ready  bool     `json:"ready"`
-		Relays []string `json:"relays"`
-	}{on, known, slices.Clone(extraRelaysWellKnown)})
+	return extraSwitchView{on, known, slices.Clone(extraRelaysWellKnown)}
+}
+
+func (s *extraSwitch) json() string {
+	raw, _ := json.Marshal(s.view())
 	return string(raw)
 }
