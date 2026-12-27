@@ -29,7 +29,10 @@ type extraFake struct {
 	writes int
 	page   func(n int) (refusal string) // before the n-th answer
 
+	live func(n int, page []*nostr.Event) []*nostr.Event // what the n-th answer becomes
+
 	ignoreLimit, oldestFirst bool
+	perKind                  map[int]int // a limit for each kind apart
 }
 
 func newExtraFake(t *testing.T, limit int, events ...*nostr.Event) *extraFake {
@@ -72,11 +75,24 @@ func newExtraFake(t *testing.T, limit int, events ...*nostr.Event) *extraFake {
 		if r.oldestFirst {
 			slices.Reverse(out)
 		}
-		ch := make(chan *nostr.Event, len(out))
-		for i, ev := range out {
-			if i < limit && (f.Limit == 0 || r.ignoreLimit || i < f.Limit) {
-				ch <- ev
+		var page []*nostr.Event
+		sent := map[int]int{} // by kind, or all under 0
+		for _, ev := range out {
+			of, limit := 0, limit
+			if r.perKind != nil {
+				of, limit = ev.Kind, r.perKind[ev.Kind]
 			}
+			if i := sent[of]; i < limit && (f.Limit == 0 || r.ignoreLimit || i < f.Limit) {
+				page = append(page, ev)
+			}
+			sent[of]++
+		}
+		if r.live != nil {
+			page = r.live(len(r.asks), page)
+		}
+		ch := make(chan *nostr.Event, len(page))
+		for _, ev := range page {
+			ch <- ev
 		}
 		close(ch)
 		return ch, nil
@@ -143,6 +159,19 @@ func extraFixture(t *testing.T, wellKnown ...string) (dmFixture, *extraRelays, s
 	return f, x, bSK
 }
 
+// placeOf is how far the wraps were read, unfinished while either kind is.
+func placeOf(x *extraRelays, relay, account string) extraRelayRead {
+	mark := x.state.read(relay, account, nostr.KindGiftWrap)
+	mark.At = min(mark.At, x.state.read(relay, account, nostr.KindEncryptedDirectMessage).At)
+	return mark
+}
+
+func setPlace(x *extraRelays, relay, account string, mark extraRelayRead) {
+	for _, kind := range dmKinds {
+		x.state.setRead(relay, account, kind, mark)
+	}
+}
+
 func testSwitch(t *testing.T, on bool) *extraSwitch {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), extraSwitchFile)
@@ -177,7 +206,7 @@ func TestMessagesOnlyOnAnExtraRelayArrive(t *testing.T) {
 		t.Errorf("a relay the inbox reads already was asked %d times", n)
 	}
 	for _, ask := range slices.Concat(listed.asked(), known.asked()) {
-		if !slices.Equal(ask.Kinds, dmKinds) || len(ask.Tags["p"]) != 1 {
+		if len(ask.Kinds) != 1 || !slices.Contains(dmKinds, ask.Kinds[0]) || len(ask.Tags["p"]) != 1 {
 			t.Errorf("asked for %v, want only one account's messages", ask)
 		}
 	}
@@ -193,9 +222,9 @@ func TestMessagesOnlyOnAnExtraRelayArrive(t *testing.T) {
 	}
 
 	// Later only what is new is asked for, less a wrap's backdate.
-	mark := again.state.read(listed.url, f.a)
+	mark := placeOf(again, listed.url, f.a)
 	mark.At -= int64(extraRelayEvery / time.Second)
-	again.state.setRead(listed.url, f.a, mark)
+	setPlace(again, listed.url, f.a, mark)
 	late := extraWrap(t, f.a, now-50*3600)
 	listed.add(late)
 	again.check(f.ctx)
@@ -246,11 +275,11 @@ func TestBadExtraRelaysDoNoHarm(t *testing.T) {
 	if !stores(t, chatDB, wrap) || !stores(t, chatDB, part) {
 		t.Error("a message on a good relay did not arrive beside the bad ones")
 	}
-	if x.state.read(good.url, f.a).At == 0 {
+	if placeOf(x, good.url, f.a).At == 0 {
 		t.Error("the good relay is not marked as read")
 	}
 	for name, url := range map[string]string{"silent": silent.url, "sign-in": signIn.url, "dead": "ws://127.0.0.1:1", "cut off": gone.url} {
-		if got := x.state.read(url, f.a); got.At != 0 || got.Through != 0 {
+		if got := placeOf(x, url, f.a); got.At != 0 || got.Through != 0 {
 			t.Errorf("%s relay marked as read: %+v", name, got)
 		}
 		if !x.state.skipped(url, time.Now().Add(23*time.Hour)) {
@@ -311,18 +340,18 @@ func TestExtraRelaysKeepAccountsApart(t *testing.T) {
 	if got := about(shared); !slices.Equal(got, both) {
 		t.Errorf("the well-known relay was asked about %v, want both", got)
 	}
-	if shared.conns != len(shared.asked()) || len(shared.asked()) != 2 {
+	if shared.conns != 2 || len(shared.asked()) != 4 {
 		t.Errorf("%d asks over %d connections, want one connection per account", len(shared.asked()), shared.conns)
 	}
 	if !stores(t, chatDB, toA) || !stores(t, chatDB, toB) {
 		t.Error("a message did not arrive")
 	}
-	if x.state.read(ofA.url, f.b).At != 0 || x.state.read(ofA.url, f.a).At == 0 {
+	if placeOf(x, ofA.url, f.b).At != 0 || placeOf(x, ofA.url, f.a).At == 0 {
 		t.Error("the marks of A's relay are not A's alone")
 	}
 	// An account taken off the device leaves nothing behind.
 	x.state.prune([]string{f.a}, time.Now())
-	if x.state.read(shared.url, f.b).At != 0 || x.state.read(shared.url, f.a).At == 0 {
+	if placeOf(x, shared.url, f.b).At != 0 || placeOf(x, shared.url, f.a).At == 0 {
 		t.Error("removing B did not drop exactly B's marks")
 	}
 }
@@ -338,13 +367,13 @@ func TestALongExtraReadGoesOnWhereItStopped(t *testing.T) {
 	x.wellKnown = []string{relay.url}
 	ctx, leave := context.WithCancel(f.ctx)
 	relay.page = func(n int) string {
-		if n == 3 {
+		if n == 4 { // the other account may have come first, with one ask per kind
 			leave() // the person leaves the app
 		}
 		return ""
 	}
 	x.check(ctx)
-	mark := x.state.read(relay.url, f.a)
+	mark := placeOf(x, relay.url, f.a)
 	if mark.At != 0 || mark.Through != 0 || mark.Until == 0 {
 		t.Fatalf("cut short, the mark is %+v, want unfinished with a place to go on", mark)
 	}
@@ -360,25 +389,25 @@ func TestALongExtraReadGoesOnWhereItStopped(t *testing.T) {
 		}
 	}
 	deep := 0
-	for _, ask := range relay.asked()[3:] {
-		if ask.Tags["p"][0] == f.a && ask.Until == nil && ask.Since == nil {
+	for _, ask := range relay.asked()[4:] {
+		if ask.Kinds[0] == nostr.KindGiftWrap && ask.Tags["p"][0] == f.a && ask.Until == nil && ask.Since == nil {
 			deep++
 		}
 	}
 	if deep > 0 {
 		t.Error("the second check started the whole read again")
 	}
-	if got := x.state.read(relay.url, f.a); got.At == 0 || got.Until != 0 || got.Through < int64(now) {
+	if got := placeOf(x, relay.url, f.a); got.At == 0 || got.Until != 0 || got.Through < int64(now) {
 		t.Errorf("read to the end, the mark is %+v", got)
 	}
 }
 
 // later makes x due again, as an hour later.
 func later(x *extraRelays, relay, account string) {
-	mark := x.state.read(relay, account)
+	mark := placeOf(x, relay, account)
 	if mark.At > 0 {
 		mark.At = 1
-		x.state.setRead(relay, account, mark)
+		setPlace(x, relay, account, mark)
 	}
 	x.rest = time.Time{}
 }
@@ -477,7 +506,7 @@ func TestAMessageThatIsNotStoredIsAskedForAgain(t *testing.T) {
 	good := x.wdbChat
 	x.wdbChat = eventstore.RelayWrapper{Store: fullDisk{chatDB}}
 	x.check(f.ctx)
-	if mark := x.state.read(relay.url, f.a); mark != (extraRelayRead{}) {
+	if mark := placeOf(x, relay.url, f.a); mark != (extraRelayRead{}) {
 		t.Errorf("with a full disk the place moved: %+v", mark)
 	}
 	if x.state.skipped(relay.url, time.Now()) {
@@ -511,7 +540,7 @@ func TestExtraRelaysThatIgnoreTheLimit(t *testing.T) {
 			good := newExtraFake(t, 500)
 			x.wellKnown = []string{relay.url, good.url}
 			x.check(f.ctx)
-			if mark := x.state.read(relay.url, f.a); (mark.At > 0) != tc.read || !tc.read && mark != (extraRelayRead{}) {
+			if mark := placeOf(x, relay.url, f.a); (mark.At > 0) != tc.read || !tc.read && mark != (extraRelayRead{}) {
 				t.Errorf("its place is %+v", mark)
 			}
 			if x.state.skipped(relay.url, time.Now()) == tc.read {
@@ -535,10 +564,10 @@ func TestAClockThatWasAhead(t *testing.T) {
 	relay := newExtraFake(t, 500, wrap)
 	x.wellKnown = []string{relay.url}
 	ahead := time.Now().Add(10 * 24 * time.Hour)
-	x.state.setRead(relay.url, f.a, extraRelayRead{Through: ahead.Unix(), At: ahead.Unix()})
+	setPlace(x, relay.url, f.a, extraRelayRead{Through: ahead.Unix(), At: ahead.Unix()})
 	x.state.skip(relay.url, ahead.Add(extraSkipSignIn))
 	x.check(f.ctx)
-	if mark := x.state.read(relay.url, f.a); !stores(t, chatDB, wrap) || mark.Through > time.Now().Unix() {
+	if mark := placeOf(x, relay.url, f.a); !stores(t, chatDB, wrap) || mark.Through > time.Now().Unix() {
 		t.Errorf("arrived %v, its place is %+v", stores(t, chatDB, wrap), mark)
 	}
 }
@@ -655,13 +684,13 @@ func TestExtraRelaysRunOnlyOnScreen(t *testing.T) {
 	}
 	appForeground.set(true)
 	for range 100 {
-		if x.state.read(relay.url, f.a).At > 0 && x.state.read(relay.url, f.b).At > 0 {
+		if placeOf(x, relay.url, f.a).At > 0 && placeOf(x, relay.url, f.b).At > 0 {
 			break
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	if n := len(relay.asked()); n != 2 {
-		t.Fatalf("asked %d times on opening, want once per account", n)
+	if n := len(relay.asked()); n != 4 {
+		t.Fatalf("asked %d times on opening, want once per account and kind", n)
 	}
 	time.Sleep(200 * time.Millisecond)
 	stop()
@@ -698,8 +727,8 @@ func TestAMessageThatCanNeverBeStoredHoldsNothingUp(t *testing.T) {
 				relay := newExtraFake(t, 1, &bad, older) // one to a page
 				x.wellKnown = []string{relay.url}
 				x.check(f.ctx)
-				if !stores(t, chatDB, older) || x.state.read(relay.url, f.a).At == 0 {
-					t.Errorf("the older message arrived: %v, its place: %+v", stores(t, chatDB, older), x.state.read(relay.url, f.a))
+				if !stores(t, chatDB, older) || placeOf(x, relay.url, f.a).At == 0 {
+					t.Errorf("the older message arrived: %v, its place: %+v", stores(t, chatDB, older), placeOf(x, relay.url, f.a))
 				}
 			})
 		}
@@ -714,8 +743,8 @@ func TestOneFailedStoreKeepsThePlaceButNotTheRest(t *testing.T) {
 	x.wellKnown = []string{relay.url}
 	x.wdbChat = eventstore.RelayWrapper{Store: refusesOne{chatDB, bad.ID}}
 	x.check(f.ctx)
-	if !stores(t, chatDB, good) || x.state.read(relay.url, f.a) != (extraRelayRead{}) {
-		t.Errorf("the one behind it arrived: %v, the place: %+v", stores(t, chatDB, good), x.state.read(relay.url, f.a))
+	if !stores(t, chatDB, good) || placeOf(x, relay.url, f.a) != (extraRelayRead{}) {
+		t.Errorf("the one behind it arrived: %v, the place: %+v", stores(t, chatDB, good), placeOf(x, relay.url, f.a))
 	}
 }
 
@@ -742,12 +771,12 @@ func TestExtraOldestFirst(t *testing.T) {
 		page []*nostr.Event
 		want bool
 	}{
-		"nothing":                  {nil, false},
-		"two that swapped":         {run(1059, 2, 100, 1), false},
-		"newest first":             {run(1059, 50, 1000, -1), false},
-		"oldest first":             {run(1059, 50, 1000, 1), true},
-		"old kind 4s, then wraps":  {slices.Concat(run(4, 50, 100, -1), run(1059, 50, 1000, -1)), false},
-		"kind 4s the wrong way up": {slices.Concat(run(4, 50, 100, 1), run(1059, 50, 1000, -1)), true},
+		"nothing":               {nil, false},
+		"two that swapped":      {run(1059, 2, 100, 1), false},
+		"newest first":          {run(1059, 50, 1000, -1), false},
+		"oldest first":          {run(1059, 50, 1000, 1), true},
+		"an old one came first": {slices.Concat(run(1059, 1, 5, 1), run(1059, 50, 1000, -1)), false},
+		"a new one came last":   {slices.Concat(run(1059, 50, 1000, -1), run(1059, 1, 2000, 1)), false},
 	} {
 		if got := extraOldestFirst(tc.page); got != tc.want {
 			t.Errorf("%s: %v, want %v", name, got, tc.want)

@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"maps"
 	"path/filepath"
@@ -13,7 +14,7 @@ import (
 	"github.com/spf13/afero"
 )
 
-// extraRelayRead is how far one relay was read for one account. Unix seconds.
+// extraRelayRead is how far one relay was read for one account and kind. Unix seconds.
 type extraRelayRead struct {
 	Through int64 `json:"through,omitempty"` // read to the end up to here
 	At      int64 `json:"at,omitempty"`      // when that was; 0: not finished
@@ -28,7 +29,7 @@ type extraRelayState struct {
 	fs   afero.Fs
 	path string
 	data struct {
-		Reads map[string]extraRelayRead `json:"reads"`          // relay|account
+		Reads map[string]extraRelayRead `json:"reads"`          // extraReadKey
 		Skip  map[string]int64          `json:"skip,omitempty"` // relay: left out until
 	}
 }
@@ -56,16 +57,28 @@ func openExtraRelayState(appfs afero.Fs, file string) *extraRelayState {
 	return s
 }
 
-func (s *extraRelayState) read(relay, account string) extraRelayRead {
+// extraReadKey: the account comes last. "relay|account", both kinds under one
+// place, was a way of reading that skipped messages; it counts for nothing.
+func extraReadKey(relay, account string, kind int) string {
+	return fmt.Sprintf("%s|%d|%s", relay, kind, account)
+}
+
+func (s *extraRelayState) read(relay, account string, kind int) extraRelayRead {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.data.Reads[relay+"|"+account]
+	return s.data.Reads[extraReadKey(relay, account, kind)]
+}
+
+// due: not read to the end within extraRelayEvery.
+func (s *extraRelayState) due(relay, account string, kind int, now time.Time) bool {
+	age := now.Sub(time.Unix(s.read(relay, account, kind).At, 0))
+	return age < 0 || age >= extraRelayEvery
 }
 
 // setRead saves at once: a phone may freeze the app without a word.
-func (s *extraRelayState) setRead(relay, account string, r extraRelayRead) {
+func (s *extraRelayState) setRead(relay, account string, kind int, r extraRelayRead) {
 	s.mu.Lock()
-	s.data.Reads[relay+"|"+account] = r
+	s.data.Reads[extraReadKey(relay, account, kind)] = r
 	s.mu.Unlock()
 	s.save()
 }
@@ -88,7 +101,9 @@ func (s *extraRelayState) prune(accounts []string, now time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	maps.DeleteFunc(s.data.Reads, func(k string, _ extraRelayRead) bool {
-		return !slices.Contains(accounts, k[strings.LastIndex(k, "|")+1:])
+		return !slices.ContainsFunc(accounts, func(account string) bool {
+			return slices.ContainsFunc(dmKinds, func(kind int) bool { return strings.HasSuffix(k, extraReadKey("", account, kind)) })
+		})
 	})
 	maps.DeleteFunc(s.data.Skip, func(_ string, until int64) bool {
 		return until <= now.Unix() || until > now.Add(extraSkipSignIn).Unix()

@@ -112,7 +112,7 @@ func TestWellKnownRelaysSwitchedOffAreNotContacted(t *testing.T) {
 	save(t, outboxDB, list)
 	x.rest = time.Time{}
 	x.check(f.ctx)
-	if asks := both.asked(); len(asks) != 1 || asks[0].Tags["p"][0] != f.a {
+	if asks := both.asked(); len(asks) != len(dmKinds) || asks[0].Tags["p"][0] != f.a || asks[1].Tags["p"][0] != f.a {
 		t.Errorf("asked %v, want only for the account that lists it", asks)
 	}
 }
@@ -145,7 +145,7 @@ func TestSwitchingOffStopsTheAsksUnderWay(t *testing.T) {
 	if took := time.Since(started); took > 3*time.Second {
 		t.Errorf("the check went on for %v", took)
 	}
-	if !stores(t, chatDB, wrap) || !stores(t, chatDB, onShared) || x.state.read(own.url, f.a).At == 0 {
+	if !stores(t, chatDB, wrap) || !stores(t, chatDB, onShared) || placeOf(x, own.url, f.a).At == 0 {
 		t.Error("the person's own relays were cut off too")
 	}
 	if n := len(known.asked()); n != 1 {
@@ -156,7 +156,7 @@ func TestSwitchingOffStopsTheAsksUnderWay(t *testing.T) {
 			t.Error("a relay A lists was asked for B after switching off")
 		}
 	}
-	if x.state.skipped(known.url, time.Now()) || x.state.read(known.url, f.a).At != 0 {
+	if x.state.skipped(known.url, time.Now()) || placeOf(x, known.url, f.a).At != 0 {
 		t.Error("being switched off was held against the relay, or taken for its answer")
 	}
 
@@ -168,7 +168,7 @@ func TestSwitchingOffStopsTheAsksUnderWay(t *testing.T) {
 		t.Fatal(err)
 	}
 	x.check(f.ctx)
-	if x.state.read(known.url, f.a).At == 0 || x.state.read(shared.url, f.b).At == 0 {
+	if placeOf(x, known.url, f.a).At == 0 || placeOf(x, shared.url, f.b).At == 0 {
 		t.Error("switched on again, the well-known relays were not read")
 	}
 }
@@ -193,7 +193,7 @@ func TestSwitchingOnChecksWithoutARestart(t *testing.T) {
 		}
 	}
 	for range 150 {
-		if x.state.read(known.url, f.a).At > 0 && x.state.read(known.url, f.b).At > 0 {
+		if placeOf(x, known.url, f.a).At > 0 && placeOf(x, known.url, f.b).At > 0 {
 			break
 		}
 		time.Sleep(20 * time.Millisecond)
