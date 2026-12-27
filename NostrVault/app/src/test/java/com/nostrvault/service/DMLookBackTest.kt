@@ -58,14 +58,21 @@ class DMLookBackTest {
         var answer: (Int) -> String = { "" }
         /** Sent as live messages in the middle of REQ number n's page, before its EOSE. */
         var midPage: (Int) -> List<JsonObject> = { emptyList() }
+        /** The connection opens this long after it is dialled. What is sent before that is lost. */
+        var opensAfterMs = 0L
+        val sentTooEarly = java.util.concurrent.atomic.AtomicInteger()
         val asked = java.util.Collections.synchronizedList(ArrayList<JsonObject>())
 
         fun dial() = object : RelayConnection {
             override val messages = MutableSharedFlow<String>(extraBufferCapacity = 100_000)
             override val connectionState = MutableStateFlow(ConnectionState.DISCONNECTED)
-            override fun connect() { connectionState.value = ConnectionState.CONNECTED }
+            override fun connect() {
+                if (opensAfterMs == 0L) connectionState.value = ConnectionState.CONNECTED
+                else Thread { Thread.sleep(opensAfterMs); connectionState.value = ConnectionState.CONNECTED }.start()
+            }
             override fun disconnect() { connectionState.value = ConnectionState.DISCONNECTED }
             override fun send(message: String): Boolean {
+                if (connectionState.value != ConnectionState.CONNECTED) { sentTooEarly.incrementAndGet(); return false }
                 val frame = Json.parseToJsonElement(message).jsonArray
                 if (frame[0].jsonPrimitive.content != "REQ") return true
                 val id = frame[1].jsonPrimitive.content
@@ -158,6 +165,16 @@ class DMLookBackTest {
         open()
         assertTrue("still ${texts().size} of 1201", waitFor { marks().isDone(url) })
         assertEquals(1_201, texts().size)
+    }
+
+    @Test
+    fun `a relay that takes a while to open is asked only once it is open`() = runBlocking {
+        relay.opensAfterMs = 700
+        relay.events = listOf(note(1, now - 40 * day), note(2, now - 60))
+        open()
+        assertTrue(waitFor { marks().isDone(url) })
+        assertEquals(setOf("m1", "m2"), texts())
+        assertEquals(0, relay.sentTooEarly.get())
     }
 
     @Test

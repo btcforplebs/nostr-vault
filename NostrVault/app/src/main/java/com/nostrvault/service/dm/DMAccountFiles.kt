@@ -20,7 +20,7 @@ import kotlin.concurrent.write
  * reactions and how far each relay was read. They go when the account is removed.
  */
 internal object DMAccountFiles {
-    private val NAME = Regex("""dm_(?:cache|pending|reactions|reads)_([0-9a-f]{64})\.json(?:\.tmp)?""")
+    private val NAME = Regex("""dm_(?:cache|pending|reactions|reads)_([0-9a-f]{64})\.json(?:\.tmp|\.unreadable-\d+)?""")
 
     /** The account (hex pubkey) a message file belongs to, or null when it isn't one. */
     fun accountOf(name: String): String? = NAME.matchEntire(name)?.groupValues?.get(1)
@@ -33,7 +33,16 @@ internal object DMAccountFiles {
     /** Runs [write] for [file], unless its account was removed. */
     fun unlessRemoved(file: File, write: () -> Unit) = lock.read {
         val account = accountOf(file.name)
-        if (account == null || account !in removed) write()
+        if ((account == null || account !in removed) && (file.parentFile?.path ?: "") !in closed) write()
+    }
+
+    /** Folders a full reset is emptying. */
+    private val closed = ConcurrentHashMap.newKeySet<String>()
+
+    /** Full reset: deletes every message file in [dir], and nothing writes one there again in this run. */
+    fun close(dir: File) = lock.write {
+        closed += dir.path
+        dir.listFiles { f -> f.name.startsWith("dm_") }.orEmpty().forEach { it.delete() }
     }
 
     /** From here on nothing is written for [hex]. */
@@ -110,6 +119,7 @@ internal fun DMService.sweepRemovedAccounts() {
         val swept = DMAccountFiles.sweep(dir) {
             if (!configStore.loaded.value) return@sweep null
             val here = DMAccountFiles.accountsHere(configStore.config.value) ?: return@sweep null
+            WotAccountFiles.keepOnly(dir, here)
             val holdsKey = dir.list().orEmpty().mapNotNull(DMAccountFiles::accountOf).toSet()
                 .filter { it !in here && DMAccountFiles.mayHoldKey(it, credentialStore) }
             here + holdsKey + listOfNotNull(loadedCacheKey, configStore.activeAccountHexPubkey.value)

@@ -33,7 +33,7 @@ internal class AccountAdder(
     private val lookUpName: suspend (String) -> Nip05Lookup.Result = Nip05Lookup::resolve,
     /** The account was added, or a look-only one got its key. */
     private val onAdded: (npub: String) -> Unit = {},
-    /** A new account's key is about to be stored (AccountRemover.keepKey). False: it can't be kept for sure. */
+    /** A key is about to be stored for an account (AccountRemover.keepKey). False: it can't be kept for sure. */
     private val beforeNewKey: suspend (npub: String) -> Boolean = { true },
 ) {
     private val config: HavenConfig get() = configStore.config.value
@@ -82,6 +82,8 @@ internal class AccountAdder(
         val npub = HavenBridge.encodeNpub(pub) ?: return "Failed to derive public key"
         val here = existing(pub)
         if (here != null) {
+            // First: a removal still running could be about to delete the key it seems to have.
+            if (!beforeNewKey(here)) return KEY_NOT_SAVED
             if (canSign(here, pub)) return ALREADY_ADDED
             // The Vault's own key is kept locked with a password, which Import Private Key asks for.
             if (here == config.ownerNpub) return OWNER_NEEDS_IMPORT

@@ -66,6 +66,7 @@ class AccountRemoverTest {
         every { storeCredentialHexKey(any(), any()) } answers { step("key stored"); byNpub[secondArg()] = firstArg(); true }
         every { saveNsec(any(), any()) } answers { byHex[secondArg()] = firstArg(); true }
         every { deleteCredentialHexKey(any()) } answers { step("first key"); byNpub.remove(firstArg<String>()); true }
+        every { deleteKeychainPassword(any()) } returns true
         every { deleteNsec(any()) } answers { step("second key"); byHex.remove(firstArg<String>()); true }
     }
 
@@ -263,5 +264,55 @@ class AccountRemoverTest {
         assertTrue(gone in byHex && note.exists())
         every { credentials.deleteNsec(gone) } answers { byHex.remove(gone); true }
         assertOnlyThatOneGone("next start", Run().start())
+    }
+
+    /** A full disk: the list can't be written, whatever else can. */
+    private fun fullDisk(on: Boolean) = File(filesDir, "nostrvault_config.json.tmp").let { if (on) it.mkdir() else it.delete() }
+
+    @Test fun `when the list can't be saved without it, its key, messages and the note stay`() {
+        fullDisk(true)
+        app.remove(gone)
+        assertEquals("nothing deleted", listOf(3, 3, 3), listOf(owner, other, gone).map(::left))
+        assertTrue("noted", note.exists())
+        fullDisk(false)
+        val next = Run().start()
+        assertEquals("whole at the next start", listOf(npub(other), npub(gone)), next.listed)
+        assertEquals(3, left(gone))
+    }
+
+    @Test fun `when a later save goes through, the next start finishes it`() {
+        fullDisk(true)
+        app.remove(gone)
+        fullDisk(false)
+        assertTrue(runBlocking { app.store.save() })
+        assertOnlyThatOneGone("next start", Run().start())
+    }
+
+    @Test fun `added back to look at while the removal runs, a key added then stays`() = runBlocking {
+        val reached = CompletableDeferred<Unit>(); val goOn = CompletableDeferred<Unit>()
+        coEvery { app.groups.forgetAccount(any()) } coAnswers { reached.complete(Unit); goOn.await() }
+        val removing = launch(Dispatchers.Default) { app.remover.remove(npub(gone)) }
+        reached.await()
+        app.store.updateAsync { it.copy(accountNpubs = it.accountNpubs + npub(gone)) }
+        val adding = launch(Dispatchers.Default) { app.addBack() }
+        withTimeoutOrNull(500) { while (adding.isActive) delay(10) }
+        goOn.complete(Unit)
+        removing.join(); adding.join()
+        assertEquals("both keys", listOf(secret, secret), listOf(byNpub[npub(gone)], byHex[gone]))
+        assertTrue(!note.exists())
+    }
+
+    @Test fun `its web of trust files and its secrets in a set-aside list go too`() {
+        val trust = File(filesDir, "relay_data").apply { mkdirs() }
+        fun web(hex: String) = listOf("wot_cache_$hex.json", "wot_links_$hex.json").map { File(trust, it) }
+        val shared = File(trust, "wot_cache.json").apply { writeText("{}") }
+        (web(gone) + web(other)).forEach { it.writeText("{}") }
+        val aside = File(filesDir, "nostrvault_config.json.unreadable-1").apply {
+            writeText("""{"accountBunkerConfigs":{"${npub(gone)}":{"bunkerURI":"bunker://gone","secret":"s1"},"${npub(other)}":{"bunkerURI":"bunker://other"}},""")
+        }
+        assertTrue(app.remove(gone).isSuccess)
+        assertTrue(web(gone).none { it.exists() })
+        assertTrue(shared.exists() && web(other).all { it.exists() })
+        assertTrue("bunker://gone" !in aside.readText() && "bunker://other" in aside.readText())
     }
 }

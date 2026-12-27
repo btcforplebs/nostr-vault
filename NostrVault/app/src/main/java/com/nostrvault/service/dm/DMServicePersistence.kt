@@ -70,15 +70,15 @@ import com.nostrvault.service.DMService.Companion.TAG
     private suspend fun DMService.loadInbox(key: String?, generation: Int): Boolean {
             try {
                 deleteOldKeyCaches()
-                reactions.load(key?.let { k -> configStore.config.value.appSupportDir?.let { File(it, DMReactionStore.fileName(k)) } }) { switchGeneration == generation }
+                val reactionsRead = reactions.load(key?.let { k -> configStore.config.value.appSupportDir?.let { File(it, DMReactionStore.fileName(k)) } }) { switchGeneration == generation }
                 if (key == null) return true // no account: nothing to load
                 val dir = configStore.config.value.appSupportDir ?: run { if (BuildConfig.DEBUG) Log.w(TAG, "DBG: loadCache appSupportDir NULL"); return true }
                 val file = File(dir, "dm_cache_$key.json")
                 if (!file.exists()) { if (BuildConfig.DEBUG) Log.w(TAG, "DBG: loadCache no file key=$key"); return false }
 
-                val content = file.readText()
                 // A send cut off before any relay answered loads as "Not sent" (DMDelivery).
-                val rawConvos = json.decodeFromString<List<DMConversation>>(content).withInterruptedSendsFailed()
+                val rawConvos = DMFiles.read(file, onUnreadable = {}) { json.decodeFromString<List<DMConversation>>(it) }
+                    ?.withInterruptedSendsFailed() ?: return false
 
                 // One-time repair: earlier builds decrypted inbound NIP-17 gift
                 // wraps with a SINGLE nip44 decrypt and stored the still-encrypted
@@ -117,7 +117,7 @@ import com.nostrvault.service.DMService.Companion.TAG
                 // Persist the cleaned cache; the relays are read again in full, so the
                 // dropped wraps come back and decrypt with the fixed path.
                 if (repaired > 0 || copies > 0) saveCachedConversations()
-                return repaired == 0
+                return repaired == 0 && reactionsRead
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

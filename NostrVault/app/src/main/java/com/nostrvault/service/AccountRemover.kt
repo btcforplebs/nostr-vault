@@ -3,6 +3,7 @@ package com.nostrvault.service
 import android.content.Context
 import android.util.Log
 import com.nostrvault.data.local.CONFIG_SET_ASIDE
+import com.nostrvault.data.local.ConfigCopies
 import com.nostrvault.data.local.ConfigStore
 import com.nostrvault.data.local.CredentialStore
 import com.nostrvault.data.local.ProfilePageCache
@@ -49,7 +50,9 @@ class AccountRemover @Inject constructor(
         lock.withLock { now += npub; io { asked.add(npub) } }
         configStore.removeAccount(npub)
         // On disk before its key goes: killed in between, the account is either still whole or finished later.
-        configStore.save()
+        // Not saved (a full disk): the file still has the account, so its key, messages and the note stay. The next
+        // start finds it whole, or finishes this if a later save went through.
+        if (!configStore.save()) return@withContext
         lock.withLock {
             when {
                 // Added back meanwhile.
@@ -91,7 +94,13 @@ class AccountRemover @Inject constructor(
      */
     suspend fun keepKey(npub: String): Boolean = lock.withLock { done(npub) }
 
-    private suspend fun done(npub: String): Boolean { now -= npub; return io { asked.remove(npub) } }
+    /** Under every way of writing the same account. */
+    private suspend fun done(npub: String): Boolean {
+        val hex = DMAccountFiles.hexOf(npub)
+        fun same(other: String) = other == npub || (hex != null && DMAccountFiles.hexOf(other) == hex)
+        now.removeAll(::same)
+        return io { asked.all().filter(::same).map(asked::remove).all { it } }
+    }
 
     private fun isListed(npub: String): Boolean {
         val config = configStore.config.value
@@ -108,10 +117,13 @@ class AccountRemover @Inject constructor(
         stream.get().forgetAccount(hex)
         val credentialGone = credentialStore.deleteCredentialHexKey(npub)
         val keyGone = credentialStore.deleteNsec(hex)
+        val passwordGone = credentialStore.deleteKeychainPassword(npub)
+        val copiesClean = io { ConfigCopies.forget(context.filesDir, npub, hex, configStore.publicKeyOf) }
+        io { WotAccountFiles.forget(context.filesDir, hex) }
         // The profiles it opened, kept on disk for quick reopening, go with it.
         io { ProfilePageCache.shared.forget(hex) }
         messagesGone?.join()
-        return credentialGone && keyGone
+        return credentialGone && keyGone && passwordGone && copiesClean
     }
 
     private suspend fun <T> io(work: () -> T): T = withContext(disk) { work() }
