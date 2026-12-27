@@ -21,12 +21,12 @@ const Who = ({ pubkey, me, hidden }) =>
   pubkey === me ? <span class="author-name">You</span> : hidden ? <PlainName pubkey={pubkey} /> : <MessageName pubkey={pubkey} />
 
 /** The quote on a reply's bubble. `parent` null: the message it answers isn't loaded (older, deleted, or blocked).
- *  `hidden`: the parent is folded; tapping still shows where it is, its Reveal pill. */
-export function GroupReplyQuote({ parent, hidden = false, me }) {
+ *  `hidden`: the parent is folded; tapping still shows where it is, its Reveal pill. `show(id)`: goes to it, drawn or not (chat-pages.js). */
+export function GroupReplyQuote({ parent, hidden = false, me, show = jumpTo }) {
   if (!parent) return <span class="dm-quote missing"><span class="dm-quote-text">Reply to a message that isn't here</span></span>
   const line = hidden ? HIDDEN_QUOTE : groupReplyLine(parent.text)
   return (
-    <button type="button" class={`dm-quote${hidden ? " hidden" : ""}`} onClick={e => { e.stopPropagation(); jumpTo(parent.id) }}
+    <button type="button" class={`dm-quote${hidden ? " hidden" : ""}`} onClick={e => { e.stopPropagation(); show(parent.id) }}
       aria-label={`Reply to ${parent.from === me ? "your message" : "their message"}: ${line}. Show it`}>
       <span class="dm-quote-who"><Who pubkey={parent.from} me={me} hidden={hidden} /></span>
       <span class="dm-quote-text">{line}</span>

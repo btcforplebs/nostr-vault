@@ -1,6 +1,7 @@
 // The Groups tab of Messages (Messages tabs, Logen 12-03; before that a section under the one-to-one conversations: groups rebuild W2; Apple
 // Views/Groups/GroupInboxSection.swift, A3 #2941). One row per group in the account's kind 10009 and the joins made
 // here (net/groups.js), with "Join a group". Everything shown comes from net/groups.js; nothing here talks to a relay.
+import { openChatAt } from "../net/chat-open-at.js"
 import { useEffect, useState } from "preact/hooks"
 import { getGroups, onGroups } from "../net/groups.js"
 import { groupHost, groupKey } from "../net/group-ref.js"
@@ -64,7 +65,7 @@ export function GroupRow({ g, e, me, unread, foldOf, live = 0, hit = null }) {
   const muted = useGroupMute(me, key).mode === "muted"
   return (
     <div class="group-row-wrap">
-      <a class={`dm-row group-row${unread ? " unread" : ""}${muted ? " group-muted" : ""}`} href={groupHash(e.ref)}
+      <a class={`dm-row group-row${unread ? " unread" : ""}${muted ? " group-muted" : ""}`} href={groupHash(e.ref)} onClick={() => openChatAt(key, hit?.id)}
         onContextMenu={ev => { ev.preventDefault(); setMenu(true) }}>
         <span class="dm-avatar"><GroupFace name={name} picture={st?.info?.picture} />{unread && <span class="dm-dot" aria-hidden="true" />}</span>
         <span class="dm-row-text">

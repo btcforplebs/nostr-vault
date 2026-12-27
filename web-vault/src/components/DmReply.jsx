@@ -23,11 +23,12 @@ export function jumpTo(id, doc = globalThis.document) {
   return true
 }
 
-/** The quote on a reply's bubble. `parent` null: the message it answers isn't here (not opened yet, or blocked). */
-export function DmReplyQuote({ parent, me }) {
+/** The quote on a reply's bubble. `parent` null: the message it answers isn't here (not opened yet, or blocked).
+ *  `show(id)`: goes to it, drawn or not (chat-pages.js). */
+export function DmReplyQuote({ parent, me, show = jumpTo }) {
   if (!parent) return <span class="dm-quote missing"><span class="dm-quote-text">Reply to a message that isn't here</span></span>
   return (
-    <button type="button" class="dm-quote" onClick={e => { e.stopPropagation(); jumpTo(parent.id) }}
+    <button type="button" class="dm-quote" onClick={e => { e.stopPropagation(); show(parent.id) }}
       aria-label={`Reply to ${parent.from === me ? "your message" : "their message"}: ${lastPreview(parent.content)}. Show it`}>
       <span class="dm-quote-who"><Who pubkey={parent.from} me={me} /></span>
       <span class="dm-quote-text">{lastPreview(parent.content)}</span>
