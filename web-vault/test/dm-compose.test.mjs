@@ -51,5 +51,5 @@ test("thread composer: lifted above a phone keyboard by what the keyboard covers
   const src = readFileSync(new URL("../src/screens/ConversationScreen.jsx", import.meta.url), "utf8")
   assert.match(src, /keyboardLift\(useKeyboardFrame\(coarse\(\)\)/, "only a touch screen's keyboard")
   const css = readFileSync(new URL("../src/styles/dms.css", import.meta.url), "utf8")
-  assert.match(css, /\.dm-compose\.kb \{ bottom: calc\(var\(--kb-lift\) \+ 8px\); \}/)
+  assert.match(css, /\.dm-compose\.kb \{ --box-lift: calc\(var\(--kb-lift\) \+ 8px\); \}/, "the box sits at --box-lift (dm-compose-strip.test.mjs)")
 })
