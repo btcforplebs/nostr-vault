@@ -15,6 +15,7 @@ extension DMService {
         let load = cacheLoadGeneration
         cacheLoaded = false
         pendingNIP04.removeAll()
+        if let key = DMAccountFiles.key(account: loadedAccountPubkey) { cacheWriter.allow(key) }
 
         cacheWriter.flushThen { [weak self] in
             // Legacy migration: the old shared cache contained messages from ALL accounts.
@@ -152,7 +153,7 @@ extension DMService {
     /// Application Support/Haven, looked up once: asking FileManager on every
     /// save (each DM opened) cost ~0.1 ms of main thread a call in the
     /// sandbox, ~0.25 s over a 2,400-message catch-up (Mac perf 2026-12-09).
-    private static let havenDir: URL? = FileManager.default
+    static let havenDir: URL? = FileManager.default
         .urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
         .appendingPathComponent("Haven", isDirectory: true)
 

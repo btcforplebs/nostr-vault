@@ -126,7 +126,7 @@ struct DeleteAccountView: View {
             .font(.appBody)
         if hasKey { bullet("Its private key.") }
         if hasSigner { bullet("Its link to its remote signer (the key stays in the signer).") }
-        bullet("Its settings, and the files Nostr Vault keeps for it (drafts, caches).")
+        bullet("Its private messages, its settings, and the files Nostr Vault keeps for it (drafts, caches).")
         Text("Your other accounts stay. Notes from it already saved in your vault stay there.")
             .font(.appCallout)
     }
