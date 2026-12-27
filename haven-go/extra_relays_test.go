@@ -137,7 +137,7 @@ func extraFixture(t *testing.T, wellKnown ...string) (dmFixture, *extraRelays, s
 	x.known = testSwitch(t, true)
 	x.allowed = func(string) bool { return true }
 	x.resolves = func(context.Context, string) error { return nil }
-	x.ask = func(context.Context, nostr.Filter) ([]*nostr.Event, bool) { return nil, true }
+	x.ask = func(context.Context, nostr.Filter) ([]*nostr.Event, bool, bool) { return nil, true, true }
 	x.start, x.quiet = 0, 500*time.Millisecond
 	return f, x, bSK
 }
@@ -548,17 +548,17 @@ func TestNeverConnectHoldsForEveryAccount(t *testing.T) {
 	block := relayListOf(t, f.aSK, nostr.KindBlockedRelayList, nostr.Tag{"relay", relay.url})
 	// B wants it, and A's list is not on this device yet.
 	save(t, outboxDB, relayListOf(t, bSK, nostr.KindDMRelayList, nostr.Tag{"relay", relay.url}))
-	x.ask = func(context.Context, nostr.Filter) ([]*nostr.Event, bool) { asked++; return nil, false }
+	x.ask = func(context.Context, nostr.Filter) ([]*nostr.Event, bool, bool) { asked++; return nil, false, false }
 	x.check(f.ctx)
 	if n := relay.conns; n != 0 {
 		t.Fatalf("not knowing whether it is on the Never Connect list, it was dialled %d times", n)
 	}
-	x.ask = func(_ context.Context, q nostr.Filter) ([]*nostr.Event, bool) {
+	x.ask = func(_ context.Context, q nostr.Filter) ([]*nostr.Event, bool, bool) {
 		asked++
 		if !slices.Equal(q.Kinds, []int{nostr.KindBlockedRelayList}) {
 			t.Errorf("asked for %v", q)
 		}
-		return []*nostr.Event{block}, true
+		return []*nostr.Event{block}, true, true
 	}
 	x.check(f.ctx)
 	save(t, outboxDB, block)
@@ -668,5 +668,99 @@ func TestExtraRelaysRunOnlyOnScreen(t *testing.T) {
 	case <-done:
 	case <-time.After(5 * time.Second):
 		t.Fatal("the loop outlived its relay cycle")
+	}
+}
+
+func TestAMessageThatCanNeverBeStoredHoldsNothingUp(t *testing.T) {
+	now := nostr.Now()
+	long := strings.Repeat("x", 1<<16)
+	for name, bad := range map[string]nostr.Event{
+		"too long":      {Content: long},
+		"a long tag":    {Tags: nostr.Tags{{"t", long}}},
+		"a full tag":    {Tags: nostr.Tags{make(nostr.Tag, 256)}},
+		"dated ahead":   {CreatedAt: now + 3600},
+		"far too ahead": {CreatedAt: 1 << 33},
+	} {
+		for _, kind := range dmKinds {
+			t.Run(fmt.Sprint(name, " ", kind), func(t *testing.T) {
+				f, x, _ := extraFixture(t)
+				delete(config.WhitelistedPubKeys, f.b)
+				x.wdbInbox.Store = &gatedDB{inner: inboxDB}
+				x.wdbChat.Store = &gatedDB{inner: chatDB}
+				bad := bad
+				bad.Kind, bad.CreatedAt = kind, max(bad.CreatedAt, now)
+				bad.Tags = append(nostr.Tags{{"p", f.a}}, bad.Tags...)
+				if err := bad.Sign(f.aSK); err != nil {
+					t.Fatal(err)
+				}
+				older := extraWrap(t, f.a, now-90*3600)
+				relay := newExtraFake(t, 1, &bad, older) // one to a page
+				x.wellKnown = []string{relay.url}
+				x.check(f.ctx)
+				if !stores(t, chatDB, older) || x.state.read(relay.url, f.a).At == 0 {
+					t.Errorf("the older message arrived: %v, its place: %+v", stores(t, chatDB, older), x.state.read(relay.url, f.a))
+				}
+			})
+		}
+	}
+}
+
+func TestOneFailedStoreKeepsThePlaceButNotTheRest(t *testing.T) {
+	now := nostr.Now()
+	f, x, _ := extraFixture(t)
+	bad, good := extraWrap(t, f.a, now-90*3600), extraWrap(t, f.a, now-91*3600)
+	relay := newExtraFake(t, 500, bad, good)
+	x.wellKnown = []string{relay.url}
+	x.wdbChat = eventstore.RelayWrapper{Store: refusesOne{chatDB, bad.ID}}
+	x.check(f.ctx)
+	if !stores(t, chatDB, good) || x.state.read(relay.url, f.a) != (extraRelayRead{}) {
+		t.Errorf("the one behind it arrived: %v, the place: %+v", stores(t, chatDB, good), x.state.read(relay.url, f.a))
+	}
+}
+
+type refusesOne struct {
+	DBBackend
+	id string
+}
+
+func (s refusesOne) SaveEvent(ctx context.Context, ev *nostr.Event) error {
+	if ev.ID == s.id {
+		return errors.New("i/o error")
+	}
+	return s.DBBackend.SaveEvent(ctx, ev)
+}
+
+func TestExtraOldestFirst(t *testing.T) {
+	run := func(kind, n int, from, step nostr.Timestamp) (page []*nostr.Event) {
+		for i := range n {
+			page = append(page, &nostr.Event{Kind: kind, CreatedAt: from + nostr.Timestamp(i)*step})
+		}
+		return page
+	}
+	for name, tc := range map[string]struct {
+		page []*nostr.Event
+		want bool
+	}{
+		"nothing":                  {nil, false},
+		"two that swapped":         {run(1059, 2, 100, 1), false},
+		"newest first":             {run(1059, 50, 1000, -1), false},
+		"oldest first":             {run(1059, 50, 1000, 1), true},
+		"old kind 4s, then wraps":  {slices.Concat(run(4, 50, 100, -1), run(1059, 50, 1000, -1)), false},
+		"kind 4s the wrong way up": {slices.Concat(run(4, 50, 100, 1), run(1059, 50, 1000, -1)), true},
+	} {
+		if got := extraOldestFirst(tc.page); got != tc.want {
+			t.Errorf("%s: %v, want %v", name, got, tc.want)
+		}
+	}
+}
+
+// One seed relay that didn't answer may be the one with the list.
+func TestNoNeverConnectListIsRememberedOnlyWhenAllAnswered(t *testing.T) {
+	f, x, _ := extraFixture(t)
+	for _, all := range []bool{false, true} {
+		x.ask = func(context.Context, nostr.Filter) ([]*nostr.Event, bool, bool) { return nil, true, all }
+		if _, ok := x.accountLists(f.ctx, []string{f.a}); !ok || x.state.hasNoList(f.a, time.Now()) != all {
+			t.Errorf("all answered %v: usable %v, remembered %v", all, ok, x.state.hasNoList(f.a, time.Now()))
+		}
 	}
 }

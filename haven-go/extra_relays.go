@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"maps"
+	"math"
 	"net"
 	"net/url"
 	"slices"
@@ -47,6 +48,7 @@ const (
 	// to these limits.
 	extraAnswerMax      = 5000
 	extraAnswerMaxBytes = 16 << 20
+	extraOrderMin       = 10             // too few of a kind say nothing about the order
 	extraNoListFor      = 24 * time.Hour // how long "no Never Connect list" is believed
 	extraRelaysFile     = "db/extra_relays.json"
 	extraHeldFile       = "db/extra_relays_held.json"
@@ -86,8 +88,8 @@ type extraRelays struct {
 	knew      bool                                        // and whether it could at the last check
 	allowed   func(url string) bool                       // a public address, by its look
 	resolves  func(ctx context.Context, url string) error // and by where its name leads
-	// ask is a lookup on the seed relays, and whether any of them answered.
-	ask      func(ctx context.Context, f nostr.Filter) ([]*nostr.Event, bool)
+	// ask is a lookup on the seed relays, and whether any and all of them answered.
+	ask      func(ctx context.Context, f nostr.Filter) (found []*nostr.Event, answered, all bool)
 	wdbInbox eventstore.RelayWrapper
 	wdbChat  eventstore.RelayWrapper
 	start    time.Duration
@@ -330,7 +332,7 @@ func (x *extraRelays) accountLists(ctx context.Context, accounts []string) (map[
 		}
 	}
 	if len(unknown) > 0 {
-		found, answered := x.ask(ctx, nostr.Filter{Kinds: []int{nostr.KindBlockedRelayList}, Authors: unknown})
+		found, answered, all := x.ask(ctx, nostr.Filter{Kinds: []int{nostr.KindBlockedRelayList}, Authors: unknown})
 		if !answered {
 			return nil, false
 		}
@@ -338,7 +340,7 @@ func (x *extraRelays) accountLists(ctx context.Context, accounts []string) (map[
 			keep(ev)
 		}
 		for _, account := range unknown {
-			if lists[account][nostr.KindBlockedRelayList] == nil {
+			if all && lists[account][nostr.KindBlockedRelayList] == nil {
 				x.state.setNoList(account, time.Now())
 			}
 		}
@@ -346,14 +348,15 @@ func (x *extraRelays) accountLists(ctx context.Context, accounts []string) (map[
 	return lists, ctx.Err() == nil
 }
 
-func extraAskSeeds(ctx context.Context, f nostr.Filter) (found []*nostr.Event, answered bool) {
+func extraAskSeeds(ctx context.Context, f nostr.Filter) (found []*nostr.Event, answered, all bool) {
 	if pool == nil {
-		return nil, false
+		return nil, false, false
 	}
 	ctx, cancel := context.WithTimeout(ctx, accountRelayListTimeout)
 	defer cancel()
-	n := fetchAnswered(ctx, importRelays(), f, func(ev nostr.RelayEvent) { found = append(found, ev.Event) })
-	return found, n > 0
+	seeds := importRelays()
+	n := fetchAnswered(ctx, seeds, f, func(ev nostr.RelayEvent) { found = append(found, ev.Event) })
+	return found, n > 0, n == len(seeds)
 }
 
 // listedRelays is every relay an account publishes: its message relays, then
@@ -532,19 +535,22 @@ func (r *extraRead) window(ctx context.Context, since, until int64, at func(olde
 			return nil
 		}
 		fresh, oldest := 0, int64(page[0].CreatedAt)
+		var failed error
 		for _, ev := range page {
 			oldest = min(oldest, int64(ev.CreatedAt))
 			if !seen[ev.ID] {
 				seen[ev.ID] = true
 				fresh++
 				if err := r.take(ctx, ev); err != nil {
-					r.x.held.save()
-					return err
+					failed = err // the rest of the page may still be stored
 				}
 			}
 		}
-		if err := r.x.held.save(); err != nil {
-			return errExtraStore
+		if err := r.x.held.save(); err != nil && failed == nil {
+			failed = errExtraStore
+		}
+		if failed != nil {
+			return failed
 		}
 		if fresh == 0 {
 			if len(page) < largest {
@@ -593,9 +599,14 @@ func (r *extraRead) page(ctx context.Context, f nostr.Filter) ([]*nostr.Event, e
 			}
 			quiet.Reset(r.x.quiet)
 		case <-sub.EndOfStoredEvents:
+			// A line that drops can lose messages go-nostr had yet to hand
+			// over, and the end still comes through.
+			if sub.Context.Err() != nil {
+				return page, errExtraSilent
+			}
 			// Oldest first, a cut answer leaves out the newest, and the paging
 			// goes the other way.
-			if len(page) > 0 && page[0].CreatedAt < page[len(page)-1].CreatedAt {
+			if extraOldestFirst(page) {
 				return page, errExtraOrder
 			}
 			return page, nil
@@ -611,6 +622,36 @@ func (r *extraRead) page(ctx context.Context, f nostr.Filter) ([]*nostr.Event, e
 			return page, context.Cause(ctx)
 		}
 	}
+}
+
+// extraOldestFirst compares within a kind: a relay may answer from one store
+// after the other. Neighbours can swap places on their way here.
+func extraOldestFirst(page []*nostr.Event) bool {
+	for _, kind := range dmKinds {
+		var of []*nostr.Event
+		for _, ev := range page {
+			if ev.Kind == kind {
+				of = append(of, ev)
+			}
+		}
+		if len(of) >= extraOrderMin && of[0].CreatedAt < of[len(of)-1].CreatedAt {
+			return true
+		}
+	}
+	return false
+}
+
+// extraNeverStored: the stores refuse ev however often it comes, as the normal
+// inbox finds out too (eventstore's internal/binary/limits.go). Counted as a
+// failure, one such message would keep a relay's place where it is for good.
+// One dated ahead still comes once its time has: every later ask includes it.
+func extraNeverStored(ev *nostr.Event) bool {
+	if len(ev.Content) > math.MaxUint16 || len(ev.Tags) > math.MaxUint16 || isFutureEvent(ev, nostr.Now()) {
+		return true
+	}
+	return slices.ContainsFunc(ev.Tags, func(t nostr.Tag) bool {
+		return len(t) > math.MaxUint8 || slices.ContainsFunc(t, func(s string) bool { return len(s) > math.MaxUint16 })
+	})
 }
 
 func (r *extraRead) take(ctx context.Context, ev *nostr.Event) error {
@@ -631,6 +672,10 @@ func (x *extraRelays) take(ctx context.Context, ev nostr.RelayEvent, notifier *b
 	defer x.storing.Unlock()
 	if ctx.Err() != nil {
 		return false, ctx.Err()
+	}
+	if extraNeverStored(ev.Event) {
+		log.Printf("📬 extra relays: a message that can't be stored, going on without it: %s", ev.ID)
+		return false, nil
 	}
 	c := classifyInboxEvent(ctx, ev.Event)
 	if !c.accept {
