@@ -346,6 +346,7 @@ function openSub(l, key) {
   // Dialled again: from what has been read since this REQ was first made.
   if (s.role === "content") s.filters = backgroundFilters(s.ref, S.marks[groupKey(s.ref)])
   s.eosed = false
+  if (s.role === "history") { s.oldest = Infinity; if (s.asked) group(s.ref).older = null; s.asked = true } // asked again after a drop: group-older.js starts over
   let sub = null
   try {
     sub = l.relay.subscribe(s.filters, {
@@ -542,6 +543,7 @@ function receive(ev, s) {
     case GROUP_KINDS.chat: {
       const m = chatRole(s) && groupMessage(ev, ref, S.me)
       if (!m) return
+      if (s.role === "history") s.oldest = Math.min(s.oldest, m.at)
       const next = insertMessage(g.messages, m)
       if (next !== g.messages) { g.messages = next; g.problem = "" }
       S.outgoing.delete(ev.id)
@@ -978,6 +980,12 @@ export const groupAdminKit = {
   reopen: ref => reopen(ref),
   dropMessages: (ref, ids) => { if (dropMessages(group(ref), ids)) emit() },
   forget: ref => forgetGroup(ref),
+}
+
+/** What group-older.js reads an open chat's older messages with; nothing else should use it. */
+export const groupReadKit = {
+  gen: () => S.gen, group, emit, receive, relay: ref => links.get(ref.relay)?.relay ?? null,
+  history: ref => [...(links.get(ref.relay)?.subs.values() ?? [])].find(s => s.role === "history" && groupKey(s.ref) === groupKey(ref)) ?? null,
 }
 
 /** Tests: forget everything. */

@@ -106,8 +106,8 @@ export const canonicalId = ref => {
 // ---- Filters and tags ----
 
 /** Chat history and live messages: kind 9 by `#h`. */
-export const contentFilter = (ref, { limit = 200, since } = {}) =>
-  ({ kinds: [GROUP_KINDS.chat], "#h": [ref.id], limit, ...(since != null ? { since } : {}) })
+export const contentFilter = (ref, { limit = 200, since, until } = {}) =>
+  ({ kinds: [GROUP_KINDS.chat], "#h": [ref.id], limit, ...(since != null ? { since } : {}), ...(until != null ? { until } : {}) })
 /** Reactions on the chat's messages (kind 7 by `#h`, NIP-25 + NIP-29), apart from the chat's REQ so they never use up
  *  its limit. */
 export const reactionFilter = (ref, { limit = 500 } = {}) => ({ kinds: [GROUP_KINDS.reaction, GROUP_KINDS.deletion], "#h": [ref.id], limit })

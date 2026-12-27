@@ -20,7 +20,8 @@ import { markRead } from "../net/dm-read.js"
 import { dismissNip04Banner, nip04BannerDismissed } from "../net/nip04-banner.js"
 import { lockedFileServers, mediaServers, uploadPhoto } from "../net/upload.js"
 import { useMessages, SignerTrouble, AuthTrouble, OpenMore } from "./MessagesScreen.jsx"
-import { useChatScroll } from "../components/chat-scroll.js"
+import { useChatPages } from "../components/chat-pages.js"
+import { ChatNewest } from "../components/ChatNewest.jsx"
 import { canGoBack } from "../components/nav-depth.js"
 import { withType } from "./compose/media-kind.js"
 import { useKeyboardFrame } from "../components/keyboard-frame.js"
@@ -115,8 +116,9 @@ export function ConversationScreen({ ctx, peer }) {
   useEffect(() => { fetchProfiles(ctx.vault, members, uniq([...ctx.account.relays.read, ...DEFAULT_RELAYS, ...PROFILE_RELAYS])).catch(() => {}) }, [peer])
   // Their DM relays and mine, looked up now so the first Send goes straight out.
   useEffect(() => { if (!note) warmDmRelays(ctx, peer) }, [peer, note])
-  // To the bottom only while you are there or just sent; reading older ones, nothing moves you (chat-scroll.js, A3).
-  useChatScroll({ end, thread, rows, me, key: peer })
+  // A page at a time, from the newest up (chat-pages.js). To the bottom only while you are there or just sent; reading
+  // older ones, nothing moves you (chat-scroll.js, A3).
+  const pages = useChatPages({ end, thread, rows, me, key: peer })
   // What's on screen is read: on opening, and as messages land while the tab is in front (DMThreadView markAsRead).
   useEffect(() => {
     const read = () => { if (document.visibilityState !== "hidden" && !isBlocked) markRead(me, rows) }
@@ -173,7 +175,7 @@ export function ConversationScreen({ ctx, peer }) {
       {isBlocked && <div class="status-line">{room ? "You blocked everyone else here, so their messages are hidden and you can't message them." : "You blocked this person, so their messages are hidden here and you can't message them."}</div>}
       <div class="dm-thread" ref={thread}>
         {!rows.length && !note && (loaded ? <p class="empty">Start a conversation</p> : <BubbleSkeletons />)}
-        {rows.map(m => {
+        {pages.shown.map(m => {
           const bubble = (
           <ReactBubble key={m.from === me ? m.id : undefined} dataId={m.from === me ? m.id : undefined} class={`dm-bubble${m.from === me ? " mine" : ""}${m.pending ? " pending" : ""}${m.failed ? " failed" : ""}`}
             ctx={ctx} chips={chipsOf(m.rid)} mine={m.from === me} load={from => from.every(pk => pk === me || followsPk(pk))}
@@ -183,7 +185,7 @@ export function ConversationScreen({ ctx, peer }) {
                 into /feed; dm keeps video links as links and names only people already in memory (no profile fetch), and a stranger’s
                 images wait for a tap. */}
             {room && m.from !== me && <span class="dm-sender"><MessageName pubkey={m.from} /></span>}
-            {m.replyTo && <DmReplyQuote parent={parentIn(rows, m.replyTo)} me={me} />}
+            {m.replyTo && <DmReplyQuote parent={parentIn(rows, m.replyTo)} me={me} show={pages.show} />}
             <NoteText content={withoutReplyCode(m.content, m.replyTo)} tags={m.emoji} depth={1} dm images={m.from === me || followsPk(m.from)} pay={accepted} />
             {m.failed
               ? <span class="dm-meta dm-failed" role="alert">Not sent<MissedNames missed={m.missed} /> · <button type="button" class="link" onClick={() => m.resend().catch(err => setStatus(sendFailure(err)))}>Try again</button> · <button type="button" class="link" onClick={() => dropFailed(m.id)}>Remove</button></span>
@@ -203,6 +205,7 @@ export function ConversationScreen({ ctx, peer }) {
           onDragOver={e => { if ([...(e.dataTransfer?.items ?? [])].some(i => i.kind === "file")) { e.preventDefault(); setDragging(true) } }}
           onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget)) setDragging(false) }}
           onDrop={e => { e.preventDefault(); setDragging(false); attach(e.dataTransfer?.files) }}>
+          <ChatNewest pages={pages} />
           {(status || draft.status) && <div class="status-line error" role="status">{status || draft.status}</div>}
           <GroupAttachTray items={tray.items} busy={false} onRemove={tray.remove} />
           {replying && <DmReplyBar parent={replying} me={me} onCancel={() => { setReplying(null); field.current?.focus() }} />}
@@ -222,6 +225,7 @@ export function ConversationScreen({ ctx, peer }) {
           </div>
         </form>
       )}
+      {(note || isBlocked) && <ChatNewest pages={pages} bare />}
       {vaultPick && <GroupVaultPicker ctx={ctx} room={tray.room} onFailed={setStatus} onPick={b => { setVaultPick(false); tray.addHosted(b) }}
         onDevice={() => { setVaultPick(false); picker.current?.click() }} onClose={() => setVaultPick(false)} />}
       {reactorsOf && <GroupReactorsSheet ctx={ctx} chips={reactorsChips} me={me} follows={new Set(ctx.account.follows)}

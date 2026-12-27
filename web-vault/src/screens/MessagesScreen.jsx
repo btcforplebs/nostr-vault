@@ -31,6 +31,7 @@ import { RequestsButton, searchName } from "./MessagesTools.jsx"
 import { MessagesSearchBar, MessagesSearchButton } from "./MessagesSearchToggle.jsx"
 import { MessagesOlder, useOlderMessages } from "./MessagesOlder.jsx"
 import { splitConversations } from "../net/dm-trust.js"
+import { openChatAt } from "../net/chat-open-at.js"
 
 // The people strip under "New message" is the composer's @mention picker; its styles come with it.
 if (import.meta.env) import("../styles/compose.css")
@@ -264,7 +265,7 @@ export function MessagesScreen({ ctx }) {
           <div class="empty"><strong>No Messages Yet</strong><p class="small">{requests.length ? <>Start an encrypted conversation with New message above.<br />Requests from people outside your Web of Trust are behind the tray at the top.</> : <>Start an encrypted conversation<br />with New message above</>}</p></div>
         ))
         : list.map(c => { const unread = counts.get(c.peer) ?? 0; return (
-          <a key={c.peer} class={unread ? "dm-row unread" : "dm-row"} href={`#/dm/${c.peer}`}>
+          <a key={c.peer} class={unread ? "dm-row unread" : "dm-row"} href={`#/dm/${c.peer}`} onClick={() => openChatAt(c.peer, c.hit?.id)}>
             {/* A stranger's picture waits: their server would learn your IP the moment the list draws. As DMInboxView's
                 row: an unread dot on the face, the time in the accent while unread, the count only past 1, two lines. */}
             <span class="dm-avatar"><PeerFace id={c.peer} size={44} follows={ctx.account.follows} />{unread > 0 && <span class="dm-dot" aria-hidden="true" />}</span>

@@ -45,7 +45,10 @@ import { GroupReplyBar, GroupReplyQuote } from "../components/GroupReply.jsx"
 import { groupReplyOf } from "../net/group-reply.js"
 import { DEFAULT_RELAYS, PROFILE_RELAYS, uniq } from "../net/pool.js"
 import { ChatFace } from "../components/ChatFace.jsx"
-import { useChatScroll } from "../components/chat-scroll.js"
+import { useChatPages } from "../components/chat-pages.js"
+import { ChatNewest } from "../components/ChatNewest.jsx"
+import { ChatOlder } from "../components/ChatOlder.jsx"
+import { groupOlder, loadOlderInGroup } from "../net/group-older.js"
 
 /** At most this many members' names are loaded for a chat (a big group's 39002 can list thousands). */
 export const MEMBER_NAMES_MAX = 300
@@ -132,8 +135,11 @@ function GroupChat({ ctx, groupKey: key, g }) {
   const folds = splitGroupRows(rows, { me: ctx.session.pubkey, follows: ctx.account?.follows ?? [], trusted, blocked, blocksLoaded, revealed })
   // A parent folded again (a new block list) is no longer one to answer: its words would sit in the reply bar.
   const replyTo = replying && folds.get(replying.id) === FOLDS.shown ? replying : null
-  // Opens at the newest message and stays there while you read it; scrolled up, nothing moves you (chat-scroll.js).
-  useChatScroll({ end, thread, rows, me: ctx.session.pubkey, key })
+  // Opens at the newest page and stays at its end while you read it; scrolled up, older pages come in at the top and
+  // nothing moves you (chat-pages.js). Past what is here the relay is asked, until it has nothing older.
+  const older = groupOlder(ref)
+  const loadOlder = opts => loadOlderInGroup(ref, opts)
+  const pages = useChatPages({ end, thread, rows, me: ctx.session.pubkey, key, older: { auto: !older.busy && !older.failed && !older.done, load: loadOlder } })
   // Read up to the newest message while the chat is open: the Messages tabs' dot (MessagesTabs.jsx).
   const newest = st?.messages?.at(-1)?.at
   useEffect(() => { if (ref && newest) markGroupSeen(ctx.session.pubkey, groupKey(ref), newest) }, [key, newest])
@@ -218,7 +224,8 @@ function GroupChat({ ctx, groupKey: key, g }) {
       {voice ? <GroupVoiceRoom ctx={ctx} groupRef={ref} name={name} autoJoin={voiceJoin} canSign={g.canSign} onClose={() => setVoice(false)} /> : <>
         <div class="dm-thread" ref={thread}>
           {!rows.length && <p class="empty">{st?.loaded ? "No messages yet" : `Loading ${groupHost(ref)}…`}</p>}
-          {rows.map(m => {
+          {rows.length > 0 && <ChatOlder atTop={pages.atTop} older={older} load={loadOlder} />}
+          {pages.shown.map(m => {
             const fold = folds.get(m.id)
             if (fold !== FOLDS.shown) return <GroupFoldedRow key={m.id} m={m} fold={fold} onReveal={() => setRevealed(r => new Set(r).add(m.id))} />
             // Revealed: text and media open together (Reveal was the tap); the picture of their face still waits.
@@ -231,7 +238,7 @@ function GroupChat({ ctx, groupKey: key, g }) {
                 react={!m.state && m.from && g.canSign ? a => reactTo(m, a) : null}
                 onReply={!m.state && m.from && g.canSign ? () => startReply(m) : null} copyText={m.text}>
                 {!m.mine && <span class="group-sender small"><MessageName pubkey={m.from} /></span>}
-                {parentId && <GroupReplyQuote parent={parent} hidden={!!parent && folds.get(parent.id) !== FOLDS.shown} me={ctx.session.pubkey} />}
+                {parentId && <GroupReplyQuote parent={parent} hidden={!!parent && folds.get(parent.id) !== FOLDS.shown} me={ctx.session.pubkey} show={pages.show} />}
                 {/* depth={1} and dm: no quote cards that query other relays, and a stranger's images wait for a tap. */}
                 <GroupMessageMedia text={withoutReplyCode(m.text, parentId)} open={open} tags={m.tags} />
                 {m.state === "failed"
@@ -247,6 +254,7 @@ function GroupChat({ ctx, groupKey: key, g }) {
         </div>
         {g.canSign && (
           <form class={`dm-compose${lift != null ? " kb" : ""}`} style={lift != null ? `--kb-lift: ${lift}px` : undefined} onSubmit={send}>
+            <ChatNewest pages={pages} />
             {status && <div class="status-line error" role="status">{status}</div>}
             <GroupAttachTray items={tray.items} busy={!!uploading} onRemove={tray.remove} />
             {uploading?.stop && <div class="status-line" role="status">{uploading.stage} <button type="button" class="link" onClick={uploading.stop}>Cancel</button></div>}
@@ -266,6 +274,7 @@ function GroupChat({ ctx, groupKey: key, g }) {
             </div>
           </form>
         )}
+        {!g.canSign && <ChatNewest pages={pages} bare />}
         {vaultPick && <GroupVaultPicker ctx={ctx} room={tray.room} onFailed={setStatus} onPick={b => { setVaultPick(false); tray.addHosted(b) }}
           onDevice={() => { setVaultPick(false); picker.current?.click() }} onClose={() => setVaultPick(false)} />}
         {reactorsOf && <GroupReactorsSheet ctx={ctx} chips={chipsOf(reactorsOf)} me={ctx.session.pubkey} follows={follows}

@@ -158,3 +158,11 @@
 .dm-legacy-note > span { flex: 1; min-width: 0; }
 .dm-legacy-close { flex: none; display: grid; place-items: center; width: 28px; height: 28px; min-height: 0; padding: 0; border: 0;
   border-radius: 50%; background: none; color: var(--text-3); font: 13px/1 var(--font); cursor: pointer; }
+/* The way down while you read older messages (ChatNewest.jsx): over the message box, in the middle. `bare`: no box. */
+.chat-newest { position: absolute; bottom: calc(100% + 8px); left: 50%; translate: -50% 0; z-index: 5; display: inline-flex; align-items: center; gap: 6px;
+  min-height: 40px; padding: 0 16px 0 12px; border-radius: 999px; border: 1px solid var(--hair); background: var(--s2); color: var(--text); font: 600 14px/1 var(--font); white-space: nowrap; box-shadow: 0 6px 20px rgb(0 0 0 / .4); }
+.chat-newest.new { border-color: transparent; background: var(--accent-grad); color: var(--on-accent); }
+.chat-newest-bare { position: sticky; bottom: calc(var(--tabbar-h) + var(--tabbar-gap) + 8px + var(--float-bars, 0px) + env(safe-area-inset-bottom)); height: 0; }
+.desk-pane .chat-newest-bare { bottom: 14px; }
+/* Over the first message: older ones are coming, or a relay didn't answer. */
+.chat-older { display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; min-height: 64px; font: var(--t-sub); color: var(--text-2); text-align: center; }

@@ -17,7 +17,7 @@ test("follows the end at the bottom, or for your own message being sent; not whi
 
 test("the conversation uses it and no longer scrolls to the end on every new row", () => {
   const src = readFileSync(new URL("../src/screens/ConversationScreen.jsx", import.meta.url), "utf8")
-  assert.match(src, /useChatScroll\(\{ end, thread, rows, me, key: peer \}\)/)
+  assert.match(src, /useChatPages\(\{ end, thread, rows, me, key: peer/)
   assert.doesNotMatch(src, /scrollIntoView\?\.\(\{ block: "end" \}\) \}, \[rows\.length\]\)/)
   assert.match(src, /data-id=\{m\.id\}/, "each row is findable to keep the one being read in place")
 })
@@ -32,7 +32,7 @@ test("your own group message being sent follows to the end, as a DM's does", () 
 
 test("the group chat uses the shared chat scroll, not a scroll on every new row", () => {
   const src = readFileSync(new URL("../src/screens/GroupChatScreen.jsx", import.meta.url), "utf8")
-  assert.match(src, /useChatScroll\(\{ end, thread, rows, me: ctx\.session\.pubkey, key \}\)/)
+  assert.match(src, /useChatPages\(\{ end, thread, rows, me: ctx\.session\.pubkey, key, older: /)
   assert.doesNotMatch(src, /scrollIntoView\?\.\(\{ block: "end" \}\) \}, \[rows\.length\]\)/)
   assert.match(src, /<div class="dm-thread" ref=\{thread\}>/)
   assert.match(src, /<div ref=\{end\} class="dm-end" \/>/)
@@ -41,7 +41,7 @@ test("the group chat uses the shared chat scroll, not a scroll on every new row"
 test("the rows' box drawing again opens at the end, growth keeps you there, and only a scroll up unpins", () => {
   const src = readFileSync(new URL("../src/components/chat-scroll.js", import.meta.url), "utf8")
   assert.match(src, /if \(el === box\.current\) return/, "a new box (back from the voice room / Info) is noticed")
-  assert.match(src, /new ResizeObserver\(\(\) => \{ if \(atEnd\.current && box\.current === el\) toEnd\(\) \}\)/, "late pictures and history keep you at the end")
+  assert.match(src, /if \(box\.current !== el\) return\n\s+if \(atEnd\.current\) return toEnd\(\)/, "late pictures and history keep you at the end")
   assert.match(src, /else if \(up\) atEnd\.current = false/, "a scroll that isn't yours moving up never unpins")
   assert.match(src, /capture: true/, "a desk column's own scroll is heard")
 })
