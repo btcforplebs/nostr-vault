@@ -56,9 +56,19 @@ final class PayingWalletTests: XCTestCase {
                         ["let wallet = ZapPayer.activeWallet(", "Task {", "wallet: wallet)", "catch ZapService.ZapError.walletChanged",
                          "in parts[index...]", "return"])
         try assertOrder("Services/Cashu/ZapPayer.swift",
-                        ["InvoicePayments.shared.run(", "started?.wallet", "!started.holds(now: activeWallet(accountHex: account))",
+                        ["InvoicePayments.shared.run(", "started?.wallet", "!started.holds(now: activeWallet(accountHex: account, using: pinned))",
                          "throw PayingWallet.Changed()", "NWCService.payInvoice(", "started: started", "CashuWalletService.wallet("])
         try assertOrder("Services/Audio/BoostSender.swift", ["context.wallet.holds(now:", "started: context.wallet", "ZapPayer.walletWentAway(error)", ".walletChanged"])
+    }
+
+    /// The share card and the Wallet tab ask for the invoice after the tap too.
+    func testPayingAnAddressKeepsTheWalletFromTheTap() throws {
+        try assertOrder("Views/SharePortal/PayReviewView.swift", ["let wallet = ZapPayer.activeWallet(", "Task {", "PayShareHandler.payLNURL(", "wallet: wallet)"])
+        try assertOrder("Services/SharePortal/Handlers/PayShareHandler.swift",
+                        ["static func payLNURL(", "ZapPayer.activeWallet(accountHex: payer)", "fetchInvoice(", "started.holds(now:", "throw PayingWallet.Changed()",
+                         "PayShareAttempts.mark(intent.id, .tried)", "started: started)", "ZapPayer.walletWentAway(error)", "PayShareAttempts.clear(intent.id)"])
+        try assertOrder("Views/Wallet/WalletLightningTab+LNURL.swift",
+                        ["let wallet = ZapPayer.activeWallet(", "using: .nwc)", "Task {", "fetchInvoice(", "using: .nwc, started: wallet)"])
     }
 
     private func assertOrder(_ path: String, _ marks: [String]) throws {

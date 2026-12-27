@@ -13,20 +13,20 @@ enum ZapPayer {
     /// built-in wallet melt whose fee reserve is over that share (boosts).
     /// `zapRequestJSON` (a zap's 9734, as sent to the LNURL callback) goes
     /// to an NWC wallet with the payment, so it can show the note.
-    /// `started` is the wallet a zap or boost began with: it pays, or nothing does.
+    /// `started` is the wallet the payment began with (at the tap): it pays, or nothing does.
     static func pay(bolt11: String, accountHex: String? = nil, using pinned: ZapWallet? = nil, started: PayingWallet? = nil,
                     maxFeeShare: Double? = nil, zapRequestJSON: String? = nil) async throws -> String {
         let account: String
         if let accountHex { account = accountHex } else { account = await activeAccountHex() }
         return try await InvoicePayments.shared.run(bolt11, unclear: mayStillSettle, words: failureWords) {
-            try await send(bolt11: bolt11, account: account, wallet: pinned ?? started?.wallet ?? PayZapsWith.choice(accountHex: account), started: started,
+            try await send(bolt11: bolt11, account: account, wallet: pinned ?? started?.wallet ?? PayZapsWith.choice(accountHex: account), pinned: pinned, started: started,
                            maxFeeShare: maxFeeShare, zapRequestJSON: zapRequestJSON)
         }
     }
 
-    private static func send(bolt11: String, account: String, wallet: ZapWallet, started: PayingWallet?,
+    private static func send(bolt11: String, account: String, wallet: ZapWallet, pinned: ZapWallet?, started: PayingWallet?,
                              maxFeeShare: Double?, zapRequestJSON: String?) async throws -> String {
-        if let started, await !started.holds(now: activeWallet(accountHex: account)) { throw PayingWallet.Changed() }
+        if let started, await !started.holds(now: activeWallet(accountHex: account, using: pinned)) { throw PayingWallet.Changed() }
         switch wallet {
         case .nwc:
             return try await NWCService.payInvoice(bolt11: bolt11,
@@ -78,9 +78,10 @@ enum ZapPayer {
     }
 
     /// The wallet that pays `accountHex`'s zaps now. Read at the tap, and again before paying.
-    @MainActor static func activeWallet(accountHex: String) -> PayingWallet {
+    /// `pinned` for a screen that always pays from that wallet, whatever the choice is.
+    @MainActor static func activeWallet(accountHex: String, using pinned: ZapWallet? = nil) -> PayingWallet {
         let link = ConfigService.shared.config.nwcURI
-        return PayingWallet(wallet: PayZapsWith.choice(accountHex: accountHex), turn: NWCService.linkTurn,
+        return PayingWallet(wallet: pinned ?? PayZapsWith.choice(accountHex: accountHex), turn: NWCService.linkTurn,
                             linked: !link.isEmpty, app: WalletAppTag.app(for: link))
     }
 

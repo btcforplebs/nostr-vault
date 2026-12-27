@@ -61,10 +61,15 @@ extension PayShareHandler {
 
     /// LNURL-pay (an address or LNURL), as a plain payment or, when `zapTo`
     /// is set, as a public zap to that pubkey.
+    /// `wallet` is the one in use at the tap (nil: now): it pays, or nothing does.
     static func payLNURL(_ pay: LNURLService.LNURLPayResponse, token: String, msat: Int, comment: String,
-                         zapTo recipientHex: String?, host: String, intent: NVShareIntent) async throws {
+                         zapTo recipientHex: String?, host: String, intent: NVShareIntent,
+                         wallet: PayingWallet? = nil) async throws {
         guard PayShareAttempts.state(intent.id) == nil else { throw PayError.alreadyTried }
         try requireActive(intent)
+        let payer = try payerHex(intent)
+        let started: PayingWallet
+        if let wallet { started = wallet } else { started = await ZapPayer.activeWallet(accountHex: payer) }
         var zapRequest: NostrEvent?
         if let recipientHex {
             zapRequest = try await signZapRequest(to: recipientHex, lnurl: token, msat: msat, comment: comment, intent: intent)
@@ -75,10 +80,16 @@ extension PayShareHandler {
         guard Bolt11.msat(invoice) == msat else { throw PayError.wrongAmount(host) }
         if let details = Bolt11.details(invoice), details.isExpired() { throw PayError.expired }
         try requireActive(intent)
+        guard await started.holds(now: ZapPayer.activeWallet(accountHex: payer)) else { throw PayingWallet.Changed() }
         // From here on a retry could pay twice: the card never offers one.
-        let payer = try payerHex(intent)
         PayShareAttempts.mark(intent.id, .tried)
-        _ = try await ZapPayer.pay(bolt11: invoice, accountHex: payer)
+        do {
+            _ = try await ZapPayer.pay(bolt11: invoice, accountHex: payer, started: started)
+        } catch where ZapPayer.walletWentAway(error) {
+            // Its wallet went away before the request went out: nothing was tried.
+            PayShareAttempts.clear(intent.id)
+            throw error
+        }
         PayShareAttempts.mark(intent.id, .paid)
     }
 
@@ -128,6 +139,11 @@ enum PayShareAttempts {
 
     static func state(_ id: String, defaults: UserDefaults = .standard) -> State? {
         (defaults.array(forKey: key) as? [[String]])?.last { $0.first == id }.flatMap { $0.count == 2 ? State(rawValue: $0[1]) : nil }
+    }
+
+    /// Only when nothing was sent: the card may offer Pay again.
+    static func clear(_ id: String, defaults: UserDefaults = .standard) {
+        defaults.set((defaults.array(forKey: key) as? [[String]] ?? []).filter { $0.first != id }, forKey: key)
     }
 
     static func mark(_ id: String, _ state: State, defaults: UserDefaults = .standard) {
