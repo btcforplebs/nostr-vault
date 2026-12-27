@@ -26,9 +26,10 @@ export const olderPoints = () => new Map()
 /**
  * Asks the network for the follows' notes below `until`, stores the follows' feed kinds in `vault.feed`, and moves each
  * relay's point. `relays`: your read relays (asked about every follow); `plan`: the outbox plan (each extra relay about
- * its own follows). -> how many REQs failed (0 when all answered)
+ * its own follows). -> how many REQs failed (0 when all answered). `count`: its `asked` and `failed` are filled in with
+ * how many REQs this Older had to send, and how many of those failed (feed-end.js).
  */
-export async function fetchOlder({ vault, follows, relays, plan, until, points, query = (r, f, o) => askRelay(r[0], f, o) }) {
+export async function fetchOlder({ vault, follows, relays, plan, until, points, count = {}, query = (r, f, o) => askRelay(r[0], f, o) }) {
   const jobs = []
   for (let i = 0; i < follows.length; i += FEED_AUTHORS_PER_REQ) {
     const part = follows.slice(i, i + FEED_AUTHORS_PER_REQ)
@@ -37,11 +38,13 @@ export async function fetchOlder({ vault, follows, relays, plan, until, points, 
   }
   const ask = oneAsk()
   let failed = 0
+  count.asked = 0
   const run = async ([url, authors]) => {
     const key = `${url}|${authors[0]}`
     const point = points.get(key)
     if (point !== undefined && point <= until) return // read below the screen already, or nothing older there
     const from = point === undefined ? until : point
+    count.asked++
     // Only the follows asked about and the feed's kinds: a follow's outbox can answer with anyone's (Tron, #2773).
     const want = new Set(authors)
     const get = async filter => {
@@ -69,5 +72,6 @@ export async function fetchOlder({ vault, follows, relays, plan, until, points, 
   }
   const queue = jobs.values()
   await Promise.all(Array.from({ length: AT_ONCE }, async () => { for (const job of queue) await run(job) }))
+  count.failed = failed
   return failed
 }
