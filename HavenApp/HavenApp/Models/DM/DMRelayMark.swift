@@ -15,7 +15,8 @@ import Foundation
 /// Free of app types so `MediaLogicTests` compiles it.
 enum DMRelayMark {
     /// Apart, because a relay can serve one and refuse the other.
-    enum Kind: String, CaseIterable { case wraps, nip04 }
+    /// `sentCopies`: the one-time catch-up, done once it has a mark.
+    enum Kind: String, CaseIterable { case wraps, nip04, sentCopies }
 
     /// Clock drift allowed for.
     static let overlap: Int64 = 3600
