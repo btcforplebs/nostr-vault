@@ -263,6 +263,9 @@ type rejectEntry struct {
 	// round downloaded it once more. Empty: it tagged none (or a stub saved
 	// before this field), and any account's web is asked.
 	accounts []string
+	// kind: a kind 4 is also let in once you have written to its author. 0: a
+	// stub saved before this field.
+	kind int
 }
 
 type tempRejects struct {
@@ -276,18 +279,26 @@ func (t *tempRejects) add(id string, ts nostr.Timestamp, pubkey string, accounts
 	t.m.Store(id, rejectEntry{ts: ts, pubkey: pubkey, accounts: accounts})
 }
 
-// reevaluate drops the stub for any cached reject whose author now passes the
-// author-level accept gates (in WoT and not blacklisted), so the next
+// addEvent remembers a refused event.
+func (t *tempRejects) addEvent(ev *nostr.Event) {
+	if t == nil {
+		return
+	}
+	t.m.Store(ev.ID, rejectEntry{ts: ev.CreatedAt, pubkey: inboxTrustKey(ev), accounts: taggedAccounts(ev), kind: ev.Kind})
+}
+
+// reevaluate drops the stub for any cached reject that admit now lets in
+// (rejectRecheck: the author-level accept gates), so the next
 // negentropy round re-offers and re-imports it. Called once per catch-up round
 // with the live WoT/blacklist state. Without this a reply from an author who
 // entered the WoT after the reject stayed hidden until process restart — the
 // negentropy stub made it a permanent "have" that nothing ever re-fetched.
-func (t *tempRejects) reevaluate(admit func(pubkey string, accounts []string) bool) {
+func (t *tempRejects) reevaluate(admit func(rejectEntry) bool) {
 	if t == nil {
 		return
 	}
 	t.m.Range(func(k, v any) bool {
-		if e := v.(rejectEntry); admit(e.pubkey, e.accounts) {
+		if e := v.(rejectEntry); admit(e) {
 			t.m.Delete(k)
 		}
 		return true
@@ -396,7 +407,7 @@ func (s *inboxNegStore) Publish(ctx context.Context, ev nostr.Event) error {
 		// in memory for this process run so the negentropy vector lists it as a
 		// have and the remote stops re-offering it every round (the 100% CPU
 		// loop). reevaluate() drops it again if the author is later admitted.
-		s.rejects.add(ev.ID, ev.CreatedAt, inboxTrustKey(&ev), taggedAccounts(&ev)...)
+		s.rejects.addEvent(&ev)
 		return nil
 	}
 	dst := s.inbox
