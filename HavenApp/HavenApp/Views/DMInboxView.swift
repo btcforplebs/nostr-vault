@@ -482,7 +482,7 @@ struct DMRequestsView: View {
                         .listRowSeparator(.hidden)
                 }
                 ForEach(shown) { hit in
-                    NavigationLink(destination: DMThreadView(counterpartyPubkey: hit.id)
+                    NavigationLink(destination: DMThreadView(counterpartyPubkey: hit.id, openAt: hit.messageID)
                         .environmentObject(nostrService)
                         .environmentObject(configService)) {
                         ConversationRow(conversation: hit.conversation, nostrService: nostrService, preview: hit.excerpt,
@@ -581,11 +581,12 @@ extension DMInboxView {
             Group {
                 if let tag = selectedConversation,
                    let entry = groups.entries.first(where: { GroupInboxSection.tag($0.ref) == tag }) {
-                    GroupChatView(ref: entry.ref)
+                    GroupChatView(ref: entry.ref, openAt: DMSearchHits.openAt(tag, query: searchText, profiles: nostrService.profiles))
                         .environmentObject(nostrService)
                         .id(tag)
                 } else if let pubkey = selectedConversation, !pubkey.hasPrefix("group:") {
-                    DMThreadView(counterpartyPubkey: pubkey)
+                    DMThreadView(counterpartyPubkey: pubkey,
+                                 openAt: DMSearchHits.openAt(pubkey, query: searchText, profiles: nostrService.profiles))
                         .environmentObject(nostrService)
                         .environmentObject(configService)
                         .id(pubkey)

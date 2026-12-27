@@ -35,6 +35,7 @@ extension DMService {
                 for read in reads where self.readProgress.isStillDone(read) {
                     DMRelayMark.save(read.startedAt, read.kind, account: read.account, relay: read.relay)
                 }
+                self.updateOlderReads()
             }
         }
     }

@@ -42,7 +42,7 @@ struct DMPageWalk {
 
     /// EOSE.
     mutating func ended() -> Next {
-        defer { count = 0; hasNew = false; oldest = nil; falling = [] }
+        defer { cutShort() }
         guard let oldest else { return .done }
         if hasNew {
             // The last ones may have arrived just now: nothing after them says so.
@@ -57,6 +57,10 @@ struct DMPageWalk {
         // The oldest second itself again: its other messages may not have fit.
         return step(to: oldest == until ? oldest - 1 : oldest)
     }
+
+    /// The page got no EOSE and is asked for again: what came of it says
+    /// nothing about how much the relay sends at once.
+    mutating func cutShort() { count = 0; hasNew = false; oldest = nil; falling = [] }
 
     private mutating func step(to time: Int64) -> Next {
         guard time >= 0 else { return .done }

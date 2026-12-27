@@ -41,11 +41,12 @@ extension DMService {
         }
         // Signed-in reads of relays this fetch no longer reads.
         closeSignedInReads()
+        updateOlderReads()
     }
 
     /// Your own relays the DM read uses, DM inbox relays first. Only these
     /// may get a sign-in (`DMReadAuth.mayAuth`).
-    private func ownReadRelayGroups(_ ownPubkey: String) -> [[String]] {
+    func ownReadRelayGroups(_ ownPubkey: String) -> [[String]] {
         let ownDMRelays = (NostrService.shared.dmRelayLists[ownPubkey] ?? [])
             .filter { !NostrService.isLoopbackRelay($0) }
         // Your general (kind 10002) read relays: builds before the DM inbox
@@ -199,6 +200,7 @@ extension DMService {
         if externalClients.isEmpty {
             finishExternalCatchUp()
             disconnectInjectionClients()
+            updateOlderReads()
         }
     }
 

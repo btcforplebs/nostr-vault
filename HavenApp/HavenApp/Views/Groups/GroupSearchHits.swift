@@ -6,6 +6,8 @@ struct GroupSearchHit: Identifiable {
     /// "Name: matched words" when a message matched; nil when the group's
     /// name did, so the row shows its last message as usual.
     let excerpt: String?
+    /// The matched message, which the chat opens at.
+    var messageID: String? = nil
     var id: String { GroupInboxSection.tag(entry.ref) }
 }
 
@@ -30,7 +32,7 @@ extension GroupService {
             case .name: named.append(GroupSearchHit(entry: entry, excerpt: nil))
             case .message(let m, let text):
                 let line = memberName(m.senderPubkey, profiles: profiles) + ": " + DMSearch.excerpt(text, query: query)
-                said.append(GroupSearchHit(entry: entry, excerpt: line))
+                said.append(GroupSearchHit(entry: entry, excerpt: line, messageID: m.id))
             case nil: break
             }
         }
@@ -56,7 +58,7 @@ struct GroupSearchRows: View {
                 if selectable {
                     row.tag(hit.id)
                 } else {
-                    NavigationLink(destination: GroupChatView(ref: hit.entry.ref)
+                    NavigationLink(destination: GroupChatView(ref: hit.entry.ref, openAt: hit.messageID)
                         .environmentObject(nostrService)) { row }
                 }
             }

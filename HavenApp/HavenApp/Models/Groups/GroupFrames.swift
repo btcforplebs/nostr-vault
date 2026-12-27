@@ -45,10 +45,14 @@ struct GroupWireEvent: Equatable {
 /// 39000-39002 carry `d`, and asking for them by `#h` (Android, October)
 /// never loaded a single group name.
 enum GroupFrames {
+    /// Messages asked for at once.
+    static let pageSize = 200
+
     /// Chat history and live messages.
-    static func contentFilter(_ ref: GroupRef, limit: Int = 200, since: Int? = nil) -> [String: Any] {
+    static func contentFilter(_ ref: GroupRef, limit: Int = pageSize, since: Int? = nil, until: Int? = nil) -> [String: Any] {
         var filter: [String: Any] = ["kinds": [GroupKinds.chat], "#h": [ref.groupId], "limit": limit]
         if let since { filter["since"] = since }
+        if let until { filter["until"] = until }
         return filter
     }
 
@@ -58,6 +62,11 @@ enum GroupFrames {
     /// history's limit.
     static func reactionFilter(_ ref: GroupRef, limit: Int = 500) -> [String: Any] {
         ["kinds": [GroupKinds.reaction, GroupKinds.deletion, 9005], "#h": [ref.groupId], "limit": limit]
+    }
+
+    /// Reactions to these messages, for the ones an older page brought.
+    static func reactionsFilter(_ ref: GroupRef, on ids: [String], limit: Int = 500) -> [String: Any] {
+        ["kinds": [GroupKinds.reaction], "#h": [ref.groupId], "#e": ids, "limit": limit]
     }
 
     /// People taken out (9001) and the group being deleted (9008), so a voice

@@ -39,6 +39,13 @@ enum DMRelayMark {
         return DMCatchUp.believable(saved, now: now)
     }
 
+    /// The normal read got to this relay's first message, both kinds. Not the
+    /// catch-up (`sentCopies`): it doesn't ask every relay.
+    static func isReadInFull(account: String, relay: String, in defaults: UserDefaults = .standard,
+                             now: Int64 = DMCatchUp.now) -> Bool {
+        [.wraps, .nip04].allSatisfy { mark($0, account: account, relay: relay, in: defaults, now: now) > 0 }
+    }
+
     /// Never moves a mark back, except one from the future.
     static func save(_ time: Int64, _ kind: Kind, account: String, relay: String,
                      in defaults: UserDefaults = .standard, now: Int64 = DMCatchUp.now) {
