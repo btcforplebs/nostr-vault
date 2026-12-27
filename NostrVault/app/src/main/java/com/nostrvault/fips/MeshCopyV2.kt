@@ -306,8 +306,10 @@ object MeshCopyV2 {
         val copied: Map<String, Long> = emptyMap(),
         /** When the pending copy first couldn't reach its device (null while it can, or none is pending). */
         val unreachableSince: Long? = null,
+        /** Devices whose last catch-up started and never ended well: due again at once, over a restart too. */
+        val cut: Set<String> = emptySet(),
     ) {
-        /** The copy under way or cut short, and whether the next try needs a fresh signed start. */
+        /** The copy under way or cut short, and whether the next try needs a fresh signed start (until [answered]). */
         data class Pending(val peer: String, val name: String, val freshStart: Boolean)
 
         /** A finished `COPY` line from [peer], applied. */
@@ -318,17 +320,25 @@ object MeshCopyV2 {
             // open; a cut one (unreachable, cancelled) stays due. Twin of Apple's `Record.finished`.
             if (pending?.peer != peer) {
                 val stamp = l.stage == "done" || (peer in copied && l.error !in CUT_SHORT)
-                return if (stamp) copy(copied = copied + (peer to now)) else this
+                return if (stamp) copy(copied = copied + (peer to now), cut = cut - peer) else this
             }
-            if (l.stage == "done") return Record(null, copied + (peer to now))
+            if (l.stage == "done") return copy(pending = null, copied = copied + (peer to now), unreachableSince = null, cut = cut - peer)
             val since = if (l.error == "unreachable" && pending?.peer == peer) unreachableSince ?: now else null
             return when (action(l.error)) {
-                Action.RESUME_NEXT_RECONNECT, Action.KEEP_STATE, Action.WAIT -> copy(pending = pending?.copy(freshStart = false))
+                // As it was: a start the other device never answered still has to be signed again.
+                Action.RESUME_NEXT_RECONNECT, Action.KEEP_STATE, Action.WAIT -> this
                 Action.RESTART_NEXT_RECONNECT, Action.RESTART -> copy(pending = pending?.copy(freshStart = true))
                 // A stop (another owner, no space, an old app) or relays: no retry.
                 else -> copy(pending = null)
             }.copy(unreachableSince = since)
         }
+
+        /** The other device answered the start (the engine's first line about its copy): the engine holds the token now. */
+        fun answered(peer: String): Record =
+            if (pending?.peer != peer || !pending.freshStart) this else copy(pending = pending.copy(freshStart = false))
+
+        /** A catch-up with [peer] started: it stays due until its line says how it ended. */
+        fun syncStarted(peer: String): Record = if (peer in copied) copy(cut = cut + peer) else this
 
         /** A try that never reached the engine (no link to the device): a miss like the engine's `unreachable`. */
         fun missed(peer: String, now: Long): Record =
@@ -365,9 +375,12 @@ object MeshCopyV2 {
             return copy(pending = Pending(peer, name(peer), freshStart = true), unreachableSince = null)
         }
 
-        /** The linked devices due a catch-up: copied before, not the one a copy is pending with, not in [SYNC_EVERY_S]. */
+        /**
+         * The linked devices due a catch-up: copied before, not the one a copy is pending with, and either not in
+         * [SYNC_EVERY_S] or [cut] short.
+         */
         fun syncDue(now: Long): List<String> =
-            copied.filter { (peer, last) -> peer != pending?.peer && now - last >= SYNC_EVERY_S }.keys.sorted()
+            copied.filter { (peer, last) -> peer != pending?.peer && (peer in cut || now - last >= SYNC_EVERY_S) }.keys.sorted()
 
         fun toJson(): String = JsonObject(
             linkedMapOf(
@@ -378,6 +391,7 @@ object MeshCopyV2 {
                 } ?: kotlinx.serialization.json.JsonNull),
                 "copied" to JsonObject(copied.mapValues { JsonPrimitive(it.value) }),
                 "unreachable_since" to (unreachableSince?.let(::JsonPrimitive) ?: kotlinx.serialization.json.JsonNull),
+                "cut" to JsonArray(cut.sorted().map(::JsonPrimitive)),
             ),
         ).toString()
 
@@ -391,7 +405,8 @@ object MeshCopyV2 {
                 }
                 val copied = (o["copied"] as? JsonObject).orEmpty().mapNotNull { (k, v) -> (v as? JsonPrimitive)?.longOrNull?.let { k to it } }.toMap()
                 val since = (o["unreachable_since"] as? JsonPrimitive)?.longOrNull
-                Record(pending, copied, since)
+                val cut = (o["cut"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.toSet()
+                Record(pending, copied, since, cut)
             }.getOrDefault(Record())
         }
     }

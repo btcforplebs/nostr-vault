@@ -277,7 +277,8 @@ func (c *copyClient) waitReady(ctx context.Context, id string) (copyManifest, er
 func (c *copyClient) fetchChunk(ctx context.Context, id string, p copyPart, i int) ([]byte, error) {
 	a := int64(i) * p.Chunk
 	b := min(a+p.Chunk, p.Size) - 1
-	resp, err := c.do(ctx, http.MethodGet, "/copy/v2/"+id+"/"+p.Name, map[string]string{"Range": fmt.Sprintf("bytes=%d-%d", a, b)}, nil)
+	// Only silence cuts it: a 4 MB chunk may take minutes on a slow line.
+	resp, err := c.get(ctx, "/copy/v2/"+id+"/"+p.Name, fmt.Sprintf("bytes=%d-%d", a, b))
 	if err != nil {
 		return nil, err
 	}
@@ -287,7 +288,7 @@ func (c *copyClient) fetchChunk(ctx context.Context, id string, p copyPart, i in
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, p.Chunk+1))
 	if err != nil {
-		return nil, err
+		return nil, cutError(ctx, err)
 	}
 	return data, nil
 }
@@ -641,7 +642,11 @@ func (c *copyClient) run(ctx context.Context, startAuth string) (err error) {
 	var m copyManifest
 	if st != nil {
 		m, err = c.waitReady(ctx, st.ID)
-		if code := copyErrorCode(err); code == "not_found" || code == "auth_refused" {
+		code := copyErrorCode(err)
+		// Nothing of it is here yet and A gave up on it (busy, a failed
+		// build): only a new start helps. A lost link just waits.
+		dead := err != nil && st.ZipKey == "" && code != "unreachable" && code != "cancelled"
+		if code == "not_found" || code == "auth_refused" || dead {
 			// A's copy expired, or a new token is needed: start over.
 			_ = os.RemoveAll(c.dir)
 			_ = os.MkdirAll(c.dir, 0o700)
@@ -660,9 +665,18 @@ func (c *copyClient) run(ctx context.Context, startAuth string) (err error) {
 		}
 		id, err := c.start(ctx, startAuth)
 		if err == nil {
+			// Kept before A is done building: cut here, the next try asks
+			// for this same copy instead of having A build another.
+			if err := c.saveState(&copyState{V: 1, ID: id}); err != nil {
+				return err
+			}
 			m, err = c.waitReady(ctx, id)
 		}
 		if err != nil {
+			if code := copyErrorCode(err); id != "" && code != "unreachable" && code != "cancelled" {
+				// A gave up on this one: nothing to come back to.
+				_ = os.Remove(c.statePath(id))
+			}
 			if !slices.Contains(copyStartRetries, copyErrorCode(err)) {
 				// This new start failed for good: marked, so copyRefusedPeers
 				// does not offer it again. A cut or busy one may be tried
@@ -801,10 +815,12 @@ func (c *copyClient) run(ctx context.Context, startAuth string) (err error) {
 	// A store that could not be read to the end is left out the same way.
 	// Any marker an earlier link left is dropped too, or the first catch-up
 	// would start a week before it and skip anything older (Tron #1864).
+	// Dropped after a whole copy too: this is a new start with A, and it gets
+	// the full list of this device's own files once.
+	clearCopySynced(c.peer)
 	if leftOut == 0 && len(notes.unreadable) == 0 {
 		markCopySynced(c.peer, m.CreatedAt)
 	} else {
-		clearCopySynced(c.peer)
 		slog.Warn("copy: left out, the first catch-up compares everything", "files", leftOut, "stores", notes.unreadable)
 	}
 

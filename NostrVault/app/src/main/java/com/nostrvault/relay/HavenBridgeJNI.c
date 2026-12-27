@@ -60,6 +60,7 @@ extern void RequestCatchUpC(void);
 extern void SetMeshServingC(int on);
 extern void RequestMacSyncCheckC(void);
 extern void SetAppForegroundC(int on);
+extern void SetCopyFilesC(int take, int give);
 extern void TrimMemoryC(void);
 extern int ReloadRelayListsC(void);
 extern void UpdateBlacklistC(const char* npubsJSON);
@@ -724,6 +725,12 @@ Java_com_nostrvault_relay_HavenBridge_copySyncNotesOnly(JNIEnv *env, jobject thi
     REL_CSTR(env, base, cBase);
     REL_CSTR(env, peer, cPeer);
     return rc;
+}
+
+// Which files a catch-up may move (haven-go copyv2_files_cshared.go).
+JNIEXPORT void JNICALL
+Java_com_nostrvault_relay_HavenBridge_setCopyFiles(JNIEnv *env, jobject thiz, jboolean take, jboolean give) {
+    SetCopyFilesC(take ? 1 : 0, give ? 1 : 0);
 }
 
 // One rank pull, no first copy (haven-go copyv2_rank_only.go).

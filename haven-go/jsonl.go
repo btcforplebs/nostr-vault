@@ -523,7 +523,10 @@ func rebuildBlobRecord(event *nostr.Event) (*nostr.Event, bool) {
 		return nil, false
 	}
 	mimeType, ok := value("type")
-	if !ok || !isRestorableBlobType(mimeType) {
+	if !ok {
+		return nil, false
+	}
+	if mimeType = restoredBlobType(mimeType); !isRestorableBlobType(mimeType) {
 		return nil, false
 	}
 	size, ok := value("size")
@@ -555,6 +558,19 @@ var activeBlobTypes = map[string]bool{
 	"application/javascript": true,
 	"text/xml":               true,
 	"application/xml":        true,
+}
+
+// restoredBlobType: the type a restored record gets. A page or script type
+// (a site's html, js, svg and xml files) becomes application/octet-stream:
+// the file counts as here and can be passed on, and its own link still only
+// downloads it. A site is served by its manifest, which names the types.
+// Anything else is left as it is, for isRestorableBlobType to judge.
+func restoredBlobType(t string) string {
+	if mediaType, _, err := mime.ParseMediaType(t); err == nil && len(t) <= 255 && strings.Contains(mediaType, "/") &&
+		inertBlobType(t) == blobInertType {
+		return blobInertType
+	}
+	return t
 }
 
 // isRestorableBlobType accepts the types Keep writes: empty, or a plain

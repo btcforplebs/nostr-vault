@@ -61,6 +61,9 @@ data class NsiteBook(
     fun edit(key: String, change: (NsiteSite) -> NsiteSite): NsiteBook =
         copy(sites = sites.map { if (it.key == key) change(it) else it })
 
+    /** Takes a deleted site off the list. Its port stays its own: an old link must never open another site. */
+    fun remove(key: String): NsiteBook = copy(sites = sites.filter { it.key != key })
+
     /**
      * Turning it on starts from what is on now ([running]): a switch left on in an earlier run, shown as off since,
      * must not come up by surprise.

@@ -515,6 +515,9 @@ object HavenBridge {
     /** CopySyncNotesOnlyC: [copySync] for a light phone, notes, accounts, settings and web domains, no files. */
     external fun copySyncNotesOnly(peer: String, base: String): Int
 
+    /** SetCopyFilesC: whether own devices may put files here, and whether a catch-up sends this phone's ([CopyFilesSwitch]). */
+    external fun setCopyFiles(take: Boolean, give: Boolean)
+
     /**
      * RankPullC: one rank pull from the paired Mac or box [peer] through [base], with no first copy (haven-go
      * copyv2_rank_only.go). [startAuth] is base64 of this device's mesh-key-signed kind 27235 for the rank start.

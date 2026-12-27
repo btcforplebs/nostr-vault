@@ -81,6 +81,24 @@ object NsiteHostLogic {
         return best.values.sortedBy { it.d }
     }
 
+    /** A signed delete request (kind 5): the events and the addresses it names. */
+    data class Deletion(val createdAt: Long, val ids: Set<String>, val addresses: Set<String>)
+
+    /** Where a site lives, as a delete request names it: "35128:<account>:blog", "15128:<account>:" for the root. */
+    fun address(account: String, d: String): String = "${if (d.isEmpty()) ROOT_SITE_KIND else NAMED_SITE_KIND}:$account:$d"
+
+    /**
+     * Whether [site] was deleted: its version named by id, or its address by a request no older than that version
+     * (NIP-09: an address covers only the versions there were when it was signed).
+     */
+    fun isDeleted(site: NsiteSite, deletions: List<Deletion>): Boolean {
+        val address = address(site.account, site.d)
+        return deletions.any { del ->
+            site.version.id in del.ids ||
+                del.createdAt >= site.version.createdAt && del.addresses.any { it == address || (site.d.isEmpty() && "$it:" == address) }
+        }
+    }
+
     /** The distinct blobs a manifest needs, sorted (two paths may share one). */
     fun blobs(paths: Map<String, String>): List<String> = paths.values.distinct().sorted()
 

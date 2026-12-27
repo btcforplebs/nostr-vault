@@ -163,8 +163,8 @@ class NsiteHost(
     }
 
     /**
-     * Lists sites new to this phone (off, each with its own port), counts their files, and moves to a newer version
-     * once all of it is here. A Vault still starting isn't asked: [watch] does, [afterOther] any ask under way, when it
+     * Lists sites new to this phone (off, each with its own port), counts their files, moves to a newer version
+     * once all of it is here, and drops the ones their account deleted. A Vault still starting isn't asked: [watch] does, [afterOther] any ask under way, when it
      * is up.
      */
     internal suspend fun sync(afterOther: Boolean = false) {
@@ -182,11 +182,33 @@ class NsiteHost(
                 if (site == null) change { it.add(account, m.d, name, m.version) } else take(m.version, name, site)
                 count(key)
             }
+            dropDeleted(account, found)
+            // Another account's site that is still on: a deleted one must go down too.
+            val others = _view.value.wanted.mapNotNull { _view.value.book.site(it)?.account }.toSet() - account
+            for (other in others) dropDeleted(other, vault.manifests(other))
         } finally {
             syncing.unlock()
             // Gone down meanwhile: what it said doesn't count.
             if (vaultUp.value) _view.update { it.copy(loaded = true) }
         }
+    }
+
+    /** Takes [account]'s deleted sites down and off the list, unless the Vault still holds one ([found]: published again). */
+    private suspend fun dropDeleted(account: String, found: List<NsiteHostLogic.Manifest>) {
+        val still = found.mapTo(HashSet()) { NsiteBook.key(account, it.d) }
+        val missing = _view.value.book.sites.filter { it.account == account && it.key !in still }
+        if (missing.isEmpty()) return
+        val deletions = vault.deletions(account, missing)
+        val gone = missing.filter { NsiteHostLogic.isDeleted(it, deletions) }.map { it.key }
+        if (gone.isEmpty()) return
+        // Down first: it counts even when the list can't be saved.
+        _view.update { it.copy(wanted = it.wanted - gone.toSet(), held = it.held - gone.toSet(), coming = it.coming - gone.toSet()) }
+        for (key in gone) {
+            runner.stopUnless(key) { key in _view.value.wanted }
+            change { it.remove(key) }
+        }
+        vault.prune(_view.value.book.sites)
+        look()
     }
 
     /** The gate on a newer version: every file here and hashing to its name, then saved and swapped in one step. */

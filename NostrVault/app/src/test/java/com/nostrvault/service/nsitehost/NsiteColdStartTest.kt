@@ -59,7 +59,7 @@ class NsiteColdStartTest {
         val files = FakeVault(tmp.newFolder())
         val vault = object : NsiteVault by files {
             override suspend fun manifests(account: String): List<NsiteHostLogic.Manifest> {
-                val got = LiveNsiteVault.askOwn(pool, own, "{}") { msg, _, into -> if ("EVENT" in msg) into["b"] = JsonObject(emptyMap()) }
+                val got = LiveNsiteVault.askOwn(pool, own, listOf("{}")) { msg, _, into -> if ("EVENT" in msg) into["b"] = JsonObject(emptyMap()) }
                 hold?.await()
                 return got.map { site }
             }
