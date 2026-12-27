@@ -4,7 +4,7 @@
 // copies first, then each inbox relay.
 // What is typed never comes here: the asks are the same whatever the search is, "your messages before <date>", and
 // nothing in this file takes the words.
-import { AUTH_WAIT, authedSubscribe } from "./dm-read-auth.js"
+import { AUTH_WAIT, authedSubscribe, refusedLegacy } from "./dm-read-auth.js"
 import { chatStore, cryptoFor, dmFilters, dmStops, getMessages, onMessages, openLimit, openMore, openOlder, readSigning } from "./dms.js"
 import { gapsLeft, takeGaps } from "./dm-read-back.js"
 import { pool, uniq } from "./pool.js"
@@ -22,7 +22,7 @@ export function relayPage(net, url, filter, { maxWait = WAIT, ...signing } = {})
     // A relay that closed the ask ends it as an EOSE does, with its close right after: that is the one that counts. An
     // EOSE at the time limit is nostr-tools giving up, not the relay's answer.
     const timer = setTimeout(() => end(false), maxWait + 2 * (signing.authWait ?? AUTH_WAIT.other) + 2000)
-    sub = authedSubscribe(net, [url], filter, { ...signing, maxWait, onevent: ev => evs.push(ev), onclose: () => end(false),
+    sub = authedSubscribe(net, [url], filter, { ...signing, maxWait, onevent: ev => evs.push(ev), onclose: ends => end(!evs.length && refusedLegacy(filter, ends[0]?.reason)),
       oneose: () => { const inTime = Date.now() - began < maxWait || evs.length > 0; queueMicrotask(() => queueMicrotask(() => end(inTime))) } })
     if (over) sub.close()
   })

@@ -16,11 +16,12 @@ const envB = { signer: { signEvent: async t => finalizeEvent(t, B) }, crypto: { 
 const wraps = (n, name, at) => Promise.all(Array.from({ length: n }, async (_, i) => ({ ...await wrapFor(rumorFor(THEM, ME, name + i, 1000 + i), envB, ME), created_at: at(i) })))
 const crypto = { decrypt: async (p, c) => nip44.decrypt(c, key(A, p)) }, chat = { event: async () => ({ ok: true }), query: async () => [] }
 const R = "wss://r.example"
-// The relay: `answer(filter)` -> true to answer, "part" for events without an EOSE, false for silence; "down" refuses to open.
+// The relay: `answer(filter)` -> true to answer, "part" for events without an EOSE, a text to close the ask with, false for silence; "down" refuses to open.
 let answer = () => true, stored = []
 class Sock { static CONNECTING = 0; static OPEN = 1; static CLOSING = 2; static CLOSED = 3
   constructor(url) { this.url = url; this.readyState = 0; setTimeout(() => { if (answer === "down") { this.readyState = 3; this.onerror?.({}); this.onclose?.({}); return } this.readyState = 1; this.onopen?.() }) }
   send(raw) { const [t, id, f] = JSON.parse(raw), how = t === "REQ" && answer(f); if (!how) return
+    if (typeof how === "string" && how !== "part") return setTimeout(() => this.onmessage?.({ data: JSON.stringify(["CLOSED", id, how]) }))
     setTimeout(() => { for (const e of stored.filter(e => f.kinds.includes(e.kind) && !f.authors && e.created_at >= (f.since ?? 0) && e.created_at <= (f.until ?? Infinity)).sort((a, b) => b.created_at - a.created_at).slice(0, how === "part" ? 10 : 50)) this.onmessage?.({ data: JSON.stringify(["EVENT", id, e]) })
       if (how === true) this.onmessage?.({ data: JSON.stringify(["EOSE", id]) }) }) }
   close() { if (this.readyState >= 2) return; this.readyState = 3; setTimeout(() => this.onclose?.({})) } }
@@ -63,4 +64,29 @@ for (const how of ["the next look", "scrolling up"]) test(`asleep 10 days and th
   answer = () => true
   if (how === "the next look") { s.t += 6 * 60_000; await s.load() } else await s.older()
   assert.equal(count("late"), 60); assert.equal(count("early"), 80); assert.equal(olderState(ME).done, true); s.net.destroy()
+})
+
+test("a page reloaded after 10 days away, its second page cut: the next look fills the gap", async () => {
+  const s = browser(), first = await wraps(1, "first", () => base - 10 * DAY)
+  stored = [...first, ...await wraps(80, "early", i => base - 7 * DAY + i), ...await wraps(60, "late", i => base - 3600 + i)]
+  const had = { chat: { ...chat, query: async () => first } }
+  answer = f => !f.until; await s.load(had); assert.equal(count("late"), 50); assert.equal(count("early"), 0); assert.equal(olderState(ME).done, false)
+  answer = () => true; s.t += 6 * 60_000; await s.load(had)
+  assert.equal(count("late"), 60); assert.equal(count("early"), 80); assert.ok(dmStops(R)); s.net.destroy()
+})
+
+test("a relay that won't serve legacy messages has answered; one that wants a sign-in, or won't serve the wraps, hasn't", async () => {
+  for (const why of ["blocked: kind 4 not served here", "restricted: no", "unsupported: kind 4"]) {
+    const s = browser(); stored = await wraps(40, "m", i => base - i * 3600)
+    answer = f => (f.kinds.includes(4) ? why : true)
+    await s.load(); assert.deepEqual([...dmStops(R)].slice(1), [null, null], why)
+    const asked = []; answer = f => { asked.push(f); return f.kinds.includes(4) ? why : true }
+    s.t += 6 * 60_000; await s.load(); assert.ok(asked.length && asked.every(f => f.since > base - 3 * DAY), "only what is new is asked for")
+    await s.older(); assert.deepEqual(olderState(ME).failed, []); assert.equal(olderState(ME).done, true)
+    const fresh = browser(); stored = await wraps(5, "m", i => base - i); answer = f => (f.kinds.includes(4) ? why : true)
+    await fresh.older(); assert.deepEqual(olderState(ME).failed, [], "scrolled up before any look"); s.net.destroy(); fresh.net.destroy()
+  }
+  for (const no of [f => (f.kinds.includes(4) ? "error: busy" : true), f => (f.kinds.includes(4) ? "auth-required: no" : true), f => (f.kinds.includes(4) ? true : "blocked: no")]) {
+    const s = browser(); answer = no; await s.load(); assert.equal(dmStops(R), null); s.net.destroy()
+  }
 })

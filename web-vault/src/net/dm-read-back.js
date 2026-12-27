@@ -51,5 +51,7 @@ export function takeGaps(urls) {
   gaps.clear()
   return out
 }
+/** How far back the next read of `url` must go to close its gap: a page that was reloaded no longer knows that itself. */
+export const gapSince = (url, i) => gaps.get(url)?.[i]?.since ?? Infinity
 export const gapsLeft = () => gaps.size
 export const forgetGaps = () => gaps.clear()

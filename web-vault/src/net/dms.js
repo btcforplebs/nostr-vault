@@ -34,7 +34,7 @@ import { convHidden, deliverToRoom, isPeerId, isRoom, membersOf, roomNotDelivere
 import { isPublicRelayUrl } from "./public-relay.js"
 import { notDeliveredText, RELAY_TIMEOUT } from "./dm-delivery.js"
 import { WRAP_WINDOW } from "./wrap-window.js"
-import { closeGap, forgetGaps, noteGap, MAYBE_CUT, readBack } from "./dm-read-back.js"
+import { closeGap, forgetGaps, gapSince, noteGap, MAYBE_CUT, readBack } from "./dm-read-back.js"
 
 const HEX64 = /^[0-9a-f]{64}$/
 const now = () => Math.floor(Date.now() / 1000)
@@ -476,11 +476,12 @@ async function load({ vault, session, signer }, relays, { crypto, net = pool, wa
       const since = inboxSince(prev)
       const f = filter => (since == null ? filter : { ...filter, since })
       // An answer is at most 500, or the relay's own limit: away for longer than that, the rest is asked for too.
-      const floor = since ?? (held ? held - WATCH_SINCE : null)
-      const got = await Promise.all(dmFilters(me).map(filter => readBack(f(filter), floor, page => query([url], page, { maxWait: wait })).catch(() => null)))
+      // Read in full, it goes back past a gap an earlier look left, which `held` may be newer than by now.
+      const floors = dmFilters(me).map((_, i) => since ?? (held ? Math.min(held - WATCH_SINCE, gapSince(url, i)) : null))
+      const got = await Promise.all(dmFilters(me).map((filter, i) => readBack(f(filter), floors[i], page => query([url], page, { maxWait: wait })).catch(() => null)))
       const whole = g => g !== null && !g.short
       // What a cut read left out is read by the next look, or as someone scrolls up (dm-older.js).
-      if (state.pubkey === me && floor != null) got.forEach((g, i) => (whole(g) ? closeGap(url, i, floor) : noteGap(url, i, { since: floor, until: g?.until ?? null })))
+      if (state.pubkey === me && floors[0] != null) got.forEach((g, i) => (whole(g) ? closeGap(url, i, floors[i]) : noteGap(url, i, { since: floors[i], until: g?.until ?? null })))
       if (got.every(g => !g?.length && !whole(g))) return watch.failed()
       const evs = got.flatMap(g => g ?? [])
       // Counted as read only when all three asks were answered to the end: a relay that missed one is read in full next time.

@@ -37,6 +37,10 @@ export const LIVE_RETRY = [2000, 10_000, 30_000, 60_000]
 /** How long an AUTH may take: a bunker signs over its own relay. */
 export const AUTH_WAIT = { nip46: 20_000, other: 8000 }
 
+/** A relay that won't serve the legacy messages (kind 4) says so and is done: that is its answer to that ask. Not for a
+ *  sign-in, a dropped connection, a later page, or the wraps: those may well be there. */
+export const refusedLegacy = (filter, reason) => filter.until === undefined && filter.kinds?.every(k => k === 4) === true && /^(blocked|restricted|unsupported):/.test(reason ?? "")
+
 const norm = u => { try { return normalizeURL(u) } catch { return "" } }
 const declined = new Set() // relays whose AUTH the signer didn't sign (or left unanswered)
 
@@ -226,8 +230,9 @@ export function authedSubscribe(net, urls, filter, { onevent, oneose, onclose, m
   }
   for (const url of list) start(url)
   return {
-    /** Did every relay send its own EOSE? One at the time limit is nostr-tools giving up, not the relay's answer. */
-    answered: () => [...relays.values()].every(r => r.eosed && !r.late),
+    /** Did every relay send its own EOSE, or say it has no legacy messages to give? An EOSE at the time limit is
+     *  nostr-tools giving up, not the relay's answer. */
+    answered: () => [...relays.values()].every(r => (r.eosed && !r.late) || (!seen.size && refusedLegacy(filter, r.reason))),
     close() {
       closed = true
       for (const r of relays.values()) { clearTimeout(r.timer); r.release?.(); r.release = null; const s = r.sub; r.sub = null; try { s?.close() } catch {} }
