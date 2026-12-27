@@ -48,7 +48,7 @@ const (
 	// to these limits.
 	extraAnswerMax      = 5000
 	extraAnswerMaxBytes = 16 << 20
-	extraOrderMin       = 10             // too few of a kind say nothing about the order
+	extraOrderMin       = 10             // too few say nothing about the order
 	extraNoListFor      = 24 * time.Hour // how long "no Never Connect list" is believed
 	extraRelaysFile     = "db/extra_relays.json"
 	extraHeldFile       = "db/extra_relays_held.json"
@@ -292,7 +292,7 @@ func (x *extraRelays) due(picked map[string][]string) map[string][]string {
 	out := map[string][]string{}
 	for relay, accounts := range picked {
 		for _, account := range accounts {
-			if age := now.Sub(time.Unix(x.state.read(relay, account).At, 0)); age < 0 || age >= extraRelayEvery {
+			if slices.ContainsFunc(dmKinds, func(kind int) bool { return x.state.due(relay, account, kind, now) }) {
 				out[relay] = append(out[relay], account)
 			}
 		}
@@ -472,9 +472,27 @@ type extraRead struct {
 	stored       int
 }
 
+// run reads each kind by itself, with a place of its own: a relay may limit
+// each kind apart, and one page can't tell how far down it is complete for both.
+// Wraps first, they are what is written today.
 func (r *extraRead) run(ctx context.Context) error {
+	var failed error
+	for _, kind := range []int{nostr.KindGiftWrap, nostr.KindEncryptedDirectMessage} {
+		if !r.x.state.due(r.url, r.account, kind, time.Now()) {
+			continue
+		}
+		if err := r.runKind(ctx, kind); errors.Is(err, errExtraStore) {
+			failed = err // not the relay's doing, and the other kind may do
+		} else if err != nil {
+			return err
+		}
+	}
+	return failed
+}
+
+func (r *extraRead) runKind(ctx context.Context, kind int) error {
 	start := time.Now().Unix()
-	mark := r.x.state.read(r.url, r.account)
+	mark := r.x.state.read(r.url, r.account, kind)
 	if mark.Through > start || mark.Top > start {
 		mark = extraRelayRead{} // the clock was ahead then: when it was is unknown
 	}
@@ -483,44 +501,44 @@ func (r *extraRead) run(ctx context.Context) error {
 		// Everything since the last read, or all of it the first time. Cut
 		// short, what is left goes from Until down.
 		mark.Top = start
-		if err := r.window(ctx, recent(mark.Through), 0, func(oldest int64) {
+		if err := r.window(ctx, kind, recent(mark.Through), 0, func(oldest int64) {
 			mark.Until = oldest
-			r.x.state.setRead(r.url, r.account, mark)
+			r.x.state.setRead(r.url, r.account, kind, mark)
 		}); err != nil {
 			return err
 		}
 	} else {
 		// The last read stopped at Until: first what is new since, then the rest.
-		if err := r.window(ctx, recent(mark.Top), 0, func(int64) {}); err != nil {
+		if err := r.window(ctx, kind, recent(mark.Top), 0, func(int64) {}); err != nil {
 			return err
 		}
 		mark.Top = start
-		r.x.state.setRead(r.url, r.account, mark)
-		if err := r.window(ctx, recent(mark.Through), mark.Until, func(oldest int64) {
+		r.x.state.setRead(r.url, r.account, kind, mark)
+		if err := r.window(ctx, kind, recent(mark.Through), mark.Until, func(oldest int64) {
 			mark.Until = oldest
-			r.x.state.setRead(r.url, r.account, mark)
+			r.x.state.setRead(r.url, r.account, kind, mark)
 		}); err != nil {
 			return err
 		}
 	}
-	r.x.state.setRead(r.url, r.account, extraRelayRead{Through: mark.Top, At: time.Now().Unix()})
+	r.x.state.setRead(r.url, r.account, kind, extraRelayRead{Through: mark.Top, At: time.Now().Unix()})
 	return nil
 }
 
 // window pages from until (0: the newest) down to since, until a page brings
 // nothing new. A relay may send fewer than asked for without saying so, so a
-// short page proves nothing. at is told how far down it has got.
-func (r *extraRead) window(ctx context.Context, since, until int64, at func(oldest int64)) error {
-	seen := map[string]bool{}
-	largest := 0
+// short page proves nothing. at is told where it goes on from
+// (extra_relays_page.go).
+func (r *extraRead) window(ctx context.Context, kind int, since, until int64, at func(oldest int64)) error {
+	p := extraPaging{until: until, seen: map[string]bool{}}
 	for {
 		from := nostr.Timestamp(since)
-		f := nostr.Filter{Kinds: slices.Clone(dmKinds), Tags: nostr.TagMap{"p": []string{r.account}}, Limit: extraRelayPage}
+		f := nostr.Filter{Kinds: []int{kind}, Tags: nostr.TagMap{"p": []string{r.account}}, Limit: extraRelayPage}
 		if since > 0 {
 			f.Since = &from
 		}
-		if until > 0 {
-			to := nostr.Timestamp(until)
+		if p.until > 0 {
+			to := nostr.Timestamp(p.until)
 			f.Until = &to
 		}
 		page, err := r.page(ctx, f)
@@ -534,13 +552,9 @@ func (r *extraRead) window(ctx context.Context, since, until int64, at func(olde
 		if len(page) == 0 {
 			return nil
 		}
-		fresh, oldest := 0, int64(page[0].CreatedAt)
 		var failed error
 		for _, ev := range page {
-			oldest = min(oldest, int64(ev.CreatedAt))
-			if !seen[ev.ID] {
-				seen[ev.ID] = true
-				fresh++
+			if !p.seen[ev.ID] {
 				if err := r.take(ctx, ev); err != nil {
 					failed = err // the rest of the page may still be stored
 				}
@@ -552,18 +566,10 @@ func (r *extraRead) window(ctx context.Context, since, until int64, at func(olde
 		if failed != nil {
 			return failed
 		}
-		if fresh == 0 {
-			if len(page) < largest {
-				return nil // it has room for more, so there is no more
-			}
-			oldest-- // that second filled the page: go past it
-		}
-		largest = max(largest, len(page))
-		if oldest < since || oldest <= 0 {
+		if !p.next(page) || p.until < since {
 			return nil
 		}
-		until = oldest
-		at(oldest)
+		at(p.until)
 	}
 }
 
@@ -624,21 +630,19 @@ func (r *extraRead) page(ctx context.Context, f nostr.Filter) ([]*nostr.Event, e
 	}
 }
 
-// extraOldestFirst compares within a kind: a relay may answer from one store
-// after the other. Neighbours can swap places on their way here.
+// extraOldestFirst goes by most neighbours: one that arrived live can be first
+// or last with any date, and some swap places on their way here.
 func extraOldestFirst(page []*nostr.Event) bool {
-	for _, kind := range dmKinds {
-		var of []*nostr.Event
-		for _, ev := range page {
-			if ev.Kind == kind {
-				of = append(of, ev)
-			}
-		}
-		if len(of) >= extraOrderMin && of[0].CreatedAt < of[len(of)-1].CreatedAt {
-			return true
+	up, down := 0, 0
+	for i := 1; i < len(page); i++ {
+		switch {
+		case page[i].CreatedAt > page[i-1].CreatedAt:
+			up++
+		case page[i].CreatedAt < page[i-1].CreatedAt:
+			down++
 		}
 	}
-	return false
+	return len(page) >= extraOrderMin && up > down
 }
 
 // extraNeverStored: the stores refuse ev however often it comes, as the normal
