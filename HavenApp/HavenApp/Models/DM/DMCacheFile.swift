@@ -14,20 +14,40 @@ enum DMCacheFile {
         try JSONEncoder().encode(conversations)
     }
 
-    /// nil when the file is missing or unreadable; never throws at the caller.
+    /// nil when it is not a chat file; never throws at the caller.
     static func decode(_ data: Data) -> [DMConversation]? {
         try? JSONDecoder().decode([DMConversation].self, from: data)
     }
 
-    /// Reads the cache at `url`. A file that is there but will not decode is
-    /// moved aside (`asideURL`) rather than left for the next save to
-    /// overwrite: the history in it may still be recoverable by hand.
-    static func read(_ url: URL, now: Date = Date(),
-                     fileManager: FileManager = .default) -> [DMConversation] {
-        guard let data = try? Data(contentsOf: url) else { return [] }
-        if let conversations = decode(data) { return conversations }
-        try? fileManager.moveItem(at: url, to: asideURL(for: url, at: now))
-        return []
+    enum Loaded {
+        case missing
+        case chats([DMConversation])
+        /// There, but it can't be read (yet): the phone hasn't been unlocked
+        /// since it started, say. Not empty: nothing may be saved over it.
+        case unreadable
+        /// Damaged, and now out of the way of the next save (`asideURL`).
+        case setAside
+    }
+
+    /// Reads the cache at `url`. One that won't decode is moved aside: the
+    /// history in it may still be recoverable by hand. `beforeSettingAside`
+    /// runs first, so a kill in between only repeats it.
+    static func load(_ url: URL, now: Date = Date(), fileManager: FileManager = .default,
+                     beforeSettingAside: () -> Void = {}) -> Loaded {
+        let data: Data
+        do {
+            data = try Data(contentsOf: url)
+        } catch {
+            return (error as? CocoaError)?.code == .fileReadNoSuchFile ? .missing : .unreadable
+        }
+        if let conversations = decode(data) { return .chats(conversations) }
+        beforeSettingAside()
+        do {
+            try fileManager.moveItem(at: url, to: asideURL(for: url, at: now))
+            return .setAside
+        } catch {
+            return .unreadable
+        }
     }
 
     /// `dm_cache_<key>.json` → `dm_cache_<key>.unreadable-<unix time>.json`,

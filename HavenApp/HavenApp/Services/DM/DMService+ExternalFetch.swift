@@ -225,7 +225,7 @@ extension DMService {
         // once it sent its last page and all of it is opened or on disk (its
         // `sentCopies` mark, `DMReadProgress`); the others are asked again,
         // at most once an hour. The key is set when none are left.
-        let key = "dm.sentCopyBackfill.v3.\(ownPubkey)"
+        let key = DMRelayMark.sentCopiesDoneKey(account: ownPubkey)
         guard !ownPubkey.isEmpty, !backfillRunning, canDecryptNIP04(), !UserDefaults.standard.bool(forKey: key),
               backfillTried[ownPubkey].map({ Date().timeIntervalSince($0) > 3600 }) ?? true else { return }
         backfillRunning = true

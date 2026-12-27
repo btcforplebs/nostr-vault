@@ -4,26 +4,28 @@ import Foundation
 extension DMService {
     /// Delete Account: deletes the message files of `accounts` (hex) and keeps
     /// anything still running from writing them again. `keeping`: the accounts
-    /// that stay.
-    func forgetMessages(of accounts: Set<String>, keeping: Set<String>) {
-        guard let folder = Self.havenDir else { return }
+    /// that stay. `then`: on main, when they are gone.
+    func forgetMessages(of accounts: Set<String>, keeping: Set<String>, then done: @escaping () -> Void = {}) {
+        guard let folder = Self.havenDir else { return done() }
         let keys = Set(accounts.compactMap(DMAccountFiles.key(account:)))
             .subtracting(keeping.compactMap(DMAccountFiles.key(account:)))
-        guard !keys.isEmpty else { return }
+        // A shared first half of the key: the files stay, as another account's.
+        guard !keys.isEmpty else { return done() }
         cacheWriter.forget(keys) {
-            Self.deleteFiles(in: folder) { names in
+            DMAccountFiles.delete(in: folder) { names in
                 names.filter { name in DMAccountFiles.key(file: name).map(keys.contains) ?? false }
             }
+            DispatchQueue.main.async(execute: done)
         }
     }
 
     /// Once per launch: the files left by accounts deleted before Delete
     /// Account took them along. Only when the account list was read from
-    /// config.json itself, whole (`SavedAccountList`); otherwise nothing.
+    /// config.json itself, whole, before this launch's first save; otherwise nothing.
     func deleteLeftoverMessages() {
         guard let folder = Self.havenDir else { return }
         let config = ConfigService.shared
-        let vaultFolder = config.relayDataDir
+        let saved = config.removals.accountsAtLaunch
         let source = config.accountListSource
         let inMemory = config.allAccountHexes.union([loadedAccountPubkey]).subtracting([""])
         // Starter-pack people are taken off the list at launch when no key is here
@@ -39,19 +41,10 @@ extension DMService {
                     UserDefaults.standard.set(true, forKey: offKey)
                 }
             }
-            guard source == .file, !UserDefaults.standard.bool(forKey: offKey),
-                  let saved = SavedAccountList.hexes(folder: folder, vaultFolder: vaultFolder,
-                                                     hex: { Bech32.decode($0)?.hexString }) else { return }
-            Self.deleteFiles(in: folder) { names in
+            guard let saved, !UserDefaults.standard.bool(forKey: offKey) else { return }
+            DMAccountFiles.delete(in: folder) { names in
                 DMAccountFiles.leftovers(in: names, accounts: saved.union(inMemory).union(starters))
             }
-        }
-    }
-
-    nonisolated private static func deleteFiles(in folder: URL, _ pick: ([String]) -> [String]) {
-        guard let names = try? FileManager.default.contentsOfDirectory(atPath: folder.path) else { return }
-        for name in pick(names) {
-            try? FileManager.default.removeItem(at: folder.appendingPathComponent(name))
         }
     }
 }
