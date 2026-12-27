@@ -7,6 +7,7 @@ import com.nostrvault.data.model.FeedNote
 import com.nostrvault.data.model.FeedProfile
 import com.nostrvault.data.model.GatedArticle
 import com.nostrvault.data.model.PostingAccount
+import com.nostrvault.relay.HavenConfig
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -64,18 +65,19 @@ class GatedArticleServiceTest {
         )
     }
     private val zaps = mockk<ZapSendService>()
+    private val store = mockk<ConfigStore>(relaxed = true) { every { config } returns MutableStateFlow(HavenConfig()) }
 
     private fun service(): GatedArticleService {
         val context = mockk<Context>()
         every { context.getSharedPreferences("gated_article_keys", any()) } returns keys
         every { context.getSharedPreferences("gated_article_paid_shares", any()) } returns paid
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
-        return GatedArticleService(context, nostr, mockk<ConfigStore>(relaxed = true), zaps, scope).also { it.sleep = {} }
+        return GatedArticleService(context, nostr, store, zaps, scope).also { it.sleep = {} }
     }
 
     private fun noSigningOrPaying() {
         coVerify(exactly = 0) { nostr.signEventAsync(any(), any(), any(), any(), any(), any(), any(), any()) }
-        coVerify(exactly = 0) { zaps.zapNote(any(), any(), any(), any(), any(), any()) }
+        coVerify(exactly = 0) { zaps.zapNote(any(), any(), any(), any(), any(), any(), any(), any()) }
     }
 
     // ── Stored keys (every gated article) ───────────────────────────
@@ -118,7 +120,7 @@ class GatedArticleServiceTest {
     @Test fun aShareIsRecordedBeforeItsZapAndStaysRecordedOnATimeout() = runBlocking {
         val s = service()
         var recordedWhenZapped = false
-        coEvery { zaps.zapNote(any(), any(), any(), any(), any(), any()) } coAnswers {
+        coEvery { zaps.zapNote(any(), any(), any(), any(), any(), any(), any(), any()) } coAnswers {
             recordedWhenZapped = s.unpaidShares(fanfares, fanfaresGated).isEmpty()
             Result.failure(ZapSendService.ZapError.PaymentFailed("NWC request timed out"))
         }
@@ -129,10 +131,10 @@ class GatedArticleServiceTest {
     }
 
     @Test fun theZapCarriesTheArticleCoordinateAndTheAuthorsRelays() = runBlocking {
-        coEvery { zaps.zapNote(any(), any(), any(), any(), any(), any()) } returns Result.success(Unit)
+        coEvery { zaps.zapNote(any(), any(), any(), any(), any(), any(), any(), any()) } returns Result.success(Unit)
         service().pay(fanfares, fanfaresGated)
         coVerify(exactly = 1) {
-            zaps.zapNote("n1", author, 42, "Unlocked with Nostr Vault", coordinate, listOf("wss://fanfares.nostr1.com"))
+            zaps.zapNote("n1", author, 42, "Unlocked with Nostr Vault", coordinate, listOf("wss://fanfares.nostr1.com"), any(), any())
         }
     }
 
@@ -144,7 +146,7 @@ class GatedArticleServiceTest {
             ZapSendService.ZapError.PaymentFailed("insufficient balance", notPaid = true),
         )) {
             val s = service()
-            coEvery { zaps.zapNote(any(), any(), any(), any(), any(), any()) } returns Result.failure(error)
+            coEvery { zaps.zapNote(any(), any(), any(), any(), any(), any(), any(), any()) } returns Result.failure(error)
             try { s.pay(fanfares, fanfaresGated); fail("should throw") } catch (e: ZapSendService.ZapError) {}
             assertEquals(error.message, fanfaresGated.shares, s.unpaidShares(fanfares, fanfaresGated))
         }
@@ -161,33 +163,33 @@ class GatedArticleServiceTest {
     @Test fun aRecordedShareIsNeverOfferedOrPaidAgain() = runBlocking {
         val s = service()
         // The first share times out (maybe paid); the second is never reached.
-        coEvery { zaps.zapNote(any(), author, any(), any(), any(), any()) } returns
+        coEvery { zaps.zapNote(any(), author, any(), any(), any(), any(), any(), any()) } returns
             Result.failure(ZapSendService.ZapError.PaymentFailed("timeout"))
         try { s.pay(split, splitGated); fail("should throw") } catch (e: ZapSendService.ZapError) {}
         assertEquals(listOf(other), s.unpaidShares(split, splitGated).map { it.pubkey })
 
-        coEvery { zaps.zapNote(any(), other, any(), any(), any(), any()) } returns Result.success(Unit)
+        coEvery { zaps.zapNote(any(), other, any(), any(), any(), any(), any(), any()) } returns Result.success(Unit)
         s.pay(split, splitGated)
-        coVerify(exactly = 1) { zaps.zapNote(any(), author, any(), any(), any(), any()) }
-        coVerify(exactly = 1) { zaps.zapNote(any(), other, any(), any(), any(), any()) }
+        coVerify(exactly = 1) { zaps.zapNote(any(), author, any(), any(), any(), any(), any(), any()) }
+        coVerify(exactly = 1) { zaps.zapNote(any(), other, any(), any(), any(), any(), any(), any()) }
         assertTrue(s.unpaidShares(split, splitGated).isEmpty())
 
         // Fully paid: paying again sends nothing.
         s.pay(split, splitGated)
-        coVerify(exactly = 2) { zaps.zapNote(any(), any(), any(), any(), any(), any()) }
+        coVerify(exactly = 2) { zaps.zapNote(any(), any(), any(), any(), any(), any(), any(), any()) }
     }
 
     @Test fun aSwitchBetweenSharesDoesntZapTheRestAsTheOtherAccount() = runBlocking {
         var active = PostingAccount.Lock("npubA", reader)
         every { nostr.lockPostingAccount() } answers { active }
-        coEvery { zaps.zapNote(any(), any(), any(), any(), any(), any()) } coAnswers {
+        coEvery { zaps.zapNote(any(), any(), any(), any(), any(), any(), any(), any()) } coAnswers {
             active = PostingAccount.Lock("npubB", "d".repeat(64))
             Result.success(Unit)
         }
         val s = service()
         val error = runCatching { s.pay(split, splitGated) }.exceptionOrNull()
         assertTrue(error.toString(), error?.message.orEmpty().startsWith("The account changed"))
-        coVerify(exactly = 1) { zaps.zapNote(any(), any(), any(), any(), any(), any()) }
+        coVerify(exactly = 1) { zaps.zapNote(any(), any(), any(), any(), any(), any(), any(), any()) }
         assertEquals(listOf(other), s.unpaidShares(split, splitGated).map { it.pubkey })
     }
 
@@ -203,8 +205,8 @@ class GatedArticleServiceTest {
     @Test fun payAgainReoffersOnlyTheShareThatMayNotHavePaid() = runBlocking {
         val s = service()
         // The author's share is confirmed; the other times out (maybe paid).
-        coEvery { zaps.zapNote(any(), author, any(), any(), any(), any()) } returns Result.success(Unit)
-        coEvery { zaps.zapNote(any(), other, any(), any(), any(), any()) } returns
+        coEvery { zaps.zapNote(any(), author, any(), any(), any(), any(), any(), any()) } returns Result.success(Unit)
+        coEvery { zaps.zapNote(any(), other, any(), any(), any(), any(), any(), any()) } returns
             Result.failure(ZapSendService.ZapError.PaymentFailed("timeout"))
         try { s.pay(split, splitGated); fail("should throw") } catch (e: ZapSendService.ZapError) {}
         assertTrue(s.unpaidShares(split, splitGated).isEmpty())
@@ -212,10 +214,10 @@ class GatedArticleServiceTest {
 
         s.forgetPaid(split, splitGated)
         assertEquals(listOf(other), s.unpaidShares(split, splitGated).map { it.pubkey })
-        coEvery { zaps.zapNote(any(), other, any(), any(), any(), any()) } returns Result.success(Unit)
+        coEvery { zaps.zapNote(any(), other, any(), any(), any(), any(), any(), any()) } returns Result.success(Unit)
         s.pay(split, splitGated)
-        coVerify(exactly = 1) { zaps.zapNote(any(), author, any(), any(), any(), any()) }
-        coVerify(exactly = 2) { zaps.zapNote(any(), other, any(), any(), any(), any()) }
+        coVerify(exactly = 1) { zaps.zapNote(any(), author, any(), any(), any(), any(), any(), any()) }
+        coVerify(exactly = 2) { zaps.zapNote(any(), other, any(), any(), any(), any(), any(), any()) }
         assertFalse(s.hasUncertainShare(split, splitGated))
 
         // Every share confirmed: forgetting re-offers nothing.
@@ -232,7 +234,7 @@ class GatedArticleServiceTest {
         assertTrue(fanfaresGated.payableInApp)
         assertTrue(splitGated.payableInApp)
         try { service().pay(many, manyGated); fail("should throw") } catch (e: GatedArticleService.UnlockError.TooManyShares) {}
-        coVerify(exactly = 0) { zaps.zapNote(any(), any(), any(), any(), any(), any()) }
+        coVerify(exactly = 0) { zaps.zapNote(any(), any(), any(), any(), any(), any(), any(), any()) }
         assertTrue(paid.sets.isEmpty())
     }
 
@@ -240,12 +242,12 @@ class GatedArticleServiceTest {
         every { nostr.profiles } returns MutableStateFlow(mapOf(author to FeedProfile(author, lud16 = "a@example.com")))
         val s = service()
         try { s.pay(split, splitGated); fail("should throw") } catch (e: GatedArticleService.UnlockError.NoLightningAddress) {}
-        coVerify(exactly = 0) { zaps.zapNote(any(), any(), any(), any(), any(), any()) }
+        coVerify(exactly = 0) { zaps.zapNote(any(), any(), any(), any(), any(), any(), any(), any()) }
         assertEquals(splitGated.shares, s.unpaidShares(split, splitGated))
     }
 
     @Test fun paidSharesBelongToOneReader() = runBlocking {
-        coEvery { zaps.zapNote(any(), any(), any(), any(), any(), any()) } returns Result.success(Unit)
+        coEvery { zaps.zapNote(any(), any(), any(), any(), any(), any(), any(), any()) } returns Result.success(Unit)
         val s = service()
         s.pay(fanfares, fanfaresGated)
         every { nostr.activeHexPubkey } returns "d".repeat(64)

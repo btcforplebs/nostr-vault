@@ -1,8 +1,12 @@
 package com.nostrvault.service
 
+import android.content.Context
+import android.content.SharedPreferences
 import androidx.lifecycle.viewModelScope
 import com.nostrvault.data.local.ConfigStore
+import com.nostrvault.data.model.FeedNote
 import com.nostrvault.data.model.FeedProfile
+import com.nostrvault.data.model.GatedArticle
 import com.nostrvault.relay.HavenBridge
 import com.nostrvault.relay.HavenConfig
 import com.nostrvault.service.groups.FakePrefs
@@ -11,16 +15,19 @@ import com.nostrvault.shareportal.ShareIntent
 import com.nostrvault.ui.notification.NotificationManager
 import com.nostrvault.ui.screens.shareportal.PayReviewViewModel
 import com.nostrvault.ui.screens.wallet.WalletViewModel
+import com.nostrvault.util.Bolt11
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
+import io.mockk.mockkStatic
 import io.mockk.spyk
 import io.mockk.unmockkObject
+import io.mockk.unmockkStatic
 import io.mockk.verify
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
@@ -261,5 +268,68 @@ class PayingWalletTest {
         assertEquals("no warning about it later", emptyList<WalletPayments.Unclear>(), payments.current())
         coVerify(exactly = 0) { paying.payInvoice(any(), any(), any(), any()) }
         page.viewModelScope.cancel()
+    }
+
+    /** One tap on Unlock pays several people, one after another. */
+    @Test fun unlockingAnArticlePaysEveryShareFromTheWalletAtTheTap() = runBlocking<Unit> {
+        val writer = "adc14fa3ad590856dd8b80815d367f7c1e6735ad00fd98a86d002fbe9fb535e1"
+        val second = "c".repeat(64)
+        val note = FeedNote(
+            id = "n1", pubkey = writer, content = "Teaser.", createdAt = java.util.Date(0), kind = 30023,
+            tags = listOf(
+                listOf("d", "x1"), listOf("encrypted", "aes-256-gcm", "AQIDBAUGBwgJCgsMWVJSyIdkwGGGkd2kTIZsMgf2yoQI++wXRPfUyTlbSWgkrDfVohPZs+M3pLRXdVxSVrYS98ZTHe8/9vfNgHI8mpNeo5hR6fphTQME+3RawQ==", "https://api.fanfares.live/request-key"),
+                listOf("price", "42", "SATS"), listOf("zap", writer, "wss://fanfares.nostr1.com", "1"), listOf("zap", second, "", "1"),
+            ),
+        )
+        val gated = GatedArticle.from(note)!!
+        val nostr = mockk<NostrService>(relaxed = true) {
+            every { activeHexPubkey } returns "b".repeat(64)
+            every { relayLists } returns MutableStateFlow(emptyMap())
+            every { profiles } returns MutableStateFlow(
+                listOf(writer, second).associateWith { FeedProfile(pubkey = it, lud16 = "a@example.com") },
+            )
+        }
+        mockkStatic("com.nostrvault.service.FeedServiceEngagementActionsKt")
+        mockkObject(Bolt11)
+        try {
+            val feed = mockk<FeedService>(relaxed = true)
+            every { feed.zapNote(any(), any()) } returns Unit
+            every { Bolt11.msat(any()) } returns 21_000L
+            val prefs = mutableMapOf<String, SharedPreferences>()
+            val context = mockk<Context> {
+                every { getSharedPreferences(any(), any()) } answers { prefs.getOrPut(firstArg()) { PaidShares() } }
+            }
+            for (next in listOf(linked("other"), HavenConfig())) {
+                asked.clear()
+                prefs.clear()
+                config.value = linked("mine")
+                val articles = GatedArticleService(context, nostr, store, ZapSendService(nostr, nwc, store, feed, mockk(relaxed = true)), scope)
+                val answer = reply.await()
+                reply = CompletableDeferred()
+                val unlock = scope.async { runCatching { articles.pay(note, gated) } }
+                untilAsked()
+                config.value = next
+                reply.complete(answer)
+                val error = withTimeout(20_000) { unlock.await() }.exceptionOrNull() as ZapSendService.ZapError.PaymentFailed
+                assertTrue(error.message, NWCWalletChangedException.WORDS in error.message.orEmpty())
+                assertEquals(listOf("mine"), asked)
+                assertEquals("only the unpaid share is offered again", listOf(second), articles.unpaidShares(note, gated).map { it.pubkey })
+            }
+        } finally {
+            unmockkObject(Bolt11)
+            unmockkStatic("com.nostrvault.service.FeedServiceEngagementActionsKt")
+        }
+    }
+}
+
+/** [FakePrefs] that also keeps the one string set: the shares already paid. */
+private class PaidShares(private val saved: FakePrefs = FakePrefs()) : SharedPreferences by saved {
+    private var shares: Set<String>? = null
+
+    override fun getStringSet(key: String?, defValues: MutableSet<String>?) = shares?.toMutableSet() ?: defValues
+    override fun edit(): SharedPreferences.Editor = Editor(saved.edit())
+
+    private inner class Editor(private val editor: SharedPreferences.Editor) : SharedPreferences.Editor by editor {
+        override fun putStringSet(key: String?, values: MutableSet<String>?) = apply { shares = values?.toSet() }
     }
 }

@@ -164,10 +164,12 @@ class GatedArticleService @Inject constructor(
         if (!gated.isFanfares) throw UnlockError.NotUnlockable
         if (!gated.payableInApp) throw UnlockError.TooManyShares
         val lock = nostrService.lockPostingAccount()
-        appScope.async { paying.withLock { payShares(note, gated, lock) } }.await()
+        // Every share is paid by the wallet linked at the tap, not one linked between shares.
+        val wallet = PayingWallet.of(configStore.config.value)
+        appScope.async { paying.withLock { payShares(note, gated, lock, wallet) } }.await()
     }
 
-    private suspend fun payShares(note: FeedNote, gated: GatedArticle, lock: PostingAccount.Lock) {
+    private suspend fun payShares(note: FeedNote, gated: GatedArticle, lock: PostingAccount.Lock, wallet: PayingWallet) {
         if (!gated.isFanfares) throw UnlockError.NotUnlockable
         if (!gated.payableInApp) throw UnlockError.TooManyShares
         if (nostrService.activeHexPubkey.isEmpty()) throw UnlockError.NotSignedIn
@@ -186,7 +188,7 @@ class GatedArticleService @Inject constructor(
                 zapSendService.zapNote(
                     noteId = note.id, notePubkey = share.pubkey, amountSats = share.sats,
                     message = "Unlocked with Nostr Vault", addressTag = coordinate,
-                    extraReceiptRelays = gated.receiptRelays,
+                    extraReceiptRelays = gated.receiptRelays, started = wallet,
                 )
             } catch (e: CancellationException) {
                 // The wallet may already have been asked: keep the share.

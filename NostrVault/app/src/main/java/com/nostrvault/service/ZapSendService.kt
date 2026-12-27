@@ -109,6 +109,8 @@ class ZapSendService @Inject constructor(
         extraReceiptRelays: List<String> = emptyList(),
         /** The song or podcast item the zap names (Audio plan B8), next to the person it pays. */
         item: com.nostrvault.data.audio.AudioZapItem? = null,
+        /** The wallet from the tap when one tap pays several zaps; null reads the one linked now. */
+        started: PayingWallet? = null,
     ): Result<Unit> {
         if (amountSats <= 0) {
             return Result.failure(ZapError.PaymentFailed("Zap amount must be greater than 0", notPaid = true))
@@ -120,7 +122,8 @@ class ZapSendService @Inject constructor(
         val lock = nostrService.lockPostingAccount()
         // The NWC wallet linked now pays, or nothing does; with none linked the zap is refused.
         val config = configStore.config.value
-        val wallet = PayingWallet.of(config)
+        val wallet = started ?: PayingWallet.of(config)
+        if (!wallet.holds(config)) return Result.failure(ZapError.PaymentFailed(NWCWalletChangedException.WORDS, notPaid = true))
         if (!hasZapWallet(walletStatus?.current(), config.nwcURI)) return Result.failure(ZapError.NoWallet())
         val pendingKey = com.nostrvault.data.audio.ZapRequestTags.pendingKey(noteId, item?.pendingItem, notePubkey)
         val claim = pendingZaps.claim(pendingKey) ?: return Result.failure(ZapError.StillPending())
