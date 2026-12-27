@@ -41,26 +41,32 @@ extension DMService {
             }
 
             var loaded: [DMConversation] = []
+            var repeats = Set<String>()
             if FileManager.default.fileExists(atPath: fileURL.path) {
                 // A cache written before PrivateFile is left out of backups now;
                 // its file protection follows on the next save.
                 PrivateFile.excludeFromBackup(fileURL)
                 // An undecodable file is moved aside, not overwritten.
                 loaded = DMCacheFile.read(fileURL)
+                // Moved aside: every wrap may be needed to get the chats back, a repeat's too.
+                if !FileManager.default.fileExists(atPath: fileURL.path) { unreadable = [] }
+                repeats = DMRepeatCleanup.run(&loaded)
             }
 
             Task { @MainActor [weak self] in
-                self?.applyLoadedCache(loaded, unreadable: unreadable, refused: refused, load: load)
+                self?.applyLoadedCache(loaded, unreadable: unreadable, repeats: repeats, refused: refused, load: load)
             }
         }
     }
 
     /// On main: the cache joins whatever arrived while it was read.
-    private func applyLoadedCache(_ loaded: [DMConversation], unreadable: [String], refused: [NostrEvent], load: UInt64) {
+    private func applyLoadedCache(_ loaded: [DMConversation], unreadable: [String], repeats: Set<String>,
+                                  refused: [NostrEvent], load: UInt64) {
         // A newer load (an account switch) owns `conversations` now.
         guard load == cacheLoadGeneration else { return }
 
         unreadableGiftWrapIds.formUnion(unreadable)
+        unreadableGiftWrapIds.formUnion(repeats)
         seenGiftWrapIds.formUnion(unreadableGiftWrapIds)
 
         let arrived = conversations
@@ -79,7 +85,7 @@ extension DMService {
         cacheLoaded = true
 
         if !arrived.isEmpty { sortConversations() }
-        if cacheSaveWanted || !arrived.isEmpty {
+        if cacheSaveWanted || !arrived.isEmpty || !repeats.isEmpty {
             cacheSaveWanted = false
             saveConversations()
             saveUnreadableGiftWrapIds()
