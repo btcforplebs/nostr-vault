@@ -220,7 +220,8 @@ extension FeedView {
                 
                 MediaPagerView(items: route.notes.map { $0.id }, selection: $selectedGridMediaNoteId, enableKeyboardNavigation: true, showsPositionBar: false) { noteId in
                     if let note = route.notes.first(where: { $0.id == noteId }), let firstMediaURL = note.mediaURLs.first {
-                        FeedMediaViewer(url: firstMediaURL, enableDragDismiss: false, onDismiss: { gridMediaViewer = nil })
+                        FeedMediaViewer(url: firstMediaURL, enableDragDismiss: false, isOnScreen: noteId == selectedGridMediaNoteId,
+                                        onDismiss: { gridMediaViewer = nil })
                             #if os(iOS)
                             .transition(.opacity.animation(Motion.media))
                             #endif

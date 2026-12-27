@@ -229,6 +229,7 @@ struct DMThreadView: View {
                 .disabled(isBlocked)
                 .opacity(isBlocked ? 0.5 : 1)
             }
+            .modifier(NoLeftoverKeyboardSpace())
             .background(Color.platformWindowBackground.ignoresSafeArea())
             // A photo or video dragged in from Photos, Files or Safari goes out
             // with the next message, the same as one picked with the button.
