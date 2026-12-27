@@ -417,7 +417,7 @@ enum RelayReadStatus: Equatable {
 
     static func closed(reason: String) -> RelayReadStatus {
         let r = reason.lowercased()
-        return r.hasPrefix("auth-required") || r.hasPrefix("restricted") ? .needsSignIn : .refused
+        return AuthRequired.asks(reason) || r.hasPrefix("restricted") ? .needsSignIn : .refused
     }
 
     /// The picker row's note, or nil when all is well.

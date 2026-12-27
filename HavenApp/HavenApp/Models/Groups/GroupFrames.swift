@@ -167,7 +167,7 @@ enum GroupFrames {
     /// NIP-01 `auth-required:`: the shared responder signs in and sends the
     /// REQ or EVENT again, so this is not the final answer.
     static func isAuthRequired(_ message: String) -> Bool {
-        message.lowercased().hasPrefix("auth-required:")
+        AuthRequired.asks(message)
     }
 
     /// The relay's reason as a person reads it. The machine prefix

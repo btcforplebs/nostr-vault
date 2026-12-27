@@ -124,7 +124,8 @@ struct DMReadAuth {
         case "CLOSED":
             guard let subId = json.count > 1 ? json[1] as? String : nil, reqs[subId] != nil else { return .none }
             let reason = (json.count > 2 ? json[2] as? String : nil) ?? ""
-            guard reason.hasPrefix("auth-required") else { return .none }
+            // Only your own relays get this far with a sign-in (`mayAuth`).
+            guard AuthRequired.asks(reason) else { return .none }
             switch phase {
             case .accepted:
                 // Closed again after the relay let us in: AUTH can't help here.

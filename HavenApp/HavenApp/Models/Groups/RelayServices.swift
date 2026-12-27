@@ -243,7 +243,7 @@ enum RelayServiceRules {
     static func readers(_ closed: String?) -> RelayFeed.Readers? {
         guard let closed else { return .anyone }
         let why = closed.lowercased()
-        return why.hasPrefix("auth-required") || why.hasPrefix("restricted") ? .members : nil
+        return AuthRequired.asks(closed) || why.hasPrefix("restricted") ? .members : nil
     }
 
     // MARK: - Live

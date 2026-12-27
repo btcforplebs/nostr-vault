@@ -19,7 +19,7 @@ extension DMService {
         guard let subId = json[safe: 1] as? String else { return }
         if type == "EOSE" {
             saveMarks(readProgress.answered(subId: subId))
-        } else if type == "CLOSED", (json[safe: 2] as? String)?.hasPrefix("auth-required") == true,
+        } else if type == "CLOSED", AuthRequired.asks(json[safe: 2] as? String),
                   let read = readProgress.closedForAuth(subId: subId) {
             DMRelayMark.undo(read.startedAt, to: read.previous, read.kind, account: read.account, relay: read.relay)
         }

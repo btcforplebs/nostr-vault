@@ -15,7 +15,10 @@ extension DMService {
         cacheLoadGeneration &+= 1
         let load = cacheLoadGeneration
         cacheLoaded = false
-        if !again { pendingNIP04.removeAll() }
+        if !again {
+            pendingNIP04.removeAll()
+            if savedChatsWait { savedChatsWait = false }
+        }
         let account = loadedAccountPubkey
         if let key = DMAccountFiles.key(account: loadedAccountPubkey) { cacheWriter.allow(key) }
 
@@ -77,6 +80,8 @@ extension DMService {
 
     /// The file is there and can't be read yet: tried again until it can.
     private func loadAgainSoon(load: UInt64) {
+        guard load == cacheLoadGeneration else { return }
+        if !savedChatsWait { savedChatsWait = true }
         Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 3_000_000_000)
             guard let self, load == self.cacheLoadGeneration, !self.cacheLoaded else { return }
@@ -125,6 +130,7 @@ extension DMService {
         }
         seenGiftWrapIds.formUnion(known)
         cacheLoaded = true
+        if savedChatsWait { savedChatsWait = false }
 
         if !arrived.isEmpty { sortConversations() }
         if cacheSaveWanted || !arrived.isEmpty || !repeats.isEmpty {
