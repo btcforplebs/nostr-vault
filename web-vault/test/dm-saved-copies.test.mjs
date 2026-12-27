@@ -111,6 +111,18 @@ test("a signer that stops halfway, seals nothing, or a full store: the stored co
     await next.k.flush(); assert.equal((await rowIds()).length, 6, "done at the next load")
   }
 })
+test("one chunk and a signer that answers empty: it stays as it was, and a later answer seals it", async () => {
+  const rows = [...spread(), saved(hex(99), say("live", now - 10))]
+  for (const nothing of ["", undefined]) {
+    storage.removeItem(KEY); await keep(rows.slice(0, 18)); const before = storage.getItem(KEY); assert.equal((await store()).length, 1)
+    const crypto = cryptoOf(A), real = crypto.encrypt; crypto.encrypt = async () => nothing
+    const { k, messages } = await open(crypto, { chunkBytes: undefined }); assert.equal(messages.length, 6)
+    await k.flush(); assert.equal(storage.getItem(KEY), before)
+    k.add(rows[18]); await k.flush(); assert.equal(storage.getItem(KEY), before, "a new message doesn't cost the saved ones either")
+    crypto.encrypt = real; await k.flush(); k.close()
+    assert.deepEqual((await rowIds()).sort(), [...rows.slice(12)].map(m => m.id).sort())
+  }
+})
 test("the signer on another account, signed out, or another tab that wrote meanwhile: this cache leaves the store alone", async () => {
   const wrong = () => { throw Object.assign(new Error("other account"), { wrongAccount: true }) }
   for (const how of ["wrong account", "signed out", "other tab"]) {

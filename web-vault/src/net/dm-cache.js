@@ -149,6 +149,13 @@ export function dmCache(me, crypto, { chunkBytes = CHUNK_BYTES.other, storage = 
     return { messages: messages.filter(m => !gone.has(m.id)), junk }
   }
 
+  // An empty answer is no chunk: stored as one, it would take the place of what it was made from.
+  const seal = async c => {
+    const ct = await crypto.encrypt(me, chunkText(me, c))
+    if (typeof ct !== "string" || !ct) throw new Error("not sealed")
+    return ct
+  }
+
   // Seal what's in `tail`: full chunks become sealed ones, the rest is the new last chunk. One signer request per chunk.
   const write = async () => {
     if (frozen || !dirty || !signedIn()) return
@@ -167,8 +174,8 @@ export function dmCache(me, crypto, { chunkBytes = CHUNK_BYTES.other, storage = 
       cur.j.push(id)
     }
     try {
-      const done = await Promise.all(full.map(c => crypto.encrypt(me, chunkText(me, c))))
-      const last = cur.m.length || cur.j.length ? await crypto.encrypt(me, chunkText(me, cur)) : null
+      const done = await Promise.all(full.map(seal))
+      const last = cur.m.length || cur.j.length ? await seal(cur) : null
       if (!signedIn()) return
       sealed = [...sealed, ...done].slice(-(MAX_CHUNKS - 1))
       tail = { m: [...cur.m, ...tail.m.slice(taken.m)], j: [...cur.j, ...tail.j.slice(taken.j)] }
@@ -189,11 +196,7 @@ export function dmCache(me, crypto, { chunkBytes = CHUNK_BYTES.other, storage = 
     redo.clear()
     if (!signedIn() || rawStored(storage, me) !== seen) return
     try {
-      const swap = new Map(await Promise.all(todo.map(async ([ct, c]) => {
-        const again = await crypto.encrypt(me, chunkText(me, c))
-        if (typeof again !== "string" || !again) throw new Error("not sealed")
-        return [ct, again]
-      })))
+      const swap = new Map(await Promise.all(todo.map(async ([ct, c]) => [ct, await seal(c)])))
       if (frozen || !signedIn() || rawStored(storage, me) !== seen) return
       const all = JSON.stringify({ v: 1, chunks: readStored(storage, me).map(ct => swap.get(ct) ?? ct) })
       storage.setItem(cacheKey(me), all)
