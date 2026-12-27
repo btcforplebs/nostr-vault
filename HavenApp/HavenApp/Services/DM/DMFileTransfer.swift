@@ -149,9 +149,20 @@ enum DMFileTransfer {
     }
 
     private static func fetchAndOpen(_ s: DMFile.Sealed, progress: (@MainActor (Int, Int?) -> Void)?) async throws -> URL {
+        let account = await ConfigService.shared.activeAccountHexPubkey
         let plain = try await fetchPlain(s, progress: progress)
         guard let url = keep(plain, for: s) else { throw TransferError.notSaved }
+        // Its account was deleted while it loaded (`removeAll` may have run before this copy was written).
+        guard await isHere(account) else {
+            try? FileManager.default.removeItem(at: url)
+            throw CancellationError()
+        }
         return url
+    }
+
+    @MainActor
+    private static func isHere(_ account: String) -> Bool {
+        account.isEmpty || ConfigService.shared.allAccountHexes.contains(account.lowercased())
     }
 
     /// Downloads the ciphertext, checks it and opens it; writes nothing.

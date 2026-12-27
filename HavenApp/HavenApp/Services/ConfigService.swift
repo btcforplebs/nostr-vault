@@ -29,6 +29,9 @@ class ConfigService: ObservableObject {
     /// config.json existed but would not load. Until a copy of it is kept,
     /// save() writes nothing, so the key inside it is never overwritten.
     @Published private(set) var loadFailed = false
+    /// Where this launch's account list came from (`deleteLeftoverMessages`).
+    enum AccountListSource { case file, rebuilt, unreadable }
+    private(set) var accountListSource = AccountListSource.rebuilt
     /// Whether the config.json this session read or last wrote held a key.
     /// False after a failed load or a load from the backup, so a recovery
     /// save never deletes config.json.bak.
@@ -111,6 +114,7 @@ class ConfigService: ObservableObject {
             config = loaded
             attachKeychainSecrets()
             loadedSuccessfully = true
+            accountListSource = fromBackup ? .rebuilt : .file
             loadFailed = fromBackup && FileManager.default.fileExists(atPath: configURL.path)
             savedHasKey = !fromBackup && loaded.hasKeyMaterial
             if fromBackup {
@@ -138,6 +142,7 @@ class ConfigService: ObservableObject {
             RelayProcessManager.shared.addLog("Error decoding configuration: \(error.localizedDescription)", level: "ERROR")
             config = HavenConfig.default
             loadFailed = true
+            accountListSource = .unreadable
         case .missing:
             #if DEBUG
             print("ConfigService: No config.json found at \(configURL.path), using defaults")

@@ -31,6 +31,8 @@ extension ConfigService {
         // Its caches and settings too (Delete Account sends nothing to relays).
         if let hex = Bech32.decode(npub)?.hexString {
             FeedService.forgetUnsentContactList(hex)
+            // Named after part of the key, so the sweep below does not match them.
+            DMService.shared.forgetMessages(of: [hex], keeping: allAccountHexes)
             AppDataWipe.forgetAccount(hex: hex, npub: npub, appSupport: relayDataDir.deletingLastPathComponent())
         }
         syncBlacklistToRelay()

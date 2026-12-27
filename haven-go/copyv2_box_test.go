@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -74,5 +76,27 @@ func TestBoxControlStateAndBusy(t *testing.T) {
 	st := state()
 	if st.Busy || st.Devices[0].Last == nil || st.Devices[0].Last.Kind != "sync" || st.Devices[0].Last.Error == "" {
 		t.Fatalf("after the run: %+v %+v", st, st.Devices[0].Last)
+	}
+}
+
+// A box has no app to call SetCopyFilesC: its control socket turns files both
+// ways on, and an engine without one (a plain relay) keeps them off.
+func TestBoxEngineMovesFilesBothWays(t *testing.T) {
+	setCopyFiles(false, false)
+	t.Cleanup(func() { setCopyFiles(false, false) })
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	t.Setenv("HAVEN_BOX_CONTROL_SOCK", "")
+	if err := startBoxControlFromEnv(ctx, nil); err != nil || copyFilesTake.Load() || copyFilesGive.Load() {
+		t.Fatalf("no socket: err %v take %v give %v", err, copyFilesTake.Load(), copyFilesGive.Load())
+	}
+	dir, err := os.MkdirTemp("/tmp", "nvc") // unix socket paths are short
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	t.Setenv("HAVEN_BOX_CONTROL_SOCK", filepath.Join(dir, "c.sock"))
+	if err := startBoxControlFromEnv(ctx, nil); err != nil || !copyFilesTake.Load() || !copyFilesGive.Load() {
+		t.Fatalf("box: err %v take %v give %v", err, copyFilesTake.Load(), copyFilesGive.Load())
 	}
 }

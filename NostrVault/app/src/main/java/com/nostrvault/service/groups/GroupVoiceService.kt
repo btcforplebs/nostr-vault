@@ -22,6 +22,8 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import com.nostrvault.data.model.groups.GroupVoice
 import com.nostrvault.service.NostrService
+import com.nostrvault.ui.notification.ErrorStyle
+import com.nostrvault.ui.notification.NotificationManager
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.livekit.android.ConnectOptions
 import io.livekit.android.LiveKit
@@ -61,6 +63,7 @@ class GroupVoiceService @Inject constructor(
     private val configStore: ConfigStore,
     private val groups: GroupService,
     nostrService: NostrService,
+    private val notifications: NotificationManager,
 ) {
     /** Someone in the room. [pubkey] is null for an identity that isn't a Nostr key. */
     data class Person(
@@ -440,7 +443,28 @@ class GroupVoiceService @Inject constructor(
                 if (hex != account && _state.value !is State.Idle) leave()
             }
         }
+        // Taken out by an admin, or the group deleted: the row stays, the room doesn't.
+        scope.launch {
+            groups.removedFrom.collect { ref ->
+                if (!isIn(ref)) return@collect
+                // Your own Leave needs no notice.
+                if (groups.pendingLeaves.values.none { it.ref == ref }) notifications.showError(REMOVED, ErrorStyle.WARNING)
+                leave()
+            }
+        }
+        // Leaving or deleting a group yourself takes its row away, and ends its voice room.
+        scope.launch {
+            var before = emptySet<GroupRef>()
+            groups.entries.collect { entries ->
+                val after = entries.map { it.ref }.toSet()
+                val lost = GroupRemovals.lostGroup(_state.value.ref, before, after)
+                before = after
+                if (lost) leave()
+            }
+        }
     }
+
+    private fun isIn(ref: GroupRef): Boolean = _state.value.let { it.ref == ref && (it is State.Joining || it is State.InRoom) }
 
     fun hasMic(): Boolean =
         ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -454,5 +478,6 @@ class GroupVoiceService @Inject constructor(
 
     companion object {
         private const val TAG = "GroupVoice"
+        const val REMOVED = "You're no longer in this group, so you left its voice room."
     }
 }

@@ -6,6 +6,7 @@ import com.nostrvault.service.NostrService.Companion.TAG
 import com.nostrvault.service.deleted.DeletedPost
 import com.nostrvault.service.deleted.DeletedPostsStore
 import kotlinx.coroutines.suspendCancellableCoroutine
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.resume
 
     // ══════════════════════════════════════════════════════════════════
@@ -42,31 +43,41 @@ import kotlin.coroutines.resume
             ?.takeIf { it.id == id }
     }
 
+    /** The new event each un-delete signed, by the deleted post's id, until a relay accepts it. */
+    private val undeletesSent = ConcurrentHashMap<String, NostrEvent>()
+
     /**
      * Posts the saved copy again as a new event, stamped now. The copy is
      * dropped only once an outside relay accepts the new event. Returns false
      * if it was not posted (signing failed, the account changed so it would
      * go out under another name, or no relay took it); the copy is kept.
+     * No answer doesn't mean no relay has it, so the next tap sends the same
+     * signed event again ([undeletesSent]) instead of a second post.
      */
     suspend fun NostrService.undelete(post: DeletedPost, store: DeletedPostsStore, feedService: FeedService): Boolean {
         if (post.pubkey != activeHexPubkey) return false
-        val lock = lockPostingAccount()
-        val draft = post.republishDraft()
-        val event = try {
-            signEventAsync(kind = draft.kind, content = draft.content, tags = draft.tags, lockedTo = lock)
-                ?.also { requireStillPostingAs(lock, it.pubkey) }
-        } catch (e: Exception) {
-            Log.w(TAG, "undelete: ${post.id.take(8)} not signed: ${e.message}")
-            null
-        } ?: return false
-        if (event.pubkey != post.pubkey) return false
+        val event = undeletesSent[post.id] ?: signUndelete(post)?.also { undeletesSent[post.id] = it } ?: return false
         val outcome = suspendCancellableCoroutine { cont ->
             postEvent(event) { if (cont.isActive) cont.resume(it) }
         }
         if (outcome != BroadcastTally.Outcome.ACCEPTED) return false
+        undeletesSent.remove(post.id)
         feedService.emitOptimisticNote(
             FeedNote.fromEvent(event.id, event.pubkey, event.content, event.tags, event.createdAt, event.kind)
         )
         store.remove(post.id, post.pubkey)
         return true
+    }
+
+    /** The saved copy as a new event signed by its author, or null. */
+    private suspend fun NostrService.signUndelete(post: DeletedPost): NostrEvent? {
+        val lock = lockPostingAccount()
+        val draft = post.republishDraft()
+        return try {
+            signEventAsync(kind = draft.kind, content = draft.content, tags = draft.tags, lockedTo = lock)
+                ?.also { requireStillPostingAs(lock, it.pubkey) }
+        } catch (e: Exception) {
+            Log.w(TAG, "undelete: ${post.id.take(8)} not signed: ${e.message}")
+            null
+        }?.takeIf { it.pubkey == post.pubkey }
     }
