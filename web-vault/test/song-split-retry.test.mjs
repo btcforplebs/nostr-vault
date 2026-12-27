@@ -1,6 +1,6 @@
 // Zapping a song's payees again after some of it failed (web bug hunt 2026-12-22, #8): the real pill, zap code and
 // wallet code, with a pretend wallet and zap service (support/wallet.mjs). No money moves.
-import { outcome, paid, walletUri } from "./support/wallet.mjs"
+import { otherWalletUri, outcome, paid, paidBy, walletPubkey, walletUri } from "./support/wallet.mjs"
 import { draw, settle } from "./support/screen.mjs"
 import test, { beforeEach } from "node:test"
 import assert from "node:assert/strict"
@@ -8,7 +8,7 @@ import { generateSecretKey, getPublicKey, finalizeEvent } from "nostr-tools/pure
 import { setActionContext } from "../src/net/actions.js"
 import { putProfile } from "../src/net/profiles.js"
 import { endPending, pendingKey } from "../src/net/zap-receipt-watch.js"
-import { connectWallet, ensureWallet, loadWallet } from "../src/net/wallet.js"
+import { connectWallet, disconnectWallet, ensureWallet, loadWallet } from "../src/net/wallet.js"
 const { SongZapSplit } = await import("../src/readers/SongZapSplit.jsx")
 
 const sk = generateSecretKey(), me = getPublicKey(sk)
@@ -140,4 +140,24 @@ test("a wallet error that doesn't rule the payment out is unclear too, not a fai
   await c.zap()
   assert.equal(paid.length, 3, "a no: bob isn't paid again"); assert.match(questions[0], /^bob may already have been paid 10 sats/)
   c.unmount()
+})
+
+test("everyone is paid by the wallet linked at the tap, though another is linked or it's disconnected midway (Web 6)", async () => {
+  for (const change of [() => connectWallet(otherWalletUri), () => disconnectWallet()]) {
+    await connectWallet(walletUri)
+    for (const s of splits) endPending(pendingKey({ recipient: s.pubkey })) // the tests before left some waiting
+    paid.length = 0; paidBy.length = 0
+    outcome.set("ann", "slow")
+    const c = await sheet(song(), 30)
+    const zapping = c.zap()
+    await until(() => paid.length === 1, "the first one wasn't asked for")
+    await change()
+    await zapping
+    await until(() => paid.length === 3, "not everyone was paid")
+    assert.deepEqual(paid, [["ann", 10], ["bob", 10], ["cat", 10]])
+    assert.deepEqual([...new Set(paidBy)], [walletPubkey], "one wallet paid all three")
+    c.unmount()
+    outcome.clear()
+  }
+  await connectWallet(walletUri)
 })

@@ -276,11 +276,21 @@ export function idbStore(pubkey, idb = globalThis.indexedDB) {
 
 // The signed-in account's wallet, for every zap button: { status: "loading" | "none" | "ready", conn?, defaultSats }.
 let current = { status: "loading", defaultSats: DEFAULT_ZAP_SATS }
-let store = null
+let store = null, storeOf = null // the record in use, and the account it is
 const listeners = new Set()
 export const walletState = () => current
 export function onWallet(f) { listeners.add(f); return () => listeners.delete(f) }
-function set(next) { current = next; for (const f of listeners) f(current) }
+let changes = 0
+function set(next) { changes++; current = next; for (const f of listeners) f(current) }
+
+// Every tab has the same wallet: one that links, unlinks or changes it names the account to the others (never the link),
+// and they read the saved record again. A tab that slept through that looks when it is shown again.
+const channel = globalThis.BroadcastChannel ? new BroadcastChannel("nv-wallet") : null
+if (channel) channel.onmessage = e => { if (storeOf && e.data === storeOf) readAgain() }
+channel?.unref?.() // Node only
+const tellOtherTabs = () => { try { channel?.postMessage(storeOf) } catch {} }
+globalThis.addEventListener?.("pageshow", () => readAgain())
+globalThis.document?.addEventListener?.("visibilitychange", () => { if (document.visibilityState === "visible") readAgain() })
 
 /** Read the account's saved wallet once per account; every zap button and the Wallet screen call it. */
 let loadedFor = null
@@ -292,14 +302,40 @@ export function ensureWallet(pubkey) {
 }
 
 /** Read the account's saved wallet. A record that no longer opens reads as no wallet. */
-export async function loadWallet(pubkey, s = idbStore(pubkey)) {
+let loading = Promise.resolve()
+export function loadWallet(pubkey, s = idbStore(pubkey)) {
   store = s
-  const rec = await s.get().catch(() => null)
+  storeOf = pubkey
+  const read = (async () => set(await stateOf(await s.get().catch(() => null))))()
+  loading = read.catch(() => {})
+  return read
+}
+
+/** What a saved record says: { status, conn?, defaultSats }. */
+async function stateOf(rec) {
   // No record yet: a new user, 21. A record without an amount (or a junk one): kept on the old 1 sat.
   const defaultSats = rec ? zapDefault(rec.defaultSats, OLD_DEFAULT_ZAP_SATS) : DEFAULT_ZAP_SATS
   let conn = null
   if (rec?.sealed) try { conn = withApp(parseWalletUri(await openUri(rec.sealed)), rec.app) } catch {}
-  set(conn ? { status: "ready", conn, defaultSats } : { status: "none", defaultSats })
+  return conn ? { status: "ready", conn, defaultSats } : { status: "none", defaultSats }
+}
+
+const sameState = (a, b) => a.status === b.status && a.defaultSats === b.defaultSats
+  && ["walletPubkey", "relay", "secret", "app"].every(k => a.conn?.[k] === b.conn?.[k])
+
+/** The saved record again, one look at a time. A change here while it was read is newer than what was read, so it looks
+ *  once more. The same wallet redraws nothing; a record that can't be read leaves the wallet as it is. */
+let looking = Promise.resolve()
+function readAgain() {
+  looking = Promise.all([looking, loading]).then(async () => {
+    while (store) {
+      const s = store, before = changes
+      const next = await stateOf(await s.get())
+      if (before !== changes) continue
+      if (!sameState(next, current)) set(next)
+      return
+    }
+  }).catch(() => {})
 }
 
 /** A parsed link with its wallet app tag, when the tag is one of WALLET_APPS. */
@@ -314,6 +350,7 @@ export async function connectWallet(uri, { app } = {}) {
   // The amount shown is written with the first link, so it reads back the same (a record without one reads as 1).
   await store.put({ defaultSats: current.defaultSats, ...rec, sealed: await sealUri(uri.trim()), ...(conn.app ? { app: conn.app } : {}) })
   set({ ...current, status: "ready", conn })
+  tellOtherTabs()
 }
 
 /** Forget the link. The default amount stays, as on the iPhone. */
@@ -321,6 +358,7 @@ export async function disconnectWallet() {
   const rec = (await store.get().catch(() => null)) ?? {}
   await store.put({ defaultSats: rec.defaultSats ?? current.defaultSats })
   set({ status: "none", defaultSats: current.defaultSats })
+  tellOtherTabs()
 }
 
 /** The amount a tap on a zap button sends, in whole sats (1 to 10,000,000, the iPhone's limits). */
@@ -330,6 +368,7 @@ export async function setDefaultZap(sats) {
   const rec = (await store.get().catch(() => null)) ?? {}
   await store.put({ ...rec, defaultSats: n })
   set({ ...current, defaultSats: n })
+  tellOtherTabs()
 }
 
 /** The secret's public key: the identity the wallet knows this app by. Shown so the user can match it in the wallet. */
