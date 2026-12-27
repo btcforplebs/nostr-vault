@@ -179,4 +179,15 @@ class DMReadAuthTest {
         val relays = DMReadAuth.fetchRelays(listOf(listOf("wss://Relay.Damus.io/"), listOf("wss://relay.damus.io", " ", "ws://127.0.0.1:3355/inbox", "ws://localhost:4869")), cap = 15)
         assertEquals(listOf("wss://Relay.Damus.io/"), relays)
     }
+
+    /** relay.nostr.net's words, seen 12-27. */
+    @Test fun `a sign-in request with a word before it is one too`() {
+        val auth = reading()
+        auth.receive(f("""["AUTH","c1"]"""))
+        assertEquals(DMReadAuth.Step.Sign("c1"), auth.receive(f("""["CLOSED","dm-ext-a-17","ERROR: auth-required: sign in"]""")))
+        val plain = reading()
+        plain.receive(f("""["AUTH","c1"]"""))
+        for (why in listOf("ERROR: blocked", "restricted: members", "no auth-required here", ""))
+            assertEquals(why, DMReadAuth.Step.None, plain.receive(f("""["CLOSED","dm-ext-a-17","$why"]""")))
+    }
 }

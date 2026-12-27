@@ -439,7 +439,7 @@ class RelayAuthState(private val keep: Int = KEEP) {
     }
 
     private fun refused(id: String?, reason: String?, auto: () -> Boolean): Step {
-        if (id == null || reason == null || !reason.startsWith(AUTH_REQUIRED) || id !in frames) return Step.None
+        if (id == null || reason == null || !AuthRequired.anywhere(reason) || id !in frames) return Step.None
         return when (phase) {
             Phase.Accepted -> {
                 phase = Phase.Done(refused = true)
@@ -465,7 +465,6 @@ class RelayAuthState(private val keep: Int = KEEP) {
 
     companion object {
         const val KEEP = 200
-        const val AUTH_REQUIRED = "auth-required"
 
         private const val REQ_HEAD = "[\"REQ\","
         private const val CLOSE_HEAD = "[\"CLOSE\","

@@ -829,6 +829,21 @@ Java_com_nostrvault_relay_VaultStatusBridge_statusFrom(JNIEnv *env, jobject thiz
     return goStringToJstring(env, answer);
 }
 
+// WellKnownRelaysBridge: "check well-known relays for messages" (extra_relays_cshared.go).
+extern char* WellKnownRelaysC(void);
+extern int SetWellKnownRelaysC(int on);
+
+JNIEXPORT jstring JNICALL
+Java_com_nostrvault_relay_WellKnownRelaysBridge_readNative(JNIEnv *env, jobject thiz) {
+    return goStringToJstring(env, WellKnownRelaysC());
+}
+
+// true when saved.
+JNIEXPORT jboolean JNICALL
+Java_com_nostrvault_relay_WellKnownRelaysBridge_setNative(JNIEnv *env, jobject thiz, jboolean on) {
+    return SetWellKnownRelaysC(on ? 1 : 0) == 0 ? JNI_TRUE : JNI_FALSE;
+}
+
 // ---- Engine load calls (lane D-L; haven-go relay_loads_cshared.go) ----
 // Each blocks up to 20 s and answers JSON, handed back as bytes: event
 // content is UTF-8 with emoji, which NewStringUTF (modified UTF-8) rejects.

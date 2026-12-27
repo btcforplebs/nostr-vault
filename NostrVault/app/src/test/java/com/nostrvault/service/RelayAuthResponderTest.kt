@@ -355,4 +355,23 @@ class RelayAuthResponderTest {
     }
 
     private fun arr(text: String) = Json.parseToJsonElement(text) as JsonArray
+
+    @Test fun `ERROR auth-required signs in to an own relay, and to no other`() {
+        for ((url, signs) in listOf(own to 1, other to 0)) {
+            policy.signedFor.clear()
+            val s = Socket(url)
+            s.link.newSocket()
+            s.send(req)
+            s.relay("""["AUTH","c1"]""")
+            s.relay("""["CLOSED","feed-following","ERROR: auth-required: sign in"]""")
+            assertEquals(url, signs, policy.signedFor.size)
+        }
+    }
+
+    @Test fun `sending a message signs in elsewhere only for the standard words`() {
+        assertTrue(asksToSignIn(other, "auth-required: x") && asksToSignIn(own, "auth-required: x"))
+        assertTrue(asksToSignIn(own, "ERROR: auth-required: x"))
+        assertFalse(asksToSignIn(other, "ERROR: auth-required: x"))
+        assertFalse(asksToSignIn(own, "blocked: x"))
+    }
 }
