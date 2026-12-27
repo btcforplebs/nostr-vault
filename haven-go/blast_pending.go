@@ -261,7 +261,7 @@ func blastOrKeep(ctx context.Context, q *blastQueue, ev *nostr.Event) {
 		return
 	}
 	res := blast(ctx, ev)
-	if res.accepted == 0 && res.failed > 0 {
+	if res.accepted == 0 && res.failed > 0 || res.unsigned > 0 {
 		q.add(ev)
 		return
 	}
@@ -426,7 +426,7 @@ func retryPendingOnce(ctx context.Context, q *blastQueue) {
 			continue
 		}
 		switch res := blast(ctx, &ev); {
-		case res.accepted > 0:
+		case res.accepted > 0 && res.unsigned == 0:
 			q.remove(ev.ID)
 		case res.failed == 0:
 			slog.Warn("🗑️ every relay refused a queued note, dropping it", "id", ev.ID)

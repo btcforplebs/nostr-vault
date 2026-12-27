@@ -132,6 +132,7 @@ func signInSetup(t *testing.T, ownLists ...string) (sk string) {
 	relaySignInPublicKey = func(raw string) (string, bool) {
 		return strings.TrimSuffix(nostr.NormalizeURL(raw), "/"), raw != ""
 	}
+	config.WhitelistedPubKeys = map[string]struct{}{config.OwnerPubKey: {}}
 	testNeverConnect(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)

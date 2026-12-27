@@ -339,7 +339,7 @@ func accountListsRelay(byKind map[int]*nostr.Event, relay string) bool {
 
 // extraRelayHost is raw's host name, "" when it has none.
 func extraRelayHost(raw string) string {
-	u, err := url.Parse(nostr.NormalizeURL(raw))
+	u, err := url.Parse(oneRelaySpelling(raw))
 	if err != nil {
 		return ""
 	}

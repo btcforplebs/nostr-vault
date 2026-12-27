@@ -13,30 +13,33 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
-	"github.com/barrydeen/haven/pkg/runsafe"
 	"github.com/nbd-wtf/go-nostr"
 	"github.com/spf13/afero"
+	"golang.org/x/net/idna"
 )
 
 // Never Connect is one list for the whole device in the apps: the relays on
 // any account's blocked relay list (NIP-51 kind 10006). The apps hold their
 // own sockets to it; this holds the engine's.
 //
-//   - Sign-in (signRelayAuth) and the extra relays (extra_relays.go) go by the
-//     host, whatever the path or port, and do nothing while it isn't known
-//     whether an account has a list.
-//   - Connecting (the pools' dial gates, negentropy, blastr) goes by the apps'
-//     own rule: the relay itself, or the whole host and port when the entry
-//     has no path. A list not known yet stops no connection: the lookup itself
-//     needs the seed relays.
+//   - Connecting (the pools' dial gates, negentropy, blastr) and signing in
+//     (signRelayAuth) go by the apps' own rule: the relay itself, or the whole
+//     host and port when the entry has no path.
+//   - The extra relays (extra_relays.go), which nobody chose, go by the host,
+//     whatever the path or port.
+//   - While it isn't known whether an account has a list, nothing is signed and
+//     no extra relay asked. Connecting goes on: the lookup needs it.
+//
+// A relay that isn't blocked must not notice any of this. So the lookup starts
+// with the engine, a sign-in waits for it, and what was refused because it
+// failed is made up for once one succeeds (never_connect_lookup.go).
 
 const (
-	neverConnectFile     = "db/never_connect.json"
-	neverConnectTTL      = 30 * time.Second // how long the stored lists are taken as read
-	neverConnectNoList   = 24 * time.Hour   // how long "no list" is believed
-	neverConnectWait     = 5 * time.Second  // a sign-in waits this long for the lookup
-	neverConnectAskAgain = time.Minute      // after a lookup nobody answered
+	neverConnectFile   = "db/never_connect.json"
+	neverConnectTTL    = 30 * time.Second // how long the stored lists are taken as read
+	neverConnectNoList = 24 * time.Hour   // how long "no list" is believed
 )
 
 var (
@@ -45,13 +48,14 @@ var (
 )
 
 type neverConnectLists struct {
-	// ask is a lookup on the seed relays, and whether any and all of them
-	// answered (nil: askSeeds; tests set their own).
-	ask   func(ctx context.Context, f nostr.Filter) (found []*nostr.Event, answered, all bool)
-	seeds func() []string
+	// ask is a lookup on the seed relays through the pool, first the one the
+	// sign-ins wait for (nil: askSeeds and askUnsigned; tests set their own).
+	ask, first neverConnectAsk
+	seeds      func() []string
 
 	mu     sync.Mutex
-	fs     afero.Fs // nil: noList is kept in memory only
+	ctx    context.Context // the relay cycle's
+	fs     afero.Fs        // nil: noList is kept in memory only
 	path   string
 	noList map[string]int64        // account: when no seed relay had a list, all of them asked
 	heard  map[string]time.Time    // account: when any seed relay last answered
@@ -63,12 +67,19 @@ type neverConnectLists struct {
 	known    bool // every account has a list or is known to have none
 
 	looking  chan struct{} // closed when the running lookup ends
-	failedAt time.Time
+	askAfter time.Time     // no lookup before this
+	failed   int           // lookups that failed in a row
+	refused  bool          // a sign-in was, for want of an answer
+	late     chan struct{} // closed when a lookup answers after that
+	running  sync.WaitGroup
 }
+
+// neverConnectAsk is a lookup, and whether any and all relays asked answered.
+type neverConnectAsk func(ctx context.Context, f nostr.Filter) (found []*nostr.Event, answered, all bool)
 
 func newNeverConnectLists() *neverConnectLists {
 	return &neverConnectLists{
-		seeds:  importRelays,
+		seeds: importRelays, ctx: context.Background(), late: make(chan struct{}),
 		noList: map[string]int64{}, heard: map[string]time.Time{}, found: map[string]*nostr.Event{},
 	}
 }
@@ -76,9 +87,9 @@ func newNeverConnectLists() *neverConnectLists {
 // neverConnect is the engine's one copy.
 var neverConnect = newNeverConnectLists()
 
-// open reads what an earlier start remembered. Its path is made absolute now,
-// as openSyncState's is.
-func (n *neverConnectLists) open(appfs afero.Fs, file string) {
+// open reads what an earlier start remembered, for the relay cycle ctx. Its
+// path is made absolute now, as openSyncState's is.
+func (n *neverConnectLists) open(ctx context.Context, appfs afero.Fs, file string) {
 	path, err := filepath.Abs(file)
 	if err != nil {
 		path = file
@@ -91,7 +102,22 @@ func (n *neverConnectLists) open(appfs afero.Fs, file string) {
 	}
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	n.fs, n.path, n.noList, n.at = appfs, path, noList, time.Time{}
+	n.ctx, n.fs, n.path, n.noList, n.at = ctx, appfs, path, noList, time.Time{}
+	n.askAfter, n.failed, n.refused = time.Time{}, 0, false
+}
+
+// expire makes the next read go to the store.
+func (n *neverConnectLists) expire() {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.at = time.Time{}
+}
+
+// noteSaved is the outbox's hook: a relay blocked just now counts at once.
+func (n *neverConnectLists) noteSaved(_ context.Context, ev *nostr.Event) {
+	if ev != nil && ev.Kind == nostr.KindBlockedRelayList {
+		n.expire()
+	}
 }
 
 func (n *neverConnectLists) askSeeds(ctx context.Context, f nostr.Filter) (found []*nostr.Event, answered, all bool) {
@@ -155,9 +181,18 @@ func (n *neverConnectLists) hasNoList(account string) bool {
 	return n.hasNoListLocked(account, time.Now())
 }
 
-// lookUp is each account's list, asked for on the seed relays when it isn't
-// stored. False when it can't tell whether there is one.
+// lookUp is each account's list, asked for on the seed relays (through the
+// pool, which signs in to the owner's) when it isn't stored. False when it
+// can't tell whether there is one.
 func (n *neverConnectLists) lookUp(ctx context.Context, accounts []string) (map[string]*nostr.Event, bool) {
+	ask := n.ask
+	if ask == nil {
+		ask = n.askSeeds
+	}
+	return n.lookUpWith(ctx, accounts, ask)
+}
+
+func (n *neverConnectLists) lookUpWith(ctx context.Context, accounts []string, ask neverConnectAsk) (map[string]*nostr.Event, bool) {
 	lists, err := storedNeverConnect(ctx, accounts)
 	if err != nil {
 		return nil, false
@@ -173,10 +208,6 @@ func (n *neverConnectLists) lookUp(ctx context.Context, accounts []string) (map[
 	n.mu.Unlock()
 	if len(unknown) == 0 {
 		return lists, ctx.Err() == nil
-	}
-	ask := n.ask
-	if ask == nil {
-		ask = n.askSeeds
 	}
 	found, answered, all := ask(ctx, nostr.Filter{Kinds: []int{nostr.KindBlockedRelayList}, Authors: unknown})
 	if !answered {
@@ -272,17 +303,50 @@ func neverConnectHost(entries []string, raw string) bool {
 // relays). The vault's own sockets and the mesh live there.
 var neverConnectLocal = func(raw string) bool { return isLocalRelayURL(raw) || isFipsRelayKey(raw) }
 
-// neverConnectRelay is raw as the apps compare it, and whether it has a path.
+// relayHostNames turns bücher.example into xn--bcher-kva.example, the one name
+// both spellings lead to.
+var relayHostNames = idna.New(idna.MapForLookup(), idna.StrictDomainName(false))
+
+// oneRelaySpelling is raw normalised, without a user name and with its host in
+// ASCII, neither of which NormalizeURL can read.
+func oneRelaySpelling(raw string) string {
+	raw = strings.TrimSpace(raw)
+	scheme, rest, ok := strings.Cut(raw, "://")
+	if !ok {
+		scheme, rest = "wss", raw
+	}
+	path := ""
+	if i := strings.IndexAny(rest, "/?#"); i >= 0 {
+		rest, path = rest[:i], rest[i:]
+	}
+	host := rest[strings.LastIndex(rest, "@")+1:]
+	plain := !strings.ContainsFunc(host, func(r rune) bool { return r > unicode.MaxASCII })
+	if plain && host == rest {
+		return nostr.NormalizeURL(raw)
+	}
+	if !plain {
+		name, port, _ := strings.Cut(host, ":")
+		if ascii, err := relayHostNames.ToASCII(name); err == nil {
+			host = ascii
+			if port != "" {
+				host += ":" + port
+			}
+		}
+	}
+	return nostr.NormalizeURL(scheme + "://" + host + path)
+}
+
+// neverConnectRelay is raw as the apps compare it: host and port, and path.
 func neverConnectRelay(raw string) (authority, path string) {
-	u, err := url.Parse(nostr.NormalizeURL(raw))
-	if err != nil || u.Hostname() == "" {
+	u, err := url.Parse(oneRelaySpelling(raw))
+	host := extraRelayHost(raw)
+	if err != nil || host == "" {
 		return "", ""
 	}
-	authority = strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
 	if p := u.Port(); p != "" && !(p == "443" && u.Scheme == "wss") {
-		authority += ":" + p
+		host += ":" + p
 	}
-	return authority, strings.TrimRight(u.Path, "/")
+	return host, strings.TrimRight(u.Path, "/")
 }
 
 // blocks: the engine may not connect to raw.
@@ -314,68 +378,4 @@ func (n *neverConnectLists) without(relays []string) []string {
 		return relays
 	}
 	return slices.DeleteFunc(slices.Clone(relays), n.blocks)
-}
-
-// signIn: nil when raw may get a sign-in. An unknown list is looked up first,
-// and the sign-in waits for that a moment.
-func (n *neverConnectLists) signIn(ctx context.Context, raw string) error {
-	entries, known := n.read()
-	if !known && !neverConnectHost(entries, raw) {
-		done := n.startLookUp()
-		isSeed := func(s string) bool { return nostr.NormalizeURL(s) == nostr.NormalizeURL(raw) }
-		if slices.ContainsFunc(n.seeds(), isSeed) {
-			return errSignInNeverConnectUnknown // the lookup may be waiting for this very relay
-		}
-		wait := time.NewTimer(neverConnectWait)
-		defer wait.Stop()
-		select {
-		case <-done:
-		case <-wait.C:
-		case <-ctx.Done():
-		}
-		entries, known = n.read()
-	}
-	switch {
-	case neverConnectHost(entries, raw):
-		return errSignInNeverConnect
-	case !known:
-		return errSignInNeverConnectUnknown
-	}
-	return nil
-}
-
-// startLookUp runs one lookup at a time, and none for a while after one nobody
-// answered. A relay's sign-in is tried once per connection, so the ones refused
-// meanwhile are let try again afterwards.
-func (n *neverConnectLists) startLookUp() (done <-chan struct{}) {
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	if n.looking != nil {
-		return n.looking
-	}
-	ch := make(chan struct{})
-	if since := time.Since(n.failedAt); since < neverConnectAskAgain {
-		close(ch)
-		return ch
-	}
-	n.looking = ch
-	runsafe.Go("neverConnect.lookUp", func() {
-		ok := false
-		defer func() {
-			n.mu.Lock()
-			n.looking = nil
-			if !ok {
-				n.failedAt = time.Now()
-			}
-			n.mu.Unlock()
-			close(ch)
-			if ok {
-				nostr.RetryAutoAuthFailures()
-			} else {
-				time.AfterFunc(neverConnectAskAgain, nostr.RetryAutoAuthFailures)
-			}
-		}()
-		_, ok = n.lookUp(context.Background(), neverConnectAccounts())
-	})
-	return ch
 }

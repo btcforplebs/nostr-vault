@@ -135,7 +135,7 @@ func relayHeld(rawURL string) bool {
 // engine pool dial (relay_pool.go) and by the NIP-11 cache.
 func (b *relayStatusBook) blocked(rawURL string) error {
 	key := nostr.NormalizeURL(rawURL)
-	if err := neverConnect.dialErr(key); err != nil {
+	if err := neverConnect.dialErr(rawURL); err != nil {
 		return err
 	}
 	if relayBanned(key) {

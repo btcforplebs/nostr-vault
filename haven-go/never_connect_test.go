@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"slices"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -22,24 +21,27 @@ func testNeverConnect(t *testing.T) *neverConnectLists {
 	}
 	t.Cleanup(db.Close)
 	savedDB, saved := outboxDB, neverConnect
+	savedLocal := neverConnectLocal
+	ctx, stop := context.WithCancel(context.Background())
 	t.Cleanup(func() {
-		neverConnect.mu.Lock()
-		looking := neverConnect.looking
-		neverConnect.mu.Unlock()
-		if looking != nil {
-			<-looking
-		}
-		outboxDB, neverConnect = savedDB, saved
+		stop()
+		neverConnect.running.Wait()
+		outboxDB, neverConnect, neverConnectLocal = savedDB, saved, savedLocal
 	})
+	neverConnectLocal = func(string) bool { return false } // the fakes listen on 127.0.0.1
 	outboxDB = db
 	neverConnect = newNeverConnectLists()
+	neverConnect.ctx = ctx
 	neverConnect.seeds = func() []string { return nil }
-	neverConnect.ask = func(context.Context, nostr.Filter) ([]*nostr.Event, bool, bool) { return nil, true, true }
+	neverConnect.answer(nil, true, true)
 	return neverConnect
 }
 
-// onLocalhost is url under another host name: the fakes all listen on 127.0.0.1.
-func onLocalhost(url string) string { return strings.Replace(url, "127.0.0.1", "localhost", 1) }
+// answer makes both lookups answer with this.
+func (n *neverConnectLists) answer(found []*nostr.Event, answered, all bool) {
+	n.ask = func(context.Context, nostr.Filter) ([]*nostr.Event, bool, bool) { return found, answered, all }
+	n.first = n.ask
+}
 
 func blockRelays(t *testing.T, sk string, at nostr.Timestamp, urls ...string) {
 	t.Helper()
@@ -54,13 +56,6 @@ func blockRelays(t *testing.T, sk string, at nostr.Timestamp, urls ...string) {
 		t.Fatal(err)
 	}
 	neverConnect.expire()
-}
-
-// expire makes the next read go to the store, as neverConnectTTL would.
-func (n *neverConnectLists) expire() {
-	n.mu.Lock()
-	n.at = time.Time{}
-	n.mu.Unlock()
 }
 
 func signFor(url string) error {
@@ -96,10 +91,12 @@ func TestNeverConnectRelayGetsNoSignIn(t *testing.T) {
 	check("blocked by the owner", errSignInNeverConnect)
 	blockRelays(t, sk, at+1)
 	check("unblocked", nil)
-	blockRelays(t, other, at, "wss://PAID.example.com/inbox")
+	blockRelays(t, other, at, "wss://PAID.example.com/")
 	check("blocked by another account", errSignInNeverConnect)
 	blockRelays(t, other, at+1)
 	check("unblocked by the other account", nil)
+	blockRelays(t, other, at+2, "wss://paid.example.com/inbox", "wss://paid.example.com:8443")
+	check("another path and port blocked", nil)
 }
 
 func TestNoSignInWhileNeverConnectIsUnknown(t *testing.T) {
@@ -107,7 +104,7 @@ func TestNoSignInWhileNeverConnectIsUnknown(t *testing.T) {
 	sk := signInSetup(t, paid)
 	setRelaySignInKey(sk)
 	var asked atomic.Int32
-	neverConnect.ask = func(context.Context, nostr.Filter) ([]*nostr.Event, bool, bool) {
+	neverConnect.first = func(context.Context, nostr.Filter) ([]*nostr.Event, bool, bool) {
 		asked.Add(1)
 		return nil, false, false
 	}
@@ -121,10 +118,9 @@ func TestNoSignInWhileNeverConnectIsUnknown(t *testing.T) {
 	}
 	// A minute later they answer, and the list is only there.
 	list := relayListOf(t, sk, nostr.KindBlockedRelayList, nostr.Tag{"relay", paid})
-	neverConnect.failedAt = time.Time{}
-	neverConnect.ask = func(context.Context, nostr.Filter) ([]*nostr.Event, bool, bool) {
-		return []*nostr.Event{list}, true, false
-	}
+	neverConnect.running.Wait()
+	neverConnect.answer([]*nostr.Event{list}, true, false)
+	neverConnect.askAfter = time.Time{}
 	if err := signFor(paid); !errors.Is(err, errSignInNeverConnect) {
 		t.Errorf("the list came from a seed relay: %v", err)
 	}
@@ -132,6 +128,7 @@ func TestNoSignInWhileNeverConnectIsUnknown(t *testing.T) {
 		t.Error("a list from a seed relay does not stop connections")
 	}
 	// The store can't be read.
+	neverConnect.running.Wait()
 	outboxDB = nil
 	neverConnect.expire()
 	if err := signFor("wss://paid2.example.com"); !errors.Is(err, errSignInNotOwnRelay) {
@@ -146,39 +143,6 @@ func TestNoSignInWhileNeverConnectIsUnknown(t *testing.T) {
 	}
 }
 
-// The seed relay being asked for the list wants a sign-in itself.
-func TestSeedSignInDoesNotWaitForItsOwnLookUp(t *testing.T) {
-	r := newAuthRelay(t)
-	sk := signInSetup(t, r.url)
-	setRelaySignInKey(sk)
-	neverConnect.seeds = func() []string { return []string{r.url} }
-	neverConnect.ask = func(ctx context.Context, f nostr.Filter) (found []*nostr.Event, answered, all bool) {
-		n := fetchAnswered(ctx, []string{r.url}, f, func(nostr.RelayEvent) {})
-		return nil, n > 0, n == 1
-	}
-	start := time.Now()
-	if fetchAll(t, r.url, 1) != 0 || r.auths.Load() != 0 {
-		t.Error("signed in before the list was known")
-	}
-	if took := time.Since(start); took > 2*time.Second {
-		t.Errorf("held up for %v", took)
-	}
-}
-
-// The first refused post waits for the lookup instead of being given up.
-func TestFirstSignInWaitsForTheLookUp(t *testing.T) {
-	r := newAuthRelay(t)
-	sk := signInSetup(t, r.url)
-	setRelaySignInKey(sk)
-	neverConnect.ask = func(context.Context, nostr.Filter) ([]*nostr.Event, bool, bool) {
-		time.Sleep(200 * time.Millisecond)
-		return nil, true, true
-	}
-	if res := blast(context.Background(), signInNote(t, sk)); res.accepted != 1 {
-		t.Errorf("%+v, want it accepted", res)
-	}
-}
-
 func TestNeverConnectOnTheWire(t *testing.T) {
 	for _, reason := range []string{"auth-required: pay up", "ERROR: auth-required: pay up"} {
 		t.Run(reason, func(t *testing.T) { neverConnectOnTheWire(t, reason) })
@@ -188,13 +152,8 @@ func TestNeverConnectOnTheWire(t *testing.T) {
 func neverConnectOnTheWire(t *testing.T, reason string) {
 	worded := func(a *authRelay) { a.reason = reason }
 	blocked, normal := newAuthRelay(t, worded), newAuthRelay(t, worded)
-	normalURL := onLocalhost(normal.url)
-	normal.url = normalURL
-	sk := signInSetup(t, blocked.url, normalURL)
+	sk := signInSetup(t, blocked.url, normal.url)
 	setRelaySignInKey(sk)
-	saved := neverConnectLocal
-	t.Cleanup(func() { neverConnectLocal = saved })
-	neverConnectLocal = func(string) bool { return false }
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	pool = nostr.NewSimplePool(ctx, poolDialGate(), enginePoolRelayOptions())
@@ -235,12 +194,15 @@ func neverConnectOnTheWire(t *testing.T, reason string) {
 
 // Connecting follows the apps' RelayBlocklist.
 func TestNeverConnectBlocksAsTheAppsDo(t *testing.T) {
+	local := neverConnectLocal
 	sk := signInSetup(t)
-	blockRelays(t, sk, nostr.Now(), "wss://whole.example/", "wss://one.example/inbox", "ws://192.168.1.5:4869", "wss://box.fips", "not a relay")
+	neverConnectLocal = local
+	blockRelays(t, sk, nostr.Now(), "wss://user:pw@secret.example", "wss://bücher.example", "wss://xn--mnchen-3ya.example", "wss://whole.example/", "wss://one.example/inbox", "ws://192.168.1.5:4869", "wss://box.fips", "not a relay")
 	for url, want := range map[string]bool{
 		"wss://whole.example": true, "wss://WHOLE.example./any": true, "wss://whole.example:8443": false,
 		"wss://one.example/inbox/": true, "wss://one.example": false, "wss://one.example/outbox": false,
 		"ws://192.168.1.5:4869": false, "ws://127.0.0.1:4869": false, "wss://box.fips": false, "wss://other.example": false, "": false,
+		"wss://secret.example": true, "wss://me@whole.example": true, "wss://xn--bcher-kva.example": true, "wss://BÜCHER.example": true, "wss://münchen.example/x": true,
 	} {
 		if got := neverConnect.blocks(url); got != want {
 			t.Errorf("%q: %v, want %v", url, got, want)
@@ -254,12 +216,12 @@ func TestNeverConnectBlocksAsTheAppsDo(t *testing.T) {
 func TestNoNeverConnectListIsKeptAcrossStarts(t *testing.T) {
 	signInSetup(t)
 	fs, owner := afero.NewMemMapFs(), config.OwnerPubKey
-	neverConnect.open(fs, neverConnectFile)
+	neverConnect.open(neverConnect.ctx, fs, neverConnectFile)
 	if _, ok := neverConnect.lookUp(context.Background(), []string{owner}); !ok {
 		t.Fatal("lookup")
 	}
 	again := newNeverConnectLists()
-	again.open(fs, neverConnectFile)
+	again.open(neverConnect.ctx, fs, neverConnectFile)
 	if _, known := again.read(); !known || !again.hasNoList(owner) {
 		t.Error("forgotten after a restart")
 	}
