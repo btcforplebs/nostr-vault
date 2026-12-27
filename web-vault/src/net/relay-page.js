@@ -3,6 +3,7 @@
 // One rule: a service is listed only when its check says yes. An error, a timeout or any other answer means no row, and
 // nothing is ever called off. Two of the iPhone's rows aren't here, because the relay doesn't let a browser read their
 // checks: Live streaming and Websites. File storage goes by its status alone (relay-page-checks.js).
+import { plainReason } from "./auth-wording.js"
 import { GROUP_KINDS, contentFilter, groupInfo, groupKey, groupMembers, isValidGroupId } from "./group-ref.js"
 import { voiceParticipants } from "./groups-voice.js"
 import { isPublicHost } from "./public-relay.js"
@@ -116,7 +117,7 @@ export function confirmedFeed(feed, info, relayInfo) {
   return plain ? { ...feed } : { ...feed, name: info.name }
 }
 /** A relay's answer to one unsigned read: `closed` its CLOSED reason, null for an EOSE. -> "anyone" | "members" | null */
-export const readersOf = closed => (closed == null ? "anyone" : /^(auth-required|restricted)/i.test(closed) ? "members" : null)
+export const readersOf = closed => (closed == null ? "anyone" : /^(auth-required|restricted)/i.test(plainReason(closed)) ? "members" : null)
 
 // ---- Your group relays ----
 

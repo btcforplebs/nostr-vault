@@ -8,6 +8,7 @@
 // refusals: a group relay is `wss://` on a public host, never a `.fips` or mesh address (the npub in a .fips name would
 // go to DNS), and never this machine (127.0.0.1, localhost, ::1, 0.0.0.0), where a vault may listen.
 import { decode } from "nostr-tools/nip19"
+import { plainReason } from "./auth-wording.js"
 import { meshHost } from "./mesh-host.js"
 import { parseDeletion, parseReaction } from "./msg-reactions.js"
 
@@ -219,7 +220,7 @@ export function confirmsMember(ev, ref, member) {
 
 // ---- What the relay's answers mean ----
 
-export const isAuthRequired = message => /^auth-required:/i.test(String(message ?? ""))
+export const isAuthRequired = message => /^auth-required:/i.test(plainReason(message))
 export const isDuplicate = message => /^duplicate:/i.test(String(message ?? ""))
 
 /** The relay's reason as a person reads it: the machine prefix (`restricted:`, `blocked:`…) dropped, a sentence if empty. */

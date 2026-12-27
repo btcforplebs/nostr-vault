@@ -8,6 +8,7 @@
 // Screens read it with getRelayStatus / getRelayStatuses and re-read on subscribe(cb), as onAuthProblems
 // (dm-read-auth.js). cb is called once per tick however many relays changed in it: a feed load touches dozens.
 import { normalizeURL } from "nostr-tools/utils"
+import { asksSignIn } from "./auth-wording.js"
 
 /** Log lines kept per relay; the oldest goes first. */
 export const LOG_MAX = 100
@@ -96,7 +97,7 @@ export function relayNotice(url, msg) { update(url, {}, `Notice: ${clip(msg)}`) 
 /** The relay closed one of our REQs with this reason (CLOSED). auth-required means it asks us to sign in. */
 export function relayClosedReq(url, reason) {
   const why = clip(reason)
-  const asks = why.startsWith("auth-required") && getRelayStatus(url).signIn === "none"
+  const asks = asksSignIn(why) && getRelayStatus(url).signIn === "none"
   update(url, asks ? { signIn: "asked" } : {}, `Request closed: ${why}`)
 }
 /** The relay didn't take an event: OK false, or the send failed (`what`: what was sent, e.g. "list save"). */

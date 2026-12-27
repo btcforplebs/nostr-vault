@@ -21,6 +21,8 @@ import { canDecrypt } from "../session.js"
 import { checkSigned } from "./sync.js"
 import { AUTH_WAIT, LIVE_RETRY, authedSubscribe, forgetDeclinedAuth, onReadSignedIn, queryWithAuth } from "./dm-read-auth.js"
 import { chunkBytesFor, dmCache } from "./dm-cache.js"
+import { extraDms } from "./dm-extra-kept.js"
+import { inboxReadTo, inboxReadWhole } from "./dm-extra-state.js"
 import { settleWatch } from "./settle-early.js"
 import { fileContentOf } from "./dm-file.js"
 import { liveOpener } from "./dm-live.js"
@@ -401,8 +403,10 @@ export function forgetUnopened() {
 }
 
 // Loading and "Open more" run one at a time, so the same message is never asked about twice at once.
-let running = Promise.resolve()
-const oneAtATime = f => { const r = running.then(f, f); running = r.catch(() => {}); return r }
+let running = Promise.resolve(), runs = 0
+const oneAtATime = f => { runs++; const r = running.then(f, f).finally(() => { runs-- }); running = r.catch(() => {}); return r }
+/** A load or an "Open more" is on its way: what it hasn't opened yet isn't in `more` either. */
+export const stillOpening = () => runs > 0
 
 /** What may be opened without a tap: the waiting messages the signer hasn't refused, none once it stopped (dm-live.js). */
 export const signerStopped = () => live.stopped()
@@ -489,11 +493,15 @@ async function load({ vault, session, signer }, relays, { crypto, net = pool, wa
     // The extension on another account: nothing more is asked this load (it would only fail).
     budget = strikes >= 2 || r.wrongAccount ? 0 : budget - r.asked
   }
-  spend(await take(await store.query({ kinds: [1059], "#p": [me] }).catch(() => []), c, me, { limit: budget, bunker }))
+  // With them, the old-style messages an extra relay had: /chat doesn't take those.
+  const here = await Promise.all([store.query({ kinds: [1059], "#p": [me] }).catch(() => []), extraDms(me).all()])
+  spend(await take(here.flat(), c, me, { limit: budget, bunker }))
   // What Haven held is on screen: no skeleton while the relays are asked.
   if (state.messages.size && !state.loaded) { state = { ...state, loaded: true }; changed() }
   // The newest message this browser held before the relays are asked: they are read back at least that far.
-  const held = [...state.messages.values()].reduce((n, m) => (m.pending || m.failed ? n : Math.max(n, m.at)), 0)
+  // Not by one an extra relay had: that says nothing about how far the inbox was read (dm-extra-state.js).
+  const held = Math.min([...state.messages.values()].reduce((n, m) => (m.pending || m.failed ? n : Math.max(n, m.at)), 0), inboxReadTo(me) ?? Infinity)
+  let allWhole = true
   relays = await Promise.resolve(relays).catch(() => [])
   let stored = 0
   if (globalThis.navigator?.onLine !== false && relays.length) {
@@ -520,6 +528,7 @@ async function load({ vault, session, signer }, relays, { crypto, net = pool, wa
       const whole = g => g !== null && !g.short
       // What a cut read left out is read by the next look, or as someone scrolls up (dm-older.js).
       if (state.pubkey === me && floors[0] != null) got.forEach((g, i) => (whole(g) ? closeGap(url, i, floors[i]) : noteGap(url, i, { since: floors[i], until: g?.until ?? null })))
+      if (!got.every(whole)) allWhole = false
       if (got.every(g => !g?.length && !whole(g))) return watch.failed()
       const evs = got.flatMap(g => g ?? [])
       // Counted as read only when all three asks were answered to the end: a relay that missed one is read in full next time.
@@ -531,6 +540,7 @@ async function load({ vault, session, signer }, relays, { crypto, net = pool, wa
       await open(evs)
       watch.answered()
     }))
+    if (allWhole && state.pubkey === me) inboxReadWhole(me)
   }
   state = { ...state, loaded: true }; changed()
   lastLoaded = clock()
@@ -577,7 +587,27 @@ export function watchMessages({ vault, session, signer }, relays, { crypto, chat
       await live.add(ev, { me, method: session.method, crypto: c, clock, ...(later ? { later } : {}) })
     },
   })
-  return () => sub.close()
+  let on = true
+  watching++
+  return () => { if (on) watching--; on = false; sub.close() }
+}
+let watching = 0 // screens listening now
+
+/**
+ * Messages an extra relay had (dm-extra-relays.js), kept already. Before Messages has loaded nothing is opened: its load
+ * finds them here. After it, what is new opens as if it came live, and an old lot as a look further back does. A
+ * bunker is only asked while someone listens, and never for the old ones: "Open more" counts those.
+ */
+export function foundExtra(ctx, evs, { crypto, clock = Date.now } = {}) {
+  return running.then(async () => {
+    const { session, signer } = ctx, me = session.pubkey, bunker = session.method === "nip46"
+    const c = crypto ?? cryptoFor(session, { signer })
+    if (c.reason || state.pubkey !== me || !state.loaded) return
+    const since = clock() / 1000 - WATCH_SINCE, fresh = watching > 0 ? evs.filter(ev => ev.created_at >= since) : [], ids = new Set(fresh.map(ev => ev.id))
+    for (const ev of fresh) live.add(ev, { me, method: session.method, crypto: c, clock }).catch(() => {})
+    const old = evs.filter(ev => !ids.has(ev.id))
+    if (old.length) await openOlder(ctx, old, { crypto: c, store: false, ...(bunker ? { limit: 0 } : {}) })
+  }).catch(() => {})
 }
 
 /** A conversation as its screen draws it: with a blocked person, only the user's own messages (their messages are hidden,

@@ -15,6 +15,7 @@ import { RelaysSimple } from "./RelaysSimple.jsx"
 import { RelayStatusPage, useRelayStatusBook } from "./RelayStatusPage.jsx"
 import { RelaysHealth, RelaysFixDialog, RelaysPublishDialog } from "./settings/RelaysHealth.jsx"
 import { RelaysAdvanced, ADVANCED_HASH } from "./settings/RelaysAdvanced.jsx"
+import { WellKnownRelaysSection } from "./settings/WellKnownRelaysSection.jsx"
 import { RELAYS_WORDS as W, firstListOf, relaysHealth, fixProblem, changeCount, rebased, addRecommended, setRowJob, setMessage, startOver } from "./settings/relays-draft.js"
 import { rowStatus, relayFromHash } from "../net/relay-row-status.js"
 import { publishList, ListNotSaved, relayEntries, relayTags, relayProblem, sameRows, sameRelay, publishedLine } from "../net/list-edit.js"
@@ -186,6 +187,7 @@ export function RelaysPage({ ctx }) {
           {readOnly && <p class="settings-note muted small">{READ_ONLY}</p>}
         </>}
         {!BOX && <VaultSection />}
+        {!BOX && <WellKnownRelaysSection />}
         {loaded && <RelaysRecommended ctx={ctx} rows={rows} urls={inbox.urls} probes={probes} probe={probe} add={addPick} locked={locked} readOnly={readOnly} />}
         <section class="settings-group">
           <div class="settings-rows">
