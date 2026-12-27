@@ -12,6 +12,8 @@ import com.nostrvault.service.NostrEvent
 import com.nostrvault.service.NostrService
 import com.nostrvault.service.WalletState
 import com.nostrvault.service.NWCTimeoutException
+import com.nostrvault.service.NWCWalletChangedException
+import com.nostrvault.service.PayingWallet
 import com.nostrvault.service.PendingZaps
 import com.nostrvault.service.WalletPayments
 import com.nostrvault.service.WalletStatus
@@ -84,36 +86,36 @@ class BoostSenderPayerTest {
         val r = sender.send(listOf(payment), context)
         assertEquals(BoostSender.Result.Failed(BoostSender.NO_WALLET), r["host@example.com"])
         coVerify(exactly = 0) { LNURLService.resolveAddress(any()) }
-        coVerify(exactly = 0) { nwc.payInvoice(any()) }
+        coVerify(exactly = 0) { nwc.payInvoice(any(), any(), any(), any()) }
     }
 
     @Test fun `an NWC-only boost pays with NWC`() = runBlocking {
         every { status.current() } returns WalletState(hasNWC = true, canSign = true)
-        coEvery { nwc.payInvoice(any()) } returns "preimage"
+        coEvery { nwc.payInvoice(any(), any(), any(), any()) } returns "preimage"
         val r = sender.send(listOf(payment), context)
         assertEquals(BoostSender.Result.Paid, r["host@example.com"])
-        coVerify(exactly = 1) { nwc.payInvoice("lnbc210n1p4fakabc") }
+        coVerify(exactly = 1) { nwc.payInvoice("lnbc210n1p4fakabc", any(), any(), any()) }
     }
 
     /** Now Playing closes when playback ends, and took a boost being sent with it. */
     @Test fun `closing the sheet neither stops a boost nor hides that it is on its way`() = runBlocking {
         every { status.current() } returns WalletState(hasNWC = true, canSign = true)
         val wallet = CompletableDeferred<String>()
-        coEvery { nwc.payInvoice(any()) } coAnswers { wallet.await() }
+        coEvery { nwc.payInvoice(any(), any(), any(), any()) } coAnswers { wallet.await() }
         val two = payment.copy(recipient = payment.recipient.copy(address = "two@example.com"))
         val sheet = launch(Dispatchers.Unconfined) { sender.start("boost:s", listOf(payment, two), context)!!.await() }
         sheet.cancelAndJoin()
         assertNull("opened again: asks first", sender.start("boost:s", listOf(payment), context))
         assertNotNull("another song doesn't", sender.start("boost:other", emptyList(), context))
         wallet.complete("preimage")
-        coVerify(exactly = 2) { nwc.payInvoice(any()) }
+        coVerify(exactly = 2) { nwc.payInvoice(any(), any(), any(), any()) }
         verify { pills.showToast("Boost sent: 42 sats", any()) }
         assertNotNull("clearly paid: no question", sender.start("boost:s", emptyList(), context))
     }
 
     @Test fun `after an unclear answer another boost asks first, also when the app was closed`() = runBlocking {
         every { status.current() } returns WalletState(hasNWC = true, canSign = true)
-        coEvery { nwc.payInvoice(any()) } throws NWCTimeoutException()
+        coEvery { nwc.payInvoice(any(), any(), any(), any()) } throws NWCTimeoutException()
         val r = sender.start("boost:s", listOf(payment), context)!!.await()
         assertEquals(BoostSender.Result.MayStillSettle, r["host@example.com"])
         verify { pills.showError(BoostSender.MAY_STILL_PAY, any(), any()) }
@@ -121,8 +123,8 @@ class BoostSenderPayerTest {
         assertNull("still asks after the zap window", sender.start("boost:s", listOf(payment), context))
         val restarted = sender()
         assertNull(restarted.start("boost:s", listOf(payment), context))
-        coVerify(exactly = 1) { nwc.payInvoice(any()) }
-        coEvery { nwc.payInvoice(any()) } returns "preimage"
+        coVerify(exactly = 1) { nwc.payInvoice(any(), any(), any(), any()) }
+        coEvery { nwc.payInvoice(any(), any(), any(), any()) } returns "preimage"
         assertNotNull("asked and tapped again: it goes", restarted.start("boost:s", listOf(payment), context))
         assertNull("the first is still unclear", sender().start("boost:s", listOf(payment), context))
         clock += WalletPayments.KEEP_MS + 1
@@ -149,7 +151,7 @@ class BoostSenderPayerTest {
 
     @Test fun `interrupted once the wallet was asked, it may still pay`() = runBlocking {
         every { status.current() } returns WalletState(hasNWC = true, canSign = true)
-        coEvery { nwc.payInvoice(any()) } throws CancellationException("screen closed")
+        coEvery { nwc.payInvoice(any(), any(), any(), any()) } throws CancellationException("screen closed")
         val r = sender.start("boost:s", listOf(payment), context)!!.await()
         assertEquals(BoostSender.Result.MayStillSettle, r["host@example.com"])
         verify(exactly = 1) { pills.showError(BoostSender.MAY_STILL_PAY, any(), any()) }
@@ -194,13 +196,45 @@ class BoostSenderPayerTest {
             signers += active
             NostrEvent(id = "i", pubkey = active, createdAt = 1, kind = 9734, tags = emptyList(), content = "", sig = "s")
         }
-        coEvery { nwc.payInvoice(any()) } answers { active = "b".repeat(64); "preimage" }
+        coEvery { nwc.payInvoice(any(), any(), any(), any()) } answers { active = "b".repeat(64); "preimage" }
         fun host(n: String, pubkey: String?) =
             BoostPlan.Payment(ValueStreamLedger.Recipient(address = "$n@example.com", split = 1, pubkey = pubkey), sats = 21)
         val r = sender.send(listOf(host("one", "1".repeat(64)), host("two", "2".repeat(64)), host("three", null)), context)
         assertEquals(listOf(me), signers)
         assertEquals(BoostSender.Result.Failed(BoostSender.ACCOUNT_CHANGED), r["two@example.com"])
         assertEquals("no signature, same wallet: still paid", BoostSender.Result.Paid, r["three@example.com"])
-        coVerify(exactly = 2) { nwc.payInvoice(any()) }
+        coVerify(exactly = 2) { nwc.payInvoice(any(), any(), any(), any()) }
+    }
+
+    /** The rest of a boost was paid by the wallet linked while the first part was. */
+    @Test fun `once the wallet is switched the rest isn't sent, also when it is switched back`() = runBlocking {
+        every { status.current() } returns WalletState(hasNWC = true, canSign = true)
+        val mine = HavenConfig(nwcURI = "nostr+walletconnect://mine")
+        val config = MutableStateFlow(mine)
+        every { configStore.config } returns config
+        val paidBy = mutableListOf<PayingWallet?>()
+        coEvery { nwc.payInvoice(any(), any(), any(), any()) } answers {
+            paidBy += arg<PayingWallet?>(3)
+            config.value = HavenConfig(nwcURI = "nostr+walletconnect://other")
+            "preimage"
+        }
+        fun to(n: String) = payment.copy(recipient = payment.recipient.copy(address = "$n@example.com"))
+        coEvery { LNURLService.resolveAddress("three@example.com") } answers { config.value = mine; throw CancellationException("no") }
+        val r = sender.start("boost:s", listOf(to("one"), to("two"), to("three")), context)!!.await()
+        assertEquals(BoostSender.Result.Paid, r["one@example.com"])
+        assertEquals(BoostSender.Result.Failed(BoostSender.WALLET_CHANGED), r["two@example.com"])
+        assertEquals(BoostSender.Result.Failed(BoostSender.WALLET_CHANGED), r["three@example.com"])
+        assertTrue("the wallet from the tap", paidBy.single()!!.holds(mine))
+        verify { pills.showError("Part of your boost wasn't sent: ${BoostSender.WALLET_CHANGED}", any(), any()) }
+    }
+
+    @Test fun `a wallet switched during a part's lookup leaves it unsent, and the rest`() = runBlocking {
+        every { status.current() } returns WalletState(hasNWC = true, canSign = true)
+        coEvery { nwc.payInvoice(any(), any(), any(), any()) } throws NWCWalletChangedException()
+        fun to(n: String) = payment.copy(recipient = payment.recipient.copy(address = "$n@example.com"))
+        val r = sender.start("boost:s", listOf(to("one"), to("two")), context)!!.await()
+        assertEquals(List(2) { BoostSender.Result.Failed(BoostSender.WALLET_CHANGED) }, r.values.toList())
+        coVerify(exactly = 1) { nwc.payInvoice(any(), any(), any(), any()) }
+        assertNotNull("nothing is on its way", sender.start("boost:s", emptyList(), context))
     }
 }

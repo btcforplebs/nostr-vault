@@ -25,6 +25,7 @@ import com.nostrvault.service.LNURLPayResponse
 import com.nostrvault.service.LNURLService
 import com.nostrvault.service.LNURLWithdrawResponse
 import com.nostrvault.service.NWCService
+import com.nostrvault.service.NWCWalletChangedException
 import com.nostrvault.service.NWCWalletException
 import com.nostrvault.service.NWCTimeoutException
 import com.nostrvault.service.MinibitsNwc
@@ -35,6 +36,7 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import com.nostrvault.service.NostrService
 import com.nostrvault.service.NwcBackupService
+import com.nostrvault.service.PayingWallet
 import com.nostrvault.data.model.NwcBackup
 import com.nostrvault.service.ZapHistoryService
 import com.nostrvault.service.WalletPayments
@@ -469,6 +471,7 @@ class WalletViewModel @Inject constructor(
     ) {
         if (_busy.value) return
         val what = "${"%,d".format(amountMsat / 1000)} sats to $recipient"
+        val wallet = PayingWallet.of(configStore.config.value)
         val started = payments.pay(what, "Sent $what.", warned) {
             val invoice = LNURLService.fetchInvoice(
                 callback = pay.callback,
@@ -481,6 +484,8 @@ class WalletViewModel @Inject constructor(
             if (Bolt11.msat(invoice) != amountMsat) {
                 throw WalletPayments.NothingSent("$recipient returned an invoice for a different amount, so nothing was sent.")
             }
+            // The wallet linked at the tap pays, never one linked while the invoice was fetched.
+            if (!wallet.holds(configStore.config.value)) throw WalletPayments.NothingSent(NWCWalletChangedException.WORDS)
             invoice
         }
         follow(started, onSent)
