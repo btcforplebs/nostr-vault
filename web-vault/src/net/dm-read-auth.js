@@ -23,6 +23,8 @@
 // A key in the browser or a NIP-07 extension keeps signing by itself.
 import { makeAuthEvent } from "nostr-tools/nip42"
 import { normalizeURL } from "nostr-tools/utils"
+import { asksSignIn } from "./auth-wording.js"
+import { isOwnRelay } from "./relay-auth.js"
 import { relaySignIn } from "./relay-status.js"
 
 /** How a relay's REQ ends when its AUTH was refused or never answered. */
@@ -42,6 +44,8 @@ export const AUTH_WAIT = { nip46: 20_000, other: 8000 }
 export const refusedLegacy = (filter, reason) => filter.until === undefined && filter.kinds?.every(k => k === 4) === true && /^(blocked|restricted|unsupported):/.test(reason ?? "")
 
 const norm = u => { try { return normalizeURL(u) } catch { return "" } }
+/** With a word of its own before it ("ERROR: auth-required: ..."), only on the account's own relays: no sign-in anywhere new. */
+const wantsSignIn = (url, why) => why.startsWith("auth-required") || (asksSignIn(why) && isOwnRelay(url))
 const declined = new Set() // relays whose AUTH the signer didn't sign (or left unanswered)
 
 // What the screens say about it: relay -> "declined" (the signer didn't sign) | "refused" (the relay turned the AUTH
@@ -181,7 +185,7 @@ export function authedSubscribe(net, urls, filter, { onevent, oneose, onclose, m
         r.sub = null
         const why = String(reason ?? "")
         if (closed) return finalEnd(r, why)
-        if (!why.startsWith("auth-required")) return end(url, r, why)
+        if (!wantsSignIn(url, why)) return end(url, r, why)
         if (declined.has(url)) return end(url, r, NOT_SIGNED)
         if (r.answered && r.answered === relay.connectionPromise) return end(url, r, AUTH_FAILED) // already AUTHed on this connection
         if (button) return hold(url, r)

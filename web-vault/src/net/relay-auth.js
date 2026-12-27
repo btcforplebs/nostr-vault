@@ -18,6 +18,7 @@
 import { makeAuthEvent } from "nostr-tools/nip42"
 import { verifyEvent } from "nostr-tools/pure"
 import { normalizeURL } from "nostr-tools/utils"
+import { asksSignIn, plainReason } from "./auth-wording.js"
 import { relaySignIn } from "./relay-status.js"
 import { AUTH_WAIT, CHALLENGE_WAIT, resendHeldReads } from "./dm-read-auth.js"
 
@@ -198,7 +199,7 @@ export function subscribeSignedIn(relay, filters, params, open) {
     ...params,
     onclose: (reason, byRelay) => {
       if (state !== "live") return
-      const mode = byRelay && String(reason ?? "").startsWith("auth-required") ? signInMode(url) : null
+      const mode = byRelay && asksSignIn(reason) ? signInMode(url) : null
       if (!mode || declined.has(url)) return end(reason)
       state = "waiting"
       if (mode === "button") {
@@ -233,7 +234,9 @@ export function publishSignedIn(relay, event, send) {
   // carries that mark over to whatever fields it was given.
   if ((event?.kind === 10002 || event?.kind === 10050) && verifyEvent(JSON.parse(JSON.stringify(event)))) sawEvent(event)
   return send(event).catch(async err => {
-    if (!String(err?.message ?? "").startsWith("auth-required") || DM_KINDS.has(event?.kind)) throw err
+    if (!asksSignIn(err?.message)) throw err
+    // A message's own sign-in is nostr-tools' (dms.js onauth), which knows only the plain wording.
+    if (DM_KINDS.has(event?.kind)) throw isOwnRelay(relay.url) ? new Error(plainReason(err.message)) : err
     const url = norm(relay.url), mode = signInMode(url)
     if (mode === "button") { holdPost(url, event); relaySignIn(url, "asked", "tap Sign in now") }
     if (mode !== "auto" || declined.has(url)) throw err
