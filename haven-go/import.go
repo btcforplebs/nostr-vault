@@ -497,6 +497,9 @@ func subscribeInboxAndChat(ctx context.Context) {
 	dmsFrom := nostr.Timestamp(lastSeen.Load())
 	runsafe.Go("inbox.liveGiftWraps", func() { subscribeLiveGiftWraps(ctx, inbox, pTags, dmsFrom, wdbInbox, wdbChat, rejects) })
 
+	// Messages on relays the inbox doesn't read, when the app opens (extra_relays.go).
+	runsafe.Go("inbox.extraRelays", func() { newExtraRelays(fs, inbox.get, wdbInbox, wdbChat, rejects).loop(ctx) })
+
 	// Live subscription with reconnect. SubscribeMany's channel closes when the
 	// context is cancelled or all relays send CLOSED; the previous code treated
 	// that as terminal and never resubscribed. Now we reconnect (resuming from
