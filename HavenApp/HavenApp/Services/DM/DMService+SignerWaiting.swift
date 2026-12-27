@@ -34,7 +34,16 @@ extension DMService {
         // No key, or the signer was offline, timed out or refused: keep it.
         let mayAnswerLater = Self.signerMayAnswerLater(error)
         if mayAnswerLater {
-            signerLines[event.kind, default: .init()].noAnswer(event.id)
+            // No answer about a large one may only mean its request never got
+            // through (`DMSignerLine.isLarge`). It is asked about again behind
+            // the others, and kept on disk like a refused one, so its relay
+            // counts as read.
+            let large = Self.timedOut(error) && DMSignerLine.isLarge(event.content)
+            signerLines[event.kind, default: .init()].noAnswer(event.id, large: large)
+            if large {
+                keepRefused(event)
+                dmRefused(event.id)
+            }
         } else {
             // Refused or an error that asking again won't change.
             refusedWraps.refused(event.id)
@@ -66,6 +75,11 @@ extension DMService {
         }
     }
 
+    private static func timedOut(_ error: Error) -> Bool {
+        if case .timeout? = error as? NIP46Error { return true }
+        return false
+    }
+
     // MARK: - Messages waiting for the signer
 
     func waitForSigner(_ event: NostrEvent, autoRetry: Bool) {
@@ -87,9 +101,13 @@ extension DMService {
     func popNext(_ queue: inout [NostrEvent], kind: Int) -> NostrEvent? {
         let line = signerLines[kind, default: .init()]
         guard let index = queue.indices.min(by: {
-            line.goesBefore((queue[$0].id, queue[$0].created_at), (queue[$1].id, queue[$1].created_at))
+            line.goesBefore(Self.lineItem(queue[$0]), Self.lineItem(queue[$1]))
         }) else { return nil }
         return queue.remove(at: index)
+    }
+
+    private static func lineItem(_ event: NostrEvent) -> DMSignerLine.Item {
+        (event.id, event.created_at, DMSignerLine.isLarge(event.content))
     }
 
     /// 10 s, 30 s, 1.5 min, then every 3 min, at most `maxSignerRetries`
@@ -144,8 +162,9 @@ extension DMService {
         // would wait unasked and hold the whole queue behind it.
         let probe = line.gate.parked
             ? waiting.filter { userAsked || !refusedWraps.isRefused($0.id) }
-                .min { line.goesBefore(($0.id, $0.created_at), ($1.id, $1.created_at)) }
+                .min { line.goesBefore(Self.lineItem($0), Self.lineItem($1)) }
             : nil
+        line.startRound(userAsked: userAsked)
         if let probe { line.probe(probe.id) }
         signerLines[kind] = line
         if let probe { tryAgain(probe) } else { releaseWaitingForSigner(kind: kind) }
@@ -180,8 +199,8 @@ extension DMService {
         saveRefusedEvents()
     }
 
-    /// The cache has loaded: what the signer refused in an earlier run waits
-    /// again, and is asked about once.
+    /// The cache has loaded: what the signer refused (or, too large, never
+    /// answered about) in an earlier run waits again, and is asked about once.
     func resumeRefused(_ saved: [NostrEvent], known: Set<String>) {
         for event in saved where !known.contains(event.id) {
             refusedEvents[event.id] = event

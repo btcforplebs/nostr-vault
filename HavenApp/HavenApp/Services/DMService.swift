@@ -317,6 +317,8 @@ class DMService: ObservableObject {
     /// after a fresh 10002 lookup answered and every relay was given its
     /// chance, so a launch without network tries again next time.
     var backfillRunning = false
+    /// When each account's catch-up last ran in this app session.
+    var backfillTried: [String: Date] = [:]
 
     /// Shared injection clients for writing fetched DMs into the local relay.
     /// Lazily connected and reused across a batch fetch to avoid per-event connections.

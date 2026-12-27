@@ -219,10 +219,16 @@ extension DMService {
         let ownPubkey = loadedAccountPubkey
         // v2: v1 ran before the read answered AUTH, so wraps kept only on
         // relays that hand them out after AUTH (damus, nostr.wine) were never
-        // fetched. v3: v2 stopped at each relay's newest page.
+        // fetched. v3: v2 stopped at each relay's newest page, and a relay
+        // that gave no answer counted as read. Now each relay is done only
+        // once it sent its last page (`doneKey`); the others are asked again,
+        // at most once an hour.
         let key = "dm.sentCopyBackfill.v3.\(ownPubkey)"
-        guard !ownPubkey.isEmpty, !backfillRunning, !UserDefaults.standard.bool(forKey: key) else { return }
+        let doneKey = "dm.sentCopyBackfill.v3.relays.\(ownPubkey)"
+        guard !ownPubkey.isEmpty, !backfillRunning, !UserDefaults.standard.bool(forKey: key),
+              backfillTried[ownPubkey].map({ Date().timeIntervalSince($0) > 3600 }) ?? true else { return }
         backfillRunning = true
+        backfillTried[ownPubkey] = Date()
         let generation = switchGeneration
 
         Task { @MainActor [weak self] in
@@ -241,19 +247,27 @@ extension DMService {
             relays = relays
                 .map { HavenConfig.normalizedRelayURL($0) }
                 .filter { !$0.isEmpty && !NostrService.isLoopbackRelay($0) && seen.insert($0.lowercased()).inserted }
+            let done = Set(UserDefaults.standard.stringArray(forKey: doneKey) ?? [])
+            relays.removeAll { done.contains(DMReadAuth.relayKey($0)) }
             #if DEBUG
             print("🧺 DM sent-copy catch-up from \(relays.count) relays (fresh 10002: \(fresh != nil))")
             #endif
 
-            await withTaskGroup(of: Void.self) { group in
+            var missing = false
+            await withTaskGroup(of: (String, Bool).self) { group in
                 for urlStr in relays {
                     guard let url = URL(string: urlStr) else { continue }
                     group.addTask { @MainActor in
-                        await self.backfillFetch(url: url, ownPubkey: ownPubkey, generation: generation)
+                        (urlStr, await self.backfillFetch(url: url, ownPubkey: ownPubkey, generation: generation))
                     }
                 }
+                for await (urlStr, readAll) in group {
+                    guard readAll else { missing = true; continue }
+                    let now = Set(UserDefaults.standard.stringArray(forKey: doneKey) ?? [])
+                    UserDefaults.standard.set(now.union([DMReadAuth.relayKey(urlStr)]).sorted(), forKey: doneKey)
+                }
             }
-            guard self.switchGeneration == generation, fresh != nil else { return }
+            guard self.switchGeneration == generation, fresh != nil, !missing else { return }
             UserDefaults.standard.set(true, forKey: key)
         }
     }
@@ -261,17 +275,17 @@ extension DMService {
     /// Asks one relay for every gift wrap addressed to you, no time window,
     /// and hands each to the normal external-message path (which shows it
     /// and stores it in the local relay). Returns once the relay has nothing
-    /// older, or after 12 s without an answer.
+    /// older, or after 12 s without an answer. True only when it sent its last page.
     @MainActor
-    private func backfillFetch(url: URL, ownPubkey: String, generation: UInt64) async {
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+    private func backfillFetch(url: URL, ownPubkey: String, generation: UInt64) async -> Bool {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
             let client = WebSocketClient()
             client.isTemporary = true
             var subs = Set<AnyCancellable>()
             var finished = false
             // Every relay here is your own (10002 + DM inbox).
             let auth = readAuthLink(url: url.absoluteString, account: ownPubkey, own: true, client: client, generation: generation)
-            func finish() {
+            func finish(readAll: Bool = false) {
                 guard !finished else { return }
                 finished = true
                 subs.removeAll()
@@ -281,7 +295,7 @@ extension DMService {
                     // Kept for the next fetch, which reads its frames here.
                     if auth.kept != nil { self.observeExternalRead(client, auth: auth, generation: generation) }
                 }
-                continuation.resume()
+                continuation.resume(returning: readAll)
             }
             client.messageSubject
                 .receive(on: DispatchQueue.main)
@@ -292,12 +306,15 @@ extension DMService {
                     // REQ goes again once the relay lets us in. Nor is one
                     // that came before the relay's challenge: the 12 s timer
                     // ends that wait, so the v2 pass isn't spent without AUTH.
-                    if type == "EOSE", let subId = json[safe: 1] as? String,
-                       self.pageEnded(subId, client: client, auth: auth) == .asksOlder { return }
+                    var end = PageEnd.gaveUp
+                    if type == "EOSE", let subId = json[safe: 1] as? String {
+                        end = self.pageEnded(subId, client: client, auth: auth)
+                        if end == .asksOlder { return }
+                    }
                     if type == "EOSE" || (type == "CLOSED" && !auth.state.isAuthenticating
                                           && !auth.state.isAwaitingChallenge && !auth.resentRecently) {
                         // Let queued EVENTs drain through the sink first.
-                        DispatchQueue.main.async { finish() }
+                        DispatchQueue.main.async { finish(readAll: end == .last) }
                     }
                 }
                 .store(in: &subs)
