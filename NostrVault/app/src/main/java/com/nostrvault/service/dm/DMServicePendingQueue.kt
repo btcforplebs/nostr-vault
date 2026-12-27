@@ -43,7 +43,13 @@ internal fun DMService.writePendingQueueNow(): Boolean {
     // A restore under way still holds part of the saved queue: writing now would drop it.
     if (restoringPending) return false
     val key = loadedCacheKey ?: return false
-    return writePendingQueue(key, pendingDecryptQueue.toList())
+    return writePendingQueue(key, signerQueueToSave())
+}
+
+/** The queue as it is saved: what the signer won't be asked for again goes last, and is the first to be left out. */
+internal fun DMService.signerQueueToSave(): List<JsonObject> {
+    val (waiting, rest) = pendingDecryptQueue.partition(bunkerTries::isActive)
+    return waiting + rest.take(maxOf(0, MAX_PERSISTED_PENDING - waiting.size))
 }
 
 internal fun DMService.writePendingQueue(accountHex: String, events: List<JsonObject>): Boolean {

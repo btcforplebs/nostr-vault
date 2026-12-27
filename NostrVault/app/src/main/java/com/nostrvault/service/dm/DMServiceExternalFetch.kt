@@ -137,7 +137,7 @@ import com.nostrvault.service.DMService.Companion.TAG
             if (cursor.finished) return true
             val events = reader.page(cursor.filter(stream.match(ownerHex), EXTERNAL_FETCH_LIMIT)) ?: return false
             if (!takeIn(events, generation)) return false
-            cursor.pageEnded(events.mapNotNull(::createdAt))
+            cursor.take(events)
         }
         return cursor.finished
     }
@@ -165,7 +165,7 @@ import com.nostrvault.service.DMService.Companion.TAG
                         reader.page(cursor.filter(stream.match(ownerHex), EXTERNAL_FETCH_LIMIT))
                             ?.takeIf { takeIn(it, generation) && saveWhatWasRead(generation) }
                     } ?: return
-                    cursor.pageEnded(events.mapNotNull(::createdAt))
+                    cursor.take(events)
                     cursor.until?.takeIf { !cursor.finished }?.let { marks.older(relayUrl, stream, it) }
                 }
                 marks.finished(relayUrl, stream)
@@ -194,6 +194,12 @@ import com.nostrvault.service.DMService.Companion.TAG
     private fun DMService.saveWhatWasRead(generation: Int): Boolean {
         if (switchGeneration != generation) return false
         return writeCacheNow() && writePendingQueueNow() && switchGeneration == generation
+    }
+
+    /** A complete page, in the order it came. */
+    private fun DMPageCursor.take(events: List<JsonObject>) {
+        for (event in events) arrived(event.dmId() ?: continue, createdAt(event) ?: continue)
+        pageEnded()
     }
 
     private fun createdAt(event: JsonObject): Long? = (event["created_at"] as? JsonPrimitive)?.longOrNull

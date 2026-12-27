@@ -63,6 +63,10 @@ class DMBunkerQueueTest {
         service = newService()
     }
 
+    /** Whether the signer opens a line of our own, by kind. */
+    @Volatile private var opensOurs: (Int) -> Boolean = { runCatching { signer("ours") }.getOrNull() != null }
+    private val checks = AtomicInteger()
+
     private fun bunker() = AccountBunkerConfig(
         bunkerURI = "bunker://${"d".repeat(64)}?relay=wss://relay.example",
         signerPubkey = "d".repeat(64),
@@ -87,7 +91,7 @@ class DMBunkerQueueTest {
         every { nostr.dmRelayLists } returns MutableStateFlow(emptyMap())
         every { nostr.relayLists } returns MutableStateFlow(emptyMap())
         return DMService(configStore, CredentialStore, nostr, mockk(relaxed = true), stubFeedService())
-            .also { it.loadedCacheKey = me }
+            .also { it.loadedCacheKey = me; it.signerOpensOurLine = { kind -> checks.incrementAndGet(); opensOurs(kind) } }
     }
 
     @After
@@ -131,7 +135,7 @@ class DMBunkerQueueTest {
         idle()
         assertEquals("all five wait", 5, service.pendingDecryptCount.value)
         val first = asked.get()
-        assertTrue("a signer that is away was asked $first times", first <= 2)
+        assertTrue("a signer that is away was asked $first times", first <= 2 && checks.get() == 1)
         service.syncOnForeground()
         idle()
         assertEquals("the timed pass asked again", first, asked.get())
@@ -144,13 +148,17 @@ class DMBunkerQueueTest {
     }
 
     @Test
-    fun `one refused message doesn't hold up the others`() = runBlocking {
+    fun `one message a working signer refuses twice holds nothing up, and stays for Retry`() = runBlocking {
         signer = { if (it == cipher(2)) null else "hello" }
         for (n in 1..5) arrive(n)
         assertTrue(waitFor { shown() == 4 })
         idle()
-        assertTrue(service.decryptBlocked.value)
-        assertEquals(1, service.pendingDecryptCount.value)
+        assertFalse(service.decryptBlocked.value)
+        assertEquals(0, service.pendingDecryptCount.value)
+        assertEquals("still saved", 1, service.pendingDecryptQueue.size)
+        signer = { "hello" }
+        service.retryWaitingForSigner()
+        assertEquals(5, shown())
     }
 
     @Test
@@ -191,17 +199,93 @@ class DMBunkerQueueTest {
     }
 
     @Test
-    fun `an away signer is tried once more after a while, and a yes clears the rest`() {
+    fun `pairs of broken messages don't stop the real ones, and stop being asked for`() = runBlocking {
+        val bad = (1..13).filter { it % 3 != 0 }.map(::cipher).toSet()
+        signer = { if (it in bad) null else "hello" }
+        opensOurs = { true }
+        for (n in 1..13) arrive(n)
+        assertTrue(waitFor { shown() == 4 })
+        idle()
+        assertFalse("nobody is told about broken ones", service.decryptBlocked.value)
+        assertEquals(0, service.pendingDecryptCount.value)
+        val before = asked.get()
+        assertTrue("asked $before times", before <= 4 + 2 * bad.size)
+        arrive(20)
+        assertTrue(waitFor { shown() == 5 })
+        idle()
+        assertEquals("only the new one", before + 1, asked.get())
+        assertEquals("still saved, for Retry or the next start", bad.size, service.pendingDecryptQueue.size)
+    }
+
+    @Test
+    fun `a signer's short hiccup loses nothing`() = runBlocking {
+        // Two noes that were the signer's own trouble; it opens our line, and then them.
+        val noes = AtomicInteger(2)
+        signer = { if (noes.getAndDecrement() > 0) null else "hello" }
+        opensOurs = { true }
+        for (n in 1..5) arrive(n)
+        assertTrue(waitFor { shown() == 5 })
+        idle()
+        assertFalse(service.decryptBlocked.value)
+        assertTrue(service.pendingDecryptQueue.isEmpty())
+    }
+
+    @Test
+    fun `a message too big for a bunker's relay is counted, never asked for, and holds nothing up`() = runBlocking {
+        val e = java.util.Base64.getEncoder()
+        val big = e.encodeToString(ByteArray(36_000)) + "?iv=" + e.encodeToString(ByteArray(16))
+        val askedFor = java.util.Collections.synchronizedSet(HashSet<String>())
+        signer = { askedFor += it; "hello" }
+        for (n in 1..8) arrive(n, big)
+        arrive(9)
+        assertTrue(waitFor { shown() == 1 })
+        idle()
+        assertEquals(setOf(cipher(9)), askedFor)
+        assertEquals(8, service.tooBigForSigner.value)
+        assertEquals(0, service.pendingDecryptCount.value)
+        assertFalse(service.decryptBlocked.value)
+    }
+
+    @Test
+    fun `a silent signer is asked for our line, and a message it alone stays silent about is left`() {
         var now = 0L
-        val tries = DMBunkerTries { now }
-        val queue = (1..4).map { event(it) }
-        repeat(2) { tries.failed(tries.next(queue)!!, 30_000) }
+        val tries = DMBunkerTries(clock = { now })
+        val queue = (3 downTo 1).map { event(it) } // newest first
+        tries.failed(tries.next(queue)!!, 60_000)
+        assertEquals("nothing else goes in first", null, tries.next(queue))
+        assertEquals(4, tries.toCheck(queue))
+        tries.checked(4, opens = true)
+        // Asked once more; silent again, and our line opens again.
+        assertEquals(queue[0], tries.next(queue))
+        tries.failed(queue[0], 60_000)
+        tries.checked(tries.toCheck(queue)!!, opens = true)
+        assertEquals(queue[1], tries.next(queue))
+        assertFalse(tries.isBlocked(queue))
+    }
+
+    @Test
+    fun `an away signer is tried with our own line after a while, and a yes goes on with all`() {
+        var now = 0L
+        val tries = DMBunkerTries(clock = { now })
+        val queue = (4 downTo 1).map { event(it) } // newest first
+        repeat(2) { tries.failed(tries.next(queue)!!, 100) }
+        tries.checked(tries.toCheck(queue)!!, opens = false)
         assertNull(tries.next(queue))
+        assertNull(tries.toCheck(queue))
         assertTrue(tries.isBlocked(queue))
         now += DMBunkerTries.AWAY_MS
-        val back = tries.next(queue)!!
-        tries.opened(back)
-        assertFalse(tries.isBlocked(queue - back))
+        tries.checked(tries.toCheck(queue)!!, opens = true)
+        assertFalse(tries.isBlocked(queue))
         assertEquals(queue[0], tries.next(queue))
+    }
+
+    @Test
+    fun `a message that just came doesn't wait behind the old ones`() = runBlocking {
+        val order = java.util.Collections.synchronizedList(ArrayList<String>())
+        signer = { Thread.sleep(20); order += it; "hello" }
+        for (n in 1..40) arrive(n)
+        arrive(100)
+        assertTrue(waitFor { shown() == 41 })
+        assertTrue("came as number ${order.indexOf(cipher(100)) + 1}", order.indexOf(cipher(100)) < 12)
     }
 }

@@ -239,7 +239,11 @@ class DMService @Inject constructor(
     internal val queuedDecryptIds = ConcurrentHashMap.newKeySet<String>()
     internal val decryptDrainMutex = Mutex()
     /** What the bunker refused or didn't answer, and when to ask again (DMSignerQueue.kt). */
-    internal val bunkerTries = DMBunkerTries()
+    internal val bunkerTries = DMBunkerTries(fits = { BunkerRequest.fits(it) || dmCryptoMode() != DMCrypto.BUNKER })
+    /** Replaced in tests, which have no keys to seal a line with. */
+    internal var signerOpensOurLine: suspend (kind: Int) -> Boolean = { opensOurLine(it) }
+    /** Messages a bunker can't be asked for ([BunkerRequest]), so a real one isn't missed unsaid. */
+    internal val tooBigForSigner = MutableStateFlow(0)
     internal val bunkerAsked = java.util.concurrent.atomic.AtomicBoolean(false)
     @Volatile internal var bunkerFollowUp: Job? = null
     /** One page of the look back at a time while a signer opens them. */
@@ -403,7 +407,7 @@ class DMService @Inject constructor(
      */
     suspend fun retryWaitingForSigner() {
         if (dmCryptoMode() == DMCrypto.BUNKER) {
-            bunkerTries.startOver()
+            bunkerTries.startOverWithAll()
             return drainBunker()
         }
         if (!isAmberMode() || pendingDecryptQueue.isEmpty()) return
@@ -421,7 +425,7 @@ class DMService @Inject constructor(
         decryptDrainMutex.withLock {
             // Retry's one extra pass: forget the stop inside this same lock, so a
             // cancelled retry can't leave the guard off for a later automatic pass.
-            if (force) lastBlockedSize = -1
+            if (force) { lastBlockedSize = -1; bunkerTries.startOverWithAll() }
             // If we already blocked and nothing new has queued since, don't retry —
             // this stops the UI's pendingDecryptCount collector from spinning the
             // drain (and re-hitting the signer) in a tight loop while blocked.
@@ -431,11 +435,22 @@ class DMService @Inject constructor(
             while (true) {
                 // It stays in the queue until it is open, so a kill or an account switch
                 // in the middle of the signer's answer can't lose it.
-                val ev = pendingDecryptQueue.peek() ?: break
+                val ev = pendingDecryptQueue.firstOrNull(bunkerTries::isActive) ?: break
                 val id = ev.dmId()
                 if (id == null || !seenGiftWrapIds.add(id)) { leaveQueue(ev, id); continue }
                 val gen = switchGeneration
-                val processed = openQueued(ev, id, gen)
+                var processed = openQueued(ev, id, gen)
+                // A broken message, which any stranger can send, looks like a signer that says no. If it opens a
+                // line of our own, the message is asked for once more and then left alone: it can't hold up the rest.
+                if (!processed && switchGeneration == gen && signerOpensOurLine(ev.dmKind())) {
+                    processed = openQueued(ev, id, gen)
+                    if (!processed && switchGeneration == gen) {
+                        seenGiftWrapIds.remove(id)
+                        bunkerTries.settle(id)
+                        noteSignerQueue()
+                        continue
+                    }
+                }
                 if (switchGeneration != gen) { seenGiftWrapIds.remove(id); return@withLock }
                 if (!processed) {
                     // Signer can't silently decrypt right now. Put the item back,
@@ -445,14 +460,14 @@ class DMService @Inject constructor(
                     if (pendingDecryptQueue.remove(ev)) pendingDecryptQueue.add(ev)
                     lastBlockedSize = pendingDecryptQueue.size
                     _decryptBlocked.value = true
-                    _pendingDecryptCount.value = pendingDecryptQueue.size
+                    noteSignerQueue()
                     if (BuildConfig.DEBUG) Log.w(TAG, "DBG: drain blocked — signer silent-decrypt unavailable, ${pendingDecryptQueue.size} pending")
                     savePendingQueue()
                     return@withLock
                 }
                 leaveQueue(ev, id)
             }
-            _pendingDecryptCount.value = pendingDecryptQueue.size
+            noteSignerQueue()
         }
         // The backlog shrank (or emptied): persist so a restart doesn't
         // re-open messages this drain already folded into the cache.

@@ -33,7 +33,7 @@ import com.nostrvault.service.DMService.Companion.TAG
         unsavedSince = 0L
         pendingSaveJob?.cancel()
         val conversations = _conversations.value
-        val pending = pendingDecryptQueue.toList()
+        val pending = signerQueueToSave()
         val oldKey = loadedCacheKey
         // Still being read: the files are more complete than memory.
         val inboxLoaded = !cacheLoading
@@ -73,7 +73,8 @@ import com.nostrvault.service.DMService.Companion.TAG
         _decryptBlocked.value = false
         lastBlockedSize = -1
         bunkerFollowUp?.cancel()
-        bunkerTries.startOver()
+        bunkerTries.forget()
+        tooBigForSigner.value = 0
         chatResubJob?.cancel()
 
         // Then the signer backlog, so a restart does not depend on a relay

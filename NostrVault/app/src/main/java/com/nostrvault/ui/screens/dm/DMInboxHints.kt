@@ -35,6 +35,11 @@ internal fun DMRequestsLine(onShowRequests: () -> Unit) {
     }
 }
 
+/** Messages the bunker's relay would turn down unread. Retry can't help, so there is none. Web twin: TooBig. */
+@Composable
+internal fun DMTooBigLine(count: Int) =
+    Text(DMInboxHints.tooBig(count), color = SecondaryText, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
+
 /**
  * A relay of yours holds messages back until you sign in, and a bunker or
  * Amber account never signs in unasked (Logen, 2026-11-30). It used to show
@@ -52,6 +57,9 @@ internal object DMInboxHints {
         1 -> "${host(relays[0])} needs you to sign in before it shows your messages."
         else -> "${relays.size} of your message relays need you to sign in before they show your messages."
     }
+
+    fun tooBig(count: Int): String =
+        (if (count == 1) "1 message is" else "$count messages are") + " too big for your signer to open."
 
     private fun host(url: String) = url.substringAfter("://").trimEnd('/')
 }

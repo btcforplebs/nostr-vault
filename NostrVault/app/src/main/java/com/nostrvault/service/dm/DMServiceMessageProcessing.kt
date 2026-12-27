@@ -245,7 +245,7 @@ import com.nostrvault.service.DMService.Companion.TAG
         if (!DMCiphertext.looksReal(eventObj.dmKind(), eventObj["content"]?.jsonPrimitive?.contentOrNull.orEmpty())) return
         if (!queuedDecryptIds.add(eventId)) return
         pendingDecryptQueue.add(eventObj)
-        _pendingDecryptCount.value = pendingDecryptQueue.size
+        noteSignerQueue(going = true)
         // Survive a process death: the signer may not be reachable for hours.
         savePendingQueue()
         openWithBunker()

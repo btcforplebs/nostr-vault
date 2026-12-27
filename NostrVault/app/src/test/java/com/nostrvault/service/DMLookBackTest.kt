@@ -54,8 +54,10 @@ class DMLookBackTest {
     /** Serves [events] newest first, at most [cap] per REQ, as relays do. */
     private class FakeRelay(val cap: Int = 500) {
         var events: List<JsonObject> = emptyList()
-        /** What REQ number n gets: "" to answer it, "silent", or a CLOSED reason. */
+        /** What REQ number n gets: "" to answer it, "silent", "cut" (half a page, no EOSE), or a CLOSED reason. */
         var answer: (Int) -> String = { "" }
+        /** Sent as live messages in the middle of REQ number n's page, before its EOSE. */
+        var midPage: (Int) -> List<JsonObject> = { emptyList() }
         val asked = java.util.Collections.synchronizedList(ArrayList<JsonObject>())
 
         fun dial() = object : RelayConnection {
@@ -69,9 +71,11 @@ class DMLookBackTest {
                 val id = frame[1].jsonPrimitive.content
                 val f = frame[2].jsonObject
                 val n = synchronized(asked) { asked.add(f); asked.size }
+                var cut = false
                 when (val how = answer(n)) {
                     "" -> Unit
                     "silent" -> return true
+                    "cut" -> cut = true
                     else -> { messages.tryEmit("""["CLOSED","$id","$how"]"""); return true }
                 }
                 fun num(k: String) = f[k]?.jsonPrimitive?.long
@@ -81,8 +85,9 @@ class DMLookBackTest {
                     e["kind"]!!.jsonPrimitive.content == kind && "authors" !in f &&
                         t >= (num("since") ?: 0) && t <= (num("until") ?: Long.MAX_VALUE)
                 }.sortedByDescending { it["created_at"]!!.jsonPrimitive.long }.take(cap)
+                    .let { page -> if (cut) page.take(page.size / 2) else page.dropLast(1) + (if (kind == "4" && "authors" !in f) midPage(n) else emptyList()) + page.takeLast(1) }
                     .forEach { messages.tryEmit("""["EVENT","$id",$it]""") }
-                messages.tryEmit("""["EOSE","$id"]""")
+                if (!cut) messages.tryEmit("""["EOSE","$id"]""")
                 return true
             }
         }
@@ -239,5 +244,46 @@ class DMLookBackTest {
         next.readMarks.await()
         assertEquals(setOf("m1", "m2"), texts(next))
         next.scope.cancel()
+    }
+
+    @Test
+    fun `live messages with an old date in the middle of a page don't make the next one skip`() = runBlocking {
+        relay.events = (1..2_000).map { note(it, now - 300 * day + it * 60) }
+        relay.midPage = { n -> if (n > 7) emptyList() else (1..3).map { note(10_000 + n * 10 + it, now - 300 * day + 60 + it) } }
+        open()
+        assertTrue(waitFor { marks().isDone(url) })
+        val missing = (1..2_000).count { "m$it" !in texts() }
+        assertEquals(0, missing)
+    }
+
+    @Test
+    fun `half an answer is not a full read, and all of it comes the next time`() = runBlocking {
+        relay.events = (1..800).map { note(it, now - 300 * day + it * 60) } + note(900, now - 60)
+        // The new ones come; the look back's first page stops halfway.
+        relay.answer = { n -> if (n >= 4) "cut" else "" }
+        open()
+        assertTrue(waitFor(40_000) { relay.asked.size >= 4 && service.relaysLookedBack.isEmpty() && service.relaysBeingRead.isEmpty() })
+        assertFalse(marks().isDone(url))
+        relay.answer = { "" }
+        service.fetchFromExternalRelays()
+        assertTrue(waitFor { marks().isDone(url) })
+        assertEquals(801, texts().size)
+    }
+
+    @Test
+    fun `a message from someone you answered in another app is in Messages, though it came before your answer did`() = runBlocking {
+        val theirs = note(1, now - 90 * day)
+        service.loadCachedConversations(service.switchGeneration)
+        service.readMarks.await()
+        service.handleIncomingNIP04(theirs, service.switchGeneration)
+        assertTrue(waitFor { texts() == setOf("m1") })
+        val split = { service.splitInbox(service.conversations.value, emptySet()) }
+        assertEquals("a stranger until you answer", 1, split().requests.size)
+        val mine = Json.parseToJsonElement(
+            """{"id":"${"9".repeat(64)}","pubkey":"$me","kind":4,"created_at":${now - 89 * day},"content":"mine","tags":[["p","$bob"]],"sig":"f"}""",
+        ).jsonObject
+        service.handleIncomingNIP04(mine, service.switchGeneration)
+        assertTrue(waitFor { "mine" in texts() })
+        assertEquals(setOf("m1", "mine"), split().inbox.flatMap { it.messages }.map { it.content }.toSet())
     }
 }
