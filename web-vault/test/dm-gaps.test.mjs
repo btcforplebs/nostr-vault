@@ -80,9 +80,20 @@ test("away for more messages than a relay sends at once: read back until what wa
   assert.equal((await readBack({ limit: 500 }, null, relay(300))).length, 300); assert.equal(asks.length, 1, "nothing held here: one ask, the rest as you scroll")
   asks.length = 0
   await readBack({ limit: 500 }, 11_250, relay(300)); assert.equal(asks.length, 1, "it reached what was here")
-  // More than a page in one second can't be stepped through: it ends.
+  // A relay that sends the same page whatever it is asked: it ends.
   let n = 0; const stuck = Array.from({ length: 80 }, (_, i) => ({ id: `s${i}`, created_at: 7 }))
-  await readBack({ limit: 80 }, 1, async () => { n++; return stuck }); assert.ok(n <= 2 && n < BACK_PAGES)
+  await readBack({ limit: 80 }, 1, async () => { n++; return stuck }); assert.ok(n <= 3)
+  // More than a page in one second is stepped past: what is older still comes.
+  const flood = [...Array.from({ length: 60 }, (_, i) => ({ id: `f${i}`, created_at: 5000 })), ...Array.from({ length: 20 }, (_, i) => ({ id: `o${i}`, created_at: 4900 - i }))]
+  const cap50 = async f => flood.filter(e => e.created_at <= (f.until ?? Infinity)).slice(0, 50)
+  assert.equal((await readBack({}, 1, cap50)).filter(e => e.id[0] === "o").length, 20)
+  // A page that didn't come, or was cut, says so, and from where to go on.
+  for (const bad of [() => Promise.reject(new Error("down")), async () => Object.assign([], { short: true })]) {
+    let asked = 0
+    const cut = await readBack({ limit: 500 }, 10_200, f => (asked++ ? bad() : relay(300)(f)))
+    assert.equal(cut.short, true); assert.equal(cut.until, Math.min(...cut.map(e => e.created_at)))
+  }
+  assert.equal((await readBack({ limit: 500 }, 10_200, relay(300))).short, undefined)
   await assert.rejects(readBack({ limit: 5 }, 1, async () => { throw new Error("down") }))
 })
 

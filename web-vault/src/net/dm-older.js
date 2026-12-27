@@ -5,7 +5,8 @@
 // What is typed never comes here: the asks are the same whatever the search is, "your messages before <date>", and
 // nothing in this file takes the words.
 import { AUTH_WAIT, authedSubscribe } from "./dm-read-auth.js"
-import { chatStore, cryptoFor, dmFilters, dmStops, getMessages, openLimit, openMore, openOlder, readSigning } from "./dms.js"
+import { chatStore, cryptoFor, dmFilters, dmStops, getMessages, onMessages, openLimit, openMore, openOlder, readSigning } from "./dms.js"
+import { gapsLeft, takeGaps } from "./dm-read-back.js"
 import { pool, uniq } from "./pool.js"
 
 /** Pages read from each place before it waits for "Load older messages": 20 of 500 is 10,000 messages. */
@@ -33,6 +34,9 @@ let look = { pubkey: null, places: new Map(), pages: 0, busy: false, round: 0 }
 const listeners = new Set()
 export function onOlder(cb) { listeners.add(cb); return () => listeners.delete(cb) }
 const tell = () => { for (const cb of listeners) cb() }
+// A look at the relays that was cut short, or closed such a gap, changes whether everything is here.
+let gapsSeen = false
+onMessages(() => { const g = gapsLeft() > 0; if (g !== gapsSeen) { gapsSeen = g; tell() } })
 const fresh = pubkey => { look = { pubkey, places: new Map(), pages: 0, busy: false, round: look.round + 1 } }
 export const forgetOlder = () => { fresh(null); tell() }
 
@@ -40,7 +44,7 @@ export const forgetOlder = () => { fresh(null); tell() }
 export function olderState(pubkey) {
   if (look.pubkey !== pubkey) return { busy: false, done: false, failed: [] }
   const places = [...look.places.values()]
-  return { busy: look.busy, done: places.length > 0 && places.every(p => p.failed || p.asks.every(a => a.done)), failed: [...look.places].filter(([, p]) => p.failed).map(([url]) => url) }
+  return { busy: look.busy, done: places.length > 0 && !gapsLeft() && places.every(p => p.failed || p.asks.every(a => a.done)), failed: [...look.places].filter(([, p]) => p.failed).map(([url]) => url) }
 }
 
 const HERE = "" // this browser's own copies
@@ -77,6 +81,7 @@ export async function loadOlder(ctx, relays, { wanted = () => true, once = ctx.s
     const urls = online ? uniq(await Promise.resolve(relays).catch(() => [])) : []
     if (!same()) return
     for (const url of urls) { const stops = dmStops(url); add(url, dmFilters(me).map((filter, i) => ({ filter, until: stops?.[i] ?? null, done: !!stops && stops[i] === null }))) }
+    if (urls.length) for (const { url, i, since, until } of takeGaps(urls)) look.places.get(url).asks.push({ filter: { ...dmFilters(me)[i], since }, until, done: false })
     if (retry) for (const p of look.places.values()) p.failed = false
     const options = { crypto, chat, rest, limit: once ? openLimit(ctx.session) : Infinity }
     for (let n = 0; n < AUTO_PAGES && same() && wanted(); n++) {

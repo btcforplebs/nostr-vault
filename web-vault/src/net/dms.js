@@ -34,7 +34,7 @@ import { convHidden, deliverToRoom, isPeerId, isRoom, membersOf, roomNotDelivere
 import { isPublicRelayUrl } from "./public-relay.js"
 import { notDeliveredText, RELAY_TIMEOUT } from "./dm-delivery.js"
 import { WRAP_WINDOW } from "./wrap-window.js"
-import { MAYBE_CUT, readBack } from "./dm-read-back.js"
+import { closeGap, forgetGaps, noteGap, MAYBE_CUT, readBack } from "./dm-read-back.js"
 
 const HEX64 = /^[0-9a-f]{64}$/
 const now = () => Math.floor(Date.now() / 1000)
@@ -267,7 +267,7 @@ export function resetMessages(pubkey) {
   state = { pubkey, messages: new Map(), reactions: new Map(), note: "", trouble: "", more: 0, loaded: false }
   opened.clear()
   waiting.clear()
-  readFrom.clear(); stoppedAt.clear()
+  readFrom.clear(); stoppedAt.clear(); forgetGaps()
   kept?.close(); kept = null
   refusals.clear()
   forgetDeclinedAuth() // another account's declines aren't this one's
@@ -478,10 +478,13 @@ async function load({ vault, session, signer }, relays, { crypto, net = pool, wa
       // An answer is at most 500, or the relay's own limit: away for longer than that, the rest is asked for too.
       const floor = since ?? (held ? held - WATCH_SINCE : null)
       const got = await Promise.all(dmFilters(me).map(filter => readBack(f(filter), floor, page => query([url], page, { maxWait: wait })).catch(() => null)))
-      if (got.every(g => g === null)) return watch.failed()
+      const whole = g => g !== null && !g.short
+      // What a cut read left out is read by the next look, or as someone scrolls up (dm-older.js).
+      if (state.pubkey === me && floor != null) got.forEach((g, i) => (whole(g) ? closeGap(url, i, floor) : noteGap(url, i, { since: floor, until: g?.until ?? null })))
+      if (got.every(g => !g?.length && !whole(g))) return watch.failed()
       const evs = got.flatMap(g => g ?? [])
-      // Counted as read only when all three asks answered: a relay that missed one is read in full next time.
-      if (state.pubkey === me && got.every(g => g !== null)) {
+      // Counted as read only when all three asks were answered to the end: a relay that missed one is read in full next time.
+      if (state.pubkey === me && got.every(whole)) {
         const newest = evs.reduce((n, e) => Math.max(n, e.created_at ?? 0), prev?.newest ?? 0)
         readFrom.set(url, { at: began, newest: newest || undefined })
         if (since == null && !stoppedAt.has(url)) stoppedAt.set(url, Object.assign(got.map(g => (g.length ? g.reduce((n, e) => Math.min(n, e.created_at), Infinity) : null)), { few: got.every(g => g.length < MAYBE_CUT) }))
