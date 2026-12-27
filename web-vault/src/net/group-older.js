@@ -2,11 +2,13 @@
 // as you scroll up (components/chat-pages.js), until the group's relay has nothing older. A page's reactions and deletes
 // come with it: the open chat's own REQ covers only the newest ones. A relay that doesn't answer, or refuses, hasn't
 // said there is nothing older: it can be asked again.
+import { nextUntil } from "./dm-page-end.js"
 import { ADMIN_KINDS } from "./group-admin.js"
 import { GROUP_KINDS, contentFilter, groupHost } from "./group-ref.js"
 import { groupReadKit as kit } from "./groups.js"
 
 export const OLDER_PAGE = 100
+const FIRST = 200 // contentFilter's own limit (group-ref.js)
 export const olderTimings = { wait: 8000, extras: 3000 }
 /** Pages that brought nothing new (read before, or deleted) before it waits for the next scroll. */
 const EMPTY_PAGES = 20
@@ -34,7 +36,7 @@ export async function loadOlderInGroup(ref, { retry = false } = {}) {
   const g = kit.group(ref), h = kit.history(ref), relay = kit.relay(ref), gen = kit.gen()
   // The first 200 come first: they say where the older ones start.
   if (g.older?.busy || g.older?.done || (g.older?.failed && !retry) || (!h?.eosed && !retry)) return
-  const o = g.older = { ...START, until: g.older?.until ?? (Number.isFinite(h?.oldest) ? h.oldest : null), busy: true }
+  const o = g.older = { ...START, until: g.older?.until ?? firstEnd(g, h), busy: true }
   const same = () => gen === kit.gen() && g.older === o
   kit.emit()
   const s = { role: "history", ref, eosed: false, oldest: 0 }
@@ -62,10 +64,16 @@ export async function loadOlderInGroup(ref, { retry = false } = {}) {
   } finally { if (same()) { o.busy = false; kit.emit() } }
 }
 
-/** `until` includes its own second, so a full page of one second steps past it; nothing older came: the end. */
+/** Where the first 200 end. The oldest date they brought can be a live one's, sent with an old date (before their EOSE
+ *  or after), so it's never taken as older than the newest messages here say (dm-page-end.js). */
+function firstEnd(g, h) {
+  if (!Number.isFinite(h?.oldest)) return null
+  const newest = g.messages.slice(-FIRST).reverse().map(m => ({ created_at: m.at }))
+  return newest.length ? Math.max(h.oldest, nextUntil(newest)) : h.oldest
+}
+
+/** A page moves `until` on (dm-page-end.js): nothing older came, in a page that isn't full, is the end. */
 function advance(o, evs) {
-  const oldest = Math.min(...evs.map(e => e.created_at))
-  if (o.until == null || oldest < o.until) o.until = oldest
-  else if (evs.length >= OLDER_PAGE) o.until--
-  else o.done = true
+  if (evs.length < OLDER_PAGE && !evs.some(e => o.until == null || e.created_at < o.until)) o.done = true
+  else o.until = nextUntil(evs, o.until)
 }

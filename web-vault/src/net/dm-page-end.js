@@ -1,6 +1,7 @@
 // Where the next page of older messages starts. A relay sends a page newest first, but one that arrives live meanwhile
 // (before EOSE) comes in between, and a private message is dated up to two days back (NIP-59): taking the oldest date
 // of the page as its end skipped everything between that one and the page's real end, up to 1,800 of 2,000 messages.
+// Group chats read their older pages with it too (group-older.js): anyone can send a group message with an old date.
 
 /** This part of a full page is asked for twice: a live one right before EOSE looks like the page's last. */
 export const OVERLAP = 0.1
