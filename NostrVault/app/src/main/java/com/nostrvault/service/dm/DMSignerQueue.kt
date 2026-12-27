@@ -26,7 +26,7 @@ import kotlinx.serialization.json.longOrNull
  * answer, or a refusal with nothing left to ask, the signer is asked to open a line of our own ([opensOurLine]):
  * - it does: those messages are asked for once more, as it may have been a
  *   moment's trouble, and the ones refused again are [broken]. They stay saved,
- *   out of everyone's way, until Retry or the next start of the app.
+ *   out of everyone's way, with one line and "Try again" in Messages.
  * - it doesn't: the signer is away for that kind of message, and nothing is
  *   held against the messages. Only our line is tried now and then.
  */
@@ -108,7 +108,13 @@ internal class DMBunkerTries(
         if (inARow.size >= IN_A_ROW || times > 1 || tookMs >= SILENT_MS) check += kind
     }
 
-    /** [id] is broken: not asked for again, and nothing to tell anyone about. */
+    /** Whether [event] was set aside: refused twice by a signer that works. */
+    @Synchronized fun isSetAside(event: JsonObject) = event.dmId() in broken
+
+    /**
+     * [id] is set aside: not asked for again by itself. Most are broken, but a signer
+     * that limits requests refuses real ones too, so Messages says so in one line.
+     */
     @Synchronized fun settle(id: String) {
         broken += id
         refused -= id
@@ -236,14 +242,14 @@ internal suspend fun DMService.drainBunker() {
             val event = bunkerTries.next(pendingDecryptQueue) ?: break
             val id = event.dmId()
             // Already open from another copy, or nothing to open.
-            if (id == null || !seenGiftWrapIds.add(id)) { leaveQueue(event, id); continue }
+            if (id == null || !seenGiftWrapIds.add(id)) { leaveQueue(event, id, generation); continue }
             val asked = System.currentTimeMillis()
             val opened = openQueued(event, id, generation)
             // Another account now: its queue is in memory, and this event is saved with the old one's.
             if (switchGeneration != generation) { seenGiftWrapIds.remove(id); return }
             if (opened) {
                 bunkerTries.opened(event)
-                leaveQueue(event, id)
+                leaveQueue(event, id, generation)
             } else {
                 seenGiftWrapIds.remove(id)
                 bunkerTries.failed(event, System.currentTimeMillis() - asked)
@@ -268,6 +274,7 @@ internal fun DMService.noteSignerQueue(going: Boolean = false) {
     val bunker = dmCryptoMode() == DMCrypto.BUNKER
     _pendingDecryptCount.value = signerQueue().size
     tooBigForSigner.value = if (bunker) pendingDecryptQueue.count { !BunkerRequest.fits(it) } else 0
+    setAsideForSigner.value = pendingDecryptQueue.count(bunkerTries::isSetAside)
     if (bunker && (!going || bunkerTries.isAway(pendingDecryptQueue))) _decryptBlocked.value = bunkerTries.isBlocked(pendingDecryptQueue)
 }
 
@@ -281,9 +288,13 @@ internal suspend fun DMService.openQueued(event: JsonObject, id: String, generat
     else -> true
 }
 
-internal fun DMService.leaveQueue(event: JsonObject, id: String?) {
-    pendingDecryptQueue.remove(event)
-    id?.let(queuedDecryptIds::remove)
+internal fun DMService.leaveQueue(event: JsonObject, id: String?, generation: Int) {
+    synchronized(switchLock) {
+        // The same message can wait in the next account's queue.
+        if (switchGeneration != generation) return
+        pendingDecryptQueue.remove(event)
+        id?.let(queuedDecryptIds::remove)
+    }
     noteSignerQueue(going = true)
 }
 

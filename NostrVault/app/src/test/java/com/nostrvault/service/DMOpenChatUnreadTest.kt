@@ -102,8 +102,8 @@ class DMOpenChatUnreadTest {
     @Test
     fun `a received message merged off main lands and counts`() = kotlinx.coroutines.runBlocking {
         service.addMessageToConversation(bob, from(bob))
-        service.mergeMessage(alice, from(alice))
-        service.mergeMessage(alice, from(alice))
+        service.mergeMessage(alice, from(alice), service.switchGeneration)
+        service.mergeMessage(alice, from(alice), service.switchGeneration)
         assertEquals(listOf(alice, bob), service._conversations.value.map { it.id })
         assertEquals(2, unread(alice))
     }

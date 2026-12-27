@@ -32,21 +32,35 @@ import com.nostrvault.service.DMService.Companion.TAG
         saveJob?.cancel()
         unsavedSince = 0L
         pendingSaveJob?.cancel()
-        val conversations = _conversations.value
-        val pending = signerQueueToSave()
         val oldKey = loadedCacheKey
-        // Still being read: the files are more complete than memory.
-        val inboxLoaded = !cacheLoading
-        val queueLoaded = !restoringPending
+        val conversations = _conversations.value
+        val inboxLoaded: Boolean
+        val queueLoaded: Boolean
+        val pending: List<JsonObject>
+        synchronized(switchLock) {
+            // From here on nothing that was under way for the old account is filed or saved any more.
+            switchGeneration++
+            // Still being read: the files are more complete than memory.
+            inboxLoaded = !cacheLoading
+            queueLoaded = !restoringPending
+            cacheLoading = true
+            restoringPending = true
+            pending = signerQueueToSave()
+        }
+        val earlierSave = switchSaveJob
         switchSaveJob = scope.launch(Dispatchers.IO) {
-            if (oldKey != null) {
-                if (inboxLoaded) writeCache(oldKey, conversations)
+            // Whoever waits for this one also waits for the switch before it.
+            earlierSave?.join()
+            if (oldKey != null) synchronized(cacheWriteLock) {
                 // The old account's undecrypted backlog belongs to its own
-                // file; startListening is about to clear the queue.
-                if (queueLoaded) writePendingQueue(oldKey, pending)
+                // file; startListening is about to clear the queue. What left
+                // the queue is in the inbox, so without that the file stays.
+                val inboxSaved = inboxLoaded && writeCache(oldKey, conversations)
+                if (inboxSaved && queueLoaded) writePendingQueue(oldKey, pending)
             }
         }
 
+        reactions.close()
         _conversations.value = emptyList()
         seenGiftWrapIds.clear()
         injectedDmIds.clear()
@@ -61,12 +75,12 @@ import com.nostrvault.service.DMService.Companion.TAG
 
     fun DMService.startListening() {
         hasStarted = true
-        switchGeneration++
-        val generation = switchGeneration
-
-        // Drop any pending decrypts queued for a previous account/generation.
-        pendingDecryptQueue.clear()
-        queuedDecryptIds.clear()
+        val generation = synchronized(switchLock) {
+            // Drop any pending decrypts queued for a previous account/generation.
+            pendingDecryptQueue.clear()
+            queuedDecryptIds.clear()
+            ++switchGeneration
+        }
         injectionQueue.clear()
         chatAuthEventId = null
         chatSignIn.clear()
@@ -76,6 +90,7 @@ import com.nostrvault.service.DMService.Companion.TAG
         bunkerFollowUp?.cancel()
         bunkerTries.forget()
         tooBigForSigner.value = 0
+        setAsideForSigner.value = 0
         chatResubJob?.cancel()
 
         // Then the signer backlog, so a restart does not depend on a relay

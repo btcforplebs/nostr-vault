@@ -92,6 +92,7 @@ class DMInboxViewModel @Inject constructor(
      *  background/auto signing for this app. */
     val decryptBlocked: StateFlow<Boolean> = dmService.decryptBlocked
     val tooBigForSigner: StateFlow<Int> = dmService.tooBigForSigner
+    val setAsideForSigner: StateFlow<Int> = dmService.setAsideForSigner
 
     /** The phone's /chat relay waits for a login Amber must ask about. */
     val chatSignInWaiting: StateFlow<Boolean> = dmService.chatSignInWaiting
@@ -273,6 +274,7 @@ private fun DMInboxList(
     val pendingDecrypt by viewModel.pendingDecryptCount.collectAsState()
     val decryptBlocked by viewModel.decryptBlocked.collectAsState()
     val tooBig by viewModel.tooBigForSigner.collectAsState()
+    val setAside by viewModel.setAsideForSigner.collectAsState()
     val chatSignInWaiting by viewModel.chatSignInWaiting.collectAsState()
     val retrying by viewModel.retrying.collectAsState()
     val relaysToSignIn by viewModel.relaysToSignIn.collectAsState()
@@ -412,6 +414,7 @@ private fun DMInboxList(
                     if (relaysToSignIn.isNotEmpty()) DMRelaySignInBanner(relaysToSignIn) { viewModel.signInToRelays(relaysToSignIn) }
             }
             if (tooBig > 0) DMTooBigLine(tooBig)
+            if (setAside > 0) DMSetAsideLine(setAside, viewModel::retryWaitingForSigner)
             // iOS has no loading state: the list, or its empty state, straight away.
             PullToRefreshBox(
                 isRefreshing = isRefreshing,
