@@ -98,4 +98,18 @@ final class DMReadProgressTests: XCTestCase {
         XCTAssertEqual(progress.answered(subId: "w").map(\.kind), [.wraps])
         XCTAssertEqual(progress.answered(subId: "in2").count, 1)
     }
+
+    /// The app closes while a remote signer is still opening them: the relay
+    /// must be asked again, so it isn't done with its last page.
+    func testTheSentCopyCatchUpWaitsForItsMessagesToo() {
+        progress.begin(read(.sentCopies, ["bf"]))
+        for m in ["opened", "refused"] {
+            progress.queued(m)
+            progress.arrived(m, subId: "bf")
+        }
+        XCTAssertTrue(progress.answered(subId: "bf").isEmpty)
+        XCTAssertTrue(progress.opened(["opened"]).isEmpty)
+        XCTAssertEqual(progress.signerRefused("refused").map(\.kind), [.sentCopies])
+        XCTAssertEqual(progress.closedForAuth(subId: "bf")?.kind, .sentCopies)
+    }
 }
