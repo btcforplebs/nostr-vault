@@ -41,13 +41,13 @@ const SECTIONS = [
     { key: 'dev', title: 'Developers' },
 ];
 
-// 3.5.3 went out one platform at a time: Android, the web, then iPhone and iPad (24 Dec 2026). The Mac is last.
+// 3.5.3 went out one platform at a time: Android, the web, then iPhone and iPad (24 Dec 2026), then the Mac (27 Dec 2026).
 // The home page (website/index.html) has no switch: search it for "Mac" and "soon" in "New in 3.5.3", the ranking card,
 // the download note and softwareVersion. Set a platform to true the day it is out, then run the build: its new steps
 // replace the old ones and its "coming soon" tags go. Sources use
 //   <!--if:mac-->3.5.3 text<!--else-->text for the version people have now<!--endif-->   (else is optional)
 //   {{soon:mac}} {{soon:web}} {{soon:mac,web}}   a "coming soon" tag, gone once it is out
-const OUT = { mac: false, web: true };
+const OUT = { mac: true, web: true };
 const OUT_NAMES = { mac: 'Mac', web: 'web' };
 
 function released(raw, rel) {
