@@ -13,7 +13,8 @@ import { isPublicRelayUrl, normalizedHost } from "./public-relay.js"
 import { askRelay } from "./relay-ask.js"
 import { relayKey } from "./own-relays.js"
 import { inboxRelays } from "./dm-inbox-relays.js"
-import { chatStore, foundExtra } from "./dms.js"
+import { chatStore, foundExtra, getMessages } from "./dms.js"
+import { wroteIn } from "./dm-trust.js"
 import { extraDms } from "./dm-extra-kept.js"
 import { extraState, hasNoList, noteInboxReadTo, setNoList, SKIP_DEAD, SKIP_SIGN_IN } from "./dm-extra-state.js"
 import { getBlocks } from "./blocks.js"
@@ -81,7 +82,7 @@ const settled = r => !!r?.ok || /^(?:blocked|duplicate|invalid):/.test(r?.messag
 
 /** Keeps a page's messages: wraps in Haven's /chat, old-style ones beside it (dm-extra-kept.js), then shows them.
  *  -> whether every one is kept or settled. After one that failed, the rest is still tried. */
-export async function keepMessages(events, { chat, kept, trusted, show, now }) {
+export async function keepMessages(events, { chat, kept, trusted, sure, show, now }) {
   const good = events.filter(ev => !neverStored(ev, now))
   const wraps = good.filter(ev => ev.kind === 1059), old = good.filter(ev => ev.kind === 4), here = []
   let all = true
@@ -90,9 +91,16 @@ export async function keepMessages(events, { chat, kept, trusted, show, now }) {
     if (r?.ok) here.push(ev)
     if (!settled(r)) all = false
   }
-  if (old.length) try { await kept.add(old, { trusted, now }); here.push(...old) } catch { all = false }
+  if (old.length) try { await kept.add(old, { trusted, sure, now }); here.push(...old) } catch { all = false }
   if (here.length) show(here)
   return all
+}
+
+/** Whose old-style messages are never dropped, as the inbox has it: your network, and anyone you wrote to, blocked people
+ *  never. `sure`: false while some messages aren't open yet, as one of them may be yours to that person. */
+export function whoToKeep(me, { trusted, blocked, written = new Set(), messages = getMessages() }) {
+  const mine = messages.pubkey === me, wrote = mine ? wroteIn(messages.messages, me) : new Set()
+  return { sure: mine && messages.loaded && !messages.more && !messages.trouble, trusted: pk => pk === me || (!blocked.has(pk) && (trusted.has(pk) || written.has(pk) || wrote.has(pk))) }
 }
 
 let rest = { me: null, until: 0, known: false } // nothing is due before this
@@ -135,7 +143,8 @@ async function check(ctx, me, { signal, trusted, storage, now, read = readExtraR
   if (signal?.aborted) leave()
   if (!wellKnownOn(storage)) stop()
   const blocks = getBlocks(), blockedPeople = blocks.pubkey === me ? blocks.blocked : new Set()
-  const store = { chat: chat ?? chatStore(ctx.vault), kept: kept ?? extraDms(me), trusted: pk => pk === me || (trusted.has(pk) && !blockedPeople.has(pk)), show }
+  const store = { chat: chat ?? chatStore(ctx.vault), kept: kept ?? extraDms(me), show }
+  const written = new Set((asks.length ? await ctx.vault.outbox.query({ kinds: [4], authors: [me] }).catch(() => []) : []).filter(e => e.kind === 4 && e.pubkey === me).flatMap(e => tagged(e, "p")))
   const failed = []
   let cut = 0
   if (asks.length) {
@@ -150,7 +159,7 @@ async function check(ctx, me, { signal, trusted, storage, now, read = readExtraR
         await read(url, me, {
           signal: mine ? signal : both.signal, mark: state.read(url), setMark: m => state.setRead(url, m),
           mayAsk: () => !blocked(url) && (mine || wellKnownOn(storage)) && pool.budget.take(url),
-          save: evs => keepMessages(evs, { ...store, now: now() }),
+          save: evs => keepMessages(evs, { ...store, ...whoToKeep(me, { trusted, blocked: blockedPeople, written }), now: now() }),
         })
       } catch (e) {
         if (e?.why === "stopped") cut++

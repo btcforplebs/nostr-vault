@@ -159,3 +159,33 @@ test("no connection in time", async () => {
   class Dead { close() {} }
   assert.equal((await read({ WS: Dead })).error.why, "relay")
 })
+
+/** Reads `stored` from a relay with a page size of 100. `live(n)`: what arrives in the middle of answer n. `perKind`: each
+ *  kind has its own 100, one kind after the other, or all by date (`mixed`). -> how many are missing after one check. */
+async function missing(stored, { live = () => null, perKind = false, mixed = false, verify = () => true } = {}) {
+  const newest = list => list.sort((a, b) => b.created_at - a.created_at)
+  const r = relay([], { answer: ({ f, id, send, n }) => {
+    const hits = stored.filter(e => e.created_at <= (f.until ?? Infinity)), kinds = perKind ? f.kinds.map(k => hits.filter(e => e.kind === k)) : [hits]
+    let page = kinds.flatMap(of => newest([...of]).slice(0, 100))
+    if (mixed) page = newest(page)
+    const l = live(n); if (l) page.splice(page.length >> 1, 0, l)
+    for (const e of page) send(["EVENT", id, e]); send(["EOSE", id])
+  } })
+  const got = await read(r, { verify }), ids = new Set(got.kept.map(e => e.id))
+  assert.equal(got.error, null); assert.equal(got.last.through, NOW)
+  assert.ok(r.log.asks.length < 40, `${r.log.asks.length} asks`)
+  return stored.filter(e => !ids.has(e.id)).length
+}
+let made = 0
+const many = (n, step, kind = 1059) => Array.from({ length: n }, (_, i) => ({ id: (++made).toString(16).padStart(64, "0"), pubkey: "b".repeat(64), kind, created_at: NOW - 10 - i * step, tags: [["p", ME]], content: "", sig: "" }))
+
+test("one message with an old date, live or forged, hides none of those in between", async () => {
+  const old = () => ({ ...many(1, 0)[0], created_at: NOW - 60 * 86400, content: "old" })
+  for (const page of [1, 2, 3]) assert.equal(await missing(many(1000, 3600), { live: n => (n === page ? old() : null) }), 0, `page ${page}`)
+  assert.equal(await missing(many(1000, 3600), { live: n => (n === 1 ? old() : null), verify: e => e.content !== "old" }), 0, "forged")
+})
+
+test("a relay with a limit for each kind: the busy kind isn't skipped where the quiet one reaches further back", async () => {
+  for (const mixed of [false, true]) for (const [wraps, old] of [[many(600, 60), many(300, 86400, 4)], [many(300, 86400), many(600, 60, 4)], [many(600, 60), many(20, 86400, 4)]])
+    assert.equal(await missing([...wraps, ...old], { perKind: true, mixed }), 0, `${wraps.length} wraps, ${old.length} kind 4, ${mixed ? "by date" : "by kind"}`)
+})

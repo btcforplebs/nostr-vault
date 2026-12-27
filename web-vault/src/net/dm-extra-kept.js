@@ -1,20 +1,22 @@
 // The old-style messages (kind 4) an extra relay had. Haven's /chat takes only gift wraps, and that relay isn't asked
 // about that date again, so they are kept here: as they came, still encrypted. Messages opens them with the rest
 // (dms.js load), and they show or hide by its own rules (blocked, Requests).
-// Everyone the account trusts is kept. From strangers and blocked people, at most 500 messages, 2 MB and 90 days, as in
+// Everyone the account trusts or has written to is kept. From strangers and blocked people, at most 500 messages, 2 MB and 90 days, as in
 // the apps: anyone can send them. Named "haven:<pubkey>:extradms", so a sign-out deletes it (haven/vault.js PAGE_STORES).
 import { loadSession } from "../session.js"
 
 export const STRANGERS = { messages: 500, bytes: 2 << 20, seconds: 90 * 86400 }
+/** Until Messages has opened everything, someone the account wrote to can look like a stranger: only a flood is cut. */
+export const UNSURE = { messages: 5000, bytes: 20 << 20, seconds: Infinity }
 export const extraDmsName = pubkey => `haven:${pubkey}:extradms`
 
 /** The ids that go from `rows` ({ id, from, size, saved }): strangers' past the limits, the longest here first. */
-export function overStrangers(rows, trusted, now) {
+export function overStrangers(rows, trusted, now, max = STRANGERS) {
   const out = []
   let n = 0, bytes = 0
   for (const r of rows.filter(r => !trusted(r.from)).sort((a, b) => b.saved - a.saved || b.at - a.at)) {
     n++; bytes += r.size
-    if (n > STRANGERS.messages || bytes > STRANGERS.bytes || now - r.saved > STRANGERS.seconds) out.push(r.id)
+    if (n > max.messages || bytes > max.bytes || now - r.saved > max.seconds) out.push(r.id)
   }
   return out
 }
@@ -54,8 +56,9 @@ function open(pubkey, idb) {
   return {
     /** Every kept message. [] when there are none, or they can't be read. */
     async all() { try { return (await run("readonly", (s, set) => { s.getAll().onsuccess = e => set(e.target.result) })).map(r => r.event) } catch { return [] } },
-    /** Keeps `events`. Throws when one of them couldn't be. `trusted(pubkey)`: whose messages are never dropped. */
-    async add(events, { trusted = () => false, now = Math.floor(Date.now() / 1000) } = {}) {
+    /** Keeps `events`. Throws when one of them couldn't be. `trusted(pubkey)`: whose messages are never dropped;
+     *  `sure`: whether it knows everyone the account wrote to. */
+    async add(events, { trusted = () => false, sure = true, now = Math.floor(Date.now() / 1000) } = {}) {
       await run("readwrite", s => {
         s.getAll().onsuccess = e => {
           const rows = new Map(e.target.result.map(r => [r.id, r]))
@@ -64,7 +67,7 @@ function open(pubkey, idb) {
             const row = { id: ev.id, from: ev.pubkey, at: ev.created_at, saved: now, size: JSON.stringify(ev).length, event: ev }
             rows.set(ev.id, row); s.put(row)
           }
-          for (const id of overStrangers([...rows.values()], trusted, now)) s.delete(id)
+          for (const id of overStrangers([...rows.values()], trusted, now, sure ? STRANGERS : UNSURE)) s.delete(id)
         }
       })
     },

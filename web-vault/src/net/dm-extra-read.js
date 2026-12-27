@@ -2,6 +2,7 @@
 // which signs in to the account's relays and shares its sockets. Here nothing but REQ and CLOSE is ever sent: no
 // sign-in, no event, and no message asked for by its id. The JS twin of haven-go/extra_relays.go extraRead.
 import { asksSignIn } from "./auth-wording.js"
+import { nextUntil, OVERLAP } from "./dm-page-end.js"
 import { verifyRelayEvent } from "./pool.js"
 
 export const PAGE = 500
@@ -27,6 +28,15 @@ export const oldestFirst = events => KINDS.some(kind => {
   const of = events.filter(ev => ev.kind === kind)
   return of.length >= ORDER_MIN && of[0].created_at < of.at(-1).created_at
 })
+
+/** How many of a page are of each kind, the most of any one: some relays limit each kind on its own. */
+const mostOfAKind = page => Math.max(0, ...KINDS.map(kind => page.filter(ev => ev.kind === kind).length))
+/** Where the next page starts (dm-page-end.js): one message with an old date, live or forged, doesn't move it. With a
+ *  limit per kind, the kind that got least far back decides; a kind with few messages here wasn't cut. */
+function endOf(page, until) {
+  const most = mostOfAKind(page)
+  return Math.max(...KINDS.map(kind => page.filter(ev => ev.kind === kind)).filter(of => of.length && of.length * 2 >= most).map(of => nextUntil(of, until || null)))
+}
 
 function connect(url, { WS, signal, dialMs, quietMs }) {
   let ws, ask = null, n = 0, over = null // over: why the connection is no use any more
@@ -105,7 +115,7 @@ export async function readExtraRelay(url, me, { mark, setMark, save, mayAsk = ()
   }
 
   // From `until` (0: the newest) down to `since`, until a page brings nothing new: a relay may send fewer than asked for
-  // without saying so, so a short page proves nothing. `at(oldest)`: how far down everything is kept.
+  // without saying so, so a short page proves nothing. `at(end)`: how far down everything is kept.
   const down = async (since, until, at) => {
     const seen = new Set()
     let largest = 0
@@ -131,15 +141,13 @@ export async function readExtraRelay(url, me, { mark, setMark, save, mayAsk = ()
       }
       const fresh = page.filter(ev => !seen.has(ev.id) && seen.add(ev.id))
       if (!(await keep(fresh))) throw stop("store", "a message could not be kept")
-      let oldest = page.reduce((n, ev) => Math.min(n, ev.created_at), Infinity)
-      if (!fresh.length) {
-        if (page.length < largest) return // it has room for more, so there is no more
-        oldest-- // that second filled the page: go past it
-      }
-      largest = Math.max(largest, page.length)
-      if (oldest < since || oldest <= 0) return
-      until = oldest
-      at(oldest)
+      const most = mostOfAKind(page)
+      if (!fresh.length && most < largest * (1 - OVERLAP)) return // it has room for more, so there is no more
+      largest = Math.max(largest, most)
+      const end = endOf(page, until) // always further back than this page's own
+      if (end < since || end <= 0) return
+      until = end
+      at(end)
     }
   }
 

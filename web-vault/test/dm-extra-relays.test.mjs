@@ -9,10 +9,10 @@ const hex = c => c.repeat(64), ME = hex("c"), OTHER = hex("d")
 class Store { m = new Map(); get length() { return this.m.size } key(i) { return [...this.m.keys()][i] ?? null } getItem(k) { return this.m.get(k) ?? null } setItem(k, v) { this.m.set(k, String(v)) } removeItem(k) { this.m.delete(k) } }
 globalThis.localStorage = new Store()
 const { pool, DEFAULT_RELAYS } = await import("../src/net/pool.js")
-const { pickExtra, checkExtraRelays, forgetRest, neverHosts, keepMessages, neverStored, listedRelays, PER_ACCOUNT } = await import("../src/net/dm-extra-relays.js")
+const { pickExtra, checkExtraRelays, forgetRest, neverHosts, keepMessages, neverStored, whoToKeep, listedRelays, PER_ACCOUNT } = await import("../src/net/dm-extra-relays.js")
 const { WELL_KNOWN, setWellKnown, wellKnownOn, onWellKnown } = await import("../src/net/dm-extra-switch.js")
 const { extraState, SKIP_DEAD, SKIP_SIGN_IN } = await import("../src/net/dm-extra-state.js")
-const { overStrangers, STRANGERS } = await import("../src/net/dm-extra-kept.js")
+const { overStrangers, STRANGERS, UNSURE } = await import("../src/net/dm-extra-kept.js")
 const { accountKeys, storeNames } = await import("../src/haven/vault.js")
 const { startExtraChecks } = await import("../src/net/dm-extra-loop.js")
 after(() => pool.destroy())
@@ -197,4 +197,20 @@ test("when: at open, back on screen, switched on; hidden stops it", async () => 
   setWellKnown(true); await tick(20); assert.equal(runs.length, 1) // off screen: at the next return
   show("visible"); await tick(20); assert.equal(runs.length, 2)
   stop(); assert.ok(runs[1].aborted); setWellKnown(true); show("visible"); await tick(20); assert.equal(runs.length, 2)
+})
+
+test("people the account wrote to are no strangers; until every message is open, only a flood is cut", async () => {
+  const msg = (from, peer) => [from + peer, { from, peer }], blocked = new Set(["blocked"]), trusted = new Set(["friend", "blocked"]), written = new Set(["by kind 4"])
+  const messages = { pubkey: ME, loaded: true, more: 0, trouble: "", messages: new Map([msg(ME, "answered"), msg("stranger", "stranger"), msg(ME, "blocked")]) }
+  const who = o => whoToKeep(ME, { trusted, blocked, written, messages: { ...messages, ...o } })
+  assert.deepEqual([ME, "friend", "answered", "by kind 4", "stranger", "blocked"].map(who().trusted), [true, true, true, true, false, false])
+  assert.equal(who().sure, true)
+  for (const o of [{ loaded: false }, { more: 3 }, { trouble: "x" }, { pubkey: "other" }]) assert.equal(who(o).sure, false)
+  assert.equal(who({ pubkey: "other" }).trusted("answered"), false, "another account's messages say nothing")
+  const rows = Array.from({ length: UNSURE.messages + 2 }, (_, i) => ({ id: `${i}`, from: "s", at: i, saved: NOW - 91 * 86400, size: 10 }))
+  assert.deepEqual(overStrangers(rows, () => false, NOW, UNSURE).sort(), ["0", "1"])
+  // The check hands both on with every page.
+  const adds = [], sk = generateSecretKey(), old = finalizeEvent({ kind: 4, created_at: NOW, tags: [["p", ME]], content: "x" }, sk)
+  await keepMessages([old], { chat: {}, kept: { add: async (evs, o) => { adds.push(o) } }, ...who({ more: 1 }), now: NOW, show() {} })
+  assert.equal(adds[0].sure, false); assert.equal(adds[0].trusted("answered"), true)
 })
