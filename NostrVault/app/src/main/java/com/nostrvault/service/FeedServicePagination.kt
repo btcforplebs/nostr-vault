@@ -2,6 +2,7 @@ package com.nostrvault.service
 
 import com.nostrvault.data.model.*
 import com.nostrvault.data.remote.WebSocketClient
+import com.nostrvault.data.remote.sendWhenOpen
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.serialization.json.*
@@ -107,7 +108,7 @@ import com.nostrvault.service.relayloading.loadOlderFollowingFromEngine
                     }
 
                     val filters = FeedAuthorChunks.splitAll(listOfNotNull(filter, distantPostsFilter(filter, relayUrl)))
-                    client.send("[\"REQ\",\"$subId\",${filters.joinToString(",")}]")
+                    collectors.add(client.sendWhenOpen(scope, listOf("[\"REQ\",\"$subId\",${filters.joinToString(",")}]")))
                 }
 
                 // The follows' own relays, each asked only for the follows it

@@ -4,6 +4,7 @@ import android.util.Log
 import com.nostrvault.BuildConfig
 import com.nostrvault.data.model.*
 import com.nostrvault.data.remote.WebSocketClient
+import com.nostrvault.data.remote.sendWhenOpen
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.serialization.json.*
@@ -95,7 +96,7 @@ import com.nostrvault.service.FeedService.Companion.EXTENDED_NETWORK_CHUNK
                         // what iOS used to do and why more than one chunk of
                         // follows lost most of its lists.
                         val answered = CompletableDeferred<Unit>()
-                        var eoseSeen = 0
+                        val eoseSeen = HashSet<String>()
                         // One kind-3 per follow, each up to thousands of tags:
                         // parsing these on Main stalled the feed for seconds
                         // while it loaded. `followLists` is concurrent and
@@ -119,22 +120,24 @@ import com.nostrvault.service.FeedService.Companion.EXTENDED_NETWORK_CHUNK
                                             }
                                         }
                                         "EOSE" -> {
-                                            eoseSeen++
-                                            if (eoseSeen >= chunks.size) answered.complete(Unit)
+                                            // By request: a socket that dropped is asked them all again.
+                                            parsed.getOrNull(1)?.jsonPrimitive?.contentOrNull?.let(eoseSeen::add)
+                                            if (eoseSeen.size >= chunks.size) answered.complete(Unit)
                                         }
                                     }
                                 } catch (_: Exception) {}
                             }
                         }
+                        val asking = client.sendWhenOpen(scope, chunks.mapIndexed { index, chunk ->
+                            val authors = chunk.joinToString(",") { "\"$it\"" }
+                            val subId = "ext-$index-${UUID.randomUUID().toString().take(4)}"
+                            "[\"REQ\",\"$subId\",{\"kinds\":[3],\"authors\":[$authors]}]"
+                        })
                         try {
                             client.connect()
-                            for ((index, chunk) in chunks.withIndex()) {
-                                val authors = chunk.joinToString(",") { "\"$it\"" }
-                                val subId = "ext-$index-${UUID.randomUUID().toString().take(4)}"
-                                client.send("[\"REQ\",\"$subId\",{\"kinds\":[3],\"authors\":[$authors]}]")
-                            }
                             withTimeoutOrNull(EXTENDED_NETWORK_TIMEOUT_MS) { answered.await() } != null
                         } finally {
+                            asking.cancel()
                             collector.cancel()
                             client.disconnect()
                         }
