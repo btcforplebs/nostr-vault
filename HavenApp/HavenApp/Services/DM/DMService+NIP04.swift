@@ -103,7 +103,7 @@ extension DMService {
             waitForSigner(event, autoRetry: false)
             return
         }
-        guard signerLines[4, default: .init()].mayAsk(event.id) else {
+        guard signerLines[4, default: .init()].mayAsk(event.id, large: DMSignerLine.isLarge(event.content)) else {
             waitForSigner(event, autoRetry: true)
             return
         }

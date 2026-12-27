@@ -67,7 +67,7 @@ extension DMService {
             return
         }
         // The signer is not answering: wait with the others, no request.
-        guard signerLines[1059, default: .init()].mayAsk(event.id) else {
+        guard signerLines[1059, default: .init()].mayAsk(event.id, large: DMSignerLine.isLarge(event.content)) else {
             waitForSigner(event, autoRetry: true)
             return
         }
