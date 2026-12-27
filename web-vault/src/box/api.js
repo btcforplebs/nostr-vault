@@ -21,10 +21,13 @@ import { updateApi } from "./api-update.js"
 import { contentsApi } from "./api-contents.js"
 import { jobsApi } from "./api-jobs.js"
 import { rankApi } from "./api-rank.js"
+import { relaysApi } from "./api-relays.js"
 
 /** The NIP-98 Authorization header ("Nostr <base64 event>") for `method` `url`. `payload`: the object sent as the JSON
  *  body; its sha256 goes in the payload tag (nostr-tools hashes JSON.stringify(payload), the exact body sent). */
 export const nip98Header = (signer, url, method, payload) => getToken(url, method, e => signer.signEvent(e), true, payload)
+
+const failed = (status, words) => Object.assign(new Error(words), { status })
 
 /** A client for the box API: the signed caller here, each area's routes in its own api-*.js file. `fetchImpl`: fetch (a mock in tests and the screenshot harness). */
 export function boxApi({ signer, base = boxApiBase(), fetchImpl = (...a) => fetch(...a) }) {
@@ -38,9 +41,9 @@ export function boxApi({ signer, base = boxApiBase(), fetchImpl = (...a) => fetc
     const text = await res.text()
     let data = null
     try { data = text ? JSON.parse(text) : null } catch {}
-    if (res.status === 401 || res.status === 403) throw new Error("Only the box's owner can do this. Sign in with the account the box was set up for.")
-    if (!res.ok) throw new Error(data?.message || data?.error || `The box answered ${res.status}`)
+    if (res.status === 401 || res.status === 403) throw failed(res.status, "Only the box's owner can do this. Sign in with the account the box was set up for.")
+    if (!res.ok) throw failed(res.status, data?.message || data?.error || `The box answered ${res.status}`)
     return data ?? {}
   }
-  return { ...statusApi(call), ...storageApi(call), ...devicesApi(call), ...updateApi(call), ...contentsApi(call), ...jobsApi(call), ...rankApi(call) }
+  return { ...statusApi(call), ...storageApi(call), ...devicesApi(call), ...updateApi(call), ...contentsApi(call), ...jobsApi(call), ...rankApi(call), ...relaysApi(call) }
 }
