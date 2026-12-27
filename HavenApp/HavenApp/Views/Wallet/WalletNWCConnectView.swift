@@ -276,6 +276,7 @@ struct WalletNWCConnectView: View {
         let app = WalletAppRules.app(uri: uri, tag: pickedApp)
         testing = true
         connectError = nil
+        NWCService.connectTestBegan(uri)
         Task {
             do {
                 // Kept only once the wallet answers: a link that can't pay is
@@ -303,6 +304,7 @@ struct WalletNWCConnectView: View {
             } catch {
                 connectError = "The wallet didn't answer: \(error.localizedDescription) Check the link and that the wallet is online."
             }
+            NWCService.connectTestEnded(uri)
             testing = false
         }
     }

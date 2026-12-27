@@ -227,6 +227,8 @@ extension WalletLightningTab {
         let sats = msat / 1000
         let name = counterpartyName
         let comment = lnurlComment.trimmingCharacters(in: .whitespacesAndNewlines)
+        // The link on screen pays, not one connected while the invoice is on its way.
+        let wallet = ZapPayer.activeWallet(accountHex: ZapPayer.activeAccountHex(), using: .nwc)
         isSending = true
         sendError = nil
         sendResult = nil
@@ -245,7 +247,7 @@ extension WalletLightningTab {
                     return
                 }
                 do {
-                    _ = try await ZapPayer.pay(bolt11: invoice, using: .nwc)
+                    _ = try await ZapPayer.pay(bolt11: invoice, using: .nwc, started: wallet)
                 } catch where ZapPayer.mayStillSettle(error) {
                     // The request reached the wallet and may be paying right
                     // now. Retrying would fetch a NEW invoice from the

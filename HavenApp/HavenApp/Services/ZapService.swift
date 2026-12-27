@@ -25,6 +25,8 @@ class ZapService: ObservableObject {
         case notRepeated
         /// The account active at the tap isn't the active one any more (PayingAccount).
         case accountChanged
+        /// The wallet the zap started with was disconnected or switched before it was sent (PayingWallet).
+        case walletChanged
 
         /// Neither a payment nor a failure to report: `pending` and `notRepeated`.
         var isQuiet: Bool {
@@ -45,6 +47,7 @@ class ZapService: ObservableObject {
             case .pending: return "Sent to your wallet. Waiting for it to confirm."
             case .notRepeated: return "Not zapped again."
             case .accountChanged: return PayingAccount.changed
+            case .walletChanged: return PayingWallet.Changed.words
             }
         }
     }
@@ -109,8 +112,10 @@ class ZapService: ObservableObject {
     /// - Parameter extraReceiptRelays: see `receiptRelays(me:recipient:extra:)`.
     /// - Parameter item: the song or podcast item an Audio zap names (`AudioZapItem`).
     /// - Parameter account: who pays, as hex: the account active at the tap. Nil means the one active now.
-    func zapNote(noteId: String, notePubkey: String, lud16: String, amountSats: Int? = nil, message: String = "", addressTag: String? = nil, extraReceiptRelays: [String] = [], item: AudioZapItem? = nil, account: String? = nil) async throws {
+    /// - Parameter wallet: the wallet that pays, read at the tap. Nil means the one in use now.
+    func zapNote(noteId: String, notePubkey: String, lud16: String, amountSats: Int? = nil, message: String = "", addressTag: String? = nil, extraReceiptRelays: [String] = [], item: AudioZapItem? = nil, account: String? = nil, wallet: PayingWallet? = nil) async throws {
         let account = account ?? ZapPayer.activeAccountHex()
+        let wallet = wallet ?? ZapPayer.activeWallet(accountHex: account)
         let amountSats = amountSats ?? (ConfigService.shared.config.quickZapSats)
         guard amountSats > 0 else {
             throw ZapError.paymentFailed("Zap amount must be greater than 0")
@@ -166,12 +171,12 @@ class ZapService: ObservableObject {
                                             addressRelay: extraReceiptRelays.first ?? LiveChat.streamRelay,
                                             itemTags: item?.tags ?? [], lnurl: lud16)
 
-            try Self.requireActive(account)
+            try Self.requireActive(account, wallet)
             guard let signedZapReq = await NostrService.shared.signEventAsync(kind: 9734, content: ZapComment.content(message), tags: tags) else {
                 RelayProcessManager.shared.addLog("Zap: Failed to sign Zap Request", level: "ERROR")
                 throw ZapError.signFailed
             }
-            try Self.requireActive(account, signer: signedZapReq.pubkey)
+            try Self.requireActive(account, wallet, signer: signedZapReq.pubkey)
             
             // 3. Fetch Invoice
             let invoice: String
@@ -200,11 +205,11 @@ class ZapService: ObservableObject {
 
             // 5. Pay (NWC or the built-in wallet, ZapPayer), and look for our receipt at the same time: whichever says paid first
             // wins. A wallet that hasn't answered may still pay (Minibits review, 2026-11-19).
-            try Self.requireActive(account)
+            try Self.requireActive(account, wallet)
             pending.paying(pendingKey, zapId)
             let receipt = ZapReceiptWatcher.Zap(zapRequest: signedZapReq, invoice: invoice, recipient: notePubkey,
                                                 noteId: noteId, publisher: lnurlResponse.nostrPubkey, relays: relayList)
-            switch await payAndWatch(invoice: invoice, account: account, receipt: receipt) {
+            switch await payAndWatch(invoice: invoice, account: account, wallet: wallet, receipt: receipt) {
             case .paid(let preimage):
                 RelayProcessManager.shared.addLog("Zap: Successfully paid! Preimage: \(preimage)", level: "INFO")
                 pending.end(pendingKey, zapId)
@@ -219,19 +224,23 @@ class ZapService: ObservableObject {
                 // Only "sent, no reply" means the wallet may never have seen it.
                 let walletReplied: Bool
                 if case NWCService.NWCError.sentNoReply? = error as? NWCService.NWCError { walletReplied = false } else { walletReplied = true }
-                let app = WalletAppTag.app()
+                // The wallet that was asked, not one connected since.
+                let app = wallet.appIfUnanswered(now: ZapPayer.activeWallet(accountHex: account))
                 Task { @MainActor [weak self] in
                     let found = await watch.value
                     self?.settlePending(found: found, key: pendingKey, zapId: zapId, notifId: notifId, noteId: noteId, amountSats: amountSats,
                                         end: WalletAppRules.unansweredZapEnd(walletReplied: walletReplied, app: app))
                 }
                 throw ZapError.pending
+            case .failed(let error) where ZapPayer.walletWentAway(error):
+                RelayProcessManager.shared.addLog("Zap: the wallet was disconnected or switched; not sent", level: "WARN")
+                throw ZapError.walletChanged
             case .failed(let error):
                 RelayProcessManager.shared.addLog("Zap: NWC Payment failed: \(error.localizedDescription)", level: "ERROR")
                 // An expired or deleted Zeus connection says so (Z1), not just "restricted".
                 var code: String?
                 if case NWCService.NWCError.walletError(let c, _)? = error as? NWCService.NWCError { code = c }
-                throw ZapError.paymentFailed(WalletAppRules.expiredConnection(code: code, app: WalletAppTag.app())
+                throw ZapError.paymentFailed(WalletAppRules.expiredConnection(code: code, app: wallet.app)
                                              ?? error.localizedDescription)
             }
         } catch {
@@ -244,11 +253,15 @@ class ZapService: ObservableObject {
         }
     }
 
-    /// Throws once the active account isn't the one the zap was tapped as.
-    private static func requireActive(_ account: String, signer: String? = nil) throws {
+    /// Throws once the active account or its wallet isn't the one the zap was tapped with.
+    private static func requireActive(_ account: String, _ wallet: PayingWallet, signer: String? = nil) throws {
         guard PayingAccount.holds(account, activeNow: ZapPayer.activeAccountHex(), signer: signer) else {
             RelayProcessManager.shared.addLog("Zap: the account changed; not sent", level: "WARN")
             throw ZapError.accountChanged
+        }
+        guard wallet.holds(now: ZapPayer.activeWallet(accountHex: account)) else {
+            RelayProcessManager.shared.addLog("Zap: the wallet was disconnected or switched; not sent", level: "WARN")
+            throw ZapError.walletChanged
         }
     }
 
@@ -266,8 +279,8 @@ class ZapService: ObservableObject {
         var walletAnswered = false
     }
 
-    /// `account` is the zap request's signer, active at the tap: its "Pay zaps with" wallet pays.
-    private func payAndWatch(invoice: String, account: String, receipt: ZapReceiptWatcher.Zap) async -> PayResult {
+    /// `account` is the zap request's signer, active at the tap: `wallet` pays, or nothing does.
+    private func payAndWatch(invoice: String, account: String, wallet: PayingWallet, receipt: ZapReceiptWatcher.Zap) async -> PayResult {
         let once = Once()
         let watch = Task { @MainActor in
             await ZapReceiptWatcher.waitForReceipt(receipt, stop: { once.walletAnswered })
@@ -280,7 +293,7 @@ class ZapService: ObservableObject {
             }
             Task { @MainActor in
                 do {
-                    let preimage = try await ZapPayer.pay(bolt11: invoice, accountHex: account,
+                    let preimage = try await ZapPayer.pay(bolt11: invoice, accountHex: account, started: wallet,
                                                           zapRequestJSON: LNURLService.zapRequestJSON(receipt.zapRequest))
                     once.walletAnswered = true
                     finish(.paid(preimage))

@@ -214,6 +214,7 @@ struct PayReviewView: View {
         paying = true
         error = nil
         let check = lnurlCheck
+        let wallet = ZapPayer.activeWallet(accountHex: ZapPayer.hex(ofNpub: npub))
         let zapTo = asZap ? recipientHex : nil
         let note = comment.trimmingCharacters(in: .whitespacesAndNewlines)
         Task {
@@ -225,7 +226,7 @@ struct PayReviewView: View {
                 case .address, .lnurl:
                     guard let pay = resolved, case .ok(let msat)? = check else { paying = false; return }
                     try await PayShareHandler.payLNURL(pay, token: target.token, msat: msat, comment: note,
-                                                       zapTo: zapTo, host: host, intent: intent)
+                                                       zapTo: zapTo, host: host, intent: intent, wallet: wallet)
                     done = "Sent \((msat / 1000).formatted()) sats."
                 }
             } catch NWCService.NWCError.notConnected {

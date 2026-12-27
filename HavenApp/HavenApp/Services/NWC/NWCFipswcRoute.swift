@@ -26,7 +26,7 @@ final class FipswcRoute: @unchecked Sendable {
     private let log: (String) -> Void
     /// One port test or opening at a time. Never taken on the main thread.
     private let turn = NSLock()
-    /// Guards the three below, only for a moment.
+    /// Guards the four below, only for a moment.
     private let lock = NSLock()
     private var proxies: [FipswcLink: (proxy: FipsNodeStreamProxy, url: URL)] = [:]
     /// Given up, but a payment may still wait for its answer on an open
@@ -34,6 +34,8 @@ final class FipswcRoute: @unchecked Sendable {
     private var retired: [FipsNodeStreamProxy] = []
     /// The requests now in `socketURL`. `release` takes out its link's.
     private var asking: [UUID: FipswcLink] = [:]
+    /// Connect tests running now, by link.
+    private var testing: [FipswcLink: Int] = [:]
 
     init(patience: TimeInterval = 10, log: @escaping (String) -> Void = { _ in }, reach: @escaping Reach) {
         self.patience = patience
@@ -128,6 +130,20 @@ final class FipswcRoute: @unchecked Sendable {
         lock.unlock()
         // Waits up to a second for the port to be free.
         if let gone { DispatchQueue.global(qos: .userInitiated).async { gone.closeListener() } }
+    }
+
+    /// The Wallet screen starts testing a pasted link.
+    func testBegan(_ link: FipswcLink) { lock.withLock { testing[link, default: 0] += 1 } }
+
+    /// That test is over. A link that wasn't kept (`saved` is another one or
+    /// none) closes its port, unless it is being tested again already.
+    func testEnded(_ link: FipswcLink, saved: FipswcLink?) {
+        let last = lock.withLock {
+            let left = (testing[link] ?? 1) - 1
+            testing[link] = left > 0 ? left : nil
+            return left <= 0
+        }
+        if last, saved != link { release(link) }
     }
 
     /// `lock` is held.
