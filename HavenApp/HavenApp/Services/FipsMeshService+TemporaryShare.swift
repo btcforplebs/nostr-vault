@@ -9,6 +9,11 @@ import UIKit
 /// - while the app is open with a phone linked (`shareWhileOpenIfWanted`),
 ///   so that phone's new notes and media reach this one (Logen 2026-11-05).
 extension FipsMeshService {
+    /// The owner uses this iPhone as a spare phone at home. Sharing only
+    /// while the app is open or for one copy isn't that, so it doesn't turn
+    /// "Keep everything on this phone" on.
+    var isSparePhone: Bool { (kioskActive || starting) && !isTemporaryShare }
+
     /// This iPhone was A in a link: share the vault with its own devices for
     /// `OtherVaultCopy.shareWindow`, so the device it just linked can copy
     /// from it ("Copy from my other vault"). Off again after the window or

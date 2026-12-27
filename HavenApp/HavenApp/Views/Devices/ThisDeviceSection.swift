@@ -15,7 +15,7 @@ struct ThisDeviceSection: View {
     /// locked on for a spare phone.
     private var fullCopy: Binding<Bool> {
         Binding(
-            get: { YourDevicesLogic.keepsFullCopy(isDesktop: false, mobileVault: mesh.kioskActive,
+            get: { YourDevicesLogic.keepsFullCopy(isDesktop: false, mobileVault: mesh.isSparePhone,
                                                   stored: configService.config.keepFullCopy) },
             set: { on in
                 configService.config.keepFullCopy = on
@@ -38,17 +38,17 @@ struct ThisDeviceSection: View {
         Section {
             Toggle(isOn: fullCopy) {
                 labeled("Keep everything on this phone",
-                        mesh.kioskActive ? "A spare phone keeps everything."
+                        mesh.isSparePhone ? "A spare phone keeps everything."
                             : "Every photo and file from your other devices shows up here. Off: notes only, files when you open them.")
             }
-            .disabled(YourDevicesLogic.fullCopyLocked(mobileVault: mesh.kioskActive))
+            .disabled(YourDevicesLogic.fullCopyLocked(mobileVault: mesh.isSparePhone))
             if fullCopy.wrappedValue {
                 Toggle(isOn: wifiOnly) {
                     labeled("Only on Wi-Fi", "Catching up on files waits for Wi-Fi. What you add here always goes out right away.")
                 }
             }
             Toggle(isOn: Binding(
-                get: { mesh.kioskActive || mesh.starting },
+                get: { mesh.isSparePhone },
                 set: { on in on ? mesh.startKiosk() : mesh.stopKiosk() }
             )) {
                 labeled("Use as a spare phone at home", "For an old phone on a charger. Keeps your posts and sends them on.")
