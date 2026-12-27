@@ -122,7 +122,7 @@ class MainActivity : FragmentActivity() {
         enableEdgeToEdge()
 
         // Load persisted config so hasCompletedSetup reflects saved state
-        configStore.reload()
+        configStore.loadIfNeeded()
         com.nostrvault.relay.StartupMarks.mark("activity create")
         // The engine starts now, not after the first frame (the
         // LaunchedEffect below, which stays for a setup that finishes later).

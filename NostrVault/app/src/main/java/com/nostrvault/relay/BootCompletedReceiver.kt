@@ -39,7 +39,7 @@ class BootCompletedReceiver : BroadcastReceiver() {
             .fromApplication(context.applicationContext, BootReceiverEntryPoint::class.java)
             .configStore()
         // Fresh process on boot or update — load persisted config before reading the flag.
-        configStore.reload()
+        configStore.loadIfNeeded()
         val config = configStore.config.value
         // An external relay replaces the embedded one; there is nothing to boot.
         // Nor before setup is finished: a setup left half-way has no account

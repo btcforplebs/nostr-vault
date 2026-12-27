@@ -411,7 +411,7 @@ class RelayForegroundService : Service() {
      * The mesh comes back with the relay, so a reboot brings both back without the app being
      * opened: BootCompletedReceiver loads the config and starts this service, and this runs once
      * the relay answers. A no-op when the mesh is off, already running, or the config is not
-     * loaded yet (a sticky restart in a fresh process: the mesh then starts with the app).
+     * loaded yet (onStartCommand loads it, so after a sticky restart the mesh comes back too).
      */
     internal fun restoreMesh() {
         EntryPointAccessors.fromApplication(applicationContext, LogStoreEntryPoint::class.java)
@@ -562,6 +562,8 @@ class RelayForegroundService : Service() {
         // config, so the service checks the mode itself. startForeground has
         // already run above, which is what a startForegroundService caller
         // requires before the service may stop.
+        EntryPointAccessors.fromApplication(applicationContext, BootCompletedReceiver.BootReceiverEntryPoint::class.java)
+            .configStore().loadIfNeeded()
         if (externalMode || loadSavedConfig().useExternalRelay) {
             Log.i(TAG, "External relay mode -- not starting the embedded relay")
             externalMode = true
