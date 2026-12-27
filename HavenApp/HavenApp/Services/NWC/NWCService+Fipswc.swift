@@ -115,6 +115,17 @@ extension NWCService {
         fipswcRoute.release(gone)
     }
 
+    /// Around the connect test of a pasted link. Call `connectTestEnded` after
+    /// a link that answered was saved: any other closes the port it opened.
+    static func connectTestBegan(_ uri: String) {
+        if let link = FipswcLink.parse(uri) { fipswcRoute.testBegan(link) }
+    }
+
+    static func connectTestEnded(_ uri: String) {
+        guard let link = FipswcLink.parse(uri) else { return }
+        fipswcRoute.testEnded(link, saved: FipswcLink.parse(ConfigService.shared.config.nwcURI))
+    }
+
     nonisolated static func fipswcSocketURL(_ link: FipswcLink) async throws -> URL {
         await MainActor.run { FipswcStatus.shared.refreshInstalled() }
         do {

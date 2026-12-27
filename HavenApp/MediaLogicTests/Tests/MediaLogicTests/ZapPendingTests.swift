@@ -174,18 +174,18 @@ final class ZapPendingTests: XCTestCase {
     func testTheAccountIsSavedAtTheTapAndCheckedBeforeSigningAndPaying() throws {
         try assertOrder("Services/ZapService.swift",
                         ["let account = account ?? ZapPayer.activeAccountHex()", "await pending.claim(",
-                         "try Self.requireActive(account)\n            guard let signedZapReq", "signEventAsync(",
-                         "try Self.requireActive(account, signer: signedZapReq.pubkey)", "fetchInvoice(",
-                         "try Self.requireActive(account)\n            pending.paying(", "payAndWatch(invoice: invoice, account: account"])
+                         "try Self.requireActive(account, wallet)\n            guard let signedZapReq", "signEventAsync(",
+                         "try Self.requireActive(account, wallet, signer: signedZapReq.pubkey)", "fetchInvoice(",
+                         "try Self.requireActive(account, wallet)\n            pending.paying(", "payAndWatch(invoice: invoice, account: account"])
         try assertOrder("Services/Audio/BoostSender.swift",
-                        ["out.values.contains(.accountChanged) ? .accountChanged",
-                         "guard await holds(context) else { return .accountChanged }\n            guard let signed", "signEventAsync(",
-                         "guard await holds(context, signer: signed.pubkey)", "fetchInvoice(",
-                         "guard await holds(context) else { return .accountChanged }", "accountHex: context.account"])
-        try assertOrder("Views/Audio/BoostSheet.swift", ["account: ZapPayer.activeAccountHex()", "Task {", "BoostSender.send("])
+                        ["out.values.first(where: \\.stopsTheRest)",
+                         "if let changed = await whatChanged(context) { return changed }\n            guard let signed", "signEventAsync(",
+                         "if let changed = await whatChanged(context, signer: signed.pubkey) { return changed }", "fetchInvoice(",
+                         "if let changed = await whatChanged(context) { return changed }", "accountHex: context.account"])
+        try assertOrder("Views/Audio/BoostSheet.swift", ["let account = ZapPayer.activeAccountHex()", "account: account, wallet:", "Task {", "BoostSender.send("])
         try assertOrder("Views/Audio/SongSplitZapSheet.swift",
                         ["interactiveDismissDisabled(sending && !finished)", "let account = ZapPayer.activeAccountHex()", "Task {",
-                         "account: account)", "catch ZapService.ZapError.accountChanged", "return"])
+                         "account: account, wallet: wallet)", "catch ZapService.ZapError.accountChanged", "return"])
     }
 
     func testPeopleASongIsSplitBetweenAreNotRepeats() {

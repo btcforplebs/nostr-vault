@@ -91,6 +91,60 @@ final class WalletDisconnectTests: XCTestCase {
         XCTAssertThrowsError(try pay(oldURL))
     }
 
+    // MARK: - The connect test
+
+    /// As `WalletNWCConnectView.connectTapped`: the port opened by a test that failed.
+    func testAFailedConnectTestClosesItsPortAndTryingAgainWorks() throws {
+        route.testBegan(link())
+        let old = try route.socketURL(for: link())
+        let proxy = try XCTUnwrap(route.peekForTests(link()))
+        route.testEnded(link(), saved: nil)
+        XCTAssertNil(route.peekForTests(link()))
+        route.testBegan(link())
+        let new = try route.socketURL(for: link())
+        XCTAssertNotEqual(new, old)
+        try pay(new)
+        route.testEnded(link(), saved: link())
+        XCTAssertEqual(try route.socketURL(for: link()), new, "kept, so its port stays")
+        let end = Date().addingTimeInterval(3)
+        while proxy.answers(), Date() < end { usleep(5_000) }
+        XCTAssertFalse(proxy.answers())
+        XCTAssertThrowsError(try pay(old))
+    }
+
+    func testAFailedConnectTestLeavesTheConnectedWalletAlone() throws {
+        let mine = try route.socketURL(for: link()), other = link(secret: "c")
+        // Another link fails, then the connected one's own link does.
+        for tested in [other, link()] {
+            route.testBegan(tested)
+            _ = try route.socketURL(for: tested)
+            route.testEnded(tested, saved: link())
+        }
+        XCTAssertNil(route.peekForTests(other))
+        XCTAssertEqual(try route.socketURL(for: link()), mine)
+        try pay(mine)
+    }
+
+    /// The screen was closed and opened again: the first test ends during the second.
+    func testAnEarlierTestEndingDoesNotStopTheOneRunning() throws {
+        route.testBegan(link())
+        _ = try route.socketURL(for: link())
+        route.testBegan(link())
+        reachTakes = 0.5
+        DispatchQueue.global().asyncAfter(deadline: .now() + 0.2) { [route] in route!.testEnded(self.link(), saved: nil) }
+        try pay(try route.socketURL(for: link()))
+        route.testEnded(link(), saved: nil)
+        XCTAssertNil(route.peekForTests(link()))
+    }
+
+    func testTheConnectScreenEndsEveryTestAfterSaving() throws {
+        let tap = try AppSource.part(of: "Views/Wallet/WalletNWCConnectView.swift", from: "NWCService.connectTestBegan(uri)", to: "testing = false")
+        let end = try XCTUnwrap(tap.range(of: "NWCService.connectTestEnded(uri)"))
+        XCTAssertTrue(tap[end.upperBound...].allSatisfy(\.isWhitespace), "after every way out")
+        XCTAssertFalse(tap.contains("return"))
+        XCTAssertEqual(tap[..<end.lowerBound].components(separatedBy: "wallet.connectNWC(uri)").count, 3)
+    }
+
     // MARK: - The payment
 
     func testAPaymentAfterADisconnect() {
@@ -123,6 +177,7 @@ final class WalletDisconnectTests: XCTestCase {
         let pay = "Services/NWC/NWCService+PayInvoice.swift"
         let start = try AppSource.part(of: pay, from: "let nwcURI = ", to: "parseURI")
         XCTAssertTrue(start.contains("let turn = linkTurn"))
+        XCTAssertTrue(start.contains("started?.holdsLink(turn: turn, linked: !nwcURI.isEmpty) ?? true else { throw NWCError.walletDisconnected }"))
         XCTAssertFalse(start.contains("await"), "the link and its turn are read together")
         let up = try AppSource.part(of: pay, from: "if state == .connected {", to: "wsClient.send(text: subStr)")
         XCTAssertTrue(up.contains("NWCLinkTurn.onConnected(linkGone: linkGone(), requestSent: requestSent) == .send else {"))

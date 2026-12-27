@@ -4,10 +4,12 @@ import Combine
 extension NWCService {
     /// `metadata` rides along unchanged: a zap sends its 9734 so the wallet
     /// can show the note (WalletAppRules.payMetadata).
-    static func payInvoice(bolt11: String, metadata: [String: String]? = nil) async throws -> String {
+    /// `started`: the wallet a zap or boost began with. With its link gone, nothing is sent.
+    static func payInvoice(bolt11: String, metadata: [String: String]? = nil, started: PayingWallet? = nil) async throws -> String {
         let nwcURI = ConfigService.shared.config.nwcURI
-        guard !nwcURI.isEmpty else { throw NWCError.invalidURI }
         let turn = linkTurn
+        guard started?.holdsLink(turn: turn, linked: !nwcURI.isEmpty) ?? true else { throw NWCError.walletDisconnected }
+        guard !nwcURI.isEmpty else { throw NWCError.invalidURI }
         
         let connData = try parseURI(nwcURI)
         

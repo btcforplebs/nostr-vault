@@ -6,8 +6,8 @@ import Foundation
 /// an LNURL-pay with the `"Boost @mm:ss · …"` comment. The invoice is
 /// checked for the exact amount and paid through `ZapPayer` (NWC or the
 /// built-in wallet, "Pay zaps with"), refusing a melt fee over 10%. One
-/// recipient failing never stops the others; switching accounts does. Android twin
-/// `service/audio/BoostSender.kt`.
+/// recipient failing never stops the others; switching accounts or
+/// wallets does. Android twin `service/audio/BoostSender.kt`.
 enum BoostSender {
     enum Result: Equatable {
         case paid
@@ -16,6 +16,9 @@ enum BoostSender {
         case failed(String)
 
         static let accountChanged = Result.failed("not sent: you switched accounts")
+        static let walletChanged = Result.failed("not sent: your wallet was disconnected or switched")
+        /// The parts after this one stay unsent.
+        var stopsTheRest: Bool { self == .accountChanged || self == .walletChanged }
     }
 
     struct Context {
@@ -25,19 +28,27 @@ enum BoostSender {
         var item: AudioZapItem
         /// The account active at the tap (hex). It signs and pays, or nobody does.
         var account: String
+        /// The wallet in use at the tap. It pays every part, or that part isn't sent.
+        var wallet: PayingWallet
     }
 
     static func send(_ payments: [BoostPlan.Payment], context: Context) async -> [String: Result] {
         var out: [String: Result] = [:]
         for p in payments {
-            // Once the account changed, nothing more goes out, even after a switch back.
-            out[p.recipient.address] = out.values.contains(.accountChanged) ? .accountChanged : await send(p, context: context)
+            // Once the account or the wallet changed, nothing more goes out, even after a switch back.
+            if let stop = out.values.first(where: \.stopsTheRest) {
+                out[p.recipient.address] = stop
+            } else {
+                out[p.recipient.address] = await send(p, context: context)
+            }
         }
         return out
     }
 
-    private static func holds(_ context: Context, signer: String? = nil) async -> Bool {
-        await PayingAccount.holds(context.account, activeNow: ZapPayer.activeAccountHex(), signer: signer)
+    /// Nil while the account and the wallet are the ones from the tap.
+    @MainActor private static func whatChanged(_ context: Context, signer: String? = nil) -> Result? {
+        guard PayingAccount.holds(context.account, activeNow: ZapPayer.activeAccountHex(), signer: signer) else { return .accountChanged }
+        return context.wallet.holds(now: ZapPayer.activeWallet(accountHex: context.account)) ? nil : .walletChanged
     }
 
     private static func send(_ p: BoostPlan.Payment, context: Context) async -> Result {
@@ -55,12 +66,12 @@ enum BoostSender {
             let tags = ZapRequestTags.build(recipient: pubkey, relays: relays, amountMsat: msat, noteId: "",
                                             addressTag: nil, addressRelay: "", itemTags: context.item.tags,
                                             lnurl: p.recipient.address)
-            guard await holds(context) else { return .accountChanged }
+            if let changed = await whatChanged(context) { return changed }
             guard let signed = await NostrService.shared.signEventAsync(
                 kind: 9734, content: ZapComment.content(context.message), tags: tags) else {
                 return .failed("couldn't sign the zap")
             }
-            guard await holds(context, signer: signed.pubkey) else { return .accountChanged }
+            if let changed = await whatChanged(context, signer: signed.pubkey) { return changed }
             zapRequest = signed
         }
         let comment = zapRequest == nil
@@ -77,12 +88,15 @@ enum BoostSender {
         guard ZapInvoiceCheck.problem(invoice: invoice, amountMsat: msat) == nil else {
             return .failed("their invoice didn't match")
         }
-        guard await holds(context) else { return .accountChanged }
+        if let changed = await whatChanged(context) { return changed }
         do {
-            _ = try await ZapPayer.pay(bolt11: invoice, accountHex: context.account, maxFeeShare: ValueStreamLedger.maxFeeShare)
+            _ = try await ZapPayer.pay(bolt11: invoice, accountHex: context.account, started: context.wallet,
+                                       maxFeeShare: ValueStreamLedger.maxFeeShare)
             return .paid
         } catch let e as CashuError where e.code == "fee_too_high" {
             return .failed("fee over 10%")
+        } catch where ZapPayer.walletWentAway(error) {
+            return .walletChanged
         } catch {
             return ZapPayer.mayStillSettle(error) ? .mayStillSettle : .failed("not paid")
         }
