@@ -66,7 +66,7 @@ suspend fun DMService.sendDMReaction(roomId: String, message: DMMessage, content
     val reaction = MessageReaction(id, target, me, content.trim(), emojiTag?.getOrNull(2), at)
     val generation = switchGeneration
     val current = { switchGeneration == generation }
-    reactions.add(roomId, reaction, current)
+    reactions.addOwn(roomId, reaction, current)
     val why = sendSealed(roomId, rumor, content)
     if (why != null) reactions.remove(roomId, me, listOf(id), current)
     return why
@@ -82,7 +82,7 @@ suspend fun DMService.removeDMReaction(roomId: String, reaction: MessageReaction
     val current = { switchGeneration == generation }
     reactions.remove(roomId, me, listOf(reaction.id), current)
     val why = sendSealed(roomId, rumor, "")
-    if (why != null) reactions.add(roomId, reaction, current)
+    if (why != null) reactions.addOwn(roomId, reaction, current)
     return why
 }
 

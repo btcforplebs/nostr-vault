@@ -98,6 +98,7 @@ import com.nostrvault.service.DMService.Companion.TAG
                         seenGiftWrapIds.add(msg.id)
                         // Your own copy of a message sent here is this bubble, not a new one.
                         msg.selfWrapId?.let { seenGiftWrapIds.add(it) }
+                        seenGiftWrapIds.addAll(msg.otherWraps)
                     }
                 }
 

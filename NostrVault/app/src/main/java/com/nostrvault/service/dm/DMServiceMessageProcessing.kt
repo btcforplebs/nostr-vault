@@ -14,8 +14,8 @@ import com.nostrvault.service.DMService.Companion.TAG
     internal fun DMService.blockedHex(config: HavenConfig = configStore.config.value): Set<String> =
         config.blockedForActiveAccount().mapNotNull { nostrService.npubToHex(it) }.toSet()
 
-    /** True when [eventId] is the copy of a DM this device just sent to itself. */
-    fun DMService.isOwnSentWrap(eventId: String): Boolean = sentSelfWrapIds.contains(eventId)
+    /** True when [eventId] never alerts: the copy of a DM this device just sent to itself, or a repeat of one you have. */
+    fun DMService.isQuietWrap(eventId: String): Boolean = eventId in sentSelfWrapIds || eventId in quietRepeatWraps
 
     /** The counterparty and message decrypted from [eventId], if the inbox has opened it. */
     fun DMService.openedMessage(eventId: String): Pair<String, DMMessage>? =
@@ -229,7 +229,6 @@ import com.nostrvault.service.DMService.Companion.TAG
                     emoji = com.nostrvault.data.model.MessageEmoji.of(plaintext, tags),
                 )
 
-                recordOpened(counterparty, message)
                 mergeMessage(counterparty, message, generation)
             } catch (e: Exception) {
                 Log.w(TAG, "NIP-04 decrypt failed: ${e.message}")
