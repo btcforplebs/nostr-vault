@@ -8,7 +8,9 @@ extension DMService {
     func loadConversations() {
         let fileURL = cacheFileURL()
         let legacyURL = legacyCacheFileURL()
-        let unreadableURL = unreadableFileURL()
+        let unreadableURL = besideCache("dm_unreadable_v2")
+        let oldUnreadableURL = besideCache("dm_unreadable")
+        let refusedURL = besideCache("dm_refused")
         cacheLoadGeneration &+= 1
         let load = cacheLoadGeneration
         cacheLoaded = false
@@ -28,6 +30,15 @@ extension DMService {
                let ids = try? JSONDecoder().decode([String].self, from: data) {
                 unreadable = ids
             }
+            // The first list also holds messages that only came without an
+            // inner id (DMRumor): dropped, so each is tried once more.
+            try? FileManager.default.removeItem(at: oldUnreadableURL)
+
+            var refused: [NostrEvent] = []
+            if let data = try? Data(contentsOf: refusedURL),
+               let events = try? JSONDecoder().decode([NostrEvent].self, from: data) {
+                refused = events
+            }
 
             var loaded: [DMConversation] = []
             if FileManager.default.fileExists(atPath: fileURL.path) {
@@ -39,13 +50,13 @@ extension DMService {
             }
 
             Task { @MainActor [weak self] in
-                self?.applyLoadedCache(loaded, unreadable: unreadable, load: load)
+                self?.applyLoadedCache(loaded, unreadable: unreadable, refused: refused, load: load)
             }
         }
     }
 
     /// On main: the cache joins whatever arrived while it was read.
-    private func applyLoadedCache(_ loaded: [DMConversation], unreadable: [String], load: UInt64) {
+    private func applyLoadedCache(_ loaded: [DMConversation], unreadable: [String], refused: [NostrEvent], load: UInt64) {
         // A newer load (an account switch) owns `conversations` now.
         guard load == cacheLoadGeneration else { return }
 
@@ -73,7 +84,9 @@ extension DMService {
             saveConversations()
             saveUnreadableGiftWrapIds()
         }
-        resumeGiftWrapsAfterCacheLoad(known: known.union(unreadableGiftWrapIds))
+        let settledIds = known.union(unreadableGiftWrapIds)
+        resumeGiftWrapsAfterCacheLoad(known: settledIds)
+        resumeRefused(refused, known: settledIds)
         let heldNIP04 = pendingNIP04
         pendingNIP04.removeAll()
         for event in heldNIP04 { handleIncomingNIP04(event) }
@@ -82,13 +95,20 @@ extension DMService {
     func saveUnreadableGiftWrapIds() {
         guard cacheLoaded else { cacheSaveWanted = true; return }
         let ids = Array(unreadableGiftWrapIds)
-        cacheWriter.schedule(unreadableFileURL()) { try JSONEncoder().encode(ids) }
+        cacheWriter.schedule(besideCache("dm_unreadable_v2")) { try JSONEncoder().encode(ids) }
+    }
+
+    /// Still encrypted, as the relay sent them. Only once the cache has
+    /// loaded: nothing is refused before that.
+    func saveRefusedEvents() {
+        let events = Array(refusedEvents.values)
+        cacheWriter.schedule(besideCache("dm_refused")) { try JSONEncoder().encode(events) }
     }
 
     /// Beside the conversation cache, same per-account suffix.
-    private func unreadableFileURL() -> URL {
+    private func besideCache(_ stem: String) -> URL {
         let cache = cacheFileURL()
-        let name = cache.lastPathComponent.replacingOccurrences(of: "dm_cache", with: "dm_unreadable")
+        let name = cache.lastPathComponent.replacingOccurrences(of: "dm_cache", with: stem)
         return cache.deletingLastPathComponent().appendingPathComponent(name)
     }
 

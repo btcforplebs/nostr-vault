@@ -60,6 +60,19 @@ final class DMReadProgressTests: XCTestCase {
         XCTAssertEqual(progress.answered(subId: "out").count, 1)
     }
 
+    /// A full page isn't the whole relay: the read ends with its last page.
+    func testOlderPagesKeepTheReadOpen() {
+        progress.continues("in", with: "in2")
+        _ = progress.answered(subId: "in")
+        XCTAssertTrue(progress.answered(subId: "out").isEmpty)
+        progress.queued("m")
+        progress.arrived("m", subId: "in2")
+        progress.continues("in2", with: "in3")
+        XCTAssertTrue(progress.answered(subId: "in2").isEmpty)
+        XCTAssertTrue(progress.answered(subId: "in3").isEmpty)
+        XCTAssertEqual(progress.opened(["m"]).map(\.startedAt), [9])
+    }
+
     func testClosedForASignInAfterEOSEUndoesTheRead() {
         _ = progress.answered(subId: "in")
         let done = progress.answered(subId: "out")

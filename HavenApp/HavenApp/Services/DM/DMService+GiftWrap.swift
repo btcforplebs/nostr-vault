@@ -13,9 +13,7 @@ extension DMService {
         trimSeenGiftWrapIdsIfNeeded()
         readProgress.queued(event.id)
         // The relay's copy came back (a refresh): it is being tried now.
-        if signerWaiting.removeValue(forKey: event.id) != nil {
-            waitingForSignerCount = signerWaiting.count
-        }
+        leavesSignerWaiting(event)
 
         pendingGiftWraps.append(event)
         startGiftWrapWorkersIfNeeded()
@@ -52,10 +50,7 @@ extension DMService {
 
     /// Newest first, so the latest messages appear before the backlog.
     private func popNewestGiftWrap() -> NostrEvent? {
-        guard let index = pendingGiftWraps.indices.max(by: {
-            pendingGiftWraps[$0].created_at < pendingGiftWraps[$1].created_at
-        }) else { return nil }
-        return pendingGiftWraps.remove(at: index)
+        popNext(&pendingGiftWraps, kind: 1059)
     }
 
     private func processGiftWrap(_ event: NostrEvent, generation: UInt64, key: GiftWrapDrainKey) async {
@@ -72,7 +67,7 @@ extension DMService {
             return
         }
         // The signer is not answering: wait with the others, no request.
-        guard signerGate.mayAsk(event.id) else {
+        guard signerLines[1059, default: .init()].mayAsk(event.id) else {
             waitForSigner(event, autoRetry: true)
             return
         }
@@ -92,11 +87,11 @@ extension DMService {
             // Re-check after async decryption
             guard self.switchGeneration == generation else { return }
             // Before any early return below: a probe that opened releases the rest.
-            signerAnswered(event.id)
+            signerAnswered(event)
             // An alert waiting for this DM is decided once it is stored (or not).
             defer {
                 LocalNotificationService.shared.dmOpened(event.id)
-                dmsOpened([event.id])
+                settled(event)
             }
 
             let ownPubkey = self.loadedAccountPubkey
@@ -116,7 +111,6 @@ extension DMService {
                 } else {
                     receiveReactionDelete(opened, wrapId: event.id, in: counterpartyPubkey)
                 }
-                refusedWraps.answered(event.id)
                 return
             }
 
@@ -169,33 +163,12 @@ extension DMService {
             if isNew { adoptParkedReactions(counterpartyPubkey) }
             dmUpdateSubject.send()
             saveConversations()
-            refusedWraps.answered(event.id)
-            // The signer answered: the next failure starts the backoff over.
-            if signerWaiting.isEmpty { signerRetryAttempt = 0 }
         } catch {
             #if DEBUG
             print("Failed to unwrap gift wrap: \(error)")
             #endif
             guard self.switchGeneration == generation else { return }
-            dmNotOpened(event.id, error, usedKey: usedKey)
-            if Self.openFailure(error, usedKey: usedKey).isUnreadable(account: loadedAccountPubkey) {
-                // Not a chat message, or this account's own key can't open
-                // it: it will not change, so never try it again.
-                rememberUnreadableGiftWrap(event.id)
-                refusedWraps.answered(event.id)
-                signerAnswered(event.id)
-                return
-            }
-            // No key, or the signer was offline, timed out or refused: keep it.
-            let mayAnswerLater = Self.signerMayAnswerLater(error)
-            if mayAnswerLater {
-                signerGate.noAnswer()
-            } else {
-                // Refused or an error that asking again won't change.
-                refusedWraps.refused(event.id)
-                signerAnswered(event.id)
-            }
-            waitForSigner(event, autoRetry: mayAnswerLater)
+            notOpened(event, error, usedKey: usedKey)
         }
     }
 
@@ -216,7 +189,7 @@ extension DMService {
         return String(cString: pk)
     }
 
-    private func rememberUnreadableGiftWrap(_ id: String) {
+    func rememberUnreadableGiftWrap(_ id: String) {
         guard unreadableGiftWrapIds.insert(id).inserted else { return }
         if unreadableGiftWrapIds.count > maxUnreadableGiftWrapIds {
             unreadableGiftWrapIds = Set(unreadableGiftWrapIds.shuffled().prefix(maxUnreadableGiftWrapIds))

@@ -98,16 +98,17 @@ class DMService: ObservableObject {
     /// skipped for the rest of the session: the relay's notification went out,
     /// and the message only appeared after the app was relaunched.
     var signerWaiting: [String: NostrEvent] = [:]
-    var signerRetryTask: Task<Void, Never>?
-    var signerRetryAttempt = 0
-    /// Parks the queue while a remote signer is not answering.
-    var signerGate = SignerWaitGate()
+    /// The signer's two lines, by event kind (1059 and 4).
+    var signerLines: [Int: DMSignerLine] = [:]
+    /// What the signer refused, saved per account: its relay is not asked for
+    /// it again, so without the file a relaunch would lose it.
+    var refusedEvents: [String: NostrEvent] = [:]
+    /// Own relays that want a sign-in before they hand out messages, for an
+    /// account whose signer is only asked on a tap (DMService+SignInHint).
+    @Published var relaysAskingSignIn: [String] = []
     /// Wraps the signer refused: asked about again only by Retry
     /// (DMSignerPolicy, signer audit item 5).
     var refusedWraps = DMRefusedWraps()
-    /// A NIP-04 DM was left for the foreground because a bunker can't be
-    /// asked from the background; the inbox subscription is renewed then.
-    var nip04HeldForSigner = false
     /// Signer work was held because the app was not in front. Only then does
     /// becoming active resume it: Control Center, an alert or the Face ID
     /// sheet going away must not send the waiting wraps to a bunker again.
@@ -124,9 +125,11 @@ class DMService: ObservableObject {
     /// `maxGiftWrapWorkers` at a time: the backlog used to start one Task per
     /// wrap at once, which flooded a remote signer with decrypt requests.
     var pendingGiftWraps: [NostrEvent] = []
-    /// NIP-04 DMs that arrived before this account's cache loaded. Held, like
-    /// gift wraps, because only the cache says which are already in the inbox.
+    /// NIP-04 DMs waiting to be opened, one at a time like gift wraps. Until
+    /// this account's cache has loaded they are only held: the cache says
+    /// which are already in the inbox.
     var pendingNIP04: [NostrEvent] = []
+    var nip04WorkerRuns = false
     var giftWrapWorkers = 0
     let maxGiftWrapWorkers = 1
 

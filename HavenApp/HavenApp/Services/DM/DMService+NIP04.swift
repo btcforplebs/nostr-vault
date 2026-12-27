@@ -66,28 +66,56 @@ extension DMService {
             return
         }
 
-        // A bunker is never asked to decrypt from the background. Not marked
-        // seen: the inbox subscription is renewed in front and it comes back.
-        guard mayAskActiveSigner else {
-            nip04HeldForSigner = true
-            signerWorkHeld = true
-            return
-        }
-
         seenGiftWrapIds.insert(event.id)
         trimSeenGiftWrapIdsIfNeeded()
+        leavesSignerWaiting(event)
+        pendingNIP04.append(event)
+        startNIP04WorkerIfNeeded()
+    }
 
-        let generation = self.switchGeneration
-
+    /// One at a time, like gift wraps, so a backlog doesn't put hundreds of
+    /// requests in front of a remote signer at once.
+    private func startNIP04WorkerIfNeeded() {
+        guard cacheLoaded, !nip04WorkerRuns, !pendingNIP04.isEmpty else { return }
+        nip04WorkerRuns = true
+        let generation = switchGeneration
         Task {
+            // One key lookup for the whole backlog (GiftWrapDrainKey).
+            let key = GiftWrapDrainKey()
+            while generation == switchGeneration, let next = popNext(&pendingNIP04, kind: 4) {
+                await processNIP04(next, generation: generation, key: key)
+            }
+            nip04WorkerRuns = false
+            // Work queued for a new account while this one was finishing.
+            startNIP04WorkerIfNeeded()
+        }
+    }
+
+    private func processNIP04(_ event: NostrEvent, generation: UInt64, key: GiftWrapDrainKey) async {
+        // The same three waits as a gift wrap (processGiftWrap): the app is
+        // not in front, the signer refused this one, or it isn't answering.
+        guard mayAskActiveSigner else {
+            signerWorkHeld = true
+            waitForSigner(event, autoRetry: false)
+            return
+        }
+        guard refusedWraps.mayAsk(event.id) else {
+            waitForSigner(event, autoRetry: false)
+            return
+        }
+        guard signerLines[4, default: .init()].mayAsk(event.id) else {
+            waitForSigner(event, autoRetry: true)
+            return
+        }
         var usedKey: String?
         do {
+            // nil for a bunker account: the signer opens it.
+            let ownPrivkey = try await key.privateKey(
+                isBunker: { ConfigService.shared.config.activeSigningMode() == "nip46" },
+                { try await self.activePrivateKey() })
+            usedKey = ownPrivkey
             // Verify account hasn't switched since we started processing
             guard self.switchGeneration == generation else { return }
-
-            let isNIP46 = ConfigService.shared.config.activeSigningMode() == "nip46"
-            let ownPrivkey: String = isNIP46 ? "" : try await activePrivateKey()
-            if !isNIP46 { usedKey = ownPrivkey }
 
             let ownPubkey = self.loadedAccountPubkey
             let isFromMe = event.pubkey == ownPubkey
@@ -103,21 +131,23 @@ extension DMService {
             }
 
             guard !counterpartyPubkey.isEmpty else {
-                dmsOpened([event.id])
+                settled(event)
                 return
             }
 
             // Decrypt using NIP-04
             let plaintext: String
-            if ConfigService.shared.config.activeSigningMode() == "nip46" {
-                plaintext = try await NIP04Service.decryptAsync(ciphertext: event.content, remotePubkey: counterpartyPubkey)
-            } else {
+            if let ownPrivkey {
                 plaintext = try NIP04Service.decrypt(ciphertext: event.content, remotePubkey: counterpartyPubkey, localPrivkey: ownPrivkey)
+            } else {
+                plaintext = try await NIP04Service.decryptAsync(ciphertext: event.content, remotePubkey: counterpartyPubkey)
             }
 
             // Verify account hasn't switched during async decryption
             guard self.switchGeneration == generation else { return }
-            defer { dmsOpened([event.id]) }
+            // Before the early return below: a probe that opened releases the rest.
+            signerAnswered(event)
+            defer { settled(event) }
 
             let message = DMMessage(
                 id: event.id,
@@ -148,8 +178,7 @@ extension DMService {
             print("Failed to decrypt NIP-04 DM: \(error)")
             #endif
             guard self.switchGeneration == generation else { return }
-            dmNotOpened(event.id, error, usedKey: usedKey)
+            notOpened(event, error, usedKey: usedKey)
         }
-        } // end Task
     }
 }

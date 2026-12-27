@@ -23,8 +23,11 @@ enum DMRelayMark {
     /// after the mark can be dated that long before it.
     static let wrapBackdate: Int64 = 2 * 24 * 3600
 
+    /// v2: the first marks were also saved for a relay that had only sent its
+    /// newest 500, and past gift wraps that wrongly counted as unreadable.
+    /// Without a v2 mark each relay is read in full once more.
     private static func key(account: String, _ kind: Kind) -> String {
-        "\(DMCatchUp.key(account: account)).relays.\(kind.rawValue)"
+        "\(DMCatchUp.key(account: account)).relays.v2.\(kind.rawValue)"
     }
 
     /// 0 when this relay never finished a read for this account.

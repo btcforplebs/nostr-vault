@@ -39,6 +39,7 @@ extension DMService {
         pendingGiftWraps.removeAll()
         pendingNIP04.removeAll()
         clearSignerWaiting()
+        relaysAskingSignIn = []
         readProgress = DMReadProgress()
         injectedDmIds.removeAll()
         isAuthenticated = false

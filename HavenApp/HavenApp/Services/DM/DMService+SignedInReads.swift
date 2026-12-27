@@ -15,6 +15,7 @@ extension DMService {
             client.disconnect()
             return
         }
+        auth.endPages()
         // Its answered REQs would otherwise stay open on the relay.
         for subId in auth.state.endRead() { client.send(text: "[\"CLOSE\",\"\(subId)\"]") }
         let replaced = signedInReads.keep(auth, account: auth.account, url: auth.url)

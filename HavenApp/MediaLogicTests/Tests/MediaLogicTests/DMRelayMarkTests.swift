@@ -71,6 +71,12 @@ final class DMRelayMarkTests: XCTestCase {
         XCTAssertEqual(defaults.integer(forKey: DMCatchUp.key(account: "a")), 5_000)
     }
 
+    /// Those were also saved after only the newest 500: each relay is read in full once more.
+    func testTheFirstMarksPerRelayAreNotUsed() {
+        defaults.set(["wss://one": 5_000], forKey: "\(DMCatchUp.key(account: "a")).relays.wraps")
+        XCTAssertEqual(mark(), 0)
+    }
+
     func testNoMarkReadsEverything() {
         XCTAssertNil(DMRelayMark.since(.wraps, mark: 0))
         XCTAssertNil(DMRelayMark.since(.nip04, mark: 0))

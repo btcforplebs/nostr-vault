@@ -154,23 +154,20 @@ final class DMSignerPolicyTests: XCTestCase {
     }
 
     /// Becoming active resumes only work that was held (not after Control
-    /// Center or an alert), and a held NIP-04 DM gets a fresh REQ: a live
-    /// inbox socket would not serve it again.
-    func testResumeRunsOnlyAfterAHoldAndReRequestsNIP04() throws {
+    /// Center or an alert). A held NIP-04 DM waits with the gift wraps.
+    func testResumeRunsOnlyAfterAHold() throws {
         let conv = try source("HavenApp/Services/DM/DMService+Conversations.swift")
         let resume = try body(conv, after: "func resumeSignerWorkInFront() {")
         let guardHeld = try XCTUnwrap(resume.range(of: "guard signerWorkHeld else { return }"))
         let retry = try XCTUnwrap(resume.range(of: "retryWaitingForSigner(userAsked: false)"))
         XCTAssertLessThan(guardHeld.lowerBound, retry.lowerBound)
-        XCTAssertTrue(resume.contains("startNIP04Listening()"))
-        XCTAssertFalse(resume.contains("restartNIP04IfNeeded()"), "a live socket keeps the held DM unshown")
 
         let wrap = try source("HavenApp/Services/DM/DMService+GiftWrap.swift")
         let process = try body(wrap, after: "private func processGiftWrap(")
         XCTAssertTrue(process.contains("guard mayAskActiveSigner else {\n            signerWorkHeld = true"))
         let processing = try source("HavenApp/Services/DM/DMService+MessageProcessing.swift")
-        let nip04 = try body(source("HavenApp/Services/DM/DMService+NIP04.swift"), after: "func handleIncomingNIP04(")
-        XCTAssertTrue(nip04.contains("nip04HeldForSigner = true\n            signerWorkHeld = true"))
+        let nip04 = try body(source("HavenApp/Services/DM/DMService+NIP04.swift"), after: "private func processNIP04(")
+        XCTAssertTrue(nip04.contains("guard mayAskActiveSigner else {\n            signerWorkHeld = true\n            waitForSigner(event, autoRetry: false)"))
         let auth = try body(processing, after: "private func handleAuthChallenge(")
         let authHold = try body(String(auth), after: "guard mayAskOwnerSigner else {", until: "return")
         XCTAssertTrue(authHold.contains("signerWorkHeld = true"))
@@ -193,7 +190,7 @@ final class DMSignerPolicyTests: XCTestCase {
         XCTAssertLessThan(refused.lowerBound, decrypt.lowerBound)
         // The backoff timer's round is automatic.
         let waiting = try source("HavenApp/Services/DM/DMService+SignerWaiting.swift")
-        XCTAssertTrue(waiting.contains("self.retryWaitingForSigner(userAsked: false)"))
+        XCTAssertTrue(waiting.contains("self.retryWaitingForSigner(userAsked: false, kinds: [kind])"))
         XCTAssertTrue(waiting.contains("} else if !mayAskActiveSigner {"))
 
         let processing = try source("HavenApp/Services/DM/DMService+MessageProcessing.swift")
@@ -201,10 +198,12 @@ final class DMSignerPolicyTests: XCTestCase {
         let authCheck = try XCTUnwrap(auth.range(of: "guard mayAskOwnerSigner else"))
         let sign = try XCTUnwrap(auth.range(of: "signEventAsync(kind: 22242"))
         XCTAssertLessThan(authCheck.lowerBound, sign.lowerBound)
-        let nip04 = try body(source("HavenApp/Services/DM/DMService+NIP04.swift"), after: "func handleIncomingNIP04(")
+        let nip04 = try body(source("HavenApp/Services/DM/DMService+NIP04.swift"), after: "private func processNIP04(")
         let nip04Check = try XCTUnwrap(nip04.range(of: "guard mayAskActiveSigner else"))
-        let seen = try XCTUnwrap(nip04.range(of: "seenGiftWrapIds.insert(event.id)"))
-        XCTAssertLessThan(nip04Check.lowerBound, seen.lowerBound, "a held NIP-04 DM must not be marked seen")
+        let nip04Refused = try XCTUnwrap(nip04.range(of: "guard refusedWraps.mayAsk(event.id) else"))
+        let nip04Decrypt = try XCTUnwrap(nip04.range(of: "NIP04Service.decrypt"))
+        XCTAssertLessThan(nip04Check.lowerBound, nip04Refused.lowerBound)
+        XCTAssertLessThan(nip04Refused.lowerBound, nip04Decrypt.lowerBound)
 
         let fetch = try source("HavenApp/Services/DM/DMService+ExternalFetch.swift")
         let apply = try body(fetch, after: "case .sign(let challenge):", until: "case .resend")

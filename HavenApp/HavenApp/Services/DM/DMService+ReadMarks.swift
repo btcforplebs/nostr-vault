@@ -8,14 +8,10 @@ extension DMService {
         saveMarks(readProgress.opened(ids))
     }
 
-    /// The DM did not open. `usedKey`: the key in the app that tried, nil for
-    /// a remote signer. Anything that may still work out keeps the read open.
-    func dmNotOpened(_ id: String, _ error: Error, usedKey: String?) {
-        if Self.openFailure(error, usedKey: usedKey).isUnreadable(account: loadedAccountPubkey) {
-            dmsOpened([id])
-        } else if Self.signerRefused(error) {
-            saveMarks(readProgress.signerRefused(id))
-        }
+    /// The signer refused it: it is on disk (`keepRefused`), so the relay
+    /// need not be asked for it again.
+    func dmRefused(_ id: String) {
+        saveMarks(readProgress.signerRefused(id))
     }
 
     /// EOSE and CLOSED for a DM read's REQ.
