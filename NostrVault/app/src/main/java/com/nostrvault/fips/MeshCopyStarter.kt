@@ -62,6 +62,8 @@ class MeshCopyStarter internal constructor(
     private val connected: () -> Collection<String> = { emptyList() },
     /** The setup or import dial's address, the one kept across restarts ([OtherVaultLink.open] keep). */
     private val seedLink: (String) -> String? = link,
+    /** Whether a device is still in My Devices: a removed one is not called. */
+    private val paired: (String) -> Boolean = { true },
 ) {
     @Inject constructor(
         @ApplicationContext context: Context,
@@ -94,7 +96,14 @@ class MeshCopyStarter internal constructor(
         rankArrived = { reach.get().refresh() },
         connected = { mesh.get().status.value.peers },
         seedLink = { npub -> openChecked(npub) { otherVaultLink.open(npub, keep = true) } },
+        paired = { npub ->
+            val cfg = configStore.config.value
+            MyDevicesRules.list(cfg.fipsPeers, cfg.homeVaultNpub, cfg.fipsMesh.devices, emptyList(), cfg.ownerNpub).any { it.npub == npub }
+        },
     )
+
+    /** When the 15-minute check looks next, and the spaced tries at a copy that was cut ([MeshCopyRetry]). */
+    private val retry = MeshCopyRetry()
 
     /** The libhaven copy calls (a fake in the tests). Codes: [MeshCopyV2.RUN_STARTED] and the rest. */
     interface Engine {
@@ -174,16 +183,22 @@ class MeshCopyStarter internal constructor(
             if (peer != null) {
                 _sync.update { if (l.stage == "done") it.copy(failed = it.failed - peer) else it.copy(failed = it.failed + (peer to l.error.ifEmpty { "failed" })) }
             }
-            // Sync now's next device, if it queued more than one.
+            // Sync now's next device, if it queued more than one; else the next one that is due.
             if (_sync.value.queued.isNotEmpty()) scope.launch(io) { syncQueued() }
+            else if (l.stage == "done") scope.launch(io) { checkNow() }
+            if (peer != null) if (l.stage == "done") retry.done(peer) else tryLater(peer, l.error)
             // Can't reach the device: try again every ~15 s for a few minutes, then say it failed (set before
             // [progress], which the copy screen follows).
             if (l.error == "unreachable" && peer != null && record.pending?.peer == peer) missed(peer)
             else if (_unreachable.value != MeshCopyV2.Retry.None) stopRetrying()
-        } else if (_unreachable.value != MeshCopyV2.Retry.None) {
-            // Moving again: it is reachable.
-            synchronized(this) { record = record.retryNow() }
-            stopRetrying()
+        } else {
+            // It answered: the signed start did its work.
+            synchronized(this) { current?.let { record = record.answered(it) } }
+            if (_unreachable.value != MeshCopyV2.Retry.None) {
+                // Moving again: it is reachable.
+                synchronized(this) { record = record.retryNow() }
+                stopRetrying()
+            }
         }
         _progress.value = l
         return l
@@ -213,6 +228,7 @@ class MeshCopyStarter internal constructor(
         if (current == peer) return Result.Started
         _progress.value = null
         stopRetrying()
+        retry.reset()
         synchronized(this) {
             record = record.copy(pending = MeshCopyV2.Record.Pending(peer, name, freshStart = true), unreachableSince = null)
         }
@@ -250,6 +266,27 @@ class MeshCopyStarter internal constructor(
         }
     }
 
+    /**
+     * What stopped with [error] is tried again by itself: a first copy that has to start over, or a catch-up whose
+     * link was lost. A few spaced tries ([MeshCopyRetry]), then the 15-minute check has it. An unreachable first
+     * copy has its own tries ([missed]); a stopped relay's is picked up when it runs again.
+     */
+    private fun tryLater(peer: String, error: String) {
+        if (error == "cancelled") return
+        val first = record.pending?.peer == peer
+        if (first && error == "unreachable" || !first && peer !in record.cut) return
+        tryAgain(peer)
+    }
+
+    /** The next spaced try with [peer], if any is left: also for a due device with no link yet, as right after a start. */
+    private fun tryAgain(peer: String) {
+        val wait = retry.next(peer) ?: return
+        scope.launch(io) {
+            delay(wait * 1000)
+            if (record.pending?.peer == peer) retryOnce(peer) else checkNow(only = peer)
+        }
+    }
+
     /** One more try at the pending copy with [peer]; a try that can't reach it counts as a miss. */
     internal suspend fun retryOnce(peer: String) {
         if (current != null) return
@@ -265,7 +302,6 @@ class MeshCopyStarter internal constructor(
         }
     }
 
-    /** The relay came up or the app came back: the pending copy resumes, else a copied device that is due gets a catch-up. */
     /**
      * The base to read [peer]'s desktop Vault status through (VaultStatusBridge), or null when it can't be dialed.
      * Only after setup: opening a peer's link closes a setup seed's.
@@ -273,20 +309,33 @@ class MeshCopyStarter internal constructor(
     fun statusBase(peer: String): String? =
         if (!setupDone()) null else link(peer)?.let(MeshCopyV2::splitLink)?.let { (base, prefix) -> base + prefix }
 
+    /** The relay came up or the app came back: the pending copy resumes, else a copied device that is due gets a catch-up. */
     fun reconnect() {
         scope.launch(Dispatchers.IO) { reconnectNow() }
     }
 
     internal suspend fun reconnectNow() {
+        // The relay came up or the app came back: everything due is tried afresh.
+        retry.reset()
+        check(fresh = true, only = null)
+    }
+
+    /** The 15-minute check: one try at what is due, not again what was just tried. [only]: that device's catch-up. */
+    internal suspend fun checkNow(only: String? = null) = check(fresh = false, only = only)
+
+    private suspend fun check(fresh: Boolean, only: String?) {
         if (current != null) return
         if (!lockOrAskAgain()) return
         try {
             val r = record
             r.pending?.let { p ->
-                // The relay came up or the app came back: a fresh window of tries.
-                synchronized(this) { record = record.retryNow() }
-                stopRetrying()
-                val url = link(p.peer) ?: return
+                if (fresh) {
+                    // A fresh window of tries.
+                    synchronized(this) { record = record.retryNow() }
+                    stopRetrying()
+                } else if (retryJob != null || !paired(p.peer) || retry.waiting(p.peer, nowS())) return
+                retry.tried(p.peer, nowS())
+                val url = link(p.peer) ?: return missed(p.peer)
                 run(p.peer, url, p.name, p.freshStart)
                 return
             }
@@ -297,12 +346,22 @@ class MeshCopyStarter internal constructor(
             val refused = engine.refusedPeers()
             if (refused.isNotEmpty()) synchronized(this) { record = record.restartRefused(refused, deviceName) }
             record.pending?.let { p ->
-                val url = link(p.peer) ?: return
+                val url = link(p.peer) ?: return missed(p.peer)
                 run(p.peer, url, p.name, p.freshStart)
                 return
             }
-            val peer = record.syncDue(nowS()).firstOrNull()
-            if (peer == null) {
+            // The first due device that answers: one that is away does not hold up the rest.
+            var opened: Pair<String, String>? = null
+            for (peer in due(fresh, only)) {
+                retry.tried(peer, nowS())
+                opened = link(peer)?.let { peer to it }
+                if (opened == null) {
+                    tryAgain(peer)
+                    continue
+                }
+                break
+            }
+            if (opened == null) {
                 // Rank only: every paired desktop never copied from, hourly (queued: syncQueued takes the lock).
                 val due = synchronized(this) { MeshRankPull.due(desktops(), record.copied, record.pending?.peer, rankPulledAt, nowS()) }
                 if (due.isEmpty()) return
@@ -312,13 +371,24 @@ class MeshCopyStarter internal constructor(
                 scope.launch(io) { syncQueued() }
                 return
             }
-            val (base, prefix) = link(peer)?.let(MeshCopyV2::splitLink) ?: return
+            val (peer, url) = opened
+            val (base, prefix) = MeshCopyV2.splitLink(url) ?: return
             // Stamped by the done line ([MeshCopyV2.Record.finished]), not here: a run cut short is due again.
-            if (engine.copySync(peer, base + prefix, filesToo()) == MeshCopyV2.RUN_STARTED) current = peer
+            if (engine.copySync(peer, base + prefix, filesToo()) == MeshCopyV2.RUN_STARTED) syncStarted(peer)
         } finally {
             lock.unlock()
             runAgainIfAsked()
         }
+    }
+
+    /** The devices due a catch-up now, still paired; without [fresh] not one tried in the last 15 minutes ([only]: it alone). */
+    private fun due(fresh: Boolean, only: String?): List<String> = record.syncDue(nowS()).filter {
+        paired(it) && if (only != null) it == only else fresh || !retry.waiting(it, nowS())
+    }
+
+    private fun syncStarted(peer: String) {
+        synchronized(this) { record = record.syncStarted(peer) }
+        current = peer
     }
 
     /** Devices the engine copied from that the record lost come back ([MeshCopyV2.Record.adopt]). */
@@ -364,7 +434,7 @@ class MeshCopyStarter internal constructor(
     fun syncNow() {
         if (!setupDone()) return
         val peers = synchronized(this) {
-            record.copied.entries.filter { it.key != record.pending?.peer }.sortedBy { it.value }.map { it.key }
+            record.copied.entries.filter { it.key != record.pending?.peer && paired(it.key) }.sortedBy { it.value }.map { it.key }
         }
         if (peers.isEmpty()) return
         _sync.update { s -> s.copy(queued = (s.queued + peers).distinct().filter { it != s.running }) }
@@ -437,7 +507,7 @@ class MeshCopyStarter internal constructor(
             if (code == MeshCopyV2.RUN_BUSY) return@withLock
             _sync.update { it.copy(queued = it.queued - peer) }
             if (code == MeshCopyV2.RUN_STARTED) {
-                current = peer
+                if (catchUp) syncStarted(peer) else current = peer
                 _sync.update { it.copy(failed = it.failed - peer) }
             } else {
                 _sync.update { it.copy(failed = it.failed + (peer to if (split == null) "unreachable" else "not_started")) }
@@ -482,11 +552,9 @@ class MeshCopyStarter internal constructor(
             Log.w(TAG, "Mesh copy: not started ($code)")
             return fail("unreachable", name)
         }
+        // The signed start is kept until the other device answers it ([MeshCopyV2.Record.answered]): the engine has the
+        // job now, but nobody may have heard it.
         current = peer
-        // The engine holds the token now: a cut copy resumes without a new proof.
-        synchronized(this) {
-            record.pending?.takeIf { it.peer == peer }?.let { record = record.copy(pending = it.copy(freshStart = false)) }
-        }
         return Result.Started
     }
 
@@ -584,7 +652,7 @@ class MeshCopyStarter internal constructor(
 }
 
 /** Wi-Fi (or a wire) now, for Wi-Fi only. */
-private fun onWiFi(context: Context): Boolean {
+internal fun onWiFi(context: Context): Boolean {
     val cm = context.getSystemService(ConnectivityManager::class.java) ?: return false
     val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
     return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)

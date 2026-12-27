@@ -51,15 +51,21 @@ class MeshCopyStarterTest {
     /** What the link dial answers (null: no link to the other device). */
     private var linkFor: () -> String? = { link }
 
-    private fun TestScope.starter() = MeshCopyStarter(
-        link = { linkFor() },
+    private var linkForPeer: (String) -> String? = { linkFor() }
+    private var pairedNow = true
+    private val answered = "COPY stage=fetching part=notes bytes=20/100 items=0/1 source=mesh"
+    private val done = "COPY stage=done part=- bytes=0/0 items=5/5 source=mesh"
+
+    private fun TestScope.starter(on: kotlinx.coroutines.CoroutineScope = this, clock: () -> Long = { now }) = MeshCopyStarter(
+        link = { linkForPeer(it) },
         sign = { tags -> signed += tags; "c2lnbmVk" },
         engine = engine,
         records = store,
         setupDone = { setupDone },
-        scope = this,
-        nowS = { now },
+        scope = on,
+        nowS = clock,
         io = StandardTestDispatcher(testScheduler),
+        paired = { pairedNow },
         filesToo = { filesToo },
         deviceName = { if (it == peer) "Studio Mac" else "" },
     )
@@ -72,7 +78,7 @@ class MeshCopyStarterTest {
         s.reconnectNow()
         assertEquals(listOf(Triple(peer, link.replaceFirst("ws://", "http://"), "c2lnbmVk")), engine.starts)
         assertEquals(1, signed.size)
-        assertEquals(MeshCopyV2.Record.Pending(peer, "Studio Mac", freshStart = false), store.r.pending)
+        assertEquals(MeshCopyV2.Record.Pending(peer, "Studio Mac", freshStart = true), store.r.pending)
         assertTrue("no catch-up instead", engine.syncs.isEmpty())
     }
 
@@ -100,7 +106,9 @@ class MeshCopyStarterTest {
             listOf(listOf("u", "http://127.0.0.1:41234/copy/v2/start"), listOf("method", "POST"), listOf("p", peer)),
             signed.single(),
         )
-        // The engine holds the token now: a cut copy resumes without a new proof.
+        // Kept until the other device answers; then the engine holds the token and a cut copy resumes without a new proof.
+        assertEquals(MeshCopyV2.Record.Pending(peer, "Studio Mac", freshStart = true), store.r.pending)
+        s.onLogLine(answered)
         assertEquals(MeshCopyV2.Record.Pending(peer, "Studio Mac", freshStart = false), store.r.pending)
     }
 
@@ -124,6 +132,7 @@ class MeshCopyStarterTest {
     fun `a cut copy resumes on reconnect with the engine's token, not a new start`() = runTest {
         val s = starter()
         s.start(peer, link, "Studio Mac")
+        s.onLogLine(answered)
         s.onLogLine("COPY stage=failed part=notes bytes=10/100 items=0/1 source=mesh error=unreachable")
         s.reconnectNow()
         assertEquals("", engine.starts.last().third)
@@ -214,9 +223,117 @@ class MeshCopyStarterTest {
     private val unreachable = "COPY stage=failed part=notes bytes=10/100 items=0/1 source=mesh error=unreachable"
 
     @Test
+    fun `a start nobody answered is signed again at the next try`() = runTest {
+        val s = starter()
+        s.start(peer, link, "Studio Mac")
+        s.onLogLine(unreachable)
+        advanceTimeBy(15_000); runCurrent()
+        assertEquals(listOf("c2lnbmVk", "c2lnbmVk"), engine.starts.map { it.third })
+        assertEquals(2, signed.size)
+    }
+
+    @Test
+    fun `after a restart one missed probe is tried again`() = runTest {
+        store.r = MeshCopyV2.Record(MeshCopyV2.Record.Pending(peer, "Studio Mac", freshStart = false))
+        linkFor = { null }
+        val s = starter()
+        s.reconnectNow()
+        assertEquals(MeshCopyV2.Retry.After(15), s.unreachable.value)
+        linkFor = { link }
+        advanceTimeBy(15_000); runCurrent()
+        assertEquals(1, engine.starts.size)
+    }
+
+    @Test
+    fun `a copy that gave up is still tried by the 15-minute check, once each time`() = runTest {
+        store.r = MeshCopyV2.Record(MeshCopyV2.Record.Pending(peer, "Studio Mac", freshStart = true), unreachableSince = now - 3600)
+        val s = starter()
+        s.checkNow()
+        assertEquals(1, engine.starts.size)
+        s.onLogLine(unreachable)
+        assertEquals(MeshCopyV2.Retry.GaveUp, s.unreachable.value)
+        s.checkNow()
+        assertEquals("not again at once", 1, engine.starts.size)
+        now += MeshCopyV2.SYNC_EVERY_S
+        s.checkNow()
+        assertEquals(2, engine.starts.size)
+        s.onLogLine(done)
+    }
+
+    @Test
+    fun `a refused token starts over by itself, signed, a few spaced times`() = runTest {
+        val s = starter()
+        s.start(peer, link, "Studio Mac")
+        val refused = "COPY stage=failed part=- bytes=0/0 items=0/0 source=mesh error=token_refused"
+        s.onLogLine(answered); s.onLogLine(refused)
+        for ((i, wait) in MeshCopyRetry.WAITS_S.withIndex()) {
+            advanceTimeBy(wait * 1000 - 1); runCurrent()
+            assertEquals("not before $wait s", i + 1, engine.starts.size)
+            advanceTimeBy(1); runCurrent()
+            assertEquals(i + 2, engine.starts.size)
+            assertEquals("c2lnbmVk", engine.starts.last().third)
+            s.onLogLine(answered); s.onLogLine(refused)
+        }
+        advanceTimeBy(3_600_000); runCurrent()
+        assertEquals("then only the 15-minute check", MeshCopyRetry.WAITS_S.size + 1, engine.starts.size)
+    }
+
+    @Test
+    fun `a catch-up cut by closing the app is due at once after a restart`() = runTest {
+        store.r = MeshCopyV2.Record(copied = mapOf(peer to now - MeshCopyV2.SYNC_EVERY_S))
+        starter().reconnectNow()
+        assertEquals(setOf(peer), store.r.cut)
+        store.r = MeshCopyV2.Record.fromJson(store.r.copy(copied = mapOf(peer to now - 5)).toJson())
+        val again = starter()
+        again.reconnectNow()
+        assertEquals(2, engine.syncs.size)
+        again.onLogLine(done)
+        assertTrue(store.r.cut.isEmpty())
+        again.reconnectNow()
+        assertEquals("a finished one waits its 15 minutes", 2, engine.syncs.size)
+    }
+
+    @Test
+    fun `a catch-up that lost its link carries on by itself`() = runTest {
+        store.r = MeshCopyV2.Record(copied = mapOf(peer to 0L))
+        val s = starter()
+        s.reconnectNow()
+        s.onLogLine(unreachable)
+        advanceTimeBy(15_000); runCurrent()
+        assertEquals(2, engine.syncs.size)
+        s.onLogLine(done)
+    }
+
+    @Test
+    fun `a due device with no link right after a start is tried again, a few spaced times`() = runTest {
+        store.r = MeshCopyV2.Record(copied = mapOf(peer to 0L))
+        var dials = 0
+        linkFor = { dials++; null }
+        val s = starter()
+        s.reconnectNow()
+        advanceTimeBy(3_600_000); runCurrent()
+        assertEquals("the first and the spaced ones, no loop", 1 + MeshCopyRetry.WAITS_S.size, dials)
+        s.reconnectNow()
+        linkFor = { link }
+        advanceTimeBy(15_000); runCurrent()
+        assertEquals(1, engine.syncs.size)
+        s.onLogLine(done)
+    }
+
+    @Test
+    fun `one device that is away does not hold up the next`() = runTest {
+        val away = "npub1" + "0".repeat(58)
+        store.r = MeshCopyV2.Record(copied = mapOf(away to 0L, peer to 0L))
+        linkForPeer = { if (it == away) null else link }
+        starter().reconnectNow()
+        assertEquals(listOf(peer), engine.syncs.map { it.first })
+    }
+
+    @Test
     fun `an unreachable copy is tried again in 15 s with the engine's token`() = runTest {
         val s = starter()
         s.start(peer, link, "Studio Mac")
+        s.onLogLine(answered)
         s.onLogLine(unreachable)
         assertEquals(MeshCopyV2.Retry.After(15), s.unreachable.value)
         advanceTimeBy(14_000); runCurrent()

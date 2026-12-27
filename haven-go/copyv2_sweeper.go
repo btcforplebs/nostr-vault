@@ -23,8 +23,8 @@ func (s *copyServer) sweepNow() {
 	sweepCopyParts(s.now())
 }
 
-// startCopySweeper sweeps once at engine start (no copy from an earlier run
-// can be read: its token lived in memory) and then every copySweepEvery
+// startCopySweeper sweeps once at engine start (taking back a finished copy
+// an earlier run left, copyv2_jobs_file.go) and then every copySweepEvery
 // until ctx ends.
 func startCopySweeper(ctx context.Context) {
 	copyV2.sweepNow()

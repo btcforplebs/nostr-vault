@@ -373,3 +373,84 @@ func TestPageWithoutARecordIsPutRight(t *testing.T) {
 		t.Fatalf("records %d, err %v", blobRecords(t, f.SHA256), err)
 	}
 }
+
+// A was closed after building: B carries on with the same copy. One whose
+// device was removed is gone.
+func TestBuiltCopyOutlivesARestart(t *testing.T) {
+	owner, other := newTestKey(t), newTestKey(t)
+	srcDir, built, _ := buildOnA(t, owner, other, bytes.Repeat([]byte("0123456789abcdef"), (2*copyChunkSize)/16))
+	ts, aCache, _ := copyFromA(t, srcDir, built, nil)
+	openCopyVault(t, owner.pk)
+	copyPollEvery = 10 * time.Millisecond
+	t.Cleanup(func() { copyPollEvery = 2 * time.Second })
+	c := newCopyClient("npub1peer", ts.URL)
+	c.free = func(string) (uint64, bool) { return 1 << 40, true }
+	id, err := c.start(context.Background(), startProof(t, owner, nostr.Now(), "/copy/v2/start"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.waitReady(context.Background(), id); err != nil {
+		t.Fatal(err)
+	}
+	restarted := func() *copyServer {
+		s := newTestCopyServer(nil)
+		s.cacheDir = aCache
+		return s
+	}
+	s := restarted()
+	for i := 0; ; i++ { // job.json is written just after the copy is ready
+		if _, err := os.Stat(filepath.Join(aCache, id, copyJobFile)); err == nil {
+			break
+		} else if i > 200 {
+			t.Fatal("no job file")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	s.sweepNow()
+	req := copyReq(http.MethodGet, "/copy/v2/"+id, nil)
+	req.Header.Set("Authorization", "Bearer "+c.token)
+	rec := httptest.NewRecorder()
+	s.ServeHTTP(rec, req)
+	var m copyManifest
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &m) != nil || m.ZipKey != built.ZipKey {
+		t.Fatalf("after a restart: %d %s", rec.Code, rec.Body)
+	}
+	_ = os.WriteFile(copyTokensFile, []byte("[]"), 0o600)
+	restarted().sweepNow()
+	if copyCacheEntries(aCache) != 0 {
+		t.Fatal("a copy nobody may read any more was kept")
+	}
+}
+
+// B cut while A still builds: the next try asks for the same copy.
+func TestCutWhileBuildingKeepsTheSameCopy(t *testing.T) {
+	owner := newTestKey(t)
+	openCopyVault(t, owner.pk)
+	copyPollEvery = 10 * time.Millisecond
+	t.Cleanup(func() { copyPollEvery = 2 * time.Second })
+	id, starts, asked := strings.Repeat("a1", 16), 0, []string{}
+	first, stopFirst := context.WithCancel(context.Background())
+	defer stopFirst()
+	second, stopSecond := context.WithCancel(context.Background())
+	defer stopSecond()
+	stop := stopFirst
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/copy/v2/start" {
+			starts++
+			copyJSON(w, 200, map[string]string{"id": id, "token": strings.Repeat("b2", 32), "state": "building"})
+			return
+		}
+		asked = append(asked, r.URL.Path)
+		copyJSON(w, 200, copyManifest{V: 2, ID: id, State: "building"})
+		stop()
+	}))
+	t.Cleanup(ts.Close)
+	if err := newCopyClient("npub1peer", ts.URL).run(first, "proof"); copyErrorCode(err) != "cancelled" {
+		t.Fatalf("%v", err)
+	}
+	stop, asked = stopSecond, nil
+	_ = newCopyClient("npub1peer", ts.URL).run(second, "")
+	if starts != 1 || len(asked) == 0 || asked[0] != "/copy/v2/"+id {
+		t.Fatalf("starts=%d asked=%v", starts, asked)
+	}
+}
