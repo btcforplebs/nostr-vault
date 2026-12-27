@@ -202,6 +202,17 @@ final class MotionBarsSourceTests: XCTestCase {
         XCTAssertLessThan(commits.lowerBound, follows.lowerBound)
     }
 
+    /// A gone keyboard's room stayed under an iPad chat's message box. A chat
+    /// can be in a sheet, so any keyboard counts, not only the page's.
+    func testChatsLeaveNoRoomForAKeyboardThatIsGone() throws {
+        let row = try MotionBarsSource.read("HavenApp/Views/Music/FloatingButtonRow.swift")
+        XCTAssertTrue(row.contains("content.ignoresSafeArea(.keyboard, edges: keyboard.isUp ? [] : .bottom)"))
+        XCTAssertTrue(row.contains("self?.anyKeyboard.moves(move, shows: shows)"))
+        for chat in ["HavenApp/Views/DMThreadView.swift", "HavenApp/Views/Groups/GroupChatView.swift"] {
+            XCTAssertTrue(try MotionBarsSource.read(chat).contains(".modifier(NoLeftoverKeyboardSpace())"), chat)
+        }
+    }
+
     func testFloatingButtonsStayPutForOtherKeyboards() throws {
         let row = try MotionBarsSource.read("HavenApp/Views/Music/FloatingButtonRow.swift")
         XCTAssertTrue(row.contains(".ignoresSafeArea(.keyboard, edges: row.keyboard.isUp ? [] : .bottom)"))

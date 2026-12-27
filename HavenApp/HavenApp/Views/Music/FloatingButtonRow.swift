@@ -44,11 +44,14 @@ final class FloatingButtonRow: ObservableObject {
     private var dockHeight: CGFloat = 0
     #if os(iOS)
     private var keyboardWatch: PageKeyboardWatch?
+    /// Any keyboard, on the page or in a sheet (`NoLeftoverKeyboardSpace`).
+    let anyKeyboard = AnyKeyboard()
     #endif
 
     init() {
         #if os(iOS)
         keyboardWatch = PageKeyboardWatch { [weak self] move, shows, onPage in
+            self?.anyKeyboard.moves(move, shows: shows)
             self?.keyboardMoves(move, shows: shows, onPage: onPage)
         }
         #endif
@@ -160,6 +163,46 @@ struct OffOtherKeyboards: ViewModifier {
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
                 .ignoresSafeArea(.keyboard, edges: row.keyboard.isUp ? [] : .bottom)
+        }
+    }
+    #endif
+}
+
+#if os(iOS)
+/// Whether a keyboard is up at all. Its own object, so only the chats, not
+/// everything beside the dock, redraw for a keyboard in a sheet.
+@MainActor
+final class AnyKeyboard: ObservableObject {
+    @Published private(set) var isUp = false
+
+    func moves(_ move: KeyboardMove, shows: Bool) {
+        // Shown with no height is a closed one (`PageKeyboard.willShow`).
+        let up = shows && move.height > 0
+        guard up != isUp else { return }
+        withAnimation(move.animation) { isUp = up }
+    }
+}
+#endif
+
+/// Drops the room iOS still leaves for a keyboard that is gone. Close one with
+/// the iPad upright, turn it on its side and come back to a chat from another
+/// tab: its message box sat a keyboard's height above the bottom.
+struct NoLeftoverKeyboardSpace: ViewModifier {
+    func body(content: Content) -> some View {
+        #if os(iOS)
+        Layer(content: content)
+        #else
+        content
+        #endif
+    }
+
+    #if os(iOS)
+    private struct Layer: View {
+        let content: Content
+        @ObservedObject private var keyboard = FloatingButtonRow.shared.anyKeyboard
+
+        var body: some View {
+            content.ignoresSafeArea(.keyboard, edges: keyboard.isUp ? [] : .bottom)
         }
     }
     #endif
