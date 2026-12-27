@@ -36,6 +36,8 @@ type API struct {
 	// Sync catches up from the owner's other vaults (sync.go). Nil: the sync
 	// routes answer 503.
 	Sync *Syncer
+	// EngineControl is the engine's control socket (routes_well_known.go).
+	EngineControl EngineCopy
 	// Pairing is the box's two-scan pairing (pairing_box.go). Nil: the pair
 	// routes answer 503.
 	Pairing *Pairing
