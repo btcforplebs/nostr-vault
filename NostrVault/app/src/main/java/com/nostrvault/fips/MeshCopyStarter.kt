@@ -64,6 +64,8 @@ class MeshCopyStarter internal constructor(
     private val seedLink: (String) -> String? = link,
     /** Whether a device is still in My Devices: a removed one is not called. */
     private val paired: (String) -> Boolean = { true },
+    /** Whether the app is on screen: checked every [MeshCopyV2.SYNC_EVERY_S] then, hourly otherwise. */
+    private val onScreen: () -> Boolean = { true },
 ) {
     @Inject constructor(
         @ApplicationContext context: Context,
@@ -100,6 +102,7 @@ class MeshCopyStarter internal constructor(
             val cfg = configStore.config.value
             MyDevicesRules.list(cfg.fipsPeers, cfg.homeVaultNpub, cfg.fipsMesh.devices, emptyList(), cfg.ownerNpub).any { it.npub == npub }
         },
+        onScreen = { com.nostrvault.data.remote.AppOnScreen.onScreen },
     )
 
     /** When the 15-minute check looks next, and the spaced tries at a copy that was cut ([MeshCopyRetry]). */
@@ -416,12 +419,18 @@ class MeshCopyStarter internal constructor(
         }
     }
 
-    /** Every [MeshRankNudge.RECHECK_EVERY_S] while the app runs: the usual check, so a missed nudge waits an hour at most. */
-    fun startHourlyCheck() {
+    /**
+     * The usual check while the app runs: when the next device's 15 minutes are over while the app is on screen,
+     * hourly when it is not (a missed rank nudge waits no longer than that). With no paired device it dials nothing.
+     */
+    fun startTimedCheck() {
         scope.launch(io) {
+            var last = nowS()
             while (true) {
-                delay(MeshRankNudge.RECHECK_EVERY_S * 1000)
-                reconnectNow()
+                delay(retry.nextCheckIn(record.copied.filterKeys(paired), nowS()) * 1000)
+                if (!onScreen() && nowS() - last < MeshRankNudge.RECHECK_EVERY_S) continue
+                last = nowS()
+                checkNow()
             }
         }
     }

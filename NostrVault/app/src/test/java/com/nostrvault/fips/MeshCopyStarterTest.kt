@@ -52,6 +52,7 @@ class MeshCopyStarterTest {
     private var linkFor: () -> String? = { link }
 
     private var linkForPeer: (String) -> String? = { linkFor() }
+    private var screen = true
     private var pairedNow = true
     private val answered = "COPY stage=fetching part=notes bytes=20/100 items=0/1 source=mesh"
     private val done = "COPY stage=done part=- bytes=0/0 items=5/5 source=mesh"
@@ -66,6 +67,7 @@ class MeshCopyStarterTest {
         nowS = clock,
         io = StandardTestDispatcher(testScheduler),
         paired = { pairedNow },
+        onScreen = { screen },
         filesToo = { filesToo },
         deviceName = { if (it == peer) "Studio Mac" else "" },
     )
@@ -318,6 +320,26 @@ class MeshCopyStarterTest {
         advanceTimeBy(15_000); runCurrent()
         assertEquals(1, engine.syncs.size)
         s.onLogLine(done)
+    }
+
+    @Test
+    fun `on screen a device syncs every 15 minutes, off screen hourly, and a removed one never`() = runTest {
+        val start = now
+        for ((on, mine, want) in listOf(Triple(true, true, 4), Triple(false, true, 1), Triple(true, false, 0))) {
+            screen = on
+            pairedNow = mine
+            engine.syncs.clear()
+            store.r = MeshCopyV2.Record(copied = mapOf(peer to start + testScheduler.currentTime / 1000))
+            val job = kotlinx.coroutines.Job()
+            val s = starter(kotlinx.coroutines.CoroutineScope(StandardTestDispatcher(testScheduler) + job)) { start + testScheduler.currentTime / 1000 }
+            s.startTimedCheck()
+            repeat(65) {
+                advanceTimeBy(60_000); runCurrent()
+                if (s.sync.value.running != null) s.onLogLine(done)
+            }
+            assertEquals("on screen $on, paired $mine", want, engine.syncs.size)
+            job.cancel()
+        }
     }
 
     @Test
