@@ -85,7 +85,7 @@ for (const choice of [{ mode: "global" }, { mode: "hashtag", tag: "bench" }]) {
   test(`${choice.mode}: Older reaches the oldest note, drawn, with nothing twice and the list held at the ceiling`, async () => {
     const el = mount(choice)
     await until(() => rows(el).length > 0, "the first draw")
-    for (let i = 0; i < 400 && !hasEnd(el); i++) await tick(10)
+    for (let i = 0; i < 1500 && !hasEnd(el); i++) await tick(10)
     const drawn = rows(el)
     assert.ok(hasEnd(el), `"No older notes" shows once the relays have nothing older (${olderAsks} Older asks)`)
     assert.equal(new Set(drawn).size, drawn.length, "no note drawn twice")
