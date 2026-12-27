@@ -102,6 +102,7 @@ struct DivineComposeView: View {
         .onAppear { if openedAs == nil { openedAs = ModePostPublisher.lockAccount(configService: configService) } }
         .onDisappear { player?.pause() }
         .asksBeforeClosing($leaving, title: "Discard this video?", changed: changed, busy: isPosting, close: close)
+        .holdsMacPage(changed: changed, busy: isPosting) { go in leaving = DiscardQuestion { close(); go() } }
     }
 
     // MARK: - Pieces
