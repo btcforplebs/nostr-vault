@@ -226,8 +226,14 @@ func TestNoNeverConnectListIsKeptAcrossStarts(t *testing.T) {
 		t.Error("forgotten after a restart")
 	}
 	again.noList[owner] = time.Now().Add(-neverConnectNoList - time.Minute).Unix()
+	again.heard[owner] = time.Unix(again.noList[owner], 0)
 	again.expire()
+	if _, known := again.read(); !known {
+		t.Error("a sign-in would wait for it again in mid-run")
+	}
+	again.saveLocked()
+	again.open(neverConnect.ctx, fs, neverConnectFile)
 	if _, known := again.read(); known {
-		t.Error("believed for longer than a day")
+		t.Error("a start believed it for longer than a day")
 	}
 }

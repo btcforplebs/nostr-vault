@@ -14,10 +14,9 @@ import (
 // the very lookup it is asked in. The apps make every Write relay a seed.
 
 const (
-	// Together under the 5 s a post waits for one relay.
-	neverConnectLookUp = 4 * time.Second
-	// neverConnectGrace is what the others get once one has answered.
-	neverConnectGrace    = 1500 * time.Millisecond
+	// Every seed relay gets this long, also once another has answered: the list
+	// may be on the slow one. Under the 5 s a post waits for one relay.
+	neverConnectLookUp   = 4 * time.Second
 	neverConnectAskAgain = time.Minute // after a lookup nobody answered, doubling
 	neverConnectDoubles  = 4
 )
@@ -163,9 +162,7 @@ func (n *neverConnectLists) askUnsigned(ctx context.Context, f nostr.Filter) (fo
 		found = append(found, a.found...)
 		answered = answered || a.ended || a.signIn
 		if a.ended {
-			if ended++; ended == 1 {
-				defer time.AfterFunc(neverConnectGrace, cancel).Stop()
-			}
+			ended++
 		}
 	}
 	return found, answered, ended == len(seeds)

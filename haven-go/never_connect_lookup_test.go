@@ -78,8 +78,8 @@ func TestFirstPostReachesAPaidRelay(t *testing.T) {
 			sk, q := firstStart(t, []string{paid.url, open}, seeds)
 			started := time.Now()
 			blastOrKeep(context.Background(), q, signInNote(t, sk))
-			if took := time.Since(started); slices.Contains(pick, 1) && took > neverConnectGrace+time.Second {
-				t.Errorf("a relay had answered, and the post waited %v for the silent one", took)
+			if took := time.Since(started); !slices.Contains(pick, 2) && took > 2*time.Second {
+				t.Errorf("every seed relay had answered or was gone, and the post took %v", took)
 			}
 			if paid.auths.Load() != 1 || paid.events.Load() != 2 || got.Load() != 1 || len(q.snapshot()) != 0 {
 				t.Errorf("paid relay: %d sign-ins, %d sends, the open one has %d, %d kept; want 1, 2, 1, 0", paid.auths.Load(), paid.events.Load(), got.Load(), len(q.snapshot()))
@@ -185,5 +185,20 @@ func TestBlockingARelayCountsAtOnce(t *testing.T) {
 	neverConnect.noteSaved(context.Background(), list)
 	if err := signFor(r.url); err != errSignInNeverConnect {
 		t.Errorf("signed after it was blocked: %v", err)
+	}
+}
+
+// The one with the list takes its time.
+func TestASlowSeedRelayStillKeepsABlockedOneFromASignIn(t *testing.T) {
+	blocked := newAuthRelay(t)
+	open, _ := openRelay(t, false)
+	slow := newExtraFake(t, 10)
+	slow.page = func(int) string { time.Sleep(2 * time.Second); return "" }
+	sk, q := firstStart(t, []string{blocked.url, open}, []string{open, slow.url})
+	slow.add(relayListOf(t, sk, nostr.KindBlockedRelayList, nostr.Tag{"relay", blocked.url}))
+	blastOrKeep(context.Background(), q, signInNote(t, sk))
+	neverConnect.running.Wait()
+	if n := blocked.auths.Load(); n != 0 || !neverConnect.blocks(blocked.url) {
+		t.Errorf("signed in %d times, blocked now: %v", n, neverConnect.blocks(blocked.url))
 	}
 }

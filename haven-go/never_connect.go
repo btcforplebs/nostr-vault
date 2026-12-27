@@ -58,7 +58,7 @@ type neverConnectLists struct {
 	fs     afero.Fs        // nil: noList is kept in memory only
 	path   string
 	noList map[string]int64        // account: when no seed relay had a list, all of them asked
-	heard  map[string]time.Time    // account: when any seed relay last answered
+	heard  map[string]time.Time    // account: when any last answered; holds to the end of the run
 	found  map[string]*nostr.Event // lists from the seed relays, maybe not stored here
 
 	at       time.Time // when the fields below were read
@@ -104,6 +104,7 @@ func (n *neverConnectLists) open(ctx context.Context, appfs afero.Fs, file strin
 	defer n.mu.Unlock()
 	n.ctx, n.fs, n.path, n.noList, n.at = ctx, appfs, path, noList, time.Time{}
 	n.askAfter, n.failed, n.refused = time.Time{}, 0, false
+	maps.DeleteFunc(n.heard, func(_ string, at time.Time) bool { return time.Since(at) >= neverConnectNoList })
 }
 
 // expire makes the next read go to the store.
@@ -266,11 +267,14 @@ func (n *neverConnectLists) read() (entries []string, known bool) {
 	now := time.Now()
 	known = true
 	for _, account := range accounts {
-		heard := now.Sub(n.heard[account]) < neverConnectNoList
+		if _, heard := n.heard[account]; !heard && n.hasNoListLocked(account, now) {
+			n.heard[account] = time.Unix(n.noList[account], 0) // no waiting for it again in mid-run
+		}
+		_, heard := n.heard[account]
 		if heard {
 			newerNeverConnect(lists, accounts, n.found[account])
 		}
-		if lists[account] == nil && !heard && !n.hasNoListLocked(account, now) {
+		if lists[account] == nil && !heard {
 			known = false
 		}
 	}
