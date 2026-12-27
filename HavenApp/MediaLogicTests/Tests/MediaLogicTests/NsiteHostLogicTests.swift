@@ -110,6 +110,59 @@ final class NsiteHostLogicTests: XCTestCase {
     }
 }
 
+/// A removed site goes on every device, and only the owner can do that.
+final class NsiteDeletesTests: XCTestCase {
+    private let me = String(repeating: "1", count: 64), other = String(repeating: "2", count: 64)
+    private func version(_ id: String, _ at: Int64) -> NsiteVersion { .init(id: id, createdAt: at, paths: ["/index.html": "x"]) }
+
+    private func request(_ d: String, ids: [String], at: Int64, by signer: String, kind: Int = 5) -> NsiteDeletes {
+        var out = NsiteDeletes()
+        out.add(kind: kind, pubkey: signer, createdAt: at, tags: NsiteDeletes.tags(account: me, d: d, ids: ids), account: me)
+        return out
+    }
+
+    func testTagsNameTheAddressAndTheVersions() {
+        XCTAssertEqual(NsiteDeletes.tags(account: me, d: "blog", ids: ["v1", "v1", "v2"]),
+                       [["e", "v1"], ["e", "v2"], ["a", "35128:\(me):blog"], ["k", "35128"]])
+        XCTAssertEqual(NsiteDeletes.tags(account: me, d: "", ids: []), [["a", "15128:\(me):"], ["k", "15128"]])
+    }
+
+    func testADeleteCoversTheVersionsThereWereAndNotALaterOne() {
+        let gone = request("blog", ids: ["v2"], at: 100, by: me)
+        XCTAssertTrue(gone.covers(account: me, d: "blog", version: version("v1", 90)), "an older version on another device")
+        XCTAssertTrue(gone.covers(account: me, d: "blog", version: version("v3", 100)))
+        XCTAssertTrue(gone.covers(account: me, d: "blog", version: version("v2", 500)), "named by id")
+        XCTAssertFalse(gone.covers(account: me, d: "blog", version: version("v4", 101)), "published again")
+        XCTAssertFalse(gone.covers(account: me, d: "shop", version: version("v5", 90)), "another site")
+        XCTAssertTrue(request("", ids: [], at: 100, by: me).covers(account: me, d: "", version: version("r", 90)))
+    }
+
+    func testOnlyTheOwnersOwnRequestCounts() {
+        XCTAssertEqual(request("blog", ids: ["v1"], at: 100, by: other), NsiteDeletes())
+        XCTAssertEqual(request("blog", ids: ["v1"], at: 100, by: me, kind: 1), NsiteDeletes())
+    }
+
+    func testTheBookKeepsThePortAndDoesNotOfferADeletedRootBack() throws {
+        var book = NsiteBook()
+        let root = try XCTUnwrap(book.add(account: me, d: "", name: "My site", version: version("r", 1), bytes: 0))
+        book.remove(root.key)
+        XCTAssertTrue(book.canPutBack(root.key))
+        book.add(account: me, d: "", name: "My site", version: version("r", 1), bytes: 0)
+        book.delete(root.key)
+        XCTAssertNil(book.site(root.key))
+        XCTAssertFalse(book.canPutBack(root.key))
+        XCTAssertEqual(book.add(account: me, d: "", name: "New", version: version("n", 9), bytes: 0)?.port, root.port)
+        XCTAssertEqual(book.deleted, [])
+    }
+
+    func testAListSavedBeforeDeletesStillLoads() throws {
+        let old = #"{"sites":[],"ports":{"k":8080},"removed":{},"startWithApp":true}"#
+        let book = try JSONDecoder().decode(NsiteBook.self, from: Data(old.utf8))
+        XCTAssertEqual(book.ports, ["k": 8080])
+        XCTAssertNil(book.deleted)
+    }
+}
+
 /// Hosting is for remote signers only (Logen 2026-12-20).
 final class NsiteHostSignerGateTests: XCTestCase {
     func testOnlyANip46AccountMayHost() {

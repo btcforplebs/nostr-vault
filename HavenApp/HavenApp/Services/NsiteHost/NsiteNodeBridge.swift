@@ -98,6 +98,25 @@ enum NsiteVault {
         }
     }
 
+    /// The account's own delete requests for these sites, from this device's
+    /// Vault: by address, and by the id of each version known here.
+    @MainActor
+    static func deletes(account: String, sites: [(d: String, id: String)]) async -> NsiteDeletes {
+        var out = NsiteDeletes()
+        guard !sites.isEmpty else { return out }
+        let vault = [ConfigService.shared.config.nostrURL]
+        let filters: [[String: Any]] = [
+            ["kinds": [NsiteDeletes.kind], "authors": [account], "#a": sites.map { NsiteDeletes.address(account: account, d: $0.d) }],
+            ["kinds": [NsiteDeletes.kind], "authors": [account], "#e": sites.map(\.id)],
+        ]
+        for filter in filters {
+            for e in await NostrService.shared.fetchEvents(filter: filter, from: vault, includeLoopback: true) {
+                out.add(kind: e.kind, pubkey: e.pubkey, createdAt: e.created_at, tags: e.tags, account: account)
+            }
+        }
+        return out
+    }
+
     /// The account's sites as signed, newest version of each, from `relays`.
     @MainActor
     static func manifests(account: String, kinds: [Int], from relays: [String]) async -> [NsiteHostLogic.Manifest] {

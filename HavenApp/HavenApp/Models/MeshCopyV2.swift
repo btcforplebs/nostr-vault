@@ -231,12 +231,36 @@ enum MeshCopyV2 {
     /// A catch-up with one linked device at most this often.
     static let syncEvery = 15 * 60
 
+    /// How often the open app looks for a device that is due. Short, so a
+    /// sync comes `syncEvery` after the last one ended, not a round later;
+    /// a look with nothing due only compares dates.
+    static let lookEvery = 60
+
     /// A copy the other device can't be reached for (`unreachable`, after the
     /// engine's own ~20 s) is tried again this often, for `unreachableRetryFor`
     /// from the first miss; then it has failed and waits for Try again (Logen,
     /// 2026-11-06). Before, it sat on "Waiting" until a reconnect.
     static let unreachableRetryEvery = 15
     static let unreachableRetryFor = 5 * 60
+
+    /// The other device's own answer in a running line: from `fetching` on,
+    /// B holds its token and has saved what to resume. `building` is too
+    /// early: B has saved nothing yet, so a cut there needs the start again.
+    static func isAnswer(_ p: Progress) -> Bool { ["fetching", "restoring", "relays"].contains(p.stage) }
+
+    /// Seconds until a first copy that stopped with `error` starts again on
+    /// its own, after `tries` such stops in a row: 15 s, 1 min, 4 min, then
+    /// every `syncEvery`. Nil when it doesn't: the person stopped it, it is
+    /// `unreachable` (`Retry` has that), or it is one B gives up on.
+    static func againAfter(_ error: String, tries: Int) -> Int? {
+        switch MeshCopyV2.error(error)?.action {
+        case .restart?, .wait?:
+            return tries >= 3 ? syncEvery : unreachableRetryEvery << (2 * max(0, tries))
+        case .restartNextReconnect?: return syncEvery
+        case .resumeNextReconnect?: return error == "unreachable" ? nil : syncEvery
+        default: return nil
+        }
+    }
 
     /// What B does next about a copy it can't reach.
     enum Retry: Equatable {
@@ -280,6 +304,9 @@ enum MeshCopyV2 {
         /// new-wallet gate (G1) can ask "did a catch-up asked for after X end
         /// well?". Older saves decode it as nil.
         var caughtUp: [String: CaughtUp]?
+        /// Catch-ups started and not ended: the link was lost or the app
+        /// closed. Older saves decode it as nil.
+        var unfinished: [String]?
 
         struct CaughtUp: Codable, Equatable {
             var from: Int
@@ -304,6 +331,7 @@ enum MeshCopyV2 {
             if pending?.peer != peer {
                 if p.stage == "done" || (copied[peer] != nil && !Self.cutShort.contains(p.error)) {
                     copied[peer] = now
+                    ended(peer)
                 }
                 return
             }
@@ -320,13 +348,34 @@ enum MeshCopyV2 {
             }
             switch MeshCopyV2.error(p.error)?.action {
             case .resumeNextReconnect?, .keepState?, .wait?:
-                pending?.freshStart = false
+                // `freshStart` stays as it is: only the other device's answer
+                // ends the need for a signed start (`answered`).
+                break
             case .restartNextReconnect?, .restart?:
                 pending?.freshStart = true
             default:
                 // A stop (another owner, no space, an old app) or relays: no retry.
                 pending = nil
             }
+        }
+
+        /// A running line from `peer`: once it is that device's answer, B
+        /// resumes with the token it holds, with no new signed start.
+        mutating func answered(_ p: Progress, peer: String) {
+            guard pending?.peer == peer, MeshCopyV2.isAnswer(p) else { return }
+            pending?.freshStart = false
+        }
+
+        /// A catch-up with `peer` is starting: due until it ends, also when
+        /// the app is closed in the middle of it.
+        mutating func catchingUp(_ peer: String) {
+            guard copied[peer] != nil, unfinished?.contains(peer) != true else { return }
+            unfinished = (unfinished ?? []) + [peer]
+        }
+
+        private mutating func ended(_ peer: String) {
+            guard let left = unfinished?.filter({ $0 != peer }) else { return }
+            unfinished = left.isEmpty ? nil : left
         }
 
         /// A catch-up stopped by a lost link or a stop: due again at once.
@@ -340,6 +389,7 @@ enum MeshCopyV2 {
             }
             copied[peer] = nil
             caughtUp?[peer] = nil
+            ended(peer)
         }
 
         /// A try that never reached the engine (no mesh link to the device):
@@ -378,10 +428,19 @@ enum MeshCopyV2 {
             pending = .init(peer: peer, name: names[peer] ?? "", freshStart: true)
         }
 
+        /// `syncDue` while the app stays open: one that is away is tried once
+        /// per `syncEvery` (`tried`: when it last was), not at every look.
+        func lookDue(now: Int, tried: [String: Int]) -> [String] {
+            syncDue(now: now).filter { now - (tried[$0] ?? 0) >= MeshCopyV2.syncEvery }
+        }
+
         /// The linked devices due a catch-up now: copied before, not the one
-        /// a copy is still pending with, and not in the last `syncEvery`.
+        /// a copy is still pending with, and not in the last `syncEvery`
+        /// unless the last one was cut short.
         func syncDue(now: Int) -> [String] {
-            copied.filter { peer, last in peer != pending?.peer && now - last >= MeshCopyV2.syncEvery }
+            copied.filter { peer, last in
+                peer != pending?.peer && (now - last >= MeshCopyV2.syncEvery || unfinished?.contains(peer) == true)
+            }
                 .keys.sorted()
         }
     }

@@ -153,8 +153,11 @@ final class NsitePhoneHost: ObservableObject {
         guard !account.isEmpty else { return }
         let kinds = [NsiteHostLogic.rootSiteKind, NsiteHostLogic.namedSiteKind]
         let found = await NsiteVault.manifests(account: account, kinds: kinds, from: [config.nostrURL])
+        let mine = book.sites.filter { $0.account == account }
+        let deletes = await NsiteVault.deletes(account: account, sites: mine.map { ($0.d, $0.version.id) } + found.map { ($0.d, $0.version.id) })
         synced = Date()
-        for m in found {
+        for site in mine where deletes.covers(account: account, d: site.d, version: site.version) { takeDown(site.key) }
+        for m in found where !deletes.covers(account: account, d: m.d, version: m.version) {
             let key = NsiteBook.key(account: account, d: m.d)
             let name = m.title ?? (m.d.isEmpty ? "My site" : m.d)
             if let site = book.site(key) {
@@ -164,6 +167,14 @@ final class NsitePhoneHost: ObservableObject {
             }
             await count(key)
         }
+    }
+
+    /// Deleted on another device: stops serving here and leaves the list.
+    private func takeDown(_ key: String) {
+        if wanted.contains(key) { setOn(key, false) }
+        change { $0.delete(key) }
+        held[key] = nil
+        coming[key] = nil
     }
 
     /// The gate on a newer version: every file on the phone and hashing to
