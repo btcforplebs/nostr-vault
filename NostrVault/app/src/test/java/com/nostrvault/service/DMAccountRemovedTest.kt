@@ -113,7 +113,8 @@ class DMAccountRemovedTest {
     private suspend fun settled() { withContext(main) { }; if (service.hasStarted) service.readMarks.await(); service.switchSaveJob?.join() }
     /** As a tap on "Remove Account". */
     private suspend fun remove(hex: String) {
-        AccountSettingsViewModel(configStore, CredentialStore, mockk(relaxed = true), mockk(relaxed = true), { mockk(relaxed = true) }, { service })
+        val remover = AccountRemover(mockk { every { filesDir } returns dir }, configStore, CredentialStore, mockk(relaxed = true), { mockk(relaxed = true) }, { service })
+        AccountSettingsViewModel(configStore, CredentialStore, mockk(relaxed = true), remover)
             .removeAccount(npub(hex)).join()
         settled()
     }
@@ -235,6 +236,10 @@ class DMAccountRemovedTest {
     fun `when the account list isn't sure, nothing is deleted`() {
         sweepKeeps("still loading") { loaded.value = false }
         sweepKeeps("empty") { config.value = HavenConfig(appSupportDir = dir.absolutePath) }
+        sweepKeeps("no owner") { config.value = config.value.copy(ownerNpub = "") }
+        val unreadable = MutableStateFlow(true)
+        sweepKeeps("the key store doesn't open") { every { CredentialStore.unreadable } returns unreadable }
+        unreadable.value = false
         sweepKeeps("an account that can't be read") { config.value = config.value.copy(accountNpubs = listOf(npub(second), "npub1broken")) }
         sweepKeeps("signed out, its signer still saved") { config.value = config.value.copy(accountSigningModes = mapOf(npub(gone) to "nip46")) }
         sweepKeeps("its key is still here") { every { CredentialStore.getNsec(gone) } returns "c".repeat(64) }
