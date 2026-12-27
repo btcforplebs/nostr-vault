@@ -152,6 +152,11 @@ class GroupService internal constructor(
     /** Chat messages from others that came in live (past the history's EOSE), once each: what group alerts ring for. */
     val arrivals: SharedFlow<Pair<GroupRef, GroupMessage>> = _arrivals.asSharedFlow()
 
+    private val _removedFrom = MutableSharedFlow<GroupRef>(extraBufferCapacity = 16)
+    /** The account was taken out of a group, or the group was deleted ([GroupRemovals]); ends its voice room. */
+    val removedFrom: SharedFlow<GroupRef> = _removedFrom.asSharedFlow()
+    private val removals = GroupRemovals()
+
     private val _listLoaded = MutableStateFlow(false)
     val listLoaded: StateFlow<Boolean> = _listLoaded.asStateFlow()
 
@@ -268,6 +273,7 @@ class GroupService internal constructor(
         heldForKey.clear()
         previews.clear()
         shownAt.clear()
+        removals.clear()
         liveSubs.clear()
         sockets.values.forEach { it.close() }
         sockets.clear()
@@ -395,7 +401,7 @@ class GroupService internal constructor(
         if (content && subscriptions.values.none { it.ref == ref && it.role == SubRole.CONTENT }) {
             val id = subId("gc")
             subscriptions[id] = Sub(ref, SubRole.CONTENT)
-            socket.subscribe(id, listOf(GroupFrames.contentFilter(ref), GroupFrames.reactionFilter(ref)))
+            socket.subscribe(id, listOf(GroupFrames.contentFilter(ref), GroupFrames.reactionFilter(ref), GroupRemovals.filter(ref)))
         }
         socket.open()
     }
@@ -626,11 +632,21 @@ class GroupService internal constructor(
                 GroupVoice.participants(event, ref, relayKeys[ref.relayUrl])?.let { p -> update(ref) { it.copy(live = p) } }
             GroupKinds.ADMINS -> GroupMember.list(event, ref)?.let { list -> update(ref) { it.copy(admins = list) } }
             GroupKinds.MEMBERS -> {
-                GroupMember.list(event, ref)?.let { list -> update(ref) { it.copy(members = list) } }
+                GroupMember.list(event, ref)?.let { list ->
+                    val dropped = GroupRemovals.dropsMember(account, before = stateOf(ref)?.members, after = list)
+                    update(ref) { it.copy(members = list) }
+                    if (dropped) _removedFrom.tryEmit(ref)
+                }
                 outsideBatch {
                     sending.confirmJoins(event, ref)
                     requests.confirm(event, ref)
                 }
+            }
+            GroupKinds.REMOVE_USER, GroupRemovals.DELETE_GROUP -> {
+                if (sub.role != SubRole.CONTENT) return
+                val state = stateOf(ref) ?: return
+                val ends = GroupRemovals.endsMembership(event, ref, account, state.admins, relayKeys[ref.relayUrl])
+                if (removals.counts(event.id, state.loaded, ends)) _removedFrom.tryEmit(ref)
             }
             GroupKinds.PUT_USER -> outsideBatch {
                 sending.confirmJoins(event, ref)

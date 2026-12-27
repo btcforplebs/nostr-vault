@@ -66,6 +66,25 @@ class EmojiReviewFixesTest {
     }
 
     @Test
+    fun `a set no relay sent stays as it was, in list order`() {
+        val addresses = listOf(cats, birds, "30030:$pk:new")
+        val now = EmojiListRepository.setsNow(addresses, 20, found = listOf(set(birds, "b" to "https://b/new.png")),
+            kept = listOf(set(cats, "a" to "https://a/a.png"), set(birds, "b" to "https://b/old.png"), set("30030:$pk:gone")))
+        assertEquals(listOf(cats, birds), now.map { it.address })
+        assertEquals("https://b/new.png", now[1].emojis.single().url)
+    }
+
+    @Test
+    fun `having no connection says nothing about a link`() {
+        val noHost = java.net.UnknownHostException("a.example")
+        assertEquals(true, EmojiCopyRules.saysNothing(noHost, online = false))
+        assertEquals("a host that is gone", false, EmojiCopyRules.saysNothing(noHost, online = true))
+        assertEquals("cut off halfway", true, EmojiCopyRules.saysNothing(java.net.SocketException("Software caused connection abort"), online = true))
+        assertEquals("refused", false, EmojiCopyRules.saysNothing(java.net.ConnectException("refused"), online = true))
+        assertEquals("Saved 0 \u00b7 1 not checked, no connection", EmojiCopyRules.Tally().skip(EmojiCopyRules.Skip.NOT_TRIED).line())
+    }
+
+    @Test
     fun `the vault folder is listed again only after a store or when a copy is missing for a while`() {
         val dir = tmp.newFolder()
         val url = "https://a.example/a.png"
