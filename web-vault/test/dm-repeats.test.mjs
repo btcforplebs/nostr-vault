@@ -103,12 +103,12 @@ test("a repeat is only skipped after a reload while the message it repeats is th
   await load([w[1]])
   assert.deepEqual(shown().map(x => x.content), ["hello"])
 })
-test("copies an earlier version saved stay as they are", async () => {
+test("copies an earlier version saved are one message (more: dm-saved-copies.test.mjs)", async () => {
   const w = await wraps(say("hello"), 4), k = dmCache(ME, cryptoOf(A), { storage })
   for (const { id } of w.slice(0, 3)) k.add({ id, rid: say("hello").id, from: THEM, peer: THEM, content: "hello", at: now - 60, legacy: false })
   await k.flush()
   await load(w)
-  assert.equal(shown().length, 3, "none taken away, none added")
+  assert.deepEqual(counts(), [1, 1])
 })
 test("different messages with the same words all stay, and so does one in another chat", async () => {
   const room = rumorFor(THEM, [ME, THIRD], "ok", now - 60)

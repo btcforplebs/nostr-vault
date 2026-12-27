@@ -29,3 +29,18 @@ export function repeats() {
     clear() { first.clear(); ids.clear() },
   }
 }
+
+/** Copies of one message kept as messages of their own, from before repeats were known: which go, and the one each
+ *  repeats. The last kept stays: the oldest chunk is the first to be dropped, so it lasts as long as any copy did. Only
+ *  what is certainly the same: the rumor id worked out here, in the same chat, with the same sender, words and time.
+ *  -> Map id -> the id of the copy that stays */
+export function savedCopies(messages) {
+  const stays = new Map(), gone = new Map()
+  for (const m of [...messages].reverse()) {
+    if (!m.rid || m.legacy) continue
+    const k = stays.get(key(m))
+    if (!k) stays.set(key(m), m)
+    else if (k.id !== m.id && k.from === m.from && k.at === m.at && k.content === m.content) gone.set(m.id, k.id)
+  }
+  return gone
+}
