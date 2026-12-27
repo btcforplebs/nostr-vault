@@ -177,17 +177,17 @@ class ZapConfirmTest {
     }
 
     @Test fun `the receipt arriving before the wallet answers is a paid zap`() = runBlocking {
-        coEvery { nwc.payInvoice(any(), any()) } coAnswers { delay(60_000); "late" }
+        coEvery { nwc.payInvoice(any(), any(), any(), any()) } coAnswers { delay(60_000); "late" }
         coEvery { nostr.queryRawEvents(any(), any(), any(), any(), any()) } returns listOf(receipt(invoice))
         val result = service.zapNote(noteId, author, 21)
         assertTrue(result.isSuccess)
         verify(exactly = 1) { feed.zapNote(noteId, 21) }
         // The signed zap request goes along with the payment (NIP-47 metadata.nostr).
-        coVerify(exactly = 1) { nwc.payInvoice(invoice, match { it != null }) }
+        coVerify(exactly = 1) { nwc.payInvoice(invoice, match { it != null }, any(), any()) }
     }
 
     @Test fun `a wallet that never answers is may-still-arrive, not failed, and a late receipt lights the bolt`() = runBlocking {
-        coEvery { nwc.payInvoice(any(), any()) } throws NWCTimeoutException()
+        coEvery { nwc.payInvoice(any(), any(), any(), any()) } throws NWCTimeoutException()
         var asks = 0
         coEvery { nostr.queryRawEvents(any(), any(), any(), any(), any()) } coAnswers {
             asks++
@@ -200,7 +200,7 @@ class ZapConfirmTest {
     }
 
     @Test fun `no preimage and no receipt stays may-still-arrive and lights nothing`() = runBlocking {
-        coEvery { nwc.payInvoice(any(), any()) } throws NWCNoPreimageException()
+        coEvery { nwc.payInvoice(any(), any(), any(), any()) } throws NWCNoPreimageException()
         coEvery { nostr.queryRawEvents(any(), any(), any(), any(), any()) } returns listOf(receipt("lnbc210n1pother"))
         val result = service.zapNote(noteId, author, 21)
         assertTrue(result.exceptionOrNull() is ZapSendService.ZapError.MayStillArrive)
@@ -208,18 +208,18 @@ class ZapConfirmTest {
     }
 
     @Test fun `zapping a note with one pending asks first, then a second tap pays again`() = runBlocking {
-        coEvery { nwc.payInvoice(any(), any()) } throws NWCTimeoutException()
+        coEvery { nwc.payInvoice(any(), any(), any(), any()) } throws NWCTimeoutException()
         coEvery { nostr.queryRawEvents(any(), any(), any(), any(), any()) } returns emptyList()
         service.zapNote(noteId, author, 21)
         val asked = service.zapNote(noteId, author, 21)
         assertTrue(asked.exceptionOrNull() is ZapSendService.ZapError.StillPending)
-        coVerify(exactly = 1) { nwc.payInvoice(any(), any()) }
+        coVerify(exactly = 1) { nwc.payInvoice(any(), any(), any(), any()) }
         service.zapNote(noteId, author, 21)
-        coVerify(exactly = 2) { nwc.payInvoice(any(), any()) }
+        coVerify(exactly = 2) { nwc.payInvoice(any(), any(), any(), any()) }
     }
 
     @Test fun `a wallet error is still a failure, and the note is not held`() = runBlocking {
-        coEvery { nwc.payInvoice(any(), any()) } throws NWCNotSentException("No relay")
+        coEvery { nwc.payInvoice(any(), any(), any(), any()) } throws NWCNotSentException("No relay")
         coEvery { nostr.queryRawEvents(any(), any(), any(), any(), any()) } returns emptyList()
         val result = service.zapNote(noteId, author, 21)
         assertTrue(result.exceptionOrNull() is ZapSendService.ZapError.PaymentFailed)
@@ -228,22 +228,22 @@ class ZapConfirmTest {
 
     /** An unconfirmed zap, then a confirmed second one that ends by [second]. Returns the third tap's answer. */
     private fun thirdTapAfter(second: () -> Unit): Throwable? = runBlocking {
-        coEvery { nwc.payInvoice(any(), any()) } throws NWCTimeoutException()
+        coEvery { nwc.payInvoice(any(), any(), any(), any()) } throws NWCTimeoutException()
         coEvery { nostr.queryRawEvents(any(), any(), any(), any(), any()) } returns emptyList()
         service.zapNote(noteId, author, 21)
         assertTrue(service.zapNote(noteId, author, 21).exceptionOrNull() is ZapSendService.ZapError.StillPending)
         second()
         service.zapNote(noteId, author, 21)
-        service.zapNote(noteId, author, 21).exceptionOrNull().also { coVerify(exactly = 2) { nwc.payInvoice(any(), any()) } }
+        service.zapNote(noteId, author, 21).exceptionOrNull().also { coVerify(exactly = 2) { nwc.payInvoice(any(), any(), any(), any()) } }
     }
 
     @Test fun `a refused second zap leaves the unconfirmed first one asked about`() {
-        val third = thirdTapAfter { coEvery { nwc.payInvoice(any(), any()) } throws NWCWalletException("INSUFFICIENT_BALANCE", "low") }
+        val third = thirdTapAfter { coEvery { nwc.payInvoice(any(), any(), any(), any()) } throws NWCWalletException("INSUFFICIENT_BALANCE", "low") }
         assertTrue(third is ZapSendService.ZapError.StillPending)
     }
 
     @Test fun `a paid second zap leaves the unconfirmed first one asked about`() {
-        val third = thirdTapAfter { coEvery { nwc.payInvoice(any(), any()) } returns "preimage" }
+        val third = thirdTapAfter { coEvery { nwc.payInvoice(any(), any(), any(), any()) } returns "preimage" }
         assertTrue(third is ZapSendService.ZapError.StillPending)
     }
 
@@ -259,7 +259,7 @@ class ZapConfirmTest {
         val second = service.zapNote(noteId, author, 21)
         assertTrue(second.exceptionOrNull() is ZapSendService.ZapError.StillPending)
         assertTrue(first.await().isSuccess)
-        coVerify(exactly = 1) { nwc.payInvoice(any(), any()) }
+        coVerify(exactly = 1) { nwc.payInvoice(any(), any(), any(), any()) }
     }
 
     @Test fun `a zap that fails before the wallet is asked can be tried again at once`() = runBlocking {
@@ -269,7 +269,7 @@ class ZapConfirmTest {
         coEvery { LNURLService.fetchInvoice(any(), any(), any(), any()) } returns invoice
         coEvery { nostr.queryRawEvents(any(), any(), any(), any(), any()) } returns emptyList()
         assertTrue(service.zapNote(noteId, author, 21).isSuccess)
-        coVerify(exactly = 1) { nwc.payInvoice(any(), any()) }
+        coVerify(exactly = 1) { nwc.payInvoice(any(), any(), any(), any()) }
     }
 
     @Test fun `a zap cancelled before the wallet is asked leaves the note free`() = runBlocking {
@@ -319,11 +319,11 @@ class ZapConfirmTest {
 
     private fun assertNothingPaidThenFreeAgain(result: Result<Unit>) = runBlocking {
         assertTrue(result.exceptionOrNull().toString(), result.exceptionOrNull()?.message.orEmpty().startsWith("The account changed"))
-        coVerify(exactly = 0) { nwc.payInvoice(any(), any()) }
+        coVerify(exactly = 0) { nwc.payInvoice(any(), any(), any(), any()) }
         assertFalse(service.pendingZaps.isPending(noteId))
         active = accountA
         assertTrue("back on the account, the same tap pays", service.zapNote(noteId, author, 21).isSuccess)
-        coVerify(exactly = 1) { nwc.payInvoice(any(), any()) }
+        coVerify(exactly = 1) { nwc.payInvoice(any(), any(), any(), any()) }
     }
 
     @Test fun `a switch during the address lookup never sends the zap as the other account`() = runBlocking {

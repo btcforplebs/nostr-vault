@@ -12,8 +12,10 @@ import com.nostrvault.service.LNURLService
 import com.nostrvault.service.NWCNoPreimageException
 import com.nostrvault.service.NWCNotSentException
 import com.nostrvault.service.NWCTimeoutException
+import com.nostrvault.service.NWCWalletChangedException
 import com.nostrvault.service.NWCWalletException
 import com.nostrvault.service.NostrService
+import com.nostrvault.service.PayingWallet
 import com.nostrvault.service.PendingZaps
 import com.nostrvault.service.WalletPayments
 import com.nostrvault.service.WalletStatus
@@ -41,7 +43,8 @@ import javax.inject.Singleton
  * `"Boost @mm:ss · …"` comment. The invoice is checked for the exact amount and paid by the linked NWC wallet
  * ([WalletStatus]). With no wallet, nothing is sent and no network call is made. One recipient failing never stops the others.
  * The account at the tap signs every zap, or that zap isn't sent. A switch doesn't stop payments that carry no
- * signature: the phone has one wallet, whichever account is active.
+ * signature: the phone has one wallet, whichever account is active. The wallet linked at the tap pays every part: once it
+ * is disconnected or switched, the parts not sent yet aren't sent ([PayingWallet]).
  *
  * A boost runs here, not in its sheet, so closing the sheet neither cuts it short nor loses its result (always a pill).
  * It is pending from the tap ([PendingZaps]), and stays so after an unclear answer, also when the app was closed: another
@@ -110,8 +113,9 @@ class BoostSender internal constructor(
         // Saved before any wallet is asked: the app can be closed while it answers.
         val mine = Open(key, now())
         save(open + mine)
+        val wallet = PayingWallet.of(configStore.config.value)
         return scope.async {
-            val results = send(payments, context)
+            val results = send(payments, context, wallet)
             if (Result.MayStillSettle !in results.values) {
                 claim.end()
                 save(open - mine)
@@ -140,24 +144,36 @@ class BoostSender internal constructor(
         prefs.edit().putString(OPEN_KEY, if (next.isEmpty()) null else Json.encodeToString(OPEN_LIST, next)).commit()
     }
 
-    internal suspend fun send(payments: List<BoostPlan.Payment>, context: Context): Map<String, Result> {
+    internal suspend fun send(
+        payments: List<BoostPlan.Payment>,
+        context: Context,
+        wallet: PayingWallet = PayingWallet.of(configStore.config.value),
+    ): Map<String, Result> {
         val out = LinkedHashMap<String, Result>()
+        var walletGone = false
         for (p in payments) {
+            // Nothing more goes out after that, even when the first wallet is linked again.
+            walletGone = walletGone || !wallet.holds(configStore.config.value)
+            if (walletGone) {
+                out[p.recipient.address] = Result.Failed(WALLET_CHANGED)
+                continue
+            }
             var asked = false
             out[p.recipient.address] = try {
-                send(p, context) { asked = true }
+                send(p, context, wallet) { asked = true }
             } catch (e: Exception) {
                 // A signer's wait is cancelled when Android closes our screen behind it. That, or anything unexpected,
                 // ends this one payment, not the boost, unless the boost itself was cancelled.
                 currentCoroutineContext().ensureActive()
                 if (asked) Result.MayStillSettle else Result.Failed(STOPPED)
             }
+            if (out[p.recipient.address] == Result.Failed(WALLET_CHANGED)) walletGone = true
         }
         return out
     }
 
     /** [asking] is called right before the wallet is asked: from then on it may pay, whatever goes wrong here. */
-    private suspend fun send(p: BoostPlan.Payment, context: Context, asking: () -> Unit): Result {
+    private suspend fun send(p: BoostPlan.Payment, context: Context, wallet: PayingWallet, asking: () -> Unit): Result {
         val msat = p.sats * 1000
         // No wallet: refuse before any lookup, as ZapSendService does.
         if (!walletStatus.current().hasWallet) return Result.Failed(NO_WALLET)
@@ -212,7 +228,7 @@ class BoostSender internal constructor(
         if (!ValueStreamPayer.invoiceMatches(invoice, msat)) return Result.Failed("their invoice didn't match")
         asking()
         return try {
-            nwcService.payInvoice(invoice)
+            nwcService.payInvoice(invoice, started = wallet)
             Result.Paid
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
@@ -239,8 +255,12 @@ class BoostSender internal constructor(
         /** The account was switched after the tap: this zap isn't signed as the other one. */
         const val ACCOUNT_CHANGED = "not sent: you switched accounts"
 
+        /** The wallet was disconnected or switched after the tap: the new one doesn't pay this. */
+        const val WALLET_CHANGED = "not sent: your wallet was disconnected or switched"
+
         /** A wallet error: refused before paying is "not paid"; anything else may still settle and is never resent. */
         fun outcome(e: Exception): Result = when {
+            e is NWCWalletChangedException -> Result.Failed(WALLET_CHANGED)
             e is NWCNotSentException -> Result.Failed("not paid")
             e is NWCWalletException && e.refusedBeforePaying -> Result.Failed(e.message ?: "not paid")
             e is NWCTimeoutException || e is NWCNoPreimageException -> Result.MayStillSettle

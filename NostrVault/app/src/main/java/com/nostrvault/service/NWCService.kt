@@ -157,13 +157,25 @@ class NWCService @Inject constructor(
      * @param personAsked a zap or payment the person made. On a Zeus link it
      *   shows the Open Zeus pill when Zeus is slow and re-sends on return
      *   ([ZeusWait]); background streaming payments pass false.
+     * @param started the wallet the payment began with, read at the tap. It pays, or nothing
+     *   does: once it is disconnected or switched, a request not out yet never goes out
+     *   ([NWCWalletChangedException]). Without it, the wallet linked now.
      * @return the preimage; throws when the wallet did not prove the payment ([paidPreimage])
      */
     suspend fun payInvoice(
         bolt11: String,
         zapRequest: String? = null,
         personAsked: Boolean = true,
-    ): String = withContext(Dispatchers.IO) {
+        started: PayingWallet? = null,
+    ): String {
+        // Read here, before the first wait: a switch from now on can't change who pays.
+        val linked = configStore.config.value
+        val wallet = started ?: PayingWallet.of(linked)
+        if (!wallet.holds(linked)) throw NWCWalletChangedException()
+        return withContext(Dispatchers.IO) { payFrom(wallet, bolt11, zapRequest, personAsked) }
+    }
+
+    private suspend fun payFrom(wallet: PayingWallet, bolt11: String, zapRequest: String?, personAsked: Boolean): String {
         val request = NWCRequest(
             method = "pay_invoice",
             params = NWCParams(
@@ -174,21 +186,19 @@ class NWCService @Inject constructor(
         // A phone wallet or a slow route can take well over 15 s; the zap's
         // receipt still confirms it after this (ZapConfirm).
         val payload = json.encodeToString(NWCRequest.serializer(), request)
-        val config = configStore.config.value
-        val zeus = ZeusWait.shared.takeIf {
-            personAsked && WalletApp.of(config.nwcURI, config.nwcWalletApp) == WalletApp.ZEUS
-        }
+        val zeus = ZeusWait.shared.takeIf { personAsked && wallet.app == WalletApp.ZEUS }
+        val uri = wallet.uri ?: throw NWCNotSentException("No NWC connection configured")
         val response = try {
             if (zeus == null) {
-                sendNWCRequest(payload, ZapConfirm.WALLET_WAIT_MS)
+                sendNWCRequest(payload, ZapConfirm.WALLET_WAIT_MS, uri, wallet = wallet)
             } else {
-                zeus.around { sendNWCRequest(payload, ZapConfirm.WALLET_WAIT_MS, zeusWait = zeus) }
+                zeus.around { sendNWCRequest(payload, ZapConfirm.WALLET_WAIT_MS, uri, zeus, wallet) }
             }
         } catch (e: NWCTimeoutException) {
             if (e.sent) throw e
             throw NWCNotSentException("Couldn't reach your wallet, so nothing was paid.")
         }
-        paidPreimage(response, bolt11)
+        return paidPreimage(response, bolt11)
     }
 
     /**
@@ -274,12 +284,14 @@ class NWCService @Inject constructor(
      * sent nothing ([NWCTimeoutException.sent]) and nothing leaves later.
      * With [zeusWait], each return to the app re-publishes the same signed
      * event while no reply has come, and the wait starts over ([ZeusWait]).
+     * With [wallet], nothing goes out once that wallet isn't the linked one any more.
      */
     private suspend fun sendNWCRequest(
         payloadJson: String,
         timeoutMs: Long = TIMEOUT_MS,
         uri: String? = null,
         zeusWait: ZeusWait? = null,
+        wallet: PayingWallet? = null,
     ): NWCResponse {
         val connectionUri = uri ?: configStore.config.value.nwcURI
             ?: throw NWCNotSentException("No NWC connection configured")
@@ -339,9 +351,19 @@ class NWCService @Inject constructor(
                 end { Result.failure(NWCTimeoutException(sent)) }
             }
 
+            fun walletGone() = wallet != null && !wallet.holds(configStore.config.value)
+
             // Subscribe to responses, then send the request if it is due. False when the socket isn't open.
             fun send(): Boolean = synchronized(gate) {
                 if (completed.get()) return true
+                if (due && walletGone()) {
+                    if (!sent) {
+                        end { Result.failure(NWCWalletChangedException()) }
+                        return true
+                    }
+                    // The first copy may still be paid: no second one, only its answer is waited for.
+                    due = false
+                }
                 if (client.connectionState.value != WebSocketClient.ConnectionState.CONNECTED || !client.send(req)) return false
                 if (due) {
                     if (!client.send(publish)) return false
@@ -405,7 +427,8 @@ class NWCService @Inject constructor(
             if (zeusWait != null) nwcScope.launch {
                 zeusWait.returns.collect {
                     delay(ZeusWait.RETURN_GRACE_MS)
-                    if (completed.get()) return@collect
+                    // Disconnected since: no second copy; the wait goes on as it was.
+                    if (completed.get() || (sent && walletGone())) return@collect
                     // At least [ZeusWait.AFTER_RESEND_MS] more for the answer, never less than was left.
                     val now = System.currentTimeMillis()
                     deadline = maxOf(deadline, now + ZeusWait.AFTER_RESEND_MS)
@@ -488,7 +511,7 @@ open class NWCException(message: String) : Exception(message)
  * Failed before the request was published: the wallet never saw it, so
  * nothing was paid.
  */
-class NWCNotSentException(message: String) : NWCException(message)
+open class NWCNotSentException(message: String) : NWCException(message)
 
 /**
  * The wallet answered pay_invoice with neither a preimage nor an error. It
