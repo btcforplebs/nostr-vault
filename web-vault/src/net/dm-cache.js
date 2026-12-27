@@ -61,6 +61,8 @@ const fromRow = r => {
   }
   return m
 }
+// Among the ids that aren't messages: "<wrap id>:<id>", a wrap that repeats the message kept under that id (dm-repeats.js).
+const PAIR = /^([0-9a-f]{64}):([0-9a-f]{64})$/
 const chunkText = (me, c) => JSON.stringify({ v: 1, me, m: c.m, j: c.j })
 const timeout = ms => new Promise((_, no) => setTimeout(() => no(new Error("timed out")), ms))
 
@@ -73,7 +75,8 @@ function readStored(storage, me) {
 
 /**
  * One account's kept inbox. `crypto` is the session's (dms.js cryptoFor): encrypt / decrypt with NIP-44.
- * restore() -> { messages, junk } from what was kept; add(message) and junk(id) keep more, written shortly after.
+ * restore() -> { messages, junk } from what was kept (a message's `also`: the wraps that repeat it); add(message), junk(id)
+ * and repeat(id, of) keep more, written shortly after.
  */
 export function dmCache(me, crypto, { chunkBytes = CHUNK_BYTES.other, storage = globalThis.localStorage, wait = OPEN_WAIT, writeAfter = WRITE_AFTER, signedIn = () => !!storage && loadSession(storage)?.pubkey === me } = {}) {
   let sealed = [] // full chunks, as stored
@@ -96,7 +99,7 @@ export function dmCache(me, crypto, { chunkBytes = CHUNK_BYTES.other, storage = 
     }).then(text => {
       const c = JSON.parse(text)
       if (c?.v !== 1 || c.me !== me || !Array.isArray(c.m) || !Array.isArray(c.j)) return null
-      return { ct, m: c.m.map(fromRow).filter(Boolean), j: c.j.filter(id => HEX64.test(id ?? "")) }
+      return { ct, m: c.m.map(fromRow).filter(Boolean), j: c.j.filter(id => HEX64.test(id ?? "") || PAIR.test(id ?? "")) }
     }).catch(() => null)))
     if (wrong) { freeze(); return { messages: [], junk: [] } }
     const good = opened.filter(Boolean)
@@ -106,7 +109,13 @@ export function dmCache(me, crypto, { chunkBytes = CHUNK_BYTES.other, storage = 
     const messages = [], junk = []
     for (const c of good) {
       for (const m of c.m) if (!known.has(m.id)) { known.add(m.id); messages.push(m) }
-      for (const id of c.j) if (!known.has(id)) { known.add(id); junk.push(id) }
+      for (const id of c.j) if (HEX64.test(id) && !known.has(id)) { known.add(id); junk.push(id) }
+    }
+    // A repeat counts only while the message it repeats is here: without it, that wrap may be all there is, and opens again.
+    const byId = new Map(messages.map(m => [m.id, m]))
+    for (const p of good.flatMap(c => c.j)) {
+      const [, id, of] = PAIR.exec(p) ?? [], m = byId.get(of)
+      if (m && !known.has(id)) { known.add(id); m.also = [...(m.also ?? []), id] }
     }
     // The last chunk keeps filling; the others stay as they were stored. A chunk that didn't open is dropped.
     const last = good.at(-1)
@@ -170,6 +179,11 @@ export function dmCache(me, crypto, { chunkBytes = CHUNK_BYTES.other, storage = 
     junk(id) {
       if (frozen || !HEX64.test(id ?? "") || known.has(id)) return
       known.add(id); tail.j.push(id); dirty = true; schedule()
+    },
+    /** Keep the id of a wrap that repeats the message kept under `of`: not asked about again while that one is here. */
+    repeat(id, of) {
+      if (frozen || !HEX64.test(id ?? "") || !HEX64.test(of ?? "") || known.has(id) || !known.has(of)) return
+      known.add(id); tail.j.push(`${id}:${of}`); dirty = true; schedule()
     },
     /** For tests: write now. */
     flush() { clearTimeout(timer); timer = null; writing = writing.then(write, write); return writing },

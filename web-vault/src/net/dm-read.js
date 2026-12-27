@@ -53,8 +53,8 @@ function save(me, r, storage) {
   put(storage, KEY(me), JSON.stringify({ before: r.before, read: [...r.read] }))
 }
 
-/** Someone else's message the user hasn't seen. */
-export const isUnread = (m, me, r) => m.from !== me && m.at >= r.before && !r.read.has(m.id)
+/** Someone else's message the user hasn't seen, in any of its wraps (`also`: dm-repeats.js). */
+export const isUnread = (m, me, r) => m.from !== me && m.at >= r.before && !r.read.has(m.id) && !m.also?.some(id => r.read.has(id))
 
 /** Unread messages per conversation, blocked people left out. -> Map peer -> count */
 export function unreadCounts(messages, me, blocked = new Set(), opts) {

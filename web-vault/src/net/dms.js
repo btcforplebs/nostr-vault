@@ -36,6 +36,7 @@ import { convHidden, deliverToRoom, isPeerId, isRoom, membersOf, roomNotDelivere
 import { isPublicRelayUrl } from "./public-relay.js"
 import { notDeliveredText, RELAY_TIMEOUT } from "./dm-delivery.js"
 import { WRAP_WINDOW } from "./wrap-window.js"
+import { repeats } from "./dm-repeats.js"
 import { closeGap, forgetGaps, gapSince, noteGap, MAYBE_CUT, readBack } from "./dm-read-back.js"
 
 const HEX64 = /^[0-9a-f]{64}$/
@@ -247,6 +248,7 @@ export function chatStore(vault) {
 let state = { pubkey: null, messages: new Map(), reactions: new Map(), note: "", trouble: "", more: 0, tooBig: 0, loaded: false }
 const opened = new Set() // wrap ids opened, or found not to be the user's, so a refresh doesn't ask the signer again
 const waiting = new Map() // id -> event, not asked yet
+const copies = repeats() // wraps of a message that is here already
 const tooBig = new Set() // ids a bunker can't be asked about (bunker-size.js): `tooBig` counts them, so a real one isn't missed unsaid
 // Inbox relays already read in full for this account: url -> { at, newest } (seconds: when that read began, and the
 // newest message it returned). A later look asks only for what is newer (inboxSince), so coming back to Messages
@@ -268,7 +270,7 @@ const changed = () => { for (const cb of listeners) cb() }
 
 export function resetMessages(pubkey) {
   state = { pubkey, messages: new Map(), reactions: new Map(), note: "", trouble: "", more: 0, tooBig: 0, loaded: false }
-  opened.clear(); tooBig.clear()
+  opened.clear(); tooBig.clear(); copies.clear()
   waiting.clear()
   readFrom.clear(); stoppedAt.clear(); forgetGaps()
   kept?.close(); kept = null
@@ -284,7 +286,7 @@ export function keepOwnReaction(entry, wrapIds = [], { drop = false } = {}) {
   if (state.pubkey !== entry?.from) return
   for (const id of wrapIds) opened.add(id)
   if (drop) state.reactions.delete(entry.id)
-  else { state.reactions.set(entry.id, entry); kept?.add(entry) }
+  else { state.reactions.set(entry.id, entry); copies.shown(entry); kept?.add(entry) }
   state = { ...state }; changed()
 }
 
@@ -319,6 +321,7 @@ export const TROUBLE_UNREACHABLE = "Your signer didn't answer, or its relay coul
  * `bunker`: a message too big to ask a bunker about is settled unasked (bunker-size.js). `quiet`: dm-live.js says what failed.
  * `rest()`: awaited after each batch, so a long look back leaves the page free to draw and type.
  * - not the user's (null): stays in `opened`, never asked again;
+ * - one that is here already, in another wrap (dm-repeats.js): the same, and nothing new shows or counts;
  * What the signer didn't open waits on, whoever asked: "Open more" counts it and asks again.
  * - the signer refused: freed to be asked again, until MAX_REFUSALS, then settled; `trouble` says how many;
  * - the signer stopped answering (a bunker that's offline: each request would wait out its timeout): the run stops,
@@ -346,10 +349,16 @@ async function take(evs, crypto, me, { limit = Infinity, keep = true, rest = nul
     asked += batch.length
     const got = await Promise.all(batch.map(ev => (ev.kind === 4 ? openLegacy(ev, crypto, me) : unwrap(ev, crypto, me)).catch(e => ({ failed: e }))))
     if (state.pubkey !== me) return { added, asked, refused }
-    let n = 0, lost = false, wrong = false
+    let n = 0, lost = false, wrong = false, repeated = false
     got.forEach((m, j) => {
       const id = batch[j].id
-      if (m?.id) { (m.reaction || m.deletion ? state.reactions : state.messages).set(m.id, m); refusals.delete(id); silences.delete(id); if (keep) kept?.add(m); n++; return }
+      if (m?.id) {
+        const into = m.reaction || m.deletion ? state.reactions : state.messages, was = copies.of(m, into)
+        refusals.delete(id); silences.delete(id)
+        if (was) { if (keep) kept?.repeat(id, was.id); repeated = true; return }
+        into.set(m.id, m); copies.shown(m); if (keep) kept?.add(m); n++
+        return
+      }
       if (!m?.failed) { if (keep) kept?.junk(id); return } // not the user's: stays in `opened`, and is kept as such
       if (m.failed.wrongAccount) { free(batch[j]); lost = wrong = true; return }
       if (m.failed.unreachable) { free(batch[j]); silences.set(id, (silences.get(id) ?? 0) + 1); lost = true; return }
@@ -365,7 +374,7 @@ async function take(evs, crypto, me, { limit = Infinity, keep = true, rest = nul
       if (!quiet) { state = { ...state, trouble: wrong ? WRONG_ACCOUNT : TROUBLE_UNREACHABLE }; setMore(); changed() }
       return { added, asked, refused, unreachable: true, wrongAccount: wrong }
     }
-    if (n) { state = { ...state }; changed() }
+    if (n || repeated) { state = { ...state }; changed() }
     if (rest) await rest()
   }
   if (quiet && refused) return { added, asked, refused }
@@ -386,7 +395,7 @@ const liveAgain = () => { if (!state.trouble) live.answered(); live.go() }
 
 /** Try again: everything not open is asked again, the ones the signer refused (even twice) included. */
 export function forgetUnopened() {
-  for (const id of opened) if (!state.messages.has(id) && !state.reactions.has(id)) opened.delete(id)
+  for (const id of opened) if (!state.messages.has(id) && !state.reactions.has(id) && !copies.has(id)) opened.delete(id)
   refusals.clear()
   if (state.trouble) { state = { ...state, trouble: "" }; changed() }
 }
@@ -539,7 +548,11 @@ async function restoreKept(me, c, opts) {
   if (k.frozen) { if (kept === k) kept = null; return }
   if (kept !== k || state.pubkey !== me) return
   for (const id of junk) opened.add(id)
-  for (const m of messages) { opened.add(m.id); const into = m.reaction || m.deletion ? state.reactions : state.messages; if (!into.has(m.id)) into.set(m.id, m) }
+  for (const m of messages) {
+    for (const id of [m.id, ...(m.also ?? [])]) opened.add(id)
+    const into = m.reaction || m.deletion ? state.reactions : state.messages
+    if (!into.has(m.id)) { into.set(m.id, m); copies.shown(m) }
+  }
   if (messages.length) { state = { ...state, loaded: true }; changed() }
 }
 
@@ -807,7 +820,7 @@ export async function sendMessage(ctx, peer, text, { crypto, query, chat, publis
   if (state.pubkey === me) {
     const replied = replyOf(rumor)
     const sent = { id: toMe.id, rid: rumor.id, from: me, peer, content, at: dmTime(rumor.created_at), legacy: false, ...(replied ? { replyTo: replied } : {}) }
-    state.messages.delete(pid); state.messages.set(toMe.id, sent); kept?.add(sent); state = { ...state }; changed()
+    state.messages.delete(pid); state.messages.set(toMe.id, sent); copies.shown(sent); kept?.add(sent); state = { ...state }; changed()
   }
   const mineSend = self ? null : send(mineUrls, toMe, "me")
   const stored = (chat ?? chatStore(ctx.vault)).event(toMe).catch(() => {})
