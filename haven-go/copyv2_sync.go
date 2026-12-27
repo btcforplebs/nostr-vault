@@ -12,6 +12,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -475,6 +476,7 @@ func (c *copyClient) store(name string) DBBackend {
 // sync is one catch-up with A: notes both ways, own files A has, settings.
 func (c *copyClient) sync(ctx context.Context) (copySyncResult, error) {
 	var res copySyncResult
+	off := copyTakeOffSignal()
 	c.token = copyPeerToken(c.peer)
 	if c.token == "" || copyPeerRemoved(c.peer) {
 		return res, copyErr("auth_refused")
@@ -540,7 +542,14 @@ func (c *copyClient) sync(ctx context.Context) (copySyncResult, error) {
 	if !c.notesOnly {
 		var err error
 		from, all := filesSince(c.peer+copySyncAllFilesMark, since)
-		files, allFiles, err = c.syncFiles(ctx, from)
+		pullCtx, stop := untilOff(ctx, off)
+		files, allFiles, err = c.syncFiles(pullCtx, from)
+		if err != nil && pullCtx.Err() != nil && ctx.Err() == nil {
+			// The app switched taking files off: not a failure. The round is
+			// not marked, so the rest comes once it is on again.
+			allFiles, err = false, nil
+		}
+		stop()
 		res.Files = files
 		if err != nil {
 			return res, err
@@ -701,7 +710,7 @@ func (c *copyClient) syncStore(ctx context.Context, store string, db DBBackend, 
 }
 
 func (c *copyClient) syncFiles(ctx context.Context, since int64) (int, bool, error) {
-	n := 0
+	n, noSpace := 0, 0
 	seen := map[string]bool{}
 	// The delete list, read once for the round (it was swapped just before).
 	deleted := copyDeletedAt()
@@ -737,6 +746,10 @@ func (c *copyClient) syncFiles(ctx context.Context, since int64) (int, bool, err
 			seen[f.SHA256] = true
 			fresh++
 			got, err := c.syncFile(ctx, f, deleted)
+			if errors.Is(err, errCopyNoFit) {
+				noSpace++ // smaller files still come; not marked, so this one stays in reach
+				continue
+			}
 			if err != nil {
 				return n, false, err
 			}
@@ -745,7 +758,10 @@ func (c *copyClient) syncFiles(ctx context.Context, since int64) (int, bool, err
 			}
 		}
 		if !list.More {
-			return n, true, nil
+			if noSpace > 0 {
+				slog.Warn("copy catch-up: not enough space, files left on the other device", "files", noSpace)
+			}
+			return n, noSpace == 0, nil
 		}
 		// An A that ignores the cursor sends the same page again: stop, not
 		// done, so the round is not marked and older files stay in reach.

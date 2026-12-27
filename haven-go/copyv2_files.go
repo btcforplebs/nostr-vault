@@ -74,11 +74,6 @@ var copyIdleTimeout = 60 * time.Second
 // catch-up sends its files. Both off until the app says (SetCopyFilesC).
 var copyFilesTake, copyFilesGive atomic.Bool
 
-func setCopyFiles(take, give bool) {
-	copyFilesTake.Store(take)
-	copyFilesGive.Store(give)
-}
-
 // ─── parts ─────────────────────────────────────────────────────────────────
 
 var (
@@ -309,6 +304,7 @@ func (s *copyServer) servePutFile(w http.ResponseWriter, r *http.Request, tokenH
 		http.Error(w, "not taken here", http.StatusForbidden)
 		return
 	}
+	wasHere := copyBlobFile(sha) != ""
 	ok, err := finishCopyPart(path, sha)
 	if err != nil {
 		http.Error(w, "write failed", http.StatusInternalServerError)
@@ -319,7 +315,12 @@ func (s *copyServer) servePutFile(w http.ResponseWriter, r *http.Request, tokenH
 		return
 	}
 	// A failed record is put right by the next round's want list.
-	if err := putCopyFileRecord(r.Context(), f); err != nil {
+	kept, err := settleCopyFile(r.Context(), f, wasHere)
+	if !kept {
+		http.Error(w, "not taken here", http.StatusForbidden)
+		return
+	}
+	if err != nil {
 		slog.Error("copy: sent file has no record yet", "sha256", sha, "error", err)
 	}
 	copyJSON(w, http.StatusOK, copyPutAnswer{Have: have, Done: true})
@@ -415,6 +416,8 @@ func cutError(ctx context.Context, err error) error {
 // bytes don't match the hash: retrying would bring the same, so it does not
 // hold the round back. Any other answer (a 5xx, a busy A) is an error, so the
 // round stays unrecorded and the file stays in the window (Tron #1864).
+// errCopyNoFit when it does not fit: its part goes, so a full disk gets
+// its space back.
 func (c *copyClient) syncFile(ctx context.Context, f copyFile, deleted map[string]int64) (bool, error) {
 	if !isBlobHash(f.SHA256) || copyIsDeleted(deleted, f.SHA256, f.Pubkey, f.CreatedAt) || copyIsRemovedHere(f.SHA256) {
 		return false, nil
@@ -429,6 +432,10 @@ func (c *copyClient) syncFile(ctx context.Context, f copyFile, deleted map[strin
 	path := copyPartPath(f.SHA256, c.peer)
 	defer lockCopyPart(path)()
 	have, byteRange := copyPartSize(path), ""
+	if !c.partFits(copyFileSize(f) - have) {
+		_ = os.Remove(path)
+		return false, errCopyNoFit
+	}
 	if have > 0 {
 		byteRange = fmt.Sprintf("bytes=%d-", have)
 	}
@@ -454,25 +461,50 @@ func (c *copyClient) syncFile(ctx context.Context, f copyFile, deleted map[strin
 		return false, statusError(resp.StatusCode)
 	}
 	if resp.StatusCode != http.StatusRequestedRangeNotSatisfiable {
+		// What A really sends, whatever its list said.
+		if !c.partFits(resp.ContentLength) {
+			_ = os.Remove(path)
+			return false, errCopyNoFit
+		}
 		if _, err := addToCopyPart(path, resp.Body); err != nil {
+			if partWriteFailed(err) {
+				_ = os.Remove(path)
+				if !c.partFits(0) {
+					return false, errCopyNoFit
+				}
+			}
 			return false, cutError(ctx, err)
 		}
+	}
+	if err := ctx.Err(); err != nil { // switched off with the last byte: the part waits
+		return false, err
 	}
 	// It may have been deleted while it came.
 	if copyIsDeleted(copyDeletedAt(), f.SHA256, f.Pubkey, f.CreatedAt) || copyIsRemovedHere(f.SHA256) {
 		return false, os.Remove(path)
 	}
+	wasHere := copyBlobFile(f.SHA256) != ""
 	ok, err := finishCopyPart(path, f.SHA256)
 	if err != nil || !ok {
 		return false, err
 	}
 	// Its record, only now that the file is here.
-	return true, putCopyFileRecord(ctx, f)
+	return settleCopyFile(ctx, f, wasHere)
 }
 
 // errCopyNotTaken: the other device wants no (more) files now. Not a
 // failure: the round is good, and the next one asks again.
 var errCopyNotTaken = errors.New("files not taken")
+
+// copySendRound: what one round of sendFiles left out.
+type copySendRound struct {
+	// again: a file was skipped that a later round may still bring over, so
+	// this round is not marked as having sent everything.
+	again bool
+	// tooBig: the fewest bytes A had no space for (0 = none). A file with as
+	// many to go is not tried this round.
+	tooBig int64
+}
 
 // sendFiles hands A the own files it lacks. Its mark moves only when A took
 // everything it was offered.
@@ -487,6 +519,7 @@ func (c *copyClient) sendFiles(ctx context.Context) (int, error) {
 	}
 	since, all := filesSince(c.peer+copySyncAllSentMark, since)
 	n := 0
+	var round copySendRound
 	until, after := int64(0), ""
 	for {
 		files, more, err := copyOwnFilesSince(ctx, since, until, after)
@@ -494,7 +527,7 @@ func (c *copyClient) sendFiles(ctx context.Context) (int, error) {
 			return n, err
 		}
 		for start := 0; start < len(files); start += copyWantMax {
-			sent, err := c.sendBatch(ctx, files[start:min(start+copyWantMax, len(files))])
+			sent, err := c.sendBatch(ctx, files[start:min(start+copyWantMax, len(files))], &round)
 			n += sent
 			if errors.Is(err, errCopyNotTaken) {
 				return n, nil
@@ -509,6 +542,9 @@ func (c *copyClient) sendFiles(ctx context.Context) (int, error) {
 		last := files[len(files)-1]
 		until, after = last.CreatedAt, last.SHA256
 	}
+	if round.again {
+		return n, nil
+	}
 	markCopySynced(c.peer+copySyncSentMark, started)
 	if all {
 		markCopySynced(c.peer+copySyncAllSentMark, started)
@@ -516,7 +552,7 @@ func (c *copyClient) sendFiles(ctx context.Context) (int, error) {
 	return n, nil
 }
 
-func (c *copyClient) sendBatch(ctx context.Context, files []copyFile) (int, error) {
+func (c *copyClient) sendBatch(ctx context.Context, files []copyFile, round *copySendRound) (int, error) {
 	body, _ := json.Marshal(map[string]any{"files": files})
 	resp, err := c.do(ctx, http.MethodPost, "/copy/v2/sync/files/want", map[string]string{"Content-Type": "application/json"}, body)
 	if err != nil {
@@ -545,7 +581,7 @@ func (c *copyClient) sendBatch(ctx context.Context, files []copyFile) (int, erro
 		if !ok {
 			continue // only what was offered
 		}
-		sent, err := c.sendFile(ctx, f, want.Have)
+		sent, err := c.sendFile(ctx, f, want.Have, round)
 		if err != nil {
 			return n, err
 		}
@@ -556,9 +592,9 @@ func (c *copyClient) sendBatch(ctx context.Context, files []copyFile) (int, erro
 	return n, nil
 }
 
-// sendFile sends f from byte have on, in pieces. False when it is gone here
-// or arrived damaged; the rest of the files still go.
-func (c *copyClient) sendFile(ctx context.Context, f copyFile, have int64) (bool, error) {
+// sendFile sends f from byte have on, in pieces. False when it is gone here,
+// arrived damaged or does not fit on A; the rest of the files still go.
+func (c *copyClient) sendFile(ctx context.Context, f copyFile, have int64, round *copySendRound) (bool, error) {
 	path := copyBlobFile(f.SHA256)
 	if path == "" {
 		return false, nil
@@ -570,6 +606,9 @@ func (c *copyClient) sendFile(ctx context.Context, f copyFile, have int64) (bool
 	defer file.Close()
 	st, err := file.Stat()
 	if err != nil {
+		return false, nil
+	}
+	if at, ok := copyDamagedHere.Load(f.SHA256); ok && at == st.ModTime() {
 		return false, nil
 	}
 	size := st.Size()
@@ -584,6 +623,10 @@ func (c *copyClient) sendFile(ctx context.Context, f copyFile, have int64) (bool
 			return false, nil
 		}
 		if have < 0 || have > size {
+			return false, nil
+		}
+		if round.tooBig > 0 && size-have >= round.tooBig {
+			round.again = true
 			return false, nil
 		}
 		n, err := file.ReadAt(buf[:min(copyPutMax, size-have)], have)
@@ -618,12 +661,37 @@ func (c *copyClient) sendFile(ctx context.Context, f copyFile, have int64) (bool
 			}
 			have = answer.Have
 		case http.StatusUnprocessableEntity:
-			slog.Warn("copy: sent file arrived damaged, tried again next round", "sha256", f.SHA256)
-			return false, errCopyNotTaken
-		case http.StatusForbidden, http.StatusInsufficientStorage:
+			// Damaged on the way: the next round tries again. Damaged on this
+			// device: it would only fail again, so it holds nothing back.
+			damagedHere := !copyFileIntact(file, f.SHA256)
+			if damagedHere {
+				copyDamagedHere.Store(f.SHA256, st.ModTime())
+			}
+			slog.Warn("copy: sent file arrived damaged", "sha256", f.SHA256, "damaged_here", damagedHere)
+			round.again = round.again || !damagedHere
+			return false, nil
+		case http.StatusInsufficientStorage:
+			round.tooBig, round.again = max(size-have, 1), true
+			return false, nil
+		case http.StatusForbidden:
 			return false, errCopyNotTaken
 		default:
 			return false, statusError(resp.StatusCode)
 		}
 	}
+}
+
+// copyDamagedHere: hash -> modification time of this device's files that no
+// longer match it. Not sent again until the file is written anew (or the app
+// starts again).
+var copyDamagedHere sync.Map
+
+// copyFileIntact: whether file still hashes to sha.
+func copyFileIntact(file io.ReadSeeker, sha string) bool {
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		return false
+	}
+	h := sha256.New()
+	_, err := io.Copy(h, file)
+	return err == nil && hex.EncodeToString(h.Sum(nil)) == sha
 }

@@ -431,6 +431,9 @@ The app calls the engine when a linked device comes into reach. The engine then:
      carries the right offset, `403` = not taken, `422` = the bytes don't match the hash, `507` = no space. A checks
      on the list and on every piece: the switch, the token and that its device is still paired, that the file belongs
      to one of its own accounts, and its own delete lists. An older A answers `404` and nothing is sent.
+     After `422` or `507` B goes on with its other files.
+   - A fetch asks for no file that would leave less than 1 GB free, and drops its part then. It stops when the app
+     switches taking files off. Both sides look at their delete lists once more after a file is in place.
 4. **Settings** (§5).
 
 5. **Trust rank** (`haven-go/copyv2_trust.go`). A device that does not rank for itself (a phone) asks for each of
