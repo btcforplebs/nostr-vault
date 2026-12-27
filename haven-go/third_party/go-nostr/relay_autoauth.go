@@ -2,7 +2,6 @@ package nostr
 
 import (
 	"context"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -11,7 +10,7 @@ import (
 // HAVEN PATCH: answer a relay's NIP-42 AUTH once per connection.
 //
 // With WithAutoAuth set, a REQ the relay CLOSES with "auth-required:" and an
-// EVENT it refuses with OK false "auth-required:" make this connection sign
+// EVENT it refuses with OK false "auth-required:" (IsAuthRequired) make this connection sign
 // in (one AUTH, shared by every REQ and EVENT on it, whatever the
 // challenge), and after the relay's OK the refused REQ or EVENT is sent once
 // more. Never twice: a relay that refuses again, or refuses the AUTH, gets
@@ -63,8 +62,6 @@ var autoAuthEpoch atomic.Uint64
 // mid-run reaches sockets that are already open.
 func RetryAutoAuthFailures() { autoAuthEpoch.Add(1) }
 
-func isAuthRequired(reason string) bool { return strings.HasPrefix(reason, "auth-required:") }
-
 // signInOnce runs this connection's one AUTH, or waits for the one already
 // running and returns its result. The AUTH runs on the connection's own
 // context, so a caller giving up doesn't spoil it for the others.
@@ -114,7 +111,7 @@ func (rd *autoAuthRound) staleFailure(epoch uint64) bool {
 // with auth-required is sent once more after this connection signs in.
 func (r *Relay) publishSigningIn(ctx context.Context, event Event) error {
 	err := r.publish(ctx, event.ID, &EventEnvelope{Event: event})
-	if err == nil || !strings.HasPrefix(err.Error(), "msg: auth-required:") {
+	if err == nil || !IsAuthRequired(err.Error()) {
 		return err
 	}
 	if r.signInOnce(ctx) != nil {
@@ -127,7 +124,7 @@ func (r *Relay) publishSigningIn(ctx context.Context, event Event) error {
 // signs in and sends the REQ again; a second (or a failed sign-in) closes
 // the subscription with the relay's reason, as without WithAutoAuth.
 func (r *Relay) closedAuthRequired(sub *Subscription, reason string) bool {
-	if r.autoAuth == nil || !isAuthRequired(reason) || !sub.authResent.CompareAndSwap(false, true) {
+	if r.autoAuth == nil || !IsAuthRequired(reason) || !sub.authResent.CompareAndSwap(false, true) {
 		return false
 	}
 	go func() {

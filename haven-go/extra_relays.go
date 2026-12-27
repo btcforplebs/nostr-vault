@@ -567,10 +567,10 @@ func (r *extraRead) window(ctx context.Context, since, until int64, at func(olde
 	}
 }
 
-// extraWantsSignIn: some relays put a word of their own before the reason
-// (relay.nostr.net: "ERROR: auth-required: ...").
+// extraWantsSignIn: this relay won't answer without a sign-in, which an extra
+// relay never gets.
 func extraWantsSignIn(reason string) bool {
-	return strings.Contains(reason, "auth-required:") || strings.Contains(reason, "restricted:")
+	return nostr.IsAuthRequired(reason) || nostr.HasReason(reason, "restricted")
 }
 
 // page is one REQ: what came, and an error unless the relay ended its answer.

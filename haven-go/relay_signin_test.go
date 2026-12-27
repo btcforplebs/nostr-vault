@@ -27,12 +27,13 @@ type authRelay struct {
 	events       atomic.Int32
 	refuseAuth   bool // answer the AUTH with OK false
 	refuseAlways bool // keep refusing REQs after the AUTH's OK
+	reason       string
 	mu           sync.Mutex
 	signers      []string
 }
 
 func newAuthRelay(t *testing.T, opts ...func(*authRelay)) *authRelay {
-	a := &authRelay{}
+	a := &authRelay{reason: "auth-required: pay up"}
 	for _, o := range opts {
 		o(a)
 	}
@@ -66,7 +67,7 @@ func newAuthRelay(t *testing.T, opts ...func(*authRelay)) *authRelay {
 				json.Unmarshal(frame[1], &id)
 				a.reqs.Add(1)
 				if !authed || a.refuseAlways {
-					send(`["CLOSED","` + id + `","auth-required: pay up"]`)
+					send(`["CLOSED","` + id + `","` + a.reason + `"]`)
 				} else {
 					send(`["EOSE","` + id + `"]`)
 				}
@@ -75,7 +76,7 @@ func newAuthRelay(t *testing.T, opts ...func(*authRelay)) *authRelay {
 				json.Unmarshal(frame[1], &ev)
 				a.events.Add(1)
 				if !authed {
-					send(`["OK","` + ev.ID + `",false,"auth-required: pay up"]`)
+					send(`["OK","` + ev.ID + `",false,"` + a.reason + `"]`)
 				} else {
 					send(`["OK","` + ev.ID + `",true,""]`)
 				}
@@ -426,5 +427,46 @@ func TestRelaySignInKeyChangeResetsBook(t *testing.T) {
 	}
 	if st := relaySignIns.state(relay); st.State != "" {
 		t.Fatalf("new key kept old entry: %+v", st)
+	}
+}
+
+// relay.nostr.net's wording is a sign-in request like any other: signed in to
+// when it is the owner's own relay, and only then.
+func TestSignInRequestWithAWordInFront(t *testing.T) {
+	worded := func(a *authRelay) { a.reason = "ERROR: auth-required: pay up" }
+	own, other, noKey := newAuthRelay(t, worded), newAuthRelay(t, worded), newAuthRelay(t, worded)
+	sk := signInSetup(t, own.url)
+	setRelaySignInKey(sk)
+	if got := fetchAll(t, own.url, 2); got != 2 || own.auths.Load() != 1 || own.signers[0] != config.OwnerPubKey {
+		t.Fatalf("served %d of 2 REQs with %d AUTHs", got, own.auths.Load())
+	}
+	if got := fetchAll(t, other.url, 1); got != 0 || other.auths.Load() != 0 {
+		t.Fatalf("a relay not in the owner's lists: served %d, AUTHs %d", got, other.auths.Load())
+	}
+	signInSetup(t, noKey.url)
+	res := blast(context.Background(), signInNote(t, sk))
+	if noKey.auths.Load() != 0 || res.rejected != 0 || res.failed != 1 || noKey.events.Load() != 1 {
+		t.Fatalf("no key: %d AUTHs, %d EVENTs, %+v; want 0, 1 and the post kept for later", noKey.auths.Load(), noKey.events.Load(), res)
+	}
+}
+
+func TestBlastSignsInWithAWordInFront(t *testing.T) {
+	r := newAuthRelay(t, func(a *authRelay) { a.reason = "ERROR: auth-required: pay up" })
+	sk := signInSetup(t, r.url)
+	setRelaySignInKey(sk)
+	if res := blast(context.Background(), signInNote(t, sk)); res.accepted != 1 || r.auths.Load() != 1 || r.events.Load() != 2 {
+		t.Fatalf("accepted %d, AUTHs %d, EVENTs %d; want 1, 1, 2", res.accepted, r.auths.Load(), r.events.Load())
+	}
+}
+
+// The words further into a message ask for nothing.
+func TestMentionOfSignInSignsNothing(t *testing.T) {
+	r := newAuthRelay(t, func(a *authRelay) { a.reason = "blocked: we say auth-required: to strangers" })
+	sk := signInSetup(t, r.url)
+	setRelaySignInKey(sk)
+	got := fetchAll(t, r.url, 1)
+	res := blast(context.Background(), signInNote(t, sk))
+	if got != 0 || r.auths.Load() != 0 || res.rejected != 1 {
+		t.Fatalf("served %d, AUTHs %d, %+v; want no AUTH and the relay's refusal", got, r.auths.Load(), res)
 	}
 }

@@ -40,7 +40,10 @@ func isRejection(err error) bool {
 	}
 	// NIP-01 prefixes that say "not now" rather than "never": a relay
 	// error, a rate limit, or a relay that wants AUTH first.
-	for _, transient := range []string{"error:", "rate-limited:", "auth-required:"} {
+	if nostr.IsAuthRequired(reason) {
+		return false
+	}
+	for _, transient := range []string{"error:", "rate-limited:"} {
 		if strings.HasPrefix(reason, transient) {
 			return false
 		}
@@ -118,7 +121,7 @@ func publishWithRetry(ctx context.Context, relayURL string, ev *nostr.Event, tim
 		if err == nil {
 			return publishAccepted
 		}
-		if strings.HasPrefix(err.Error(), "msg: auth-required:") {
+		if nostr.IsAuthRequired(err.Error()) {
 			// The connection already signed in once, or can't (not the
 			// owner's relay, no owner key): sending again now gets the same
 			// answer. Not a rejection, so the note stays queued for later.
