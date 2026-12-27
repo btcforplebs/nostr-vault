@@ -26,7 +26,7 @@ import com.nostrvault.ui.theme.*
 /**
  * Settings › Relays › Advanced (RESEARCH/NV_RELAY_SETTINGS_SIMPLE_2026_12_11.md §4): the edge cases, none needed for
  * a working account. Used only on this device (look-ups, search, import; never published), Blocked relays (kind
- * 10006, saved and published at once), a Changed certificate when one is pending, and Start over with recommended
+ * 10006, saved and published at once), Check well-known relays for messages ([WellKnownRelaysSection], kept by the engine), a Changed certificate when one is pending, and Start over with recommended
  * relays (fills the Relays page's draft; Save there publishes it). Shares [viewModel] with [RelaysSimpleScreen], so
  * its edits wait for that page's Save. Replaces the job grid (RelayMatrixScreen). Twin of web
  * `screens/settings/RelaysAdvanced.jsx` and Apple `RelaysAdvancedView.swift`.
@@ -86,6 +86,9 @@ fun RelaysAdvancedScreen(
                 }
             }
             item(key = "devF") { RelaysNote(Advanced.deviceFooter(RelayMatrix.label(NostrService.PROFILE_RELAYS.first()))) }
+
+            item(key = "wellKnownH") { RelaysSectionHeader("Messages") }
+            item(key = "wellKnown") { WellKnownRelaysSection() }
 
             // 2. Blocked relays
             item(key = "blkH") { RelaysSectionHeader(Advanced.BLOCKED) }

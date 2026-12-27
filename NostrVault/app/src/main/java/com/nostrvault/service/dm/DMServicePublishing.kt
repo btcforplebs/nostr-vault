@@ -85,6 +85,10 @@ import com.nostrvault.relay.relayListsFor
         return list.filter { !NostrService.isLoopbackRelay(it) }
     }
 
+    /** A recipient's relay gets a sign-in only for the standard answer; the loose one is read for your own. */
+    internal fun asksToSignIn(relayUrl: String, note: String): Boolean =
+        AuthRequired.first(note) || (AuthRequired.anywhere(note) && RelayAuthResponder.policy()?.isOwnRelay(relayUrl) == true)
+
     /**
      * Publishes to a relay that may require NIP-42 AUTH before it accepts a
      * write. A Haven inbox (the Mac relay) rejects with "auth-required" until
@@ -127,7 +131,7 @@ import com.nostrvault.relay.relayListsFor
                                         val ch = challenge
                                         when {
                                             ok || note.startsWith("duplicate") -> outcome.complete("accepted")
-                                            note.startsWith("auth-required") && authId == null && ch != null -> {
+                                            asksToSignIn(relayUrl, note) && authId == null && ch != null -> {
                                                 if (nostrService.activeHexPubkey != senderHex) {
                                                     outcome.complete("account switched before AUTH")
                                                 } else {

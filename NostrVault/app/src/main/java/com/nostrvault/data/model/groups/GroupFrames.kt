@@ -163,8 +163,8 @@ object GroupFrames {
         }
     }
 
-    /** NIP-01 `auth-required:`: the shared responder signs in and sends the REQ or EVENT again, so not final. */
-    fun isAuthRequired(message: String): Boolean = message.lowercase().startsWith("auth-required:")
+    /** NIP-01 `auth-required:`, as the shared responder reads it: the shared responder signs in and sends the REQ or EVENT again, so not final. */
+    fun isAuthRequired(message: String): Boolean = com.nostrvault.service.AuthRequired.anywhere(message)
 
     /**
      * The relay's reason as a person reads it. The machine prefix
