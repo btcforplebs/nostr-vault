@@ -113,6 +113,12 @@ export function OpenMore({ ctx, more }) {
   )
 }
 
+/** Messages too long for one request to a bunker (net/bunker-size.js) are never asked about: how many, said quietly. */
+export function TooBig({ n }) {
+  if (!n) return null
+  return <p class="status-line muted small">{n === 1 ? "1 message is" : `${n} messages are`} too big for your signer to open.</p>
+}
+
 /** With a bunker, the bunker decrypts and encrypts message text for the page, so it sees that text. Said once, plainly. */
 export function BunkerNote({ ctx }) {
   if (ctx.session.method !== "nip46") return null
@@ -165,7 +171,7 @@ export function SignerTrouble({ trouble, retry }) {
 
 /** Messages: a tab of its own on the phone (Logen 12-02, where Search was) and a rail row on the desktop. */
 export function MessagesScreen({ ctx }) {
-  const { messages, note, trouble, retry, refresh, more, loaded, syncing } = useMessages(ctx)
+  const { messages, note, trouble, retry, refresh, more, tooBig, loaded, syncing } = useMessages(ctx)
   const { blocked, loaded: blocksLoaded } = useBlocks(ctx)
   const [to, setTo] = useState("")
   const [err, setErr] = useState("")
@@ -240,6 +246,7 @@ export function MessagesScreen({ ctx }) {
       <SignerTrouble trouble={trouble} retry={retry} />
       <AuthTrouble refresh={refresh} />
       <OpenMore ctx={ctx} more={more} />
+      <TooBig n={tooBig} />
       {!showRequests && <form class="dm-new" onSubmit={open}>
         <input ref={toBox} value={to} onInput={e => { setTo(e.currentTarget.value); setErr(""); setPeople(true) }}
           onFocus={() => setPeople(true)} onBlur={() => setPeople(false)} placeholder="New message to a name or npub…" autocapitalize="off" autocorrect="off" spellcheck={false}

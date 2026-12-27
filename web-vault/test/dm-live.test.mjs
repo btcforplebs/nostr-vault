@@ -10,6 +10,7 @@ import { LIVE_BUNKER } from "../src/net/dm-live.js"
 import { fitsBunker } from "../src/net/bunker-size.js"
 import { loadOlder } from "../src/net/dm-older.js"
 import { OPEN_BATCH, OPEN_LIMIT, TROUBLE_REFUSED, TROUBLE_UNREACHABLE, getMessages, loadMessages, onMessages, openMore, resetMessages, rumorFor, watchMessages, wrapFor } from "../src/net/dms.js"
+import { WRONG_ACCOUNT } from "../src/signer/nip07.js"
 after(() => pool.destroy())
 
 const A = generateSecretKey(), B = generateSecretKey(), ME = getPublicKey(A), key = (sk, pk) => nip44.getConversationKey(sk, pk)
@@ -23,8 +24,8 @@ function page(method) {
   resetMessages(ME)
   const s = { asks: 0, atOnce: 0, most: 0, fail: null, max: Infinity, t: 1e6, later: null, draws: [], seen: 0 }
   const crypto = { decrypt: async (p, c) => {
-    s.asks++; s.most = Math.max(s.most, ++s.atOnce)
-    try { await tick(); if (s.fail) throw s.fail; if (c.length > s.max) throw silent(); return nip44.decrypt(c, key(A, p)) } finally { s.atOnce-- }
+    const n = ++s.asks; s.most = Math.max(s.most, ++s.atOnce)
+    try { await tick(); const planned = s.plan?.(n); if (planned) throw planned; if (s.fails > 0) { s.fails--; throw new Error("hiccup") } if (s.fail) throw s.fail; if (c.length > s.max) throw silent(); return nip44.decrypt(c, key(A, p)) } finally { s.atOnce-- }
   } }
   s.ctx = { vault: {}, session: { method, pubkey: ME }, signer: {} }
   s.opts = { crypto, chat: { event: async () => ({ ok: true }), query: async () => [] } }
@@ -96,16 +97,37 @@ test("broken wraps, sent in pairs over and over, never stop the real ones, and l
   assert.equal(open(), 3); assert.equal(getMessages().more, 1); assert.equal(getMessages().trouble, TROUBLE_REFUSED(1)); s.off()
 })
 
+test("a signer that fails for a moment loses nothing: what it refused is asked about once more before it counts as broken", async () => {
+  for (const [method, fails] of [["nip07", 7], ["nip46", 2]]) {
+    const s = page(method), all = await wraps(8)
+    await s.push(all[0]); s.fails = fails
+    await Promise.all(all.slice(1).map(w => s.push(w)))
+    assert.equal(open(), 8, method); assert.equal(getMessages().more, 0); assert.equal(getMessages().trouble, ""); s.off()
+  }
+})
+
+test("a signer that goes away while it is asked once more: those messages wait, and open when it is back", async () => {
+  const wrong = Object.assign(new Error("other"), { wrongAccount: true })
+  // An extension: the first alone, seven, our line, then the same again; one is refused twice before the account changes.
+  const s = page("nip07"), all = await wraps(8)
+  await s.push(all[0]); const from = s.asks
+  s.plan = n => (n <= from + 7 ? new Error("no") : n === from + 8 ? null : n === from + 9 ? new Error("no") : wrong)
+  await Promise.all(all.slice(1).map(w => s.push(w)))
+  assert.equal(open(), 1); assert.equal(getMessages().more, 7, "none is dropped"); assert.equal(getMessages().trouble, WRONG_ACCOUNT)
+  s.plan = null; await openMore(s.ctx, s.opts); await tick(20)
+  assert.equal(open(), 8); assert.equal(getMessages().trouble, ""); s.off()
+})
+
 test("a wrap too big for a bunker's relay is never asked about; the others open, live and from a load", async () => {
   assert.equal(fitsBunker(broken(1, 40_000)), true); assert.equal(fitsBunker(broken(1, 50_000)), false)
   const big = Array.from({ length: 8 }, (_, i) => broken(9e8 + i, 50_000)), real = await wraps(3)
   const s = page("nip46")
   for (const w of [...big, ...real]) await s.push(w)
-  assert.equal(open(), 3); assert.equal(s.asks, 6); assert.equal(getMessages().more, 0); assert.equal(getMessages().trouble, ""); s.off()
+  assert.equal(open(), 3); assert.equal(getMessages().tooBig, 8, "counted, for the line that says so"); assert.equal(s.asks, 6); assert.equal(getMessages().more, 0); assert.equal(getMessages().trouble, ""); s.off()
   const again = page("nip46")
   await loadMessages(again.ctx, [], { ...again.opts, cache: false, chat: { ...again.opts.chat, query: async () => [...big, ...real] } })
-  assert.equal(open(), 3); assert.equal(getMessages().trouble, ""); again.off()
-  const ext = page("nip07"); await ext.push(big[0]); assert.equal(ext.asks, 1, "an extension has no such limit"); ext.off()
+  assert.equal(open(), 3); assert.equal(getMessages().tooBig, 8); assert.equal(getMessages().trouble, ""); again.off()
+  const ext = page("nip07"); await ext.push(big[0]); assert.equal(ext.asks, 1, "an extension has no such limit"); assert.equal(getMessages().tooBig, 0); ext.off()
 })
 
 test("a request a stricter relay turns down doesn't stop live opening, nor hold up the inbox", async () => {

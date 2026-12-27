@@ -4,9 +4,9 @@
 //   other device, so after 40 straight it slows to 6 a minute, newest first, and keeps on. While slowed, those still to
 //   come are counted by "Open more", which opens them at once.
 // A broken wrap, which anyone can send too, looks like a signer that says no. So after two refusals in a row, or a request
-// the bunker's relay turned down, the signer is asked to open a line of ours: if it does, the wraps were broken and the
-// rest go on. If not, or when it doesn't answer, it is asked nothing more until it opens something again (Open more,
-// Try again, a later load).
+// the bunker's relay turned down, the signer is asked to open a line of ours. If it does, those wraps are asked about once
+// more, as it may have been a moment's trouble: the ones refused again are broken, and the rest go on. If not, or when it
+// doesn't answer, it is asked nothing more until it opens something again (Open more, Try again, a later load).
 import * as nip44 from "nostr-tools/nip44"
 import { generateSecretKey, getPublicKey } from "nostr-tools/pure"
 
@@ -41,6 +41,9 @@ export function liveOpener({ batch, take, opened, waiting, refusals, silences, s
   /** Broken: never asked again on its own, and nothing to tell anyone about. Try again asks once more. */
   const settle = evs => { for (const ev of evs) { opened.add(ev.id); waiting.delete(ev.id); refusals.delete(ev.id) } }
 
+  /** What a try says about the signer itself; "" when it may only be the messages. */
+  const gone = (r, began) => (r.wrongAccount ? "account" : r.unreachable && Date.now() - began >= QUICK_MS ? "silent" : "")
+
   /** How long until the bunker may be asked again: 0 is now, and counts as asked. */
   const turn = () => {
     const t = how.clock(), each = 60_000 / LIVE_BUNKER.perMinute
@@ -71,19 +74,27 @@ export function liveOpener({ batch, take, opened, waiting, refusals, silences, s
       // A key held here never says no: what it can't open is a broken wrap.
       if (method === "local") settle(no)
       else if (no.length) { owed = true; if (r.asked === r.refused) row.push(...no) }
-      if (r.wrongAccount || (r.unreachable && Date.now() - began >= QUICK_MS)) stopped = true
-      else if (r.unreachable || row.length >= REFUSED_IN_A_ROW) {
+      let why = gone(r, began)
+      if (!why && (r.unreachable || row.length >= REFUSED_IN_A_ROW)) {
         const works = await stillOpens(how)
         if (round !== mine) return
-        if (works) { settle(row); row = []; owed = true } else stopped = true
+        if (!works) why = r.unreachable ? "silent" : "refused"
+        else {
+          const asked = row, from = Date.now(), twice = () => asked.filter(ev => refusals.get(ev.id) > 1)
+          if (asked.length) why = gone(await take(asked, crypto, me, { bunker, quiet: true }), from)
+          if (round !== mine) return
+          if (why) { row = asked; for (const ev of twice()) opened.delete(ev.id) } // `take` settles at two
+          else { settle(twice()); row = []; owed = true }
+        }
       }
-      if (stopped) {
+      if (why) {
+        stopped = true
         // It was the signer, so nothing is held against the messages it was asked about: they go first once it is back.
         const again = [...new Set([...row, ...evs])].filter(ev => !opened.has(ev.id)), rest = [...queue.values()]
         queue.clear()
         for (const ev of [...again, ...rest]) { queue.set(ev.id, ev); refusals.delete(ev.id); silences.delete(ev.id) }
         hold(queue.values()); owed = false
-        show({ why: r.wrongAccount ? "account" : r.unreachable ? "silent" : "refused", n: again.length })
+        show({ why, n: again.length })
       }
       // One refusal says nothing yet while more are coming.
       else if (owed && (row.length !== 1 || !queue.size)) tell()

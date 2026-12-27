@@ -244,9 +244,10 @@ export function chatStore(vault) {
 // opened (past the first load's ceiling, or held back live: dm-live.js), which "Open more" opens.
 // `reactions`: kind 7 rumors and the kind 5s taking them back, by wrap id (msg-reactions.js), apart from `messages` so
 // no list, count or preview sees them.
-let state = { pubkey: null, messages: new Map(), reactions: new Map(), note: "", trouble: "", more: 0, loaded: false }
+let state = { pubkey: null, messages: new Map(), reactions: new Map(), note: "", trouble: "", more: 0, tooBig: 0, loaded: false }
 const opened = new Set() // wrap ids opened, or found not to be the user's, so a refresh doesn't ask the signer again
 const waiting = new Map() // id -> event, not asked yet
+const tooBig = new Set() // ids a bunker can't be asked about (bunker-size.js): `tooBig` counts them, so a real one isn't missed unsaid
 // Inbox relays already read in full for this account: url -> { at, newest } (seconds: when that read began, and the
 // newest message it returned). A later look asks only for what is newer (inboxSince), so coming back to Messages
 // doesn't download the whole inbox again (perf review 2026-11-28 #1: 3.9 MB a visit). Refresh asks in full.
@@ -266,8 +267,8 @@ export function onMessages(cb) { listeners.add(cb); return () => listeners.delet
 const changed = () => { for (const cb of listeners) cb() }
 
 export function resetMessages(pubkey) {
-  state = { pubkey, messages: new Map(), reactions: new Map(), note: "", trouble: "", more: 0, loaded: false }
-  opened.clear()
+  state = { pubkey, messages: new Map(), reactions: new Map(), note: "", trouble: "", more: 0, tooBig: 0, loaded: false }
+  opened.clear(); tooBig.clear()
   waiting.clear()
   readFrom.clear(); stoppedAt.clear(); forgetGaps()
   kept?.close(); kept = null
@@ -297,7 +298,7 @@ export const OPEN_LIMIT = { nip46: 40, other: 1000 }
 export const openLimit = session => (session?.method === "nip46" ? OPEN_LIMIT.nip46 : OPEN_LIMIT.other)
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`
-const setMore = () => { state = { ...state, more: waiting.size } }
+const setMore = () => { state = { ...state, more: waiting.size, tooBig: tooBig.size } }
 
 /** A message the signer refused this many times is settled like one that isn't the user's (a junk wrap no one can
  *  open would otherwise be asked about first on every load, ahead of real messages). Try again resets the count. */
@@ -328,17 +329,18 @@ async function take(evs, crypto, me, { limit = Infinity, keep = true, rest = nul
   const fresh = []
   for (const ev of evs) {
     if (!ev?.id || opened.has(ev.id) || state.pubkey !== me) continue
-    if (bunker && !fitsBunker(ev)) { opened.add(ev.id); waiting.delete(ev.id); continue }
+    if (bunker && !fitsBunker(ev)) { opened.add(ev.id); waiting.delete(ev.id); tooBig.add(ev.id); continue }
     if (!fresh.some(f => f.id === ev.id)) fresh.push(ev)
   }
   const free = ev => { opened.delete(ev.id); waiting.set(ev.id, ev) }
   const tried = ev => (refusals.get(ev.id) ?? 0) + (silences.get(ev.id) ?? 0)
   fresh.sort((a, b) => tried(a) - tried(b) || (b.created_at ?? 0) - (a.created_at ?? 0))
   const now = fresh.slice(0, limit)
-  const moreBefore = state.more
+  const { more: moreBefore, tooBig: bigBefore } = state
   for (const ev of fresh.slice(limit)) waiting.set(ev.id, ev)
   for (const ev of now) { waiting.delete(ev.id); opened.add(ev.id) }
   setMore()
+  if (state.tooBig !== bigBefore) changed()
   for (let i = 0; i < now.length && state.pubkey === me; i += OPEN_BATCH) {
     const batch = now.slice(i, i + OPEN_BATCH)
     asked += batch.length
