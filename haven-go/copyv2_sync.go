@@ -523,12 +523,14 @@ func (c *copyClient) sync(ctx context.Context) (copySyncResult, error) {
 	if deletesSince > 0 {
 		deletesSince -= int64(copySyncOverlap / time.Second)
 	}
-	gone, err := c.syncDeletes(ctx, deletesSince)
+	gone, swapped, err := c.syncDeletes(ctx, deletesSince)
 	res.Gone = gone
 	if err != nil {
 		return res, err
 	}
-	markCopySynced(deletesMark, started)
+	if swapped {
+		markCopySynced(deletesMark, started)
+	}
 	allIDs := true
 	for _, store := range copySyncStores {
 		db := c.store(store)
