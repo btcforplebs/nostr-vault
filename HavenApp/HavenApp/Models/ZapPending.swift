@@ -175,6 +175,12 @@ final class PendingPayments {
     func paying(_ key: String, _ id: UUID) { state.paying(key, id); save() }
     func end(_ key: String, _ id: UUID) { state.end(key, id); save() }
 
+    /// Factory Reset: they are kept by who was paid.
+    func forgetForReset() {
+        state = ZapPendingGuard()
+        defaults.removeObject(forKey: Self.storeKey)
+    }
+
     private func save() {
         defaults.set(try? JSONEncoder().encode(state.unclear()), forKey: Self.storeKey)
     }

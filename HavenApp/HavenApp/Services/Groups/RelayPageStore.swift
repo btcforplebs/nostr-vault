@@ -67,4 +67,10 @@ final class RelayPageStore: ObservableObject {
         entries = next
         if let data = try? JSONEncoder().encode(next) { defaults.set(data, forKey: Self.key) }
     }
+
+    /// Factory Reset: a relay's info names its owner, who can be one of your accounts.
+    func forgetForReset() {
+        entries = [:]
+        defaults.removeObject(forKey: Self.key)
+    }
 }

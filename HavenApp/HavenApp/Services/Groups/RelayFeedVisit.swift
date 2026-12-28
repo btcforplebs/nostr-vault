@@ -58,4 +58,7 @@ final class RelayFeedVisit: ObservableObject {
         visit = next
         UserDefaults.standard.set(next.flatMap { try? JSONEncoder().encode($0) }, forKey: Self.key)
     }
+
+    /// Factory Reset: the visit and the relays picked before it.
+    func forgetForReset() { keep(nil) }
 }

@@ -50,4 +50,12 @@ extension MediaCacheService {
         UserDefaults.standard.set(snapshot, forKey: notFoundDefaultsKey)
         NotificationCenter.default.post(name: .mediaNotFoundChanged, object: url)
     }
+
+    /// Factory Reset: a link can hold an account's npub.
+    func forgetNotFoundForReset() {
+        notFoundLock.lock()
+        notFoundURLs = [:]
+        notFoundLock.unlock()
+        UserDefaults.standard.removeObject(forKey: notFoundDefaultsKey)
+    }
 }

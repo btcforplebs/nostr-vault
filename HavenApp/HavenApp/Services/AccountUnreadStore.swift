@@ -18,6 +18,8 @@ final class AccountUnreadStore: ObservableObject {
     }
 
     func record(markers: [String], rules: AccountUnread.ListRules = .showsAll) {
+        // Still on its way from the relay when the app was reset: no account is here to show it.
+        guard !ConfigService.shared.allAccountHexes.isEmpty else { return }
         var next = state
         var changed = false
         for body in markers where next.record(body, rules: rules) { changed = true }
@@ -52,6 +54,12 @@ final class AccountUnreadStore: ObservableObject {
     /// account on the device, `activeHex` the one in use.
     func othersHaveUnread(npubs: [String], activeHex: String) -> Bool {
         state.othersHaveUnread(accounts: npubs.compactMap { Bech32.decode($0)?.hexString }, active: activeHex)
+    }
+
+    /// Factory Reset: every account's count, here and on disk.
+    func forgetForReset() {
+        state = AccountUnread()
+        defaults.removeObject(forKey: Self.key)
     }
 
     private func save(_ next: AccountUnread) {

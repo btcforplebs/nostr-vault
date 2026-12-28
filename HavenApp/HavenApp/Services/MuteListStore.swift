@@ -183,6 +183,21 @@ final class MuteListStore {
         }
     }
 
+    /// Factory Reset: every account's list, here and on disk. Taken off the disk
+    /// on the save queue, after any save still waiting there.
+    @MainActor
+    func forgetForReset() {
+        lock.lock()
+        lists = [:]
+        events = [:]
+        openedID = [:]
+        asked = []
+        activeHex = ""
+        lastAsked = nil
+        lock.unlock()
+        Self.saveQueue.async { UserDefaults.standard.removeObject(forKey: Self.defaultsKey) }
+    }
+
     private func markAsked(_ hex: String) {
         lock.lock(); defer { lock.unlock() }
         asked.insert(hex)

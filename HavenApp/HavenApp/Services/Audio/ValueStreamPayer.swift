@@ -21,8 +21,9 @@ enum ValueStreamPayer {
         return Int64(LNURLAmountRange.satsRoundedUp(msat: pay.minSendable))
     }
 
+    /// `willMelt` can still stop it: when it throws, nothing is paid.
     static func settle(address: String, msat: Int64, show: String, episode: String, accountHex: String,
-                       willMelt: @escaping (CashuMeltQuote) async -> Void) async -> Outcome {
+                       willMelt: @escaping (CashuMeltQuote) async throws -> Void) async -> Outcome {
         let pay: LNURLService.LNURLPayResponse
         do { pay = try await LNURLService.resolveAddress(address) } catch { return .notNow("lightning address didn't answer") }
         guard msat >= Int64(pay.minSendable) else { return .notNow("below the minimum") }

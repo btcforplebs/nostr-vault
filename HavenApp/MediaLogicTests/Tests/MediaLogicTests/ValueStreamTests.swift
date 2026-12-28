@@ -179,7 +179,7 @@ final class ValueStreamTests: XCTestCase {
         let service = try String(contentsOf: ZapPendingTests.appFile("Services/Audio/ValueStreamService.swift"), encoding: .utf8)
         XCTAssertTrue(service.contains("await ValueStreamPayer.check(ledger.sent?[address]"))
         XCTAssertTrue(service.contains("ledger.apply(answer, to: address)"))
-        XCTAssertTrue(service.contains("await self?.melting(d.address, quote)"))
+        XCTAssertTrue(service.contains("try await self?.melting(d.address, quote, turn: turn)"))
         let wallet = try String(contentsOf: ZapPendingTests.appFile("Services/Cashu/CashuWalletService.swift"), encoding: .utf8)
         let told = try XCTUnwrap(wallet.range(of: "await willMelt?(quote)"))
         let melt = try XCTUnwrap(wallet.range(of: "try await meltOrPending(quote)"))

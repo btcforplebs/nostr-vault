@@ -64,4 +64,10 @@ final class GroupSeenStore: ObservableObject {
     }
 
     private func save() { UserDefaults.standard.set(marks, forKey: Self.defaultsKey) }
+
+    /// Factory Reset: every account's, here and on disk.
+    func forgetForReset() {
+        marks = [:]
+        UserDefaults.standard.removeObject(forKey: Self.defaultsKey)
+    }
 }

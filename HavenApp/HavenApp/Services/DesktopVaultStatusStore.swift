@@ -32,6 +32,8 @@ final class DesktopVaultStatusStore: ObservableObject {
 
     private static let key = "desktopVaultStatus.kept"
     private static let keyByPeer = "desktopVaultStatus.keptByPeer"
+    /// Goes up at a factory reset: an answer asked for before it is not kept.
+    private var turn = 0
     static let every: TimeInterval = 60
 
     private init() {
@@ -54,9 +56,12 @@ final class DesktopVaultStatusStore: ObservableObject {
     /// One read of `peer` now. Not while one for it is running.
     func refresh(_ peer: String) async {
         guard !reading(peer).checking else { return }
+        let turn = turn
         readings[peer, default: Reading()].checking = true
-        defer { readings[peer, default: Reading()].checking = false }
-        guard let base = await MeshCopyV2Service.base(peer) else {
+        defer { if turn == self.turn { readings[peer, default: Reading()].checking = false } }
+        let found = await MeshCopyV2Service.base(peer)
+        guard turn == self.turn else { return }
+        guard let base = found else {
             readings[peer, default: Reading()].lastError = "unreachable"
             return
         }
@@ -67,6 +72,7 @@ final class DesktopVaultStatusStore: ObservableObject {
             defer { free(pointer) }
             return Data(String(cString: pointer).utf8)
         }.value
+        guard turn == self.turn else { return }
         let answer = Self.answer(raw)
         if let (status, json) = answer.status {
             let now = Int64(Date().timeIntervalSince1970)
@@ -77,6 +83,14 @@ final class DesktopVaultStatusStore: ObservableObject {
         } else {
             readings[peer, default: Reading()].lastError = answer.error ?? "bad_answer"
         }
+    }
+
+    /// Factory Reset: an answer lists the accounts that computer keeps.
+    func forgetForReset() {
+        turn += 1
+        readings = [:]
+        UserDefaults.standard.removeObject(forKey: Self.keyByPeer)
+        UserDefaults.standard.removeObject(forKey: Self.key)
     }
 
     /// The last good answer per computer, for the next launch. Only

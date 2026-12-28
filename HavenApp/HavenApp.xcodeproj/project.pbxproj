@@ -743,6 +743,8 @@
 		2D73E6E8650ACE388C14C8C2 /* ImportSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1255DBAAFB357995BFAAC5F /* ImportSettingsView.swift */; };
 		2D79D521FE090508C1FB9164 /* MediaShapes.swift in Sources */ = {isa = PBXBuildFile; fileRef = ADA7F9D7852F4756984C7E68 /* MediaShapes.swift */; };
 		2D8025DD602D369B65595F8C /* RelayCheckProbe.swift in Sources */ = {isa = PBXBuildFile; fileRef = F45EAC47FAD37FE1E1C42AC0 /* RelayCheckProbe.swift */; };
+		2D87C6627E43472E6E43BA70 /* ResetMemory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 951D6C044DFFC271E3D71408 /* ResetMemory.swift */; };
+		2D8AA75D834C3116779A8079 /* ResetMemory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 951D6C044DFFC271E3D71408 /* ResetMemory.swift */; };
 		2D911C649250BBDF9F7539D9 /* RelayMemberTree.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F6AEFCBA28C3381272017D2 /* RelayMemberTree.swift */; };
 		2D933AF056427997387682C7 /* ReferencedNoteRepair.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8BC6C1B7108F0D538B2C558 /* ReferencedNoteRepair.swift */; };
 		2D9670E210881EDB48FCD406 /* LiveStreamPlayerView+Extras.swift in Sources */ = {isa = PBXBuildFile; fileRef = 45E80B94C3B549555F416E03 /* LiveStreamPlayerView+Extras.swift */; };
@@ -5553,6 +5555,7 @@
 		950A4AEC4559ADDDA57CEE49 /* StatusShareTags.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatusShareTags.swift; sourceTree = "<group>"; };
 		951065EB894C74A3AD6DBBAD /* FipsMeshService+KeepWarm.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "FipsMeshService+KeepWarm.swift"; sourceTree = "<group>"; };
 		9517520909196C08A512ADC4 /* BrowserRelaySection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserRelaySection.swift; sourceTree = "<group>"; };
+		951D6C044DFFC271E3D71408 /* ResetMemory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ResetMemory.swift; sourceTree = "<group>"; };
 		9537B19D8281AE9ABF41514C /* NVDeepLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NVDeepLink.swift; sourceTree = "<group>"; };
 		958924724FDE233A03288815 /* SolidChrome.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SolidChrome.swift; sourceTree = "<group>"; };
 		958E089A3CC8BFBB0DAB5413 /* BackgroundModePolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundModePolicy.swift; sourceTree = "<group>"; };
@@ -9037,6 +9040,7 @@
 				E39BB8C2C2578D8E1FE4AAD7 /* RelaysFeedStore.swift */,
 				01F023B2D481BF1AA185143F /* RelayStatusRecorder.swift */,
 				99E35C0784A2C0DE490A240C /* ResetLeftovers.swift */,
+				951D6C044DFFC271E3D71408 /* ResetMemory.swift */,
 				1013B3895C8E982162123043 /* ScreenAwake.swift */,
 				CB927AC83853C5E7AD014481 /* SecretKeyLeak+App.swift */,
 				58DD627BE3CD8F7939B4F325 /* SellerListingsLoader.swift */,
@@ -11400,6 +11404,7 @@
 				4A46097E832FB6EC080B0928 /* RepostsToggleButton.swift in Sources */,
 				EBBD9534572889B7A2D9F924 /* RequestMediaGate.swift in Sources */,
 				41C29C2EB2A531C24E5E2991 /* ResetLeftovers.swift in Sources */,
+				2D87C6627E43472E6E43BA70 /* ResetMemory.swift in Sources */,
 				EC9B93457FB387AC0A53E7DE /* RestoreBackupRow.swift in Sources */,
 				55403DCE5A8C2C213E21C620 /* RetryableAsyncImage.swift in Sources */,
 				0DBF9CFA7BA08387251FBA5F /* ReturnPill.swift in Sources */,
@@ -13495,6 +13500,7 @@
 				E2073CF167151D9159DD7494 /* RepostsToggleButton.swift in Sources */,
 				954FF8997AFD4A075335BE75 /* RequestMediaGate.swift in Sources */,
 				1390B120F0BFF45F0071CBD3 /* ResetLeftovers.swift in Sources */,
+				2D8AA75D834C3116779A8079 /* ResetMemory.swift in Sources */,
 				2690B7B549BA47D9415A4AB6 /* RestoreBackupRow.swift in Sources */,
 				9E3289AFD61B61080FB5B2FD /* RetryableAsyncImage.swift in Sources */,
 				05DB02289CA319832B93C5AB /* ReturnPill.swift in Sources */,
