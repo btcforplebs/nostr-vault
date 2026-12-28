@@ -38,6 +38,10 @@ adds only notes newer than their last one, so the overlap never counts a note tw
 when every relay that passed the run's gate answered their filter, so a relay that hiccups for one batch is re-read
 next day. The first run without `scanned.json`, or a run with `--full`, reads everyone from 2026-05-01 again.
 
+**Testing with a throwaway key?** Start every public note it posts with `nvtestkey` (`TEST_KEY_MARKER` in
+`count.mjs`), for example `nvtestkey lock test 1`. Marked notes are never counted, so the key never becomes a poster.
+If a test key did post without it, add its first 8 characters to `EXCLUDED_PREFIXES`.
+
 A poster stays counted once found, even if a later scan misses their notes. Each poster's main platform is the one
 they post from most. "Active" means their last tagged note is within 7 or 30 days.
 

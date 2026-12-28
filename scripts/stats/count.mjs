@@ -19,6 +19,13 @@ export const EXCLUDED_PREFIXES = [
   "e538c93b", // test key
   "3c93935d", // agent account
   "dc073905", // MyNostrSpace (project account)
+  // Our throwaway test keys, each matched to a dated test of ours (2026-12-28):
+  "753030c1", // Android emulator, relay sign-in test, 2026-11-30
+  "5d453d60", // Android emulator, relay sign-in test, 2026-12-07
+  "27e89470", // iPhone Simulator, signer retry test, 2026-12-19
+  "446c430d", // test iPhone, signer after a lock, 2026-12-22
+  "39cde06d", // test iPhone, signer after a lock, 2026-12-23
+  "a684c063", // test iPhone, signer after a lock, 2026-12-23
 ]
 
 export const isExcluded = pubkey => EXCLUDED_PREFIXES.some(p => String(pubkey).startsWith(p))
@@ -50,9 +57,17 @@ export function platformOf(clientValue) {
 export const E2E_TEST_PREFIX = "client tag e2e from "
 export const isE2eTestNote = event => typeof event?.content === "string" && event.content.startsWith(E2E_TEST_PREFIX)
 
+/**
+ * Our own tests start a throwaway key's public notes with this word, so the key never becomes a poster. Only the
+ * marked note is skipped: unlike the CI notes above, it never drops a key that was already counted, so a person who
+ * writes the word loses that one note and nothing else.
+ */
+export const TEST_KEY_MARKER = "nvtestkey"
+export const isMarkedTestNote = event => typeof event?.content === "string" && event.content.startsWith(TEST_KEY_MARKER)
+
 /** The platform of a Nostr Vault note, or null when the note is not one we count. */
 export function nvPlatform(event) {
-  if (!event || !COUNTED_KINDS.includes(event.kind) || !Array.isArray(event.tags) || isE2eTestNote(event)) return null
+  if (!event || !COUNTED_KINDS.includes(event.kind) || !Array.isArray(event.tags) || isE2eTestNote(event) || isMarkedTestNote(event)) return null
   const tag = event.tags.find(t => Array.isArray(t) && t[0] === "client")
   return tag ? platformOf(tag[1]) : null
 }
