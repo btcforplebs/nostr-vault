@@ -118,11 +118,13 @@ enum CopyAccounts {
     }
 
     /// The accounts to ask about: in the file, not this device's own, and
-    /// not settled (asked already, or own here once and since removed).
-    static func offered(file: [Account], ownHex: Set<String>, settledHex: Set<String>) -> [Account] {
+    /// not settled (asked already) or deleted here.
+    static func offered(file: [Account], ownHex: Set<String>, settledHex: Set<String>,
+                        isDeleted: (String) -> Bool) -> [Account] {
         var seen = Set<String>()
         return file.filter { a in
-            guard let hex = MeshPairing.npubHex(a.npub), !ownHex.contains(hex), !settledHex.contains(hex) else {
+            guard let hex = MeshPairing.npubHex(a.npub), !ownHex.contains(hex), !settledHex.contains(hex),
+                  !isDeleted(hex) else {
                 return false
             }
             return seen.insert(hex).inserted

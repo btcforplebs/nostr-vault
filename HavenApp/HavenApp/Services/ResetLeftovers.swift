@@ -8,7 +8,7 @@ import WidgetKit
 /// afterwards looks like a fresh install: saved key passwords in the
 /// keychain, pending and delivered notifications, and on iOS the widget
 /// snapshot and thumbnails (shared keychain items the widgets read), every
-/// account's unsent group messages, and the
+/// account's unsent group messages, the list of accounts already asked about, and the
 /// FIPS mesh key and switches, so the next mesh start has a new npub.
 @MainActor
 enum ResetLeftovers {
@@ -16,6 +16,7 @@ enum ResetLeftovers {
         CredentialStore.deleteAll()
         // The sweep of settings that follows only knows the main account.
         GroupUnsentStore.forgetAll()
+        CopyAccountsSync.shared.forgetForReset()
 
         let notifications = UNUserNotificationCenter.current()
         notifications.removeAllPendingNotificationRequests()
