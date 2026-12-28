@@ -89,14 +89,28 @@ final class BitcoinSweepEstimateTests: XCTestCase {
         }
     }
 
-    func testTheSweepPageEndsItsSpinnerAndSaysTheRateIsAGuess() throws {
+    func testTheSweepPageEndsItsSpinnerAndOffersTryAgain() throws {
         let page = try source("Views/BitcoinSweepView.swift")
         let load = try XCTUnwrap(page.range(of: "private func loadFeeEstimates()"))
         let end = try XCTUnwrap(page.range(of: "private func requestSweep()"))
         let body = String(page[load.lowerBound..<end.lowerBound])
         XCTAssertTrue(body.contains("Task.detached"), "the lookup can wait a long time; never on the main thread")
         XCTAssertFalse(body.contains("else { return }"), "every way out ends the spinner")
-        XCTAssertTrue(page.contains("sat/vB is a guess."))
+        XCTAssertTrue(page.contains("Couldn't load the fee rates."))
+        XCTAssertTrue(page.contains("Button(\"Try again\") { loadFeeEstimates() }"))
+    }
+
+    /// Without looked-up rates there is no rate, no fee, no amount and nothing to send.
+    func testTheSweepPageNeverGuessesAFee() throws {
+        let page = try source("Views/BitcoinSweepView.swift")
+        XCTAssertTrue(page.contains("private var currentFeeRate: Int? { feeEstimates.map { selectedTier.rate(from: $0) } }"))
+        XCTAssertTrue(page.contains("guard let address = validAddress, let rate = currentFeeRate,"))
+        XCTAssertTrue(page.contains("private var canSweep: Bool { sweepNow != nil && sweepState.isIdle }"))
+        XCTAssertEqual(page.components(separatedBy: "PendingSweep(address:").count - 1, 1, "one way to make a sweep")
+        XCTAssertEqual(page.components(separatedBy: "Int32(sweep.feeRate)").count - 1, 1, "the confirmed rate is the one sent")
+        for file in [page, try source("Models/BitcoinSweepEstimate.swift")] {
+            XCTAssertFalse(file.localizedCaseInsensitiveContains("guess"))
+        }
     }
 
     func testTheSweepPageStaysOpenWhileSending() throws {
