@@ -26,9 +26,6 @@ enum BitcoinSweepEstimate {
         vsize(utxoCount: utxoCount) * feeRate
     }
 
-    /// Used, and said to be a guess, when no fee rates could be loaded.
-    static let guessedFeeRate = 5
-
     /// Current fee rates in sat/vB, as FetchFeeEstimatesC hands them over.
     struct FeeRates: Decodable, Equatable {
         let fastestFee: Int
