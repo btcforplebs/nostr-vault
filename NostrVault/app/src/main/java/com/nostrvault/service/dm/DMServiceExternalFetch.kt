@@ -37,6 +37,33 @@ import com.nostrvault.service.DMService.Companion.TAG
     }
 
     /**
+     * After an account switch: the same read as when the app opens, or only the last week's messages
+     * would come ([connectToExternalDMRelays]). The account's own relay lists are often looked up just
+     * after the switch, so a relay that joins later is read then.
+     */
+    internal fun DMService.readAfterSwitch() {
+        val generation = switchGeneration
+        val ownerHex = loadedCacheKey ?: return
+        switchReadJob?.cancel()
+        switchReadJob = scope.launch(Dispatchers.Default) {
+            var known: Set<String>? = null
+            combine(configStore.config, nostrService.dmRelayLists, nostrService.relayLists) { _, _, _ ->
+                externalFetchRelays(ownerHex).map(DMReadAuth::relayKey).toSet()
+            }.distinctUntilChanged().takeWhile { switchGeneration == generation }.collect { relays ->
+                val before = known
+                known = before.orEmpty() + relays
+                if (before == null || !before.containsAll(relays)) fetchFromExternalRelays()
+            }
+        }
+    }
+
+    /**
+     * One relay's read for one loaded inbox. A read cut off by a switch away and back must not
+     * stand in for the new one, so the inbox's [generation] is part of it.
+     */
+    internal fun readKey(generation: Int, ownerHex: String, relayUrl: String) = "$generation|$ownerHex|${DMReadAuth.relayKey(relayUrl)}"
+
+    /**
      * Where the external DM read looks. Falls back to configured DM relays + Read
      * relays so a fetch still happens when our own kind 10050/10002 isn't cached
      * yet (e.g. a fresh setup or an account that never published a relay list).
@@ -77,12 +104,12 @@ import com.nostrvault.service.DMService.Companion.TAG
     private suspend fun DMService.readExternalRelay(
         relayUrl: String, ownerHex: String, marks: DMReadMarks, generation: Int, tapped: Boolean = false,
     ) {
-        val busy = "$ownerHex|${DMReadAuth.relayKey(relayUrl)}"
+        val busy = readKey(generation, ownerHex, relayUrl)
         while (!relaysBeingRead.add(busy)) {
             if (!tapped) return
             delay(200)
         }
-        noteOlder(ownerHex, marks)
+        noteOlder(ownerHex, marks, generation)
         var held = true
         fun release() { if (held) { held = false; relaysBeingRead.remove(busy) } }
         try {
@@ -98,7 +125,7 @@ import com.nostrvault.service.DMService.Companion.TAG
             }
         } finally {
             release()
-            noteOlder(ownerHex, marks)
+            noteOlder(ownerHex, marks, generation)
         }
     }
 
@@ -153,7 +180,7 @@ import com.nostrvault.service.DMService.Companion.TAG
     private suspend fun DMService.readOlder(
         reader: DMRelayReader, relayUrl: String, ownerHex: String, marks: DMReadMarks, generation: Int,
     ) {
-        val busy = "$ownerHex|${DMReadAuth.relayKey(relayUrl)}"
+        val busy = readKey(generation, ownerHex, relayUrl)
         if (marks.isDone(relayUrl) || !relaysLookedBack.add(busy)) return
         try {
             for (stream in DMStream.entries) {
@@ -220,14 +247,15 @@ import com.nostrvault.service.DMService.Companion.TAG
      * The look back on relays of your published list (kind 10002) that the
      * regular read doesn't cover: before the DM inbox list (#212) a sent copy
      * could go there, and other apps still write to them. Looked up fresh, as the
-     * saved list can be long out of date. Once per app run until all of them
+     * saved list can be long out of date. Once per loaded inbox until all of them
      * have been read; a launch without network tries again.
      */
     private suspend fun DMService.readOwnListRelays(ownerHex: String, marks: DMReadMarks, generation: Int) {
-        if (marks.ownListRead || !ownListTried.add(ownerHex)) return
+        val tried = "$generation|$ownerHex"
+        if (marks.ownListRead || !ownListTried.add(tried)) return
         try {
             val fresh = nostrService.fetchNewestReplaceable(10002, ownerHex, ownDMInboxRelays(ownerHex))
-            if (fresh == null || switchGeneration != generation) { ownListTried.remove(ownerHex); return }
+            if (fresh == null || switchGeneration != generation) { ownListTried.remove(tried); return }
             val covered = externalFetchRelays(ownerHex).map(DMReadAuth::relayKey).toSet()
             val relays = DMReadAuth.fetchRelays(
                 listOf(fresh.tags.filter { it.size >= 2 && it[0] == "r" }.map { it[1] }), Int.MAX_VALUE,
