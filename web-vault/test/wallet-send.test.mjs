@@ -9,6 +9,8 @@ import { fileURLToPath } from "node:url"
 import { transformSync } from "rolldown/utils" // Vite 8's own transformer
 import { parsePayTarget, invoiceAmount, checkAmount, resolvePayTarget, payLnurl, payBolt11, plainMetadata } from "../src/net/wallet-send.js"
 
+const linked = () => {} // these fakes have no linked wallet; wallet-send-gone.test.mjs has one
+
 // A bech32 LNURL of https://service.example/lnurlp/bob, built the way decodeLnurl reads it.
 const B32 = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
 function polymod(v) { const G = [0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3]; let c = 1; for (const x of v) { const t = c >>> 25; c = ((c & 0x1ffffff) << 5) ^ x; for (let i = 0; i < 5; i++) if ((t >>> i) & 1) c ^= G[i] } return c }
@@ -86,7 +88,7 @@ test("an LNURL payment asks for the amount in msat with the comment cut to its l
   const s = service({ "https://service.example/cb": u => ({ pr: `lnbc${Number(u.searchParams.get("amount")) / 100}n1pxyz` }) })
   const paid = []
   const pay = { callback: PAY.callback, minMsat: 1000, maxMsat: 1_000_000, commentAllowed: 5, host: "service.example" }
-  await payLnurl({}, pay, { sats: 21, comment: " thanks a lot " }, { fetchImpl: s.fetchImpl, pay: async (_c, inv) => { paid.push(inv); return "pre" } })
+  await payLnurl({}, pay, { sats: 21, comment: " thanks a lot " }, { fetchImpl: s.fetchImpl, pay: async (_c, inv) => { paid.push(inv); return "pre" }, linked })
   const asked = new URL(s.asked[0])
   assert.equal(asked.searchParams.get("amount"), "21000")
   assert.equal(asked.searchParams.get("comment"), "thank")
@@ -98,8 +100,8 @@ test("nothing is paid for an invoice of another amount, or an amount outside the
   let paid = 0
   const payImpl = async () => { paid++; return "" }
   const pay = { callback: PAY.callback, minMsat: 1000, maxMsat: 1_000_000, commentAllowed: 0, host: "service.example" }
-  await assert.rejects(payLnurl({}, pay, { sats: 21 }, { fetchImpl: swapped.fetchImpl, pay: payImpl }), /different amount, so nothing was sent/)
-  await assert.rejects(payLnurl({}, pay, { sats: 5000 }, { fetchImpl: swapped.fetchImpl, pay: payImpl }), /1 to 1,000 sats/)
+  await assert.rejects(payLnurl({}, pay, { sats: 21 }, { fetchImpl: swapped.fetchImpl, pay: payImpl, linked }), /different amount, so nothing was sent/)
+  await assert.rejects(payLnurl({}, pay, { sats: 5000 }, { fetchImpl: swapped.fetchImpl, pay: payImpl, linked }), /1 to 1,000 sats/)
   assert.equal(paid, 0)
   assert.equal(swapped.asked.length, 1, "an out-of-range amount asks the service nothing")
 })

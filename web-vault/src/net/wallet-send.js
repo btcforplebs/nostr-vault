@@ -3,7 +3,7 @@
 // bare or behind lightning: or inside a BIP21 bitcoin: link. THIS SPENDS MONEY: every path ends in pay_invoice, and
 // only after the screen has shown the amount and the user has confirmed it.
 import { decodeLnurl, invoiceMsat, isAllowedEndpoint } from "./zaps.js"
-import { MAX_SEND_SATS, payInvoice } from "./wallet.js"
+import { MAX_SEND_SATS, WalletChanged, payInvoice, stillLinked } from "./wallet.js"
 import { cappedJson } from "./capped-body.js"
 
 /**
@@ -116,25 +116,32 @@ export async function resolvePayTarget(target, fetchImpl = globalThis.fetch) {
   }
 }
 
+/** Throws WalletChanged once `conn` is no longer the linked wallet. payInvoice asks it a last time right before the
+ *  request goes out, so nothing is called stopped that the wallet was already asked for. */
+const linkedCheck = conn => () => { if (!stillLinked({ conn })) throw new WalletChanged() }
+
 /**
  * Pay an LNURL pay request `sats` (with an optional comment): fetch its invoice, and pay it only if it asks for
- * exactly that amount (LUD-06: a service that swaps it is broken or stealing). -> { preimage }
+ * exactly that amount (LUD-06: a service that swaps it is broken or stealing). The wallet Pay was tapped with (`conn`)
+ * pays, or nothing is sent: `linked` is asked before the invoice, and again before paying it. -> { preimage }
  */
-export async function payLnurl(conn, pay, { sats, comment = "" }, { fetchImpl = globalThis.fetch, pay: payImpl = payInvoice } = {}) {
+export async function payLnurl(conn, pay, { sats, comment = "" }, { fetchImpl = globalThis.fetch, pay: payImpl = payInvoice, linked = linkedCheck(conn) } = {}) {
   const check = checkAmount(pay, sats)
   if (check.overCap) throw new Error(`It only takes more than ${MAX_SEND_SATS.toLocaleString("en-US")} sats, the most Nostr Vault sends in one payment.`)
   if (check.unpayable) throw new Error("It only takes amounts that aren't a whole number of sats, so this wallet can't pay it.")
   if (!check.ok) throw new Error(`It takes ${check.minSats.toLocaleString()} to ${check.maxSats.toLocaleString()} sats.`)
+  linked()
   const cb = new URL(pay.callback)
   cb.searchParams.set("amount", String(check.msat))
   const words = comment.trim().slice(0, pay.commentAllowed)
   if (words) cb.searchParams.set("comment", words)
   const { pr } = await lnurlGet(cb.href, fetchImpl)
   if (invoiceMsat(pr) !== check.msat) throw new Error(`${pay.host} sent an invoice for a different amount, so nothing was sent.`)
-  return { preimage: await payImpl(conn, pr) }
+  linked()
+  return { preimage: await payImpl(conn, pr, { check: linked }) }
 }
 
-/** Pay a pasted bolt11 as it is. The wallet is the authority on whether it can. -> { preimage } */
-export async function payBolt11(conn, invoice, { pay: payImpl = payInvoice } = {}) {
-  return { preimage: await payImpl(conn, invoice) }
+/** Pay a pasted bolt11 as it is. The wallet is the authority on whether it can. Stops like payLnurl. -> { preimage } */
+export async function payBolt11(conn, invoice, { pay: payImpl = payInvoice, linked = linkedCheck(conn) } = {}) {
+  return { preimage: await payImpl(conn, invoice, { check: linked }) }
 }
