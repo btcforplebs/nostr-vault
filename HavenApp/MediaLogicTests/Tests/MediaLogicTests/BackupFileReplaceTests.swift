@@ -65,4 +65,20 @@ final class BackupFileReplaceTests: XCTestCase {
             XCTAssertFalse(view.contains("removeItem(at: destURL)"), page)
         }
     }
+
+    /// "Last made" on the Vault Dashboard changes only once the file is saved
+    /// or shared: a full disk or Cancel leaves the old date.
+    func testLastMadeWaitsForTheSavedFile() throws {
+        let path = "Views/Dashboard/VaultExporter.swift"
+        let page = try AppSource.read(path)
+        XCTAssertEqual(page.components(separatedBy: "Backup = Date()").count - 1, 2, "one place, for notes and for media")
+        XCTAssertEqual(page.components(separatedBy: "recordMade(kind)").count - 1, 2, "a save and a share")
+        let finish = try AppSource.part(of: path, from: "private func finish(", to: "private func recordMade(")
+        XCTAssertFalse(finish.contains("Date()"))
+        XCTAssertTrue(finish.contains("try BackupFileReplace.move(URL(fileURLWithPath: tempPath), to: destURL)\n                recordMade(kind)"))
+        let shared = try AppSource.part(of: path, from: "func shareEnded(", to: "func shareClosed()")
+        XCTAssertTrue(shared.contains("guard completed, error == nil, let kind = sharing else { return }"))
+        XCTAssertTrue(try AppSource.read("Views/Dashboard/VaultDashboardView.swift")
+            .contains("BackupShareSheet(file: url) { exporter.shareEnded(completed: $0, error: $1) }"))
+    }
 }

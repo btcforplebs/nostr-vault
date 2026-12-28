@@ -176,7 +176,7 @@ final class UnsentFollowListsTests: XCTestCase {
     }
 
     func testARemovedAccountsListIsForgotten() throws {
-        XCTAssertTrue(try source("Services/ConfigService+RemoveAccount.swift").contains("FeedService.forgetUnsentContactList(hex)"))
+        XCTAssertTrue(try source("Services/ConfigService+FinishRemoval.swift").contains("FeedService.forgetUnsentContactList(hex)"))
         XCTAssertTrue(try source("Services/Feed/FeedService+UnsentFollowList.swift")
             .contains("UnsentFollowLists.shared.forget(owner)\n        lastSignedContactList[owner] = nil"))
     }

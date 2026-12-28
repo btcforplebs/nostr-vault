@@ -22,6 +22,8 @@ final class AccountRemovalSwitchTests: XCTestCase {
     private func settingsSource() throws -> String { try source("Views/Settings/AccountsSettingsView.swift") }
     private func removeSource() throws -> String { try source("Services/ConfigService+RemoveAccount.swift") }
 
+    private func finishSource() throws -> String { try source("Services/ConfigService+FinishRemoval.swift") }
+
     private func offsets(of needle: String, in source: String) -> [Int] {
         var result: [Int] = []
         var searchStart = source.startIndex
@@ -52,8 +54,9 @@ final class AccountRemovalSwitchTests: XCTestCase {
     func testTheRemovalSweepsTheAccountsFiles() throws {
         let source = try removeSource()
         let save = try XCTUnwrap(offsets(of: "save()", in: source).first)
-        let sweep = try XCTUnwrap(offsets(of: "AppDataWipe.forgetAccount(", in: source).first)
-        XCTAssertGreaterThan(sweep, save)
+        let finish = try XCTUnwrap(offsets(of: "finishRemoval(npub, secrets: secrets)", in: source).first)
+        XCTAssertGreaterThan(finish, save)
+        XCTAssertEqual(offsets(of: "AppDataWipe.forgetAccount(", in: try finishSource()).count, 1)
     }
 
     /// The removal switches away from the account only after its bunker
