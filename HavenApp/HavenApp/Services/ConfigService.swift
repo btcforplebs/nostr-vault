@@ -500,7 +500,7 @@ class ConfigService: ObservableObject {
     /// Perform a factory reset: delete data and config using FileManager
     func resetApp() {
         let fileManager = FileManager.default
-        let mainAccountHex = ownerHexPubkeyCached
+        let accounts = allAccountHexes // while the config still has them
         forgetMessagesForReset()
         
         // 1. Delete relay data directory (contains DB, logs, .env)
@@ -529,11 +529,11 @@ class ConfigService: ObservableObject {
         ListPublishReset.clear()
         // The feed and follow list in memory first, so nothing writes them
         // back; then the caches beside config.json (feed and follow-list
-        // snapshots, profiles, DM caches) and the settings named for the
-        // account. Kept, the next account set up here loaded the old one's
+        // snapshots, profiles, DM caches) and the settings named for any
+        // account here. Kept, the next account set up here loaded the old one's
         // follows (Logen, 3.2.0 (11), 2026-11-06).
         FeedService.shared.forgetForFactoryReset()
-        AppDataWipe.sweepCaches(appSupport: relayDataDir.deletingLastPathComponent(), forgetting: mainAccountHex)
+        AppDataWipe.sweepCaches(appSupport: relayDataDir.deletingLastPathComponent(), forgetting: accounts)
 
         // 4. Reset in-memory config
         let oldWallet = config.nwcURI

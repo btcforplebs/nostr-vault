@@ -22,6 +22,13 @@ enum AccountDataSweep {
         return false
     }
 
+    /// Removes every setting whose name holds one of these accounts' pubkeys.
+    static func removeSettings(namedAfter hexes: Set<String>, from defaults: UserDefaults) {
+        for name in defaults.dictionaryRepresentation().keys where hexes.contains(where: { belongs(name, hex: $0, npub: "") }) {
+            defaults.removeObject(forKey: name)
+        }
+    }
+
     /// A shared setting that lists accounts (`copyAccounts.settled` holds
     /// pubkeys) with this account's entries taken out: list items, and
     /// dictionary keys, that hold its hex or npub. Nil when nothing in it is

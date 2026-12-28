@@ -4,7 +4,7 @@ import Foundation
 /// "Delete Account": the app's Caches and temp folders and its UserDefaults
 /// (settings). Factory Reset itself runs `sweepCaches`: the caches beside
 /// config.json (feed and follow-list snapshots, profiles, relay lists, DM
-/// caches) and the settings named after the account's pubkey.
+/// caches) and the settings named after each account's pubkey.
 /// Only the app's own storage: a sandboxed container, or folders named for
 /// this app.
 enum AppDataWipe {
@@ -50,13 +50,13 @@ enum AppDataWipe {
     /// Also drops any setting whose name holds the deleted account's pubkey
     /// (`followersSeenAt.<hex>` and the like, written back by open screens).
     static func sweepCaches(appSupport: URL, forgetting hex: String) {
+        sweepCaches(appSupport: appSupport, forgetting: [hex])
+    }
+
+    /// Factory Reset: every account that was here, not only the main one.
+    static func sweepCaches(appSupport: URL, forgetting hexes: Set<String>) {
         removeContents(of: appSupport, fm: .default, keeping: ["config.json", "haven_database"])
-        let hex = hex.lowercased()
-        guard hex.count == 64 else { return }
-        let defaults = UserDefaults.standard
-        for key in defaults.dictionaryRepresentation().keys where key.lowercased().contains(hex) {
-            defaults.removeObject(forKey: key)
-        }
+        AccountDataSweep.removeSettings(namedAfter: hexes, from: .standard)
     }
 
     /// Delete Account for one account (not the main one): deletes the files

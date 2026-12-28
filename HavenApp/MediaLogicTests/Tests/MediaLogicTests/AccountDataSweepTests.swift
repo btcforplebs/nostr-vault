@@ -48,4 +48,36 @@ final class AccountDataSweepTests: XCTestCase {
         XCTAssertNil(AccountDataSweep.scrubbed(42, hex: hex, npub: npub))
         XCTAssertNil(AccountDataSweep.scrubbed(hex, hex: hex, npub: npub))
     }
+
+    // MARK: Factory Reset
+
+    /// Only the main account's settings went; a second account's key stayed in their names.
+    func testAFactoryResetClearsEveryAccountsSettings() throws {
+        let suite = "account-sweep-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        for account in [hex, otherHex] {
+            for name in ["groups.list.v1.\(account)", "followersSeenAt.\(account.uppercased())", "dm.sentCopyBackfill.v3.\(account)"] {
+                defaults.set(1, forKey: name)
+            }
+        }
+        defaults.set(true, forKey: "useDarkMode")
+        AccountDataSweep.removeSettings(namedAfter: [], from: defaults)
+        AccountDataSweep.removeSettings(namedAfter: ["", "ab"], from: defaults)
+        XCTAssertEqual(defaults.persistentDomain(forName: suite)?.count, 7, "no key, nothing removed")
+        AccountDataSweep.removeSettings(namedAfter: [hex, otherHex], from: defaults)
+        XCTAssertEqual(defaults.persistentDomain(forName: suite)?.keys.sorted(), ["useDarkMode"])
+    }
+
+    /// The accounts are read before the config is reset. Leave Nostr's second pass keeps to the main account.
+    func testTheResetReadsTheAccountsFirst() throws {
+        let reset = try AppSource.part(of: "Services/ConfigService.swift", from: "func resetApp()", to: "func quitApp()")
+        let order = ["let accounts = allAccountHexes", "forgetMessagesForReset()", "forgetting: accounts)", "config = HavenConfig.default"]
+            .compactMap { reset.range(of: $0)?.lowerBound }
+        XCTAssertEqual(order.count, 4)
+        XCTAssertEqual(order, order.sorted())
+        XCTAssertTrue(try AppSource.read("Services/AppDataWipe.swift")
+            .contains("AccountDataSweep.removeSettings(namedAfter: hexes, from: .standard)"))
+        XCTAssertTrue(try AppSource.read("Services/LeaveNostrService.swift").contains("forgetting: ownerHex)"))
+    }
 }
