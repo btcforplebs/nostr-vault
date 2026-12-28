@@ -195,10 +195,10 @@ final class CashuWalletService: @unchecked Sendable {
     /// at once: paying the same invoice from a second mint could pay twice.
     /// `maxFeeShare`: refuse a mint whose fee reserve is more than this
     /// share of the amount (streaming settles, F4 §4c: tiny invoices).
-    /// `willMelt` hears which quote is about to be paid, before any sats move,
+    /// `willMelt` hears which quote is about to be paid, before any sats move (none do if it throws),
     /// so the caller can ask the mint about it if the answer never arrives.
     func payInvoice(bolt11: String, maxFeeShare: Double? = nil,
-                    willMelt: ((CashuMeltQuote) async -> Void)? = nil) async throws -> CashuMeltResult {
+                    willMelt: ((CashuMeltQuote) async throws -> Void)? = nil) async throws -> CashuMeltResult {
         // An earlier payment the mint hasn't settled may be this same invoice
         // (a retry after "may still pay"). Starting another one, at any mint,
         // could pay it twice, so nothing new goes out until recover clears it.
@@ -229,7 +229,7 @@ final class CashuWalletService: @unchecked Sendable {
                 continue
             }
             do {
-                await willMelt?(quote)
+                try await willMelt?(quote)
                 return try await meltOrPending(quote)
             } catch let error as CashuError where Self.triesNextMint(error.code) {
                 first = first ?? error

@@ -50,13 +50,27 @@ enum AppDataWipe {
     /// Also drops any setting whose name holds the deleted account's pubkey
     /// (`followersSeenAt.<hex>` and the like, written back by open screens).
     static func sweepCaches(appSupport: URL, forgetting hex: String) {
-        sweepCaches(appSupport: appSupport, forgetting: [hex])
+        removeContents(of: appSupport, fm: .default, keeping: ["config.json", "haven_database"])
+        AccountDataSweep.removeSettings(namedAfter: [hex], from: .standard)
     }
 
-    /// Factory Reset: every account that was here, not only the main one.
+    /// Factory Reset: every account that was here, not only the main one,
+    /// and the settings shared by all accounts that hold one of them.
     static func sweepCaches(appSupport: URL, forgetting hexes: Set<String>) {
         removeContents(of: appSupport, fm: .default, keeping: ["config.json", "haven_database"])
-        AccountDataSweep.removeSettings(namedAfter: hexes, from: .standard)
+        AccountDataSweep.removeSettings(holding: hexes, from: .standard)
+        // The iOS app keeps running: a relay lookup already out can still note
+        // its answer under an account's name. An account signed in again keeps its own.
+        #if os(iOS)
+        for delay in [3.0, 10.0] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                MainActor.assumeIsolated {
+                    let gone = hexes.subtracting(ConfigService.shared.allAccountHexes)
+                    AccountDataSweep.removeSettings(namedAfter: gone, from: .standard)
+                }
+            }
+        }
+        #endif
     }
 
     /// Delete Account for one account (not the main one): deletes the files

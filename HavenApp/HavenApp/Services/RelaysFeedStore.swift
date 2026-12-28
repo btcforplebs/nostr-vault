@@ -51,4 +51,11 @@ final class RelaysFeedStore: ObservableObject {
         let config = ConfigService.shared.config
         return RelaysFeedSelection.ownRelays(read: config.readRelays, write: config.writeRelays)
     }
+
+    /// Factory Reset: every account's, here and on disk.
+    func forgetForReset() {
+        all = RelaysFeedSelections()
+        selection = RelaysFeedSelection()
+        defaults.removeObject(forKey: RelaysFeedSelection.defaultsKey)
+    }
 }

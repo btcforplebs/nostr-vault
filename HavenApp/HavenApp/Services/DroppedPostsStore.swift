@@ -42,4 +42,10 @@ final class DroppedPostsStore: ObservableObject {
     }
 
     func seen(_ posts: [DroppedPost]) { dropped.seen(posts.map(\.id)) }
+
+    /// Factory Reset: every account's, here and on disk.
+    func forgetForReset() {
+        dropped = DroppedPosts()
+        UserDefaults.standard.removeObject(forKey: Self.key)
+    }
 }

@@ -92,6 +92,13 @@ final class HomeVaultSender: ObservableObject {
         drainSoon()
     }
 
+    /// Factory Reset: the mobile vault, and the signed notes still waiting to go.
+    func forgetForReset() {
+        queue = []
+        saveQueue()
+        setHomeVault(nil)
+    }
+
     // MARK: - Queueing
 
     /// A signed event this phone just published: to the home vault when it is

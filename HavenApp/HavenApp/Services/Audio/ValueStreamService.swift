@@ -47,6 +47,8 @@ final class ValueStreamService: ObservableObject {
 
     private var playing: Playing?
     private var settling = false
+    /// Goes up at a factory reset: a settle started before it pays and saves nothing more.
+    private var turn = 0
     private var checkedAt = Date.distantPast
     private var pausedAt: Date?
     /// The account `settings` shows.
@@ -205,6 +207,7 @@ final class ValueStreamService: ObservableObject {
         let unanswered = Date().timeIntervalSince(checkedAt) >= 60 ? ledger.inFlight : []
         guard !due.isEmpty || !unanswered.isEmpty else { save(); return }
         settling = true
+        let turn = turn
         for d in due {
             ledger.markInFlight(d.address, msat: d.msat, sent: .init(episode: p.id, day: day, account: account))
         }
@@ -212,6 +215,7 @@ final class ValueStreamService: ObservableObject {
         Task {
             for address in unanswered {
                 let answer = await ValueStreamPayer.check(ledger.sent?[address], accountHex: account)
+                guard turn == self.turn else { return }
                 ledger.apply(answer, to: address)
                 save()
             }
@@ -221,8 +225,9 @@ final class ValueStreamService: ObservableObject {
                     address: ValueStreamLedger.parts(d.address).address, msat: d.msat, show: p.show, episode: p.title,
                     accountHex: account,
                     willMelt: { [weak self] quote in
-                        await self?.melting(d.address, quote)
+                        try await self?.melting(d.address, quote, turn: turn)
                     })
+                guard turn == self.turn else { return }
                 switch outcome {
                 case .paid(let fee): ledger.settled(d.address, msat: d.msat, feeSat: fee, episode: p.id, day: day)
                 case .notNow: ledger.failed(d.address, msat: d.msat)
@@ -235,9 +240,31 @@ final class ValueStreamService: ObservableObject {
     }
 
     /// Saved before the wallet pays, so a stopped app can still ask how it ended.
-    private func melting(_ address: String, _ quote: CashuMeltQuote) {
+    /// Throws after a factory reset, and then the wallet doesn't pay.
+    private func melting(_ address: String, _ quote: CashuMeltQuote, turn: Int) throws {
+        guard turn == self.turn else { throw CancellationError() }
         ledger.melting(address, mint: quote.mint, quote: quote.id, feeSat: Int64(clamping: quote.feeReserve))
         save()
+    }
+
+    /// Factory Reset: streaming stops, and every account's switch, what it owes and
+    /// the limits go, here and on disk. Whoever signs in next starts with it off.
+    func forgetForReset() {
+        turn += 1
+        settling = false
+        playing = nil
+        pausedAt = nil
+        checkedAt = .distantPast
+        pausedEpisodes = []
+        note = nil
+        account = ""
+        ready = false
+        ledger = .init()
+        following = true
+        settings = .init()
+        following = false
+        ValueStreamSwitches.forgetAll(defaults)
+        defaults.removeObject(forKey: Self.ledgerKey)
     }
 
     private func save() {

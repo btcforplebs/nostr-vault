@@ -77,7 +77,7 @@ final class AccountDataSweepTests: XCTestCase {
         XCTAssertEqual(order.count, 4)
         XCTAssertEqual(order, order.sorted())
         XCTAssertTrue(try AppSource.read("Services/AppDataWipe.swift")
-            .contains("AccountDataSweep.removeSettings(namedAfter: hexes, from: .standard)"))
+            .contains("AccountDataSweep.removeSettings(holding: hexes, from: .standard)"))
         XCTAssertTrue(try AppSource.read("Services/LeaveNostrService.swift").contains("forgetting: ownerHex)"))
     }
 }

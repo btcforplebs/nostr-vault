@@ -28,6 +28,13 @@ struct ValueStreamSwitches: Equatable {
 
     func save(_ defaults: UserDefaults) { defaults.set(on, forKey: Self.key) }
 
+    /// Factory Reset. Both go: with only the switches gone, a device setting that
+    /// still said on from before the update would turn everyone's on again.
+    static func forgetAll(_ defaults: UserDefaults) {
+        defaults.removeObject(forKey: key)
+        defaults.removeObject(forKey: settingsKey)
+    }
+
     private static func oldSwitch(_ defaults: UserDefaults) -> Bool {
         defaults.data(forKey: settingsKey)
             .flatMap { try? JSONDecoder().decode(ValueStreamLedger.Settings.self, from: $0) }?.enabled == true

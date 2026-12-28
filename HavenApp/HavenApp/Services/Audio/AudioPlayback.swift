@@ -41,6 +41,13 @@ final class AudioResumeStore {
         write()
     }
 
+    /// Factory Reset: a song or episode is kept by its author, who can be one of your accounts.
+    func forgetForReset() {
+        positions = AudioResumePositions()
+        dirty = false
+        defaults.removeObject(forKey: Self.key)
+    }
+
     private func write() {
         lastWrite = Date()
         guard dirty, let data = try? JSONEncoder().encode(positions) else { return }

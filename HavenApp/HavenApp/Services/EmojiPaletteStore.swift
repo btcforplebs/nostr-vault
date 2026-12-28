@@ -42,4 +42,10 @@ final class EmojiPaletteStore: ObservableObject {
         state = next
         if let data = try? JSONEncoder().encode(next) { defaults.set(data, forKey: Self.key) }
     }
+
+    /// Factory Reset: sets are kept by their author, who can be one of your accounts.
+    func forgetForReset() {
+        state = EmojiPalette.State()
+        defaults.removeObject(forKey: Self.key)
+    }
 }
