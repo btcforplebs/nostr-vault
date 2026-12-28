@@ -87,7 +87,7 @@ struct VaultDashboardView: View {
         #if os(iOS)
         .sheet(isPresented: $showingShareSheet, onDismiss: { exporter.shareClosed() }) {
             if let url = exporter.shareURL {
-                ShareSheet(activityItems: [url])
+                BackupShareSheet(file: url) { exporter.shareEnded(completed: $0, error: $1) }
             }
         }
         #endif
