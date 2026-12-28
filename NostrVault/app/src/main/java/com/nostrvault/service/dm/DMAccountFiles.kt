@@ -99,7 +99,7 @@ internal fun DMService.forgetAccount(hex: String): Job? {
     // The same person can still be here under another name (an owner saved as raw hex).
     if (hex.length != 64 || DMAccountFiles.isListed(hex, config)) return null
     DMAccountFiles.stopWriting(hex)
-    ownListTried -= hex
+    ownListTried.removeAll { it.endsWith("|$hex") }
     val dir = config.appSupportDir ?: return null
     val before = forgetting
     val lastSave = switchSaveJob

@@ -72,6 +72,7 @@ import com.nostrvault.service.DMService.Companion.TAG
         relaysNeedingSignIn.value = emptySet()
         olderMessages.value = com.nostrvault.data.model.ChatOlder.MAYBE
         startListening()
+        readAfterSwitch()
     }
 
     fun DMService.startListening() {

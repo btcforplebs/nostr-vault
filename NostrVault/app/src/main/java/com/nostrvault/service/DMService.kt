@@ -285,10 +285,10 @@ class DMService @Inject constructor(
     internal val switchLock = Any()
     /** How far each relay was read for the loaded account; ready once its saved inbox is in memory. */
     @Volatile internal var readMarks = CompletableDeferred<DMReadMarks>()
-    /** "account|relay" with a read of what's new, and with a look back, under way. */
+    /** [readKey]s with a read of what's new, and with a look back, under way. */
     internal val relaysBeingRead: MutableSet<String> = ConcurrentHashMap.newKeySet()
     internal val relaysLookedBack: MutableSet<String> = ConcurrentHashMap.newKeySet()
-    /** Accounts whose published relay list was looked up in this app run. */
+    /** "generation|account" whose published relay list was looked up. */
     internal val ownListTried: MutableSet<String> = ConcurrentHashMap.newKeySet()
     /** What the relays may still hold from before the oldest message here (DMOlder.kt). */
     internal val olderMessages = MutableStateFlow(com.nostrvault.data.model.ChatOlder.MAYBE)
@@ -299,6 +299,8 @@ class DMService @Inject constructor(
         { url, scope -> WebSocketClient(url = url, scope = scope, autoReconnect = false, messageBuffer = 4096) }
     internal var hasStarted = false
     internal var saveJob: Job? = null
+    /** [readAfterSwitch], until the next switch. */
+    internal var switchReadJob: Job? = null
     /** Monotonic ms of the first cache-save ask not yet written, 0 when none. */
     @Volatile internal var unsavedSince = 0L
     /** The account and list last written to its cache file, to skip rewriting an unchanged one. */
