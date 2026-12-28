@@ -42,6 +42,12 @@ next day. The first run without `scanned.json`, or a run with `--full`, reads ev
 `count.mjs`), for example `nvtestkey lock test 1`. Marked notes are never counted, so the key never becomes a poster.
 If a test key did post without it, add its first 8 characters to `EXCLUDED_PREFIXES`.
 
+**Taking a key out of past days.** Excluding a key fixes the totals from the next scan on; `history.mjs --rebuild`
+redoes only the days before the first scan. For the scanned days, `remove.mjs` subtracts the key from the days it was
+counted (posting users, platform, active), using its own notes and that day's scan time. It needs a `posters.json` saved
+before the key was excluded. It prints the changes, writes only with `--write`, and never takes a key out twice. The
+top of the file says how to use it.
+
 A poster stays counted once found, even if a later scan misses their notes. Each poster's main platform is the one
 they post from most. "Active" means their last tagged note is within 7 or 30 days.
 
