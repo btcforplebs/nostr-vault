@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { platformOf, nvPlatform, collectPosters, mergePosters, testOnlyPosters, isE2eTestNote, mainPlatform, publicTotals, postersFromJson, postersToJson, isExcluded } from "../count.mjs"
+import { platformOf, nvPlatform, collectPosters, mergePosters, testOnlyPosters, isE2eTestNote, isMarkedTestNote, EXCLUDED_PREFIXES, mainPlatform, publicTotals, postersFromJson, postersToJson, isExcluded } from "../count.mjs"
 
 const pk = c => c.repeat(64).slice(0, 64)
 const note = (id, pubkey, created_at, client, kind = 1) => ({ id, pubkey, created_at, kind, tags: client ? [["client", client]] : [], content: "" })
@@ -106,4 +106,22 @@ test("CI client tag test notes are not counted, and keys with nothing else are d
   const previous = new Map([[pk("5"), { first: 10, last: 11, notes: { Linux: 1, Web: 1 } }], [pk("7"), { first: 1, last: 2, notes: { Web: 1 } }]])
   const merged = mergePosters(previous, collectPosters([realNote]), testOnlyPosters([ci, ci2, realNote]))
   assert.deepEqual([...merged.keys()].sort(), [pk("6"), pk("7")])
+})
+
+test("a note marked nvtestkey is never counted, and never drops a key counted for its other notes", () => {
+  const marked = { ...note("m1", pk("8"), 100, "Nostr Vault on iOS"), content: "nvtestkey lock test 1" }
+  assert.equal(isMarkedTestNote(marked), true)
+  assert.equal(nvPlatform(marked), null)
+  assert.equal(collectPosters([marked]).size, 0)
+  assert.equal(isMarkedTestNote({ content: "what is nvtestkey?" }), false)
+  // A person already counted whose only note left on relays is a marked one stays counted.
+  const previous = new Map([[pk("8"), { first: 1, last: 50, notes: { iPhone: 2 } }]])
+  assert.deepEqual(mergePosters(previous, collectPosters([marked]), testOnlyPosters([marked])), previous)
+})
+
+test("every excluded prefix is 8 hex and listed once, and an excluded key leaves the saved records", () => {
+  for (const p of EXCLUDED_PREFIXES) assert.match(p, /^[0-9a-f]{8}$/)
+  assert.equal(new Set(EXCLUDED_PREFIXES).size, EXCLUDED_PREFIXES.length)
+  const ours = "446c430d" + "0".repeat(56)
+  assert.equal(mergePosters(new Map([[ours, { first: 1, last: 2, notes: { iPhone: 11 } }]]), new Map()).size, 0)
 })
