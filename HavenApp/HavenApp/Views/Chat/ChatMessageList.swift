@@ -76,6 +76,10 @@ struct ChatMessageList<Item: Identifiable, Row: View>: View where Item.ID == Str
                     .id("bottom")
             }
             .padding(EdgeInsets(top: padding.top, leading: padding.leading, bottom: 0, trailing: padding.trailing))
+            // A short chat fills the screen itself. Shorter than the screen,
+            // `scrollTo` the end after a resize (an iPad turned on its side)
+            // pushed all but its first message below the message box.
+            .frame(minHeight: shortSitsLow ? height : nil, alignment: .bottom)
         }
         .coordinateSpace(name: Self.space)
         .modifier(OnFingerScroll { tracker.finger($0) })

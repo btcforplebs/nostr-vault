@@ -23,6 +23,14 @@ final class ChatPagingWiringTests: XCTestCase {
         XCTAssertTrue(list.contains(".modifier(OnFingerScroll { tracker.finger($0) })"))
     }
 
+    /// An iPad turned on its side showed only the first message of a short group:
+    /// the scroll to the end overshoots in a list shorter than the screen.
+    func testAShortGroupFillsTheScreen() throws {
+        XCTAssertTrue(try AppSource.read("Views/Groups/GroupChatView.swift").contains("shortSitsLow: true"))
+        XCTAssertTrue(try AppSource.read("Views/Chat/ChatMessageList.swift")
+            .contains(".frame(minHeight: shortSitsLow ? height : nil, alignment: .bottom)"))
+    }
+
     func testSearchResultsOpenAtTheMessage() throws {
         XCTAssertTrue(try AppSource.read("Views/DM/DMSearchResultsList.swift").contains("openAt: hit.messageID"))
         XCTAssertTrue(try AppSource.read("Views/Groups/GroupSearchHits.swift").contains("openAt: hit.messageID"))
