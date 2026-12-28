@@ -69,6 +69,8 @@ extension ConfigService {
                 guard let hex else { return }
                 FeedService.forgetUnsentContactList(hex)
                 AppDataWipe.forgetAccount(hex: hex, npub: npub, appSupport: self.configFolder)
+                // After the settings: that sweep forgets it was ever asked about.
+                DeletedCopyAccounts.forget(hex: hex, folder: self.relayDataDir)
                 AccountWebLeftovers.delete(in: self.relayDataDir) { $0 == hex.lowercased() }
             },
             clearNote: {

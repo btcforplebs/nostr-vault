@@ -333,6 +333,7 @@
 		14CCF83D43C576A4CD7A130C /* FeedView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B28025DEECA1DBE5C1594358 /* FeedView.swift */; };
 		14EE91D1BB2A862A0E5247A4 /* WalletNWCConnectView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2ADAFA1030990E390626DACA /* WalletNWCConnectView.swift */; };
 		14F72E5D6885A030809C5D6B /* PodcastPublishedShowsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = ECA754C2FDA43481D9273A0A /* PodcastPublishedShowsSection.swift */; };
+		14FB722ED9CCDEEC5667B4F3 /* DeletedCopyAccounts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36DA4829DF266F1A28FC038F /* DeletedCopyAccounts.swift */; };
 		14FE82E63F5A97838F91AAE6 /* CredentialStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8A73E431CE524CF64925E0D /* CredentialStore.swift */; };
 		1501ACB171FC11C5C3392F52 /* CalendarReviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5DDB94D3F53A629A3EBBF90B /* CalendarReviewView.swift */; };
 		15119B59695A84B5BA84BBFB /* TrustedWebMemo.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5F560D2926BAD9DC92F86DE /* TrustedWebMemo.swift */; };
@@ -2789,6 +2790,7 @@
 		A8A95B24CD9D2A557067521A /* WotListRead.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10894D899CC75F8B96894AAF /* WotListRead.swift */; };
 		A8B6EFA572AFDF4D8E0AF128 /* PodcastCountText.swift in Sources */ = {isa = PBXBuildFile; fileRef = 01FA6D2528BD102D7DBEC4AF /* PodcastCountText.swift */; };
 		A8C2A68A4E91301722E0896D /* GroupFoldedRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 066F0EBA82AD6F1428F5147A /* GroupFoldedRow.swift */; };
+		A8C468E3ADB0D805ED1C1CCE /* DeletedCopyAccounts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36DA4829DF266F1A28FC038F /* DeletedCopyAccounts.swift */; };
 		A8D1B7605EEFA219B78B155D /* RecentlyDeletedSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D23AE1DBF82F4B0BE4C6DE8 /* RecentlyDeletedSettingsView.swift */; };
 		A8D524472EB32F07172ED5A7 /* NIP46SessionChoice.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35CEC11DFB9799BD11CD5E4F /* NIP46SessionChoice.swift */; };
 		A8DBC53F2A3635DFA615C75D /* TabButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = 33EF69906D14085C32707F25 /* TabButton.swift */; };
@@ -4746,6 +4748,7 @@
 		36581F99F445CBEAF161E867 /* SharePortalReviewSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharePortalReviewSheet.swift; sourceTree = "<group>"; };
 		3686A0172DF59800612DC8BC /* VaultFeedCounts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultFeedCounts.swift; sourceTree = "<group>"; };
 		36B0262E17954DF5C27CF4E2 /* GroupVoiceService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroupVoiceService.swift; sourceTree = "<group>"; };
+		36DA4829DF266F1A28FC038F /* DeletedCopyAccounts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeletedCopyAccounts.swift; sourceTree = "<group>"; };
 		36FE1EDB1B925C1F07EA87C2 /* ListVersionMerge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ListVersionMerge.swift; sourceTree = "<group>"; };
 		370D303713065845F38D3B0D /* MediaNotesSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaNotesSheet.swift; sourceTree = "<group>"; };
 		374DDF105E9096AE0B5CA934 /* LiveQuality+Item.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "LiveQuality+Item.swift"; sourceTree = "<group>"; };
@@ -8071,6 +8074,7 @@
 				3B372B39BC49ABA2ADD10179 /* CopySaving.swift */,
 				CA156FC0C0969693F67E9704 /* CopySettings.swift */,
 				4E5491B12E550308F38BE003 /* CustomEmoji.swift */,
+				36DA4829DF266F1A28FC038F /* DeletedCopyAccounts.swift */,
 				0571B58CF85751A2BFC66266 /* DeletedNotes.swift */,
 				27616D34DDA23BBA036583B8 /* DeletedNotesStore.swift */,
 				6F46900B31B7943F8CBF7892 /* DeletedPost.swift */,
@@ -10069,6 +10073,7 @@
 				F4A6ED2061162E903CB9BCCF /* DeleteAccountView.swift in Sources */,
 				0207BCC694FE5C2CF30B3DB7 /* DeleteHereAction.swift in Sources */,
 				2B2778B479476A2E9B1ABE86 /* DeleteHereGate.swift in Sources */,
+				A8C468E3ADB0D805ED1C1CCE /* DeletedCopyAccounts.swift in Sources */,
 				13223398369D0C304654B50B /* DeletedNotes.swift in Sources */,
 				CC3C29C941EBA24DCF86DF7A /* DeletedNotesStore.swift in Sources */,
 				FC06EA259E80D2DF39C07DA1 /* DeletedPost.swift in Sources */,
@@ -12199,6 +12204,7 @@
 				0EAF6627E32030E008F31576 /* DeleteAccountView.swift in Sources */,
 				2152326F8D8375D455636E00 /* DeleteHereAction.swift in Sources */,
 				C0CEDCB0A767F845E505CE77 /* DeleteHereGate.swift in Sources */,
+				14FB722ED9CCDEEC5667B4F3 /* DeletedCopyAccounts.swift in Sources */,
 				18EE0DD529C345F426F85511 /* DeletedNotes.swift in Sources */,
 				4F88C01D3C83A0411036025C /* DeletedNotesStore.swift in Sources */,
 				F1AE2C32C05D49543A8DDAC7 /* DeletedPost.swift in Sources */,

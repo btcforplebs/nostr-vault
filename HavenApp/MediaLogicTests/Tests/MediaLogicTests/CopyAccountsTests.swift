@@ -86,10 +86,10 @@ final class CopyAccountsTests: XCTestCase {
 
     func testOfferedIsWhatThisDeviceLacksAndWasNeverAsked() {
         let file = [CopyAccounts.Account(npub: owner), .init(npub: other, name: "Other"), .init(npub: third), .init(npub: other)]
-        let got = CopyAccounts.offered(file: file, ownHex: [hex(owner)], settledHex: [hex(third)])
+        let got = CopyAccounts.offered(file: file, ownHex: [hex(owner)], settledHex: [hex(third)], isDeleted: { _ in false })
         XCTAssertEqual(got, [.init(npub: other, name: "Other")])
-        XCTAssertEqual(CopyAccounts.offered(file: file, ownHex: [hex(owner)], settledHex: []).map(\.npub), [other, third])
-        XCTAssertTrue(CopyAccounts.offered(file: file, ownHex: [hex(owner), hex(other), hex(third)], settledHex: []).isEmpty)
+        XCTAssertEqual(CopyAccounts.offered(file: file, ownHex: [hex(owner)], settledHex: [], isDeleted: { _ in false }).map(\.npub), [other, third])
+        XCTAssertTrue(CopyAccounts.offered(file: file, ownHex: [hex(owner), hex(other), hex(third)], settledHex: [], isDeleted: { _ in false }).isEmpty)
     }
 
     // MARK: Wiring (source checks)
