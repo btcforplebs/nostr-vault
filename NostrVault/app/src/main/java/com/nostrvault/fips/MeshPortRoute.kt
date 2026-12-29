@@ -26,16 +26,15 @@ import javax.net.SocketFactory
  * socket goes to that literal address ([client]), bound to FIPS Node's own network: with the tunnel gone the dial
  * fails, it never takes another VPN or the LAN.
  *
- * Unlike iOS, FIPS Node on Android sets no DNS server for its tunnel, so `<npub>.fips` is never handed to the
- * system resolver (it would go to the network's DNS). Before the first dial the npub is asked once of FIPS Node's
- * own loopback DNS (`[::1]:5354`, when the node has `dns.enabled` with `bind_addr: "::1"`), which tells the node
- * the key behind the address. Without that responder the dial still goes out; it reaches the site when the node
- * already knows the key.
+ * `<npub>.fips` is never handed to the system resolver (it could go to the network's DNS). Before the first dial the
+ * npub is asked once of FIPS Node's own DNS, `fd00::53` inside the tunnel, on a socket bound to the tunnel's network:
+ * that tells the node the key behind the address. Without an answer the dial still goes out; it reaches the site when
+ * the node already knows the key.
  */
 object MeshPortRoute {
-    /** FIPS's own `.fips` DNS responder (fips `dns.bind_addr` `::1`, `dns.port` 5354). Loopback only. */
-    const val NODE_DNS_PORT = 5354
-    /** One ask of that responder; nothing listening answers at once (port unreachable) or not at all. */
+    /** The DNS FIPS Node answers inside its tunnel (fips-android `DNS_SENTINEL`); it never leaves the phone. */
+    private val NODE_DNS = InetSocketAddress(InetAddress.getByName("fd00::53"), 53)
+    /** One ask of that DNS. */
     const val LOOKUP_TIMEOUT_MS = 2_000
 
     private const val TAG = "MeshPortRoute"
@@ -116,7 +115,7 @@ object MeshPortRoute {
         return chk
     }
 
-    // FIPS Node's loopback DNS
+    // FIPS Node's own DNS
 
     /** A one-question AAAA query for [name], recursion not asked. */
     internal fun dnsQuery(name: String, id: Int): ByteArray {
@@ -171,15 +170,15 @@ object MeshPortRoute {
     }
 
     /**
-     * Asks FIPS Node's loopback DNS for `<npub>.fips` once, so the node learns the key behind the address. True
-     * when it answered the npub's own address. Blocks up to [LOOKUP_TIMEOUT_MS].
+     * Asks FIPS Node's DNS for `<npub>.fips` once, through [link] only, so the node learns the key behind the
+     * address. True when it answered the npub's own address. Blocks up to [LOOKUP_TIMEOUT_MS].
      */
-    fun prime(npub: String, own: InetAddress, dnsPort: Int = NODE_DNS_PORT): Boolean {
+    fun prime(npub: String, own: InetAddress, link: MeshTunnel.Link, server: InetSocketAddress = NODE_DNS): Boolean {
         val id = SecureRandom().nextInt(0x10000)
         return try {
             DatagramSocket().use { socket ->
+                link.bind(socket) // before anything is sent: a tunnel that is gone throws here
                 socket.soTimeout = LOOKUP_TIMEOUT_MS
-                val server = InetSocketAddress(InetAddress.getByAddress(ByteArray(15) + byteArrayOf(1)), dnsPort)
                 val query = dnsQuery("$npub.fips", id)
                 socket.send(DatagramPacket(query, query.size, server))
                 val buf = ByteArray(1500)
@@ -200,20 +199,26 @@ object MeshPortRoute {
         override fun forget(npub: String) = Unit
     }
 
-    /** The live route: FIPS Node's network, looked up each time ([tunnels]), and each npub's address primed once. */
-    class Live(private val tunnels: () -> SocketFactory?) : MeshSiteFetcher.PortRoute {
-        private val primed = ConcurrentHashMap<String, InetAddress>()
+    /** The live route: FIPS Node's network, looked up each time ([tunnels]), and each npub primed once per network. */
+    class Live(
+        private val server: InetSocketAddress = NODE_DNS,
+        private val tunnels: () -> MeshTunnel.Link?,
+    ) : MeshSiteFetcher.PortRoute {
+        /** The network each npub was last asked on: a FIPS Node that started again may not know the key. */
+        private val primed = ConcurrentHashMap<String, MeshTunnel.Link>()
 
-        override fun tunnel(): SocketFactory? = tunnels()
+        override fun tunnel(): SocketFactory? = tunnels()?.sockets
 
         override fun address(npub: String): InetAddress? {
-            primed[npub]?.let { return it }
             val own = fipsAddress(npub) ?: return null
-            if (prime(npub, own)) {
-                primed[npub] = own
+            // No tunnel: nothing is asked, and the caller finds it gone too.
+            val link = tunnels() ?: return own
+            if (primed[npub] == link) return own
+            if (prime(npub, own, link, server)) {
+                primed[npub] = link
             } else {
                 // Not cached: the next request asks the node again.
-                Log.i(TAG, "${npub.take(12)}….fips: FIPS Node's DNS ([::1]:$NODE_DNS_PORT) didn't answer; dialing the fd address anyway")
+                Log.i(TAG, "${npub.take(12)}….fips: FIPS Node's DNS didn't answer; dialing the fd address anyway")
             }
             return own
         }

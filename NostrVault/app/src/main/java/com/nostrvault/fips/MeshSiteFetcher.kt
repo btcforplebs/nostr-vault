@@ -120,7 +120,11 @@ class MeshSiteFetcher(
             } catch (_: IOException) {
                 // No byte came back: no route, a reset, a timeout. The door may be stale (the tree moved).
                 if (viaNode) portRoute.forget(npub) else bases.remove(npub)
-                val failed = if (viaNode) MeshPage.OtherPort else MeshPage.Unreachable
+                val failed = when {
+                    !viaNode -> MeshPage.Unreachable
+                    portRoute.tunnel() == null -> MeshPage.OtherPort
+                    else -> MeshPage.OtherPortSilent
+                }
                 // On another port a GET may do something: once it may have reached the site it is never sent again.
                 if (once?.sent != true && System.currentTimeMillis() - firstAsk + retryPauseMs < retryWindowMs) {
                     if (isMain) onStatus("Still reaching this site…")

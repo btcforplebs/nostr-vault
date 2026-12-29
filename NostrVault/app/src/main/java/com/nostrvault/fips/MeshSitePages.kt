@@ -25,8 +25,14 @@ enum class MeshPage(val title: String, val detail: String, val retries: Boolean 
     ),
     OtherPort(
         "This port needs FIPS Node",
-        "Ports other than 80 open through FIPS Node's tunnel, and this one didn't answer. " +
-            "Turn FIPS Node on, or try again once the site is up.",
+        "Ports other than 80 open through the FIPS Node app. In FIPS Node, turn FIPS on and turn on " +
+            "\"Let other apps use this node\", then try again.",
+        retries = true,
+    ),
+    /** The same with FIPS Node's tunnel up: it isn't what is missing. */
+    OtherPortSilent(
+        "This port didn't answer",
+        "FIPS Node is on, but nothing answered on this port. The site may be offline, or not on the same mesh as this device.",
         retries = true,
     ),
     TooBig("This page is too big", "It went past what one page may load over the mesh."),
