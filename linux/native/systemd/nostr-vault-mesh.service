@@ -8,6 +8,8 @@ After=network-online.target nostr-vault-prepare.service
 Requires=nostr-vault-prepare.service
 PartOf=nostr-vault.service
 ConditionPathExists=/etc/nostr-vault/vault.env
+# It starts over with the vault, however often that is (a vault whose drive is away tries every 2 s).
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple

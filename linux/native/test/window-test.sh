@@ -187,6 +187,11 @@ crashloop() {
   echo $seen | wc -w | tr -d ' '
 }
 bin=${NV_WT_BIN:-$(command -v "$CMD" 2>/dev/null || true)}
+# The page of the vault that is set up: the package's, or else the Flatpak's.
+vault_url() {
+  p=$(cat /etc/nostr-vault/vault.env "$HOME/.var/app/app.nostrvault.Desktop/config/nostr-vault/vault.env" 2>/dev/null | sed -n 's/^NV_PORT=//p' | head -1)
+  echo "${NV_WT_VAULT_URL:-http://127.0.0.1:${p:-8080}/}"
+}
 
 if [ "$STAGE" = setup ]; then
   # The user agent the window's own web view gives its pages: the web app tags posts "on Linux" from it.
@@ -272,7 +277,7 @@ if [ "$STAGE" = desk ]; then
   # The desktop layout's screens, signed in: FeedScreen and no napplet frame (or, NV_WT_DESK_EXPECT=napplets, the
   # other way round). desk-probe.py fails on its own if the desktop layout never draws, so a sign-in page can't pass.
   echo "${NV_WT_OWNER:-}" | grep -qE '^[0-9a-f]{64}$' || abort "NV_WT_OWNER isn't a pubkey hex"
-  url=${NV_WT_VAULT_URL:-http://127.0.0.1:8080/}
+  url=$(vault_url)
   for i in $(seq 1 60); do curl -fsS -o /dev/null "$url" 2>/dev/null && break; sleep 2; done
   dprobe=${NV_WT_DESK_PROBE:-$(dirname "$0")/desk-probe.py}
   d=$(dbus-run-session -- ${NV_WT_PY:-python3 -I} - "$bin" "$NV_WT_OWNER" <"$dprobe" 2>"$OUT/$MODE-desk-probe.log" | sed -n 's/^DESK //p')
@@ -288,7 +293,7 @@ if [ "$STAGE" = desk ]; then
 fi
 
 if [ "$STAGE" = close ]; then
-  url=${NV_WT_VAULT_URL:-http://127.0.0.1:8080/}
+  url=$(vault_url)
   for i in $(seq 1 60); do curl -fsS -o /dev/null "$url" 2>/dev/null && break; sleep 2; done
   cprobe=${NV_WT_CLOSE_PROBE:-$(dirname "$0")/close-probe.py}
   # probe <name> [hide]: one close-probe run in its own D-Bus session; sets cj (its CLOSE json).
@@ -413,7 +418,7 @@ if [ "$STAGE" = setup ]; then
 else
   # The vault must answer first (a Flatpak's window starts its own), then the window leaves its waiting page for the
   # web app on its next 5 s check.
-  url=${NV_WT_VAULT_URL:-http://127.0.0.1:8080/}
+  url=$(vault_url)
   for i in $(seq 1 60); do curl -fsS -o /dev/null "$url" 2>/dev/null && break; sleep 2; done
   curl -fsS -o /dev/null "$url" 2>/dev/null || no "the vault never answered on $url"
   sleep 8

@@ -333,7 +333,7 @@ jobs:
       - name: Set the vault up (throwaway owner)
         run: |
           # The owner's throwaway key stays in the container: the client tag check signs with it.
-          docker exec nv sh -c 'umask 077; keytool gen >/root/owner.key; nostr-vault-setup --owner "$(cut -d" " -f2 /root/owner.key)" --sd-ok
+          docker exec nv sh -c 'umask 077; keytool gen >/root/owner.key; nostr-vault-setup --owner "$(cut -d" " -f2 /root/owner.key)" --sd-ok --port 8080
             for i in $(seq 1 60); do curl -fsS http://127.0.0.1:8080/ | grep -qi "<html" && { echo "vault answers"; exit 0; }; sleep 2; done
             journalctl --no-pager -u nostr-vault -n 40; exit 1'
       - name: Keep test notes on this container - empty the vault's blastr list

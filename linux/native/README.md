@@ -16,7 +16,7 @@ sudo nostr-vault-setup --owner npub1…              # or open Nostr Vault from 
 
 | Mac | Linux |
 |---|---|
-| Setup (whose vault, where) | the window's first page: make my key, I have a key, or use a signer app (`nv_first.py`). Or `nostr-vault-setup` with an npub (pkexec from the window) |
+| Setup (whose vault, where) | the window's first page: make my key, I have a key, or use a signer app (`nv_first.py`), then the folder and the port (both can be typed). Or `nostr-vault-setup` with an npub (pkexec from the window) |
 | The relay in the app (libhaven) | `nostr-vault.service`: havend, which runs haven-engine on 127.0.0.1:3355 |
 | The mesh engine (`macEngineOptions`) | `nostr-vault-mesh.service`: nv-mesh, the same options (linux/mesh/README.md) |
 | The window | `nostr-vault-desktop`: the vault's web app in a WebKitGTK window: feed, vault, Vault Mesh (`#/devices`), settings |
@@ -31,7 +31,7 @@ sudo nostr-vault-setup --owner npub1…              # or open Nostr Vault from 
 | Launch at login | the vault on boot (systemd); the tray at login (`/etc/xdg/autostart`) |
 | Update | `apt install` the newer `.deb`: data, owner and port stay |
 
-A machine with no screen is the same minus the window: the vault's page is on `http://<machine>:8080/` for
+A machine with no screen is the same minus the window: the vault's page is on `http://<machine>:23355/` for
 any phone or computer on the network, as with the container.
 
 ## The package
@@ -40,7 +40,7 @@ One `nostr-vault` package per arch (arm64, amd64), for every machine:
 
 | | |
 |---|---|
-| The vault | `/usr/lib/nostr-vault/`: havend, haven-engine, nv-mesh, prepare. `/usr/share/nostr-vault/web`: the web app. `/usr/bin/nostr-vault-setup`. The systemd units. Users `nvvault` (uid 10002) and `nvmesh` (10001): the container's uids, so a Docker box's data dir works as it is. |
+| The vault | `/usr/lib/nostr-vault/`: havend, haven-engine, nv-mesh, prepare, drive. `/usr/share/nostr-vault/web`: the web app. `/usr/bin/nostr-vault-setup`. The systemd units. Users `nvvault` (uid 10002) and `nvmesh` (10001): the container's uids, so a Docker box's data dir works as it is. |
 | The window and tray | `/usr/bin/nostr-vault-desktop` (Python, GTK 3, WebKitGTK 4.1, AyatanaAppIndicator), its setup page, the menu entry, the tray's autostart and the pkexec policy for `nostr-vault-setup`. Their libraries are `Recommends`: a machine with no screen installs with `--no-install-recommends` and these files sit unused. |
 
 `Depends` names the newest glibc the binaries ask for, read from them by `package.sh`, so apt refuses a system that
@@ -51,8 +51,9 @@ is too old instead of nv-mesh failing at start.
 | Unit | Runs | As |
 |---|---|---|
 | `nostr-vault-prepare.service` | `prepare`: the data dir 0711 (the vault's), `mesh/` 0755 (the mesh's), as `supervise.sh` does | root, once |
+| `nostr-vault-drive.service` | only while the drive with the vault on it isn't connected: looks every 5 s and starts the vault once it is back | root |
 | `nostr-vault-port.socket` | holds `NV_PORT` from boot and hands it to the vault, so no other user of the computer can take it while the vault is stopped or restarting. `nostr-vault-port.service` is its helper and does nothing | systemd (root) |
-| `nostr-vault.service` | havend on `NV_PORT` (all addresses), the engine on 127.0.0.1:3355, the mesh door on 127.0.0.1:`NV_PORT+1` | `nvvault` |
+| `nostr-vault.service` | havend on `NV_PORT` (all addresses), the engine on 127.0.0.1:3355, the mesh door on 127.0.0.1:`NV_PORT+1` (or the next free ones, below) | `nvvault` |
 | `nostr-vault-mesh.service` | nv-mesh; its key `mesh/key/` is readable by it alone | `nvmesh` |
 
 Both programs: no capabilities, no new privileges, a read-only system (`ProtectSystem=strict`) with only their own
@@ -64,6 +65,26 @@ new one. Logs: `journalctl -fu nostr-vault -u nostr-vault-mesh`.
 
 Settings: `/etc/nostr-vault/vault.env` (`NV_OWNER`, `NV_DATA_DIR`, `NV_PORT`, …; no secrets, so 0644: the
 window reads the port from it). Anything secret (backup `NV_S3_*`) goes in `/etc/nostr-vault/secrets.env` (0600).
+
+### Ports
+
+A new vault starts on 23355: nothing common uses it (8080 often has something on it), no browser blocks it, it is below
+the ports Linux gives programs by itself (32768 and up), and it ends in the engine's 3355. When it, the one after it (the
+mesh door) or 3355 is taken, `nostr-vault-setup` picks the next free one and saves it in `vault.env` (`NV_PORT`,
+`NV_MESH_DOOR_PORT`, `NV_ENGINE_PORT`). A `--port` that is taken is an error. A vault that is set up keeps its ports, also
+through an update: one from before stays on 8080.
+
+### Folders and drives
+
+`nostr-vault-setup --places` lists where the vault can live, most free space first. The window shows the same list, and
+`--suggest` takes the first that isn't an SD card. Every place in it is one `nvvault` can write to. Left out, and refused
+with the reason when typed: a folder in someone's home, a USB drive that opens only for who is logged in
+(`/media/<user>`, `/run/media/<user>`: mount it in `/mnt` instead), a read-only drive, and a drive whose format keeps no
+owner (exFAT, NTFS, FAT).
+
+Setup and each start note the vault's drive in `/etc/nostr-vault/data-drive`. A start without that drive makes nothing in
+its place: the vault stays stopped, the window and the log say which drive is missing, and it starts by itself once the
+drive is back (`lib/drive`). A vault you moved to another drive yourself: `sudo nostr-vault-setup --new-ok`.
 
 ## Pairing and the mesh
 

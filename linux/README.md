@@ -20,20 +20,22 @@ sudo nostr-vault-setup --owner npub1… --data /mnt/ssd/nostr-vault
 ```
 
 `nostr-vault-setup` takes your **npub** (only that account can manage the vault; nobody can claim it by visiting
-first), `--data` for where the vault lives (a USB SSD lasts much longer than an SD card) and `--port` (8080). It
-starts the vault and prints its address, e.g. `http://192.168.1.20:8080/`. On a machine with no screen, add
+first), `--data` for where the vault lives (a USB SSD lasts much longer than an SD card) and `--port`
+(23355, or the next free one when you leave it out). It starts the vault and prints its port: open
+`http://<machine>:23355/`, e.g. `http://192.168.1.20:23355/`. On a machine with no screen, add
 `--no-install-recommends` to apt so it skips the window's libraries. The Flatpak (`flatpak/README.md`) is for
 desktops and has no mesh.
 
 On a desktop you can also skip the terminal: install the package and open **Nostr Vault** from your apps; it
-asks the same two questions.
+asks the same questions.
 
 On a computer on the same network, open that address, sign in with a Nostr browser extension, and approve the box in
 **My Devices** (as with the Mac app). On a phone, use the Nostr Vault app: run `sudo nostr-vault-setup --pair` on the
 box and scan its code. A phone's browser can only look around there: signer apps and bunker links need `https`, and the
 page is plain `http`. The box makes its own device key on first start; it never sees your nsec.
 
-To update, install the newer package the same way: your vault's data, owner and port stay. A different `--data`
+To update, install the newer package the same way: your vault's data, owner and port stay (a vault from before new ones
+started on 23355 keeps 8080). A different `--data`
 folder starts an empty vault there; to move a vault, use **Storage › Move vault** in the app.
 
 ## Day to day (native)

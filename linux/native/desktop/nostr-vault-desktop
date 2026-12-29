@@ -3,7 +3,7 @@
 
 The vault itself is a system service (nostr-vault.service, havend + the mesh) that runs on boot, with or without this
 app. This app shows it: a window with the web app the vault serves (feed, vault, My Devices, settings; the
-same pages a phone gets on the vault's :8080 page) and a tray icon with the vault's status and shortcuts.
+same pages a phone gets on the vault's page) and a tray icon with the vault's status and shortcuts.
 First run (no owner yet): a setup page asks whose vault it is and where it lives, then runs nostr-vault-setup through
 pkexec. The app never holds the vault's or the mesh's keys. Signing in is the web app's, as in any browser; it can also
 use a key kept on this computer, which stays outside the page (nv_bridge.py).
@@ -38,6 +38,7 @@ import nv_bridge  # noqa: E402  (what the vault's page may ask of that key, and 
 import nv_close  # noqa: E402  (closing or quitting asks before a filled-in form is lost)
 import nv_port  # noqa: E402  (who holds the vault's port)
 import nv_drives  # noqa: E402  (where the vault could live, for the setup page)
+import nv_local  # noqa: E402  (the vault's log in a terminal, and whether its drive is missing)
 import nv_first  # noqa: E402  (whose vault it is: make a key, bring one in, or an npub)
 
 nv_paint.choose()
@@ -351,6 +352,8 @@ class App(Gtk.Application):
 
     def status_line(self, env):
         """The tray's status line. Runs on tick's thread: reads files and runs systemctl, touches no widget."""
+        if not fp and nv_local.drive_missing():
+            return "Vault stopped: its drive is missing"
         return nv_shell.status_line(env, service_state, mesh_status(env), bool(fp))
 
     def tick(self):
@@ -675,7 +678,7 @@ class App(Gtk.Application):
     def load_setup(self):
         self.page = "setup"
         self.crashed = False
-        self.load_local("setup.html", {"page": "setup", "drives": fp.drives() if fp else nv_drives.drive_choices(),
+        self.load_local("setup.html", {"page": "setup", "drives": fp.drives() if fp else nv_drives.drive_choices(), "typed": not fp,
                                        "setup": bool(fp) or os.access(SETUP, os.X_OK), **self.first.state()})
 
     def load_waiting(self, route, crashed=False):
@@ -686,7 +689,8 @@ class App(Gtk.Application):
             self.crash_page_at = time.monotonic()
         port = vault_port(self.env)
         state = "crashed" if crashed else "taken" if nv_port.taken(port, bool(fp)) else service_state()
-        self.load_local("setup.html", {"page": "waiting", "state": state, "port": port})
+        drive = "" if fp or crashed else nv_local.drive_missing()
+        self.load_local("setup.html", {"page": "waiting", "state": state, "port": port, "drive": drive})
 
     # ---- web view policies
 
@@ -879,16 +883,11 @@ class App(Gtk.Application):
             self.on_flatpak_message(what, msg)
             return
         if what == "setup" and self.page == "setup" and not self.setup_running:
-            self.run_setup(str(msg.get("owner", "")), str(msg.get("data", "")), bool(msg.get("sdOk")), bool(msg.get("newOk")))
+            self.run_setup(str(msg.get("owner", "")), str(msg.get("data", "")), str(msg.get("port", "")), bool(msg.get("sdOk")))
         elif what == "start":
             self.run_root(["systemctl", "start", "nostr-vault.service"], "Couldn't start the vault")
         elif what == "logs":
-            # Through sh's "&", so the terminal isn't this process's child: it can stay open for hours, past the
-            # window and restart_as_tray's exec, after which nothing here would reap it.
-            if shutil.which("x-terminal-emulator"):
-                subprocess.run(["sh", "-c", 'x-terminal-emulator -e journalctl -fu nostr-vault -u nostr-vault-mesh &'],
-                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                               env=nv_heal.child_env())  # not our variables (nv_heal.OWN_VARS)
+            nv_local.show_log(self.notify)
 
     # ---- Flatpak: the window runs the vault (nv_flatpak.py)
 
@@ -900,7 +899,7 @@ class App(Gtk.Application):
 
     def on_flatpak_message(self, what, msg):
         if what == "setup" and self.page == "setup":
-            ok, text = fp.setup(str(msg.get("owner", "")), read_env())
+            ok, text = fp.setup(str(msg.get("owner", "")), read_env(), str(msg.get("port", "")))
             self.setup_done(ok, text)
             if ok:
                 self.start_flatpak_vault()
@@ -923,12 +922,12 @@ class App(Gtk.Application):
             return  # the window was closed
         self.view.run_javascript(f"window.{fn} && window.{fn}({json.dumps(arg)})", None, None, None)
 
-    def run_setup(self, owner, data, sd_ok, new_ok):
+    def run_setup(self, owner, data, port, sd_ok):
         argv = ["pkexec", SETUP, "--owner", owner, "--data", data]
         if sd_ok:
             argv.append("--sd-ok")
-        if new_ok:
-            argv.append("--new-ok")
+        if port:
+            argv += ["--port", port]
         self.setup_running = True
         self.spawn(argv, self.setup_done)
 
@@ -987,8 +986,10 @@ def children():
 
 def main():
     if not Gtk.init_check()[0]:
-        print("nostr-vault-desktop: no display. The vault runs anyway; open http://<this machine>:8080/ "
-              "from a phone or computer on your network.", file=sys.stderr)
+        env = read_env()
+        print("nostr-vault-desktop: no display. " + (f"The vault runs anyway; open http://<this machine>:{vault_port(env)}/ "
+              "from a phone or computer on your network." if env.get("NV_OWNER") else
+              "Set the vault up in a terminal: sudo nostr-vault-setup --owner npub1…"), file=sys.stderr)
         return 1
     return App().run(sys.argv)
 
