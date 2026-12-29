@@ -165,7 +165,7 @@ fun DockSettingsScreen(onBack: () -> Unit, onOpen: (DockScreen) -> Unit) {
                     }
                 }
             }
-            Caption("Drag to reorder. Vault stays, because Settings is in it.")
+            Caption(dockCaption(layout))
 
             Box(Modifier.height(24.dp))
             SectionLabel("Not in your dock")
@@ -207,6 +207,10 @@ fun DockSettingsScreen(onBack: () -> Unit, onOpen: (DockScreen) -> Unit) {
         }
     }
 }
+
+/** What can't be changed and why; with Profile out, where Settings went. */
+internal fun dockCaption(layout: DockLayout): String = "Drag to reorder. Vault stays, so you can always get to Settings." +
+    if (layout.needsSettingsInVault) " With Profile out, App settings is in the menu at the top of Vault." else ""
 
 @Composable
 private fun DockCard(content: @Composable ColumnScope.() -> Unit) {

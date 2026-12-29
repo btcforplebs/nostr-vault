@@ -6,6 +6,7 @@ import com.nostrvault.ui.navigation.DockScreen.PROFILE
 import com.nostrvault.ui.navigation.DockScreen.RELAYS
 import com.nostrvault.ui.navigation.DockScreen.VAULT
 import com.nostrvault.ui.navigation.DockScreen.WOT
+import com.nostrvault.ui.screens.settings.dockCaption
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -77,6 +78,16 @@ class DockLayoutTest {
         }
         assertEquals(PROFILE_TAB_ROUTE, PROFILE.route)
         assertFalse(showsBottomBar(Screen.DockSettings.route))
+    }
+
+    /** Settings opens from Profile; without it, only the Vault's menu could undo that. */
+    @Test fun `settings can always be reached`() {
+        assertFalse(DockLayout.STANDARD.needsSettingsInVault)
+        val without = DockLayout.STANDARD.removing(PROFILE)
+        assertTrue(without.needsSettingsInVault)
+        assertTrue("its menu is in the dock", VAULT in without.shown)
+        assertFalse(dockCaption(DockLayout.STANDARD).contains("App settings"))
+        assertTrue(dockCaption(without).endsWith("App settings is in the menu at the top of Vault."))
     }
 
     @Test fun `back is unchanged while the feed is in the dock`() {
