@@ -49,7 +49,7 @@ extension FeedView {
     /// `.ambientPill()` hides it while the lane is busy.
     var showsNewPostsButton: Bool {
         FeedStayPut.showsNewPostsPill(pillSetting: configService.config.showNewPostsPill,
-                                      waiting: feedService.visiblePendingCount,
+                                      waiting: newPostsCount,
                                       autoLoad: configService.config.autoLoadNewPosts,
                                       isAtTop: isAtTop)
     }
@@ -78,7 +78,8 @@ extension FeedView {
     /// The "New Posts" button, full size or as the small folded pill.
     /// Loads the waiting posts, then `jump`s to the top (`jumpToTop`).
     func newPostsButton(compact: Bool, jump: @escaping () -> Void) -> some View {
-        Button(action: {
+        let count = newPostsCount
+        return Button(action: {
             // At the top there is nowhere to jump: the posts drop in.
             if FeedStayPut.dropsIn(isAtTop: isAtTop) {
                 dropInPendingNotes()
@@ -92,11 +93,11 @@ extension FeedView {
             HStack(spacing: compact ? 4 : 8) {
                 Image(systemName: "arrow.up")
                     .font(.appSystem(size: compact ? 11 : 12, weight: .bold))
-                Text(compact ? (feedService.visiblePendingCount > 99 ? "99+" : "\(feedService.visiblePendingCount)")
-                             : "\(feedService.visiblePendingCount) New Posts")
+                Text(compact ? (count > 99 ? "99+" : "\(count)")
+                             : "\(count) New Posts")
                     .font(.appSystem(size: compact ? 12 : 13, weight: .bold))
                     .monospacedDigit()
-                    .contentTransition(.numericText(value: Double(feedService.visiblePendingCount)))
+                    .contentTransition(.numericText(value: Double(count)))
             }
             .padding(.vertical, compact ? 5 : 10)
             .padding(.horizontal, compact ? 10 : 20)
@@ -111,8 +112,8 @@ extension FeedView {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(feedService.visiblePendingCount) new posts, tap to load")
-        .animation(Motion.fade, value: feedService.visiblePendingCount)
+        .accessibilityLabel("\(count) new posts, tap to load")
+        .animation(Motion.fade, value: count)
     }
 
     /// Switches expanded ⇄ threaded. Shared by the full trailing
