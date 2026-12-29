@@ -97,7 +97,7 @@ internal fun FeedScrollTrackingEffects(listState: LazyListState, notes: List<Fee
 internal fun FeedAutoApplyEffect(
     viewModel: FeedViewModel,
     listState: LazyListState,
-    pendingCount: () -> Int,
+    waitingCount: () -> Int,
     autoLoad: () -> Boolean,
     isLoading: () -> Boolean,
     isAtTop: () -> Boolean,
@@ -107,11 +107,11 @@ internal fun FeedAutoApplyEffect(
     // Auto-apply pending notes with auto-load on, wherever the reader is
     // (FeedStayPut, Logen 2026-11-04). At the top the reveal effect below
     // scrolls them into view; further down the row being read is held.
-    // Uses snapshotFlow so that rapid pendingCount changes don't restart
-    // the effect (unlike LaunchedEffect with pendingCount as a key).
+    // Uses snapshotFlow so that rapid waitingCount changes don't restart
+    // the effect (unlike LaunchedEffect with waitingCount as a key).
     LaunchedEffect(Unit) {
         snapshotFlow {
-            FeedStayPut.autoLoads(autoLoad(), pendingCount(), isLoading(), postOpen = false) &&
+            FeedStayPut.autoLoads(autoLoad(), waitingCount(), isLoading(), postOpen = false) &&
                 !listState.isScrollInProgress
         }
             .collect { shouldApply ->
@@ -121,7 +121,7 @@ internal fun FeedAutoApplyEffect(
                 delay(if (isAtTop()) 150 else 1_000)
                 // Re-check: the reader may have scrolled, or opened a post
                 // (which turns auto-load off), during the debounce.
-                if (!FeedStayPut.autoLoads(autoLoad(), pendingCount(), isLoading(), postOpen = false) ||
+                if (!FeedStayPut.autoLoads(autoLoad(), waitingCount(), isLoading(), postOpen = false) ||
                     listState.isScrollInProgress
                 ) return@collect
                 if (!FeedStayPut.keepsReading(isAtTop())) {

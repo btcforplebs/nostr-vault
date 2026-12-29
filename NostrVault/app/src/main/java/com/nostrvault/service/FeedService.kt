@@ -245,6 +245,12 @@ class FeedService @Inject constructor(
     internal val _filteredMediaNotes = MutableStateFlow<List<FeedNote>>(emptyList())
     val filteredMediaNotes: StateFlow<List<FeedNote>> = _filteredMediaNotes.asStateFlow()
 
+    /**
+     * Goes up each time the feed has been filtered, also when the list came
+     * out the same: the posts waiting behind the pill can still differ.
+     */
+    internal val filterPasses = MutableStateFlow(0)
+
     internal val _parentNotesCache = MutableStateFlow<Map<String, FeedNote>>(emptyMap())
     val parentNotesCache: StateFlow<Map<String, FeedNote>> = _parentNotesCache.asStateFlow()
 
@@ -786,8 +792,6 @@ class FeedService @Inject constructor(
      * in the first seconds after launch (Moto check 11-01).
      */
     @Volatile private var blockedHexMemo: Pair<List<String>, Set<String>>? = null
-
-    fun visiblePendingCount(pending: List<FeedNote>): Int = visiblePendingCountImpl(pending)
 
     /**
      * Detected language per note id ("" = could not be told). Only filled

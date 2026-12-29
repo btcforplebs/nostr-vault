@@ -176,7 +176,9 @@ fun FeedScreen(
     val trustGraphReady by viewModel.trustGraphReady.collectAsState()
     val noWebOfTrustYet by viewModel.noWebOfTrustYet.collectAsState()
     val showEngagementStats by viewModel.showEngagementStats.collectAsState()
-    val pendingCount by viewModel.pendingNoteCount.collectAsState()
+    val pendingPosts by viewModel.pendingPosts.collectAsState()
+    // What a tap on the pill adds here; Auto-load goes by what is waiting.
+    val pendingCount = pendingPosts.adds
     // The parent, quote and repost caches are not collected here. Every parent
     // or quote that resolves replaces those maps, and a read at this level
     // re-ran this whole screen and handed every visible row a new map to
@@ -328,7 +330,7 @@ fun FeedScreen(
     FeedAutoApplyEffect(
         viewModel,
         listState,
-        pendingCount = { pendingCount },
+        waitingCount = { pendingPosts.waiting },
         autoLoad = { autoLoad && !FeedStayPut.holdsForOpenPost(openRowShown, isAtTop) },
         isLoading = { isLoadingFeed },
         isAtTop = { isAtTop },
