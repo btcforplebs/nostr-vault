@@ -2,6 +2,7 @@
 // LongFormMetadata and MarkdownParser (Models/LongFormContent.swift), FeedFilterEngine.dedupeAddressable,
 // VaultNoteScope.isRecipe and NostrWebLink.longForm (Models/NostrWebLink.swift).
 import { decode } from "nostr-tools/nip19"
+import { meshAway, meshHost } from "../net/mesh-host.js"
 import { naddrOf } from "./naddr.js"
 
 export const LONG_FORM_KIND = 30023
@@ -15,6 +16,8 @@ const first = (tags, name) => {
 }
 const httpUrl = s => { try { const u = new URL(s); return /^https?:$/.test(u.protocol) ? u.href : null } catch { return null } }
 
+const webOnly = url => (url && meshAway(url) ? null : url) // a .fips picture would load by itself (net/mesh-host.js)
+
 /** Tag-derived metadata: { title, summary, identifier, image, publishedAt, topics }. `published_at` may carry a
  *  fractional part, so it is read as a number, not an integer. */
 /** The last second a Date can hold: a date past it can't be shown, and asking for it throws. */
@@ -26,7 +29,7 @@ export function longFormMeta(ev) {
     title: first(tags, "title"),
     summary: first(tags, "summary"),
     identifier: first(tags, "d"),
-    image: httpUrl(first(tags, "image")),
+    image: webOnly(httpUrl(first(tags, "image"))),
     publishedAt: published > 0 && published <= LAST_DATE ? published : null,
     topics: tags.filter(t => t.length >= 2 && t[0] === "t").map(t => String(t[1]).toLowerCase()),
   }
@@ -169,9 +172,11 @@ export function parseInline(text) {
     else if (m[3] !== undefined) out.push({ type: "code", text: m[3] })
     else if (m[5] !== undefined) {
       const url = httpUrl(m[5])
-      out.push(url ? { type: "link", text: m[4] || url, url } : { type: "text", text: m[4] || m[5] })
+      // A .fips link is text, its address shown (net/mesh-host.js).
+      if (url && meshHost(url)) out.push({ type: "text", text: m[4] && m[4] !== m[5] ? `${m[4]} (${m[5]})` : m[5] })
+      else out.push(url ? { type: "link", text: m[4] || url, url } : { type: "text", text: m[4] || m[5] })
     } else if (m[7] !== undefined) out.push({ type: "em", text: m[7] })
-    else out.push({ type: "link", text: m[8], url: m[8] })
+    else out.push(meshHost(m[8]) ? { type: "text", text: m[8] } : { type: "link", text: m[8], url: m[8] })
     at = re.lastIndex
   }
   if (at < text.length) out.push({ type: "text", text: text.slice(at) })

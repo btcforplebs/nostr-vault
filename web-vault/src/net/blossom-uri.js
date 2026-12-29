@@ -3,6 +3,7 @@
 // servers, as GET <server>/<sha256>.<ext> (BUD-01). Its bytes must hash to the sha256 the link names before anything is
 // shown: a server can send anything, and this is the only check that what shows is what the author linked. Servers
 // on this machine or a private network are never asked (a note could otherwise make every reader probe their LAN).
+import { meshAway } from "./mesh-host.js"
 import { pool, uniq } from "./pool.js"
 import { DEFAULT_MEDIA_SERVERS } from "./upload.js"
 import { mediaType } from "./media.js"
@@ -97,6 +98,7 @@ export async function readCapped(res, maxBytes, onProgress) {
 export async function fetchVerified(b, servers, { fetch = globalThis.fetch, maxBytes = MAX_BYTES } = {}) {
   if (b.size && b.size > maxBytes) return null
   for (const server of servers) {
+    if (meshAway(server)) continue
     try {
       const res = await fetch(`${server}/${b.sha256}.${b.ext}`, { signal: AbortSignal.timeout?.(TIMEOUT_MS), referrerPolicy: "no-referrer", credentials: "omit", redirect: "error" })
       if (!res.ok) continue

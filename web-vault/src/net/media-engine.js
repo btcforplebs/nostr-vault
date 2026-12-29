@@ -15,6 +15,7 @@
 //   comes back online. Other 4xx fail at once. A fetch refused while online is no CORS only when a no-cors HEAD to the
 //   same url gets through (the caller then draws a plain <img>, as before); otherwise it's a network drop.
 // - sizeOf(url): a HEAD (3 s) for the size before any body is read, once per url per session.
+import { meshAway } from "./mesh-host.js"
 
 export const ORIGINALS_BYTES = 24 * 1024 * 1024
 export const ORIGINAL_MAX_BYTES = 2 * 1024 * 1024
@@ -284,6 +285,7 @@ async function reachable(url, signal) {
 }
 
 async function download(url, maxBytes, pri, ctl) {
+  if (meshAway(url)) throw new Error("a .fips address is never loaded") // its name would go to DNS (mesh-host.js)
   const g = gen
   const disk = await fromDisk(url).catch(() => null)
   if (disk && maxBytes && disk.size > maxBytes) throw new TooBig(disk.size)
@@ -363,6 +365,7 @@ export function loadOriginal(url, { maxBytes = 0, pri = 1 } = {}) {
 
 /** The size in bytes from a HEAD (3 s), or undefined when the server doesn't say or can't be read. Once per url. */
 export function sizeOf(url, { timeoutMs = 3000 } = {}) {
+  if (meshAway(url)) return Promise.resolve(undefined)
   if (!sizes.has(url)) {
     sizes.set(url, (async () => {
       const ctl = typeof AbortController === "function" ? new AbortController() : null

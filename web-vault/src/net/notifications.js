@@ -8,7 +8,7 @@ import { verifyEvent } from "nostr-tools/pure"
 import { pool } from "./pool.js"
 import { parseRef } from "./quotes.js"
 import { mediaType } from "./media.js"
-import { meshHost } from "./mesh-host.js"
+import { meshAway } from "./mesh-host.js"
 import { reactionCode, rememberEmoji, seenEmoji } from "./custom-emoji.js"
 import { queryMany } from "./query-many.js"
 
@@ -456,7 +456,7 @@ export function aboutPreview(note) {
   const parts = [], images = []
   for (const word of String(note?.content ?? "").split(/\s+/).filter(Boolean)) {
     if (/^https?:\/\//i.test(word) && mediaType(word) === "image") {
-      if (!meshHost(word) && !images.includes(word)) images.push(word)
+      if (!meshAway(word) && !images.includes(word)) images.push(word)
       continue
     }
     const [, bech, tail = ""] = /^nostr:([a-z0-9]+)(.*)$/i.exec(word) ?? []

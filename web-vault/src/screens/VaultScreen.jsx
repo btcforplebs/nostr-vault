@@ -16,7 +16,7 @@ import { LinkCard } from "../components/LinkCard.jsx"
 import { GridPhoto, GridVideo } from "../components/MediaGrid.jsx"
 import { withThumbs } from "../components/grid-thumb.js"
 import { imageItem } from "../net/note-media.js"
-import { meshHost } from "../net/mesh-host.js"
+import { meshAway } from "../net/mesh-host.js"
 import { ago } from "../components/time.js"
 import { useBlocks } from "../components/useBlocks.js"
 import { useTrustedWeb } from "../components/useDmTrust.js"
@@ -483,7 +483,7 @@ export function ActivityRow({ row, trusted = () => false, unread = false, onFoll
 /** A row's picture. Yours or a follow's loads; a stranger's https picture waits for a tap (NoteText TapImage), or
  *  drawing the row would tell their server your IP and when you read it. A .fips one is never drawn (net/mesh-host.js). */
 export function ActivityThumb({ url, by, load = false }) {
-  if (meshHost(url)) return null
+  if (meshAway(url)) return null
   if (load) return <MediaImage item={imageItem(url)} author={by} loading="lazy" />
   return <TapImage src={url} />
 }

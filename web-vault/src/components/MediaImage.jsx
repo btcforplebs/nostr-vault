@@ -4,7 +4,7 @@
 // removed 2026-12-18), and a .fips link never reaches here (net/mesh-host.js).
 import { useEffect, useState } from "preact/hooks"
 import { onRetry, retry } from "../net/media-engine.js"
-import { meshHost } from "../net/mesh-host.js"
+import { meshAway } from "../net/mesh-host.js"
 
 // Vite only (the node tests have no CSS loader): the "didn't load" box, wherever a photo is drawn.
 if (import.meta.env) import("../styles/media.css")
@@ -22,7 +22,7 @@ export function MediaImage({ item, author, onError: broken, ...img }) {
     if (/^https?:/i.test(item.url ?? "")) setState("retry")
   }
 
-  if (meshHost(item.url)) return null // never looked up over DNS
+  if (meshAway(item.url)) return null // never looked up over DNS
   if (state === "retry") return <RetryBox item={item} onRetry={again} />
   return <img key={tries} src={item.url} alt="" referrerpolicy="no-referrer" onError={onError} {...img} />
 }

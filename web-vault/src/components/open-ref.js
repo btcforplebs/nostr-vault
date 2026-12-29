@@ -5,7 +5,7 @@ import { isPlayableLive, embeddedStream } from "../readers/live.js"
 import { parseSong, songItem } from "../readers/nostr-music.js"
 import { episodeFromNostr, episodeItem } from "../readers/podcasts/podcast-episode-ref.js"
 import { nostrEpisode } from "../readers/podcasts/podcast-discovery-index.js"
-import { meshHost } from "../net/mesh-host.js"
+import { meshAway } from "../net/mesh-host.js"
 import { playList } from "../readers/player.js"
 import { quoteHash } from "../net/quotes.js"
 import { rememberNoteRef } from "../net/note-lookup.js"
@@ -21,7 +21,7 @@ export function playItem(ev) {
   const s = parseSong(ev)
   if (s && !s.deleted) return songItem(s, s.artist?.trim() || getProfile(s.pubkey)?.name || "Nostr")
   const e = ev.kind === 30054 ? nostrEpisode(ev) : null
-  return e && !meshHost(e.audioUrl) ? episodeItem(episodeFromNostr(e, { title: getProfile(e.pubkey)?.name, pubkey: e.pubkey })) : null
+  return e && !meshAway(e.audioUrl) ? episodeItem(episodeFromNostr(e, { title: getProfile(e.pubkey)?.name, pubkey: e.pubkey })) : null
 }
 
 /** -> "live" | "ended" | "song" | "list" | "thread" | "sheet" */

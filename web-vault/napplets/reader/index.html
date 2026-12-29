@@ -235,11 +235,13 @@ function tokenize(content) {
   if (at < s.length) out.push({ t: "text", v: s.slice(at) })
   return out.reduce((a, p) => (p.t === "text" && a.length && a[a.length - 1].t === "text" ? (a[a.length - 1].v += p.v, a) : (a.push(p), a)), [])
 }
+/** A .fips link, on any port (net/mesh-host.js): text, never opened. */
+const meshLink = url => /^https?:\/\/[^/?#]*\.fips(?![\w-]|\.[\w-])/i.test(url)
 /** A note's links that become cards under the text (not pictures, not video, not .fips), at most 3, as the classic
  *  feed's cardLinks; they leave the text. */
 function cardLinks(parts) {
   const out = []
-  for (const p of parts) if (p.t === "link" && !/^https?:\/\/[^/?#]*\.fips(:\d+)?([/?#]|$)/i.test(p.v) && !out.includes(p.v)) out.push(p.v)
+  for (const p of parts) if (p.t === "link" && !meshLink(p.v) && !out.includes(p.v)) out.push(p.v)
   return out.slice(0, 3)
 }
 /** The parts with the carded links taken out, the text either side joined, the ends trimmed (classic withoutLinks). */
@@ -415,6 +417,7 @@ function body(ev) {
     if (p.t === "text") div.append(...marked(p.v))
     else if (p.t === "image") { const i = el("img", "zoom"); i.alt = ""; i.loading = "lazy"; i.title = "View full screen"; i.onclick = e => { e.stopPropagation(); viewMedia(ev, p.v) }; picture(i, p.v); media.append(i) }
     else if (p.t === "video") media.append(videoSlot(p.v))
+    else if (p.t === "link" && meshLink(p.v)) div.append(p.v)
     else if (p.t === "link") { const a = el("a", "", p.v.replace(/^https?:\/\//, "").slice(0, 60)); a.href = "#"; a.title = p.v; a.onclick = e => { e.preventDefault(); e.stopPropagation(); openLink(p.v) }; div.append(a) }
     else if (p.t === "tag") { const a = el("a", "tag", `#${p.v}`); a.href = "#"; a.onclick = e => { e.preventDefault(); e.stopPropagation(); go({ kind: "tag", tag: p.v.toLowerCase() }) }; div.append(a) }
     else if (p.t === "profile") { const a = el("a"); a.href = "#"; a.dataset.pk = p.v; a.dataset.at = "1"; want(p.v); paintWho(a); a.onclick = e => { e.preventDefault(); e.stopPropagation(); openProfile(p.v) }; div.append(a) }

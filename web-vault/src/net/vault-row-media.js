@@ -7,7 +7,7 @@
 // The rest of the text stays as written, with its whitespace folded to single spaces (previewOf).
 import { mediaType } from "./media.js"
 import { imetaMedia } from "./note-media.js"
-import { meshHost } from "./mesh-host.js"
+import { meshAway, meshHost } from "./mesh-host.js"
 import { imetaPreview } from "../components/grid-thumb.js"
 import { youTubeVideo, youTubeThumb } from "../components/oembed.js"
 
@@ -32,7 +32,7 @@ function mediaItem(url, meta, tags) {
   const yt = youTubeVideo(url)
   if (yt) return { url, type: "youtube", poster: youTubeThumb(yt.id) }
   // A .fips link stays text: an <img> or <video> of it would look the name up over DNS (net/mesh-host.js).
-  if (meshHost(url)) return null
+  if (meshAway(url)) return null
   const type = meta.get(url)?.type || mediaType(url)
   if (type === "image") return { url, type }
   if (type === "video") {

@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "preact/hooks"
 import { cachedPreview, canPreview, linkPreviews, loadPreview } from "./link-preview.js"
 import { clean } from "../net/clean-mode.js"
 import { liteMedia } from "../net/lite-media.js"
+import { meshHost } from "../net/mesh-host.js"
 import { decorPlan } from "../net/media-policy.js" // Low data: no banner / link-card image
 
 /** Whether the card asks the page for its preview: a public https page not yet read, and the note's author trusted. */
@@ -32,6 +33,7 @@ export function LinkCard({ url, load = true }) {
     return () => { live = false; io.disconnect() }
   }, [url, load])
 
+  if (meshHost(url)) return <span ref={ref} class="link-card"><span class="link-card-domain">{url}</span></span> // text, never opened
   const stop = e => e.stopPropagation()
   if (meta?.title) {
     return (

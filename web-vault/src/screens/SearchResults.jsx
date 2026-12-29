@@ -5,6 +5,7 @@ import { NoteCard } from "../components/NoteCard.jsx"
 import { OutsideFold } from "../components/OutsideFold.jsx"
 import { PersonRow } from "../components/PersonRow.jsx"
 import { NO_FILTER, WHO, WHEN } from "../net/search.js"
+import { meshHost } from "../net/mesh-host.js"
 import { SkeletonList, Spinner } from "../components/Loading.jsx"
 import { inYourVault, openVaultSearch } from "../net/vault-search-open.js"
 
@@ -79,9 +80,7 @@ export function SearchResults({ text, found, sources, finished, slow, mine, setF
       </>}
       {show("links") && <>
         <div class="section-label">Links</div>
-        {shown.links.map(l => <a key={l.url} class="person-row" href={l.url} target="_blank" rel="noopener noreferrer">
-          <span class="person-names"><span class="author-name">{l.title}</span><span class="person-sub">{hostOf(l.url)}</span></span>
-        </a>)}
+        {shown.links.map(l => <LinkRow key={l.url} link={l} />)}
       </>}
       <OutsideFold count={outsideShown} resetKey={`${text.trim()}|${tab}`}>
         {(tab === "all" || tab === "users") && shown.outsidePeople.map(person)}
@@ -94,6 +93,14 @@ export function SearchResults({ text, found, sources, finished, slow, mine, setF
       </div>}
     </>}
   </>
+}
+
+/** A link found in a note. A .fips one is plain text: a click would send its name to DNS (net/mesh-host.js). */
+export function LinkRow({ link: l }) {
+  if (meshHost(l.url)) return <div class="person-row"><span class="person-names"><span class="author-name">{l.title}</span></span></div>
+  return <a class="person-row" href={l.url} target="_blank" rel="noopener noreferrer">
+    <span class="person-names"><span class="author-name">{l.title}</span><span class="person-sub">{hostOf(l.url)}</span></span>
+  </a>
 }
 
 /** One chip per source, as the iPhone's globalSourceStrip: searching / N so far / N found / no answer: why. */

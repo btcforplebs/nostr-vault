@@ -6,6 +6,7 @@ import { useEffect, useState } from "preact/hooks"
 import { DEFAULT_RELAYS } from "../../net/pool.js"
 import { followOutboxes } from "../../net/relay-suggestions.js"
 import { Waiting } from "../../components/Loading.jsx"
+import { meshHost } from "../../net/mesh-host.js"
 import { AudioComments } from "../AudioComments.jsx"
 import { AudioZap } from "../AudioZap.jsx"
 import { podcastTarget } from "../audio-comments.js"
@@ -63,7 +64,7 @@ export function PodcastShowPage({ ctx, show, onBack, onOpenEpisode }) {
             <h2>{c.title}</h2>
             {c.author && <p class="muted small">{c.author}</p>}
             {c.hosts && <PodcastHosts ctx={ctx} hosts={c.hosts} claimed={c.claimedHosts} />}
-            {c.link && <a class="small" href={c.link} target="_blank" rel="noopener noreferrer">Show website</a>}
+            {c.link && (meshHost(c.link) ? <span class="muted small">{c.link}</span> : <a class="small" href={c.link} target="_blank" rel="noopener noreferrer">Show website</a>)}
           </div>
         </div>
         <div class="music-actions podcast-episode-actions">

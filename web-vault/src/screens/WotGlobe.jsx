@@ -14,6 +14,7 @@
 // `chain` (net/globe-chain.js) is the open card's path when they are on a hop sphere: a line from them through each
 // link's layer in to you. `live` (Map pk -> session) is who is live right now: they are faces with a live ring
 // (globe-live-faces.js).
+import { meshAway } from "../net/mesh-host.js"
 import { useEffect, useRef } from "preact/hooks"
 import { getProfile, onProfiles } from "../net/profiles.js"
 import { faceCache, FACE_PX } from "../net/face-cache.js"
@@ -245,7 +246,7 @@ export function WotGlobe({ web, nodes, picked, onPick, centre, onCentred, layer 
   // photo scaled down every frame is what makes a big web slow.
   // `pictureOnly`: draw nothing until the picture is in (a hop sphere's faces: no lettered stand-ins). -> drawn
   const face = (g, pk, x, y, r, alpha, kind, load, pictureOnly = false) => {
-    const p = getProfile(pk), url = p?.picture
+    const p = getProfile(pk), url = meshAway(p?.picture) ? "" : p?.picture
     const img = url && images.current.get(url)
     if (url && !img && load && r >= 6 && loadsLeft.current > 0) {
       loadsLeft.current--

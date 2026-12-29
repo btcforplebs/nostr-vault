@@ -23,6 +23,7 @@ import { MediaListRows } from "./MediaListRows.jsx"
 import { MediaSortBar } from "./MediaSortBar.jsx"
 import { clampAspect, columnsFor, deal, learnShape, shapeOf, shapesNow } from "../net/media-mosaic.js"
 import { MinimizeButton } from "../components/MinimizeVideo.jsx"
+import { meshAway } from "../net/mesh-host.js"
 import { VideoExtras } from "../components/VideoExtras.jsx"
 if (import.meta.env) import("../styles/blossom.css")
 
@@ -295,7 +296,7 @@ function Viewer({ ctx, blob, servers, order = [], onStep, onClose, onDeleted, on
         <PostedIn vault={ctx.vault} blob={blob} onOpen={onClose} />
         <div class="row">
           <button class="small" disabled={!!busy} onClick={copy}>Copy link</button>
-          <a class="button small" href={blob.url} target="_blank" rel="noopener noreferrer">Open</a>
+          {!meshAway(blob.url) && <a class="button small" href={blob.url} target="_blank" rel="noopener noreferrer">Open</a>}
           {blob.kind === "video" && <MinimizeButton video={() => ref.current?.querySelector(".blossom-view video")} url={blob.url}
             meta={{ title: "Video from your Vault", author: ctx.session?.pubkey ?? null }} onDone={onClose} />}
           {!readOnly && missing.length > 0 && <button class="small" disabled={!!busy} onClick={mirror} aria-busy={busy === "mirror" || undefined}>{busy === "mirror" ? "Copying…" : `Copy to ${missing.length} more`}</button>}

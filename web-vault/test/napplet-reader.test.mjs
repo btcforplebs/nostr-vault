@@ -138,10 +138,10 @@ test("bus: Reader's compose ask opens Compose and delivers the note; link/open i
 })
 
 test("link cards: up to 3 page links (no pictures, video, .fips, repeats) leave the text, the rest joined and trimmed", () => {
-  const parts = R.tokenize("Read https://a.example/x and https://b.example, pic https://a.example/p.jpg https://a.example/x https://m.fips/y https://c.example https://d.example\n")
+  const parts = R.tokenize("Read https://a.example/x and https://b.example, pic https://a.example/p.jpg https://a.example/x https://m.fips:8080/y https://c.example https://d.example\n")
   assert.deepEqual(plain(R.cardLinks(parts)), ["https://a.example/x", "https://b.example", "https://c.example"])
   const left = plain(R.withoutCards(parts, R.cardLinks(parts)))
-  assert.deepEqual(left.filter(p => p.t !== "text").map(p => p.v), ["https://a.example/p.jpg", "https://m.fips/y", "https://d.example"])
+  assert.deepEqual(left.filter(p => p.t !== "text").map(p => p.v), ["https://a.example/p.jpg", "https://m.fips:8080/y", "https://d.example"])
   assert.equal(left[0].v, "Read  and , pic ")
   assert.equal(left.at(-1).v.endsWith("\n"), false)
   assert.deepEqual(plain(R.withoutCards(R.tokenize("only text"), [])), [{ t: "text", v: "only text" }])

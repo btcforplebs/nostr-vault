@@ -1,6 +1,7 @@
 // The Live feed (NIP-53 kind 30311), ported from the iPhone's LiveFeedService, LiveStream and LiveChat. Nothing is
 // written to Haven: a stream only matters while it runs, and a saved one is a gravestone (of 632 stream events
 // pulled on 2026-09-05, 478 had already ended).
+import { meshAway } from "../net/mesh-host.js"
 import { naddrOf } from "./naddr.js"
 import { pool, uniq } from "../net/pool.js"
 import { globalTrust } from "./trust.js"
@@ -46,7 +47,7 @@ export function playableUrl(tags) {
   for (const t of tags) {
     if (t.length < 2 || t[0] !== "streaming") continue
     const u = http(t[1])
-    if (u && new URL(u).pathname.toLowerCase().endsWith(".m3u8")) return u
+    if (u && !meshAway(u) && new URL(u).pathname.toLowerCase().endsWith(".m3u8")) return u
   }
   return null
 }

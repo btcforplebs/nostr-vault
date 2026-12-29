@@ -4,11 +4,11 @@
 // A photo tile draws `thumb` when there is one and the original when there isn't or the thumb fails; a video tile draws
 // `thumb`, else `image`, and never the video itself, so no video bytes are read until the note is opened.
 
-import { meshHost } from "../net/mesh-host.js"
+import { meshAway } from "../net/mesh-host.js"
 
 // A web link, as imeta urls are (net/note-media.js), but not a .fips one: a plain <img> would send its name (and npub)
 // to DNS. A failed thumb falls back to the original (MediaImage).
-const web = u => typeof u === "string" && /^https?:\/\/\S+$/i.test(u) && !meshHost(u) ? u : undefined
+const web = u => typeof u === "string" && /^https?:\/\/\S+$/i.test(u) && !meshAway(u) ? u : undefined
 
 /** One imeta tag's "key value" parts -> { key: value }; the first of each key wins (as net/note-media.js). */
 function fields(tag) {

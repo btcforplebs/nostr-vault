@@ -5,6 +5,7 @@
 // A session: { id, kind: "stream" | "room", title, source, members: [pk on your web, a stream's host first],
 //   headcount (everyone in it), link (a page, or null), stream (what the app's player opens, or null),
 //   unconfirmed: Set of members matched only by a short key prefix }
+import { meshHost } from "./mesh-host.js"
 import { decode } from "nostr-tools/nip19"
 import { isBlockedStream, liveStream, streamLink } from "../readers/live.js"
 import { provenGuest } from "../readers/live-host.js"
@@ -22,7 +23,7 @@ const urlOf = s => { try { return new URL(s) } catch { return null } }
 
 const hivePage = s => { const u = urlOf(s); return u?.protocol === "https:" && HIVE_HOSTS.has(u.hostname) ? u.href : null }
 const roomPage = name => `https://honey.hivetalk.org/meet/${encodeURIComponent(name)}`
-const webPage = s => { const u = urlOf(s); return u && /^https?:$/.test(u.protocol) ? u.href : null }
+const webPage = s => { const u = urlOf(s); return u && /^https?:$/.test(u.protocol) && !meshHost(u.href) ? u.href : null }
 const linkOf = s => { try { return streamLink(s) } catch { return null } }
 
 /**

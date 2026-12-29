@@ -9,6 +9,7 @@
 // every signature (pool.js verifyRelayEvent).
 import { outboxKey, outboxPlan } from "../net/feed-outbox-plan.js"
 import { followOutboxes } from "../net/relay-suggestions.js"
+import { meshHost } from "../net/mesh-host.js"
 import { isMutedNote } from "../net/blocks.js"
 import { pool, RECOMMENDED_RELAYS, uniq } from "../net/pool.js"
 import { parseZapSplits } from "./zap-splits.js"
@@ -20,6 +21,7 @@ const webUrl = raw => {
   const s = String(raw ?? "").trim()
   try { const u = new URL(s); return (u.protocol === "https:" || u.protocol === "http:") && u.hostname ? s : null } catch { return null }
 }
+const pageLink = raw => { const u = webUrl(raw); return u && !meshHost(u) ? u : null } // never a .fips page (net/mesh-host.js)
 const hostOf = s => { try { return new URL(s).hostname.toLowerCase() } catch { return "" } }
 const isAudioPath = s => { try { return AUDIO_EXT.has(new URL(s).pathname.split(".").pop().toLowerCase()) } catch { return false } }
 const imeta = tag => Object.fromEntries(tag.slice(1).map(p => [p.slice(0, p.indexOf(" ")), p.slice(p.indexOf(" ") + 1)]).filter(([k]) => k).reverse())
@@ -71,7 +73,7 @@ export function parseSong(ev) {
     title, artist: first("artist"), album: first("album"), audioUrl: audio, fallbacks: links.filter(u => u !== audio),
     art: webUrl(first("image") ?? first("cover") ?? first("thumb")), duration: seconds(first("duration")),
     wavlakeId: wavlake ? d.toLowerCase() : null, isPreview: preview,
-    pageUrl: preview && at >= 0 ? webUrl(alt.slice(at).split(/\s+/)[0]) : null,
+    pageUrl: preview && at >= 0 ? pageLink(alt.slice(at).split(/\s+/)[0]) : null,
     hashtags: tags.filter(t => t?.[0] === "t" && t[1]).map(t => String(t[1]).trim().toLowerCase().replace(/^#/, "")),
     trackNumber: position(first("track_number")), discNumber: position(first("disc_number")), deleted,
     splits: parseZapSplits(tags),
