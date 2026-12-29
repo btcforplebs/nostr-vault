@@ -166,6 +166,9 @@ struct DockHoldButton<Label: View>: View {
     /// A plain tap opens the menu and leaves it open for a tap on a row,
     /// instead of running `onTap` (the Duo rail's account picture).
     var tapOpensMenu = false
+    /// Adds Edit dock as the menu's top row (the dock's own buttons; a side
+    /// rail has its own Edit).
+    var editsDock = false
     /// Set for a list that can outgrow the screen (Messages with many
     /// groups): given how many rows fit, the rows to show. Used instead of
     /// `entries` when set.
@@ -277,9 +280,12 @@ struct DockHoldButton<Label: View>: View {
         openedHere = true
         openHaptic?.impactOccurred()
         tickHaptic?.prepare()
-        let rows = entriesFitting.map { $0(rowsThatFit()) } ?? entries()
+        var rows = entriesFitting.map { $0(rowsThatFit()) } ?? entries()
+        if editsDock { rows.append(.editDock(alone: rows.isEmpty)) }
         menu.open(from: frame, entries: rows, centered: centered, beside: beside,
-                  thumbX: thumbCentered ? fingerX : nil, onPick: onPick)
+                  thumbX: thumbCentered ? fingerX : nil) { id in
+            if id == DockHoldEntry.editDockID { DockLayoutStore.shared.isEditing = true } else { onPick(id) }
+        }
     }
 
     /// Rows that fit between this tab and the top of the window's safe area
@@ -291,7 +297,7 @@ struct DockHoldButton<Label: View>: View {
         let room = beside
             ? (window?.bounds.height ?? frame.minY) - insets.top - insets.bottom
             : frame.minY - insets.top
-        return DockMenuRoom.rows(room: Double(room))
+        return DockMenuRoom.rows(room: Double(room) - (editsDock ? DockMenuRoom.rowHeight : 0))
     }
 
     /// The system took the drag away (a sheet, a call, a scroll view): shut

@@ -328,6 +328,11 @@ extension MenuBarView {
                         .environmentObject(configService)
                         .environmentObject(nostrService)
                         .transition(.opacity)
+                case .relays:
+                    RelaysTabView()
+                        .environmentObject(configService)
+                        .environmentObject(nostrService)
+                        .transition(.opacity)
                 case .settings:
                     SettingsView(isEmbedded: true, paneRequest: $settingsPaneRequest)
                         .environmentObject(relayManager)

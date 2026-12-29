@@ -16,7 +16,7 @@ struct SpaceLayout: Equatable {
     static let maxFavourites = 30
 
     /// Every section id the format names, in the default order.
-    static let allSections = ["feed", "search", "profile", "wot", "vault", "messages", "notifications", "relay", "settings"]
+    static let allSections = ["feed", "search", "profile", "wot", "relays", "vault", "messages", "notifications", "relay", "settings"]
 
     var at: Int64
     var pins: [Pin]

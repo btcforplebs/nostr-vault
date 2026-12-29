@@ -30,12 +30,13 @@ struct AccountTabHoldItem<Label: View>: View {
 
     var body: some View {
         DockHoldButton(onTap: primary, entries: entries, onPick: pick, centered: !onRail,
-                       beside: onRail, tapOpensMenu: onRail, label: label)
+                       beside: onRail, tapOpensMenu: onRail, editsDock: !onRail, label: label)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(onRail ? "Accounts" : "Profile")
             .accessibilityAddTraits(.isButton)
             .accessibilityHint("Hold for your accounts and settings")
             .accessibilityAction { primary() }
+            .editDockAction(!onRail)
             .accessibilityActions {
                 ForEach(entries()) { entry in
                     Button(ProfileMenuSettings(rawValue: entry.id) == nil ? "Switch to \(entry.title)" : entry.title) {

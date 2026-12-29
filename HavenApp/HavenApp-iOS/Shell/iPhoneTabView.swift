@@ -281,7 +281,7 @@ struct iPhoneTabView: View {
     }
 
     private var tabs: some View {
-        TabView(selection: $selectedTab) {
+        TabView(selection: GlobeTabs.slot($selectedTab)) {
             Group {
                 // In the split, Feed and Relay do not build their own stack
                 // (NoteSplitPane owns the detail column), so the list column
@@ -325,8 +325,9 @@ struct iPhoneTabView: View {
             .tag(2)
 
             // Tags keep their old meaning for routing: 4 is the relay (now
-            // the Vault tab, with Media inside); 3, Media's old slot, is WOT.
-            WOTTabView()
+            // the Vault tab, with Media inside); 3, Media's old slot, is WOT,
+            // and holds 5, Relays, too.
+            GlobeTabs(selectedTab: selectedTab)
                 .toolbar(.hidden, for: .tabBar)
                 .tag(3)
 
@@ -372,6 +373,8 @@ struct iPhoneTabView: View {
         }
         // App settings / Mesh settings picked from the account menus.
         .profileMenuSheets(cameraStripWidth: layout == .duoClosed ? stripRail?.width ?? 0 : 0)
+        // Edit dock, picked from a dock button's hold menu.
+        .dockEditSheet(selectedTab: $selectedTab)
         .onChange(of: selectedTab) { _, tab in
             if tab == 0 { feedService.markViewed() }
         }

@@ -45,4 +45,10 @@ extension BottomTabBar {
             tabItemLabel(index: 3, title: "WoT", assetIcon: "WoTTab")
         }
     }
+
+    var relaysHoldItem: some View {
+        RelaysTabHoldItem(selected: showsRelays, onTap: { selectedTab = DockScreen.relays.tab }) {
+            tabItemLabel(index: DockScreen.relays.tab, title: "Relays", icon: RailSection.symbol("relays"))
+        }
+    }
 }

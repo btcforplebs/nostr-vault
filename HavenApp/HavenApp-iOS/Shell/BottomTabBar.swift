@@ -29,6 +29,8 @@ struct BottomTabBar: View {
     /// Not observed: only handed to the Feed tab and its triple-tap. Watching
     /// it rebuilt the bar on every live note (dock perf review 2026-11-29 #1).
     let feedService: FeedService
+    /// The dock's screens, in the order you set.
+    @ObservedObject private var dockLayout = DockLayoutStore.shared
     /// iPad landscape: the same items stacked down a slim sidebar, no fold.
     var vertical = false
     /// The rail sits on the window's right edge (the open folding iPhone),
@@ -46,8 +48,8 @@ struct BottomTabBar: View {
 
     var body: some View {
         Group {
-            // The floating dock sits over the trust globe on WoT, which is dark in every mode.
-            if vertical { sidebar } else { dock.environment(\.colorScheme, selectedTab == 3 ? .dark : scheme) }
+            // The floating dock sits over the trust globe on WoT and the river on Relays, dark in every mode.
+            if vertical { sidebar } else { dock.environment(\.colorScheme, selectedTab == 3 || showsRelays ? .dark : scheme) }
         }
         // Reading DMs lowers what the dashboard saw, so the next one dots.
         .onChange(of: dmUnread.count) { _, unread in
@@ -121,6 +123,8 @@ struct BottomTabBar: View {
             tabItem(index: 3, title: "WoT", assetIcon: "WoTTab") {
                 NotificationCenter.default.post(name: .wotTabReselected, object: nil)
             }
+        case "relays":
+            tabItem(index: DockScreen.relays.tab, title: "Relays", icon: RailSection.symbol("relays")) {}
         case "vault" where railOnRight:
             VaultTabHoldItem(
                 selected: selectedTab == 4,
@@ -200,24 +204,34 @@ struct BottomTabBar: View {
 
     @ViewBuilder
     private var expandedContent: some View {
-        FeedTabHoldItem(selected: selectedTab == 0, feedService: feedService, onTap: feedTabTapped)
+        ForEach(dockLayout.layout.shown) { dockItem($0) }
+    }
 
-        messagesHoldItem()
-
-        expandedProfileTabItem
-
-        wotHoldItem()
-
-        VaultTabHoldItem(
-            selected: selectedTab == 4,
-            zapsOnly: configService.config.zapsOnlyMode,
-            relayManager: relayManager,
-            onTap: vaultTabTapped
-        ) {
-            tabItemLabel(index: 4, title: "Vault", icon: VaultDashboard.symbol, hasRedBadge: vaultHasNews)
+    @ViewBuilder
+    private func dockItem(_ screen: DockScreen) -> some View {
+        switch screen {
+        case .feed:
+            FeedTabHoldItem(selected: selectedTab == 0, feedService: feedService, onTap: feedTabTapped)
+        case .messages:
+            messagesHoldItem()
+        case .profile:
+            expandedProfileTabItem
+        case .wot:
+            wotHoldItem()
+        case .relays:
+            relaysHoldItem
+        case .vault:
+            VaultTabHoldItem(
+                selected: selectedTab == 4,
+                zapsOnly: configService.config.zapsOnlyMode,
+                relayManager: relayManager,
+                onTap: vaultTabTapped
+            ) {
+                tabItemLabel(index: 4, title: "Vault", icon: VaultDashboard.symbol, hasRedBadge: vaultHasNews)
+            }
+            // What the return pill's arrow points at.
+            .vaultAnchor(.bottom)
         }
-        // What the return pill's arrow points at.
-        .vaultAnchor(.bottom)
     }
 
     private func vaultTabTapped() {
@@ -263,13 +277,15 @@ struct BottomTabBar: View {
     /// and the WoT tab its My Web panel.
     private var opensVaultDashboard: Bool { selectedTab == 4 }
     private var opensMyWeb: Bool { selectedTab == 3 }
+    /// Relays has no floating button, so the folded bar has none for it.
+    var showsRelays: Bool { selectedTab == DockScreen.relays.tab }
 
     private var collapsedFABIcon: String {
         opensVaultDashboard ? VaultDashboard.symbol : opensMyWeb ? TrustMap.Layer.everyone.symbolName : "square.and.pencil"
     }
 
     private var showsCollapsedFAB: Bool {
-        opensVaultDashboard || opensMyWeb || configService.activeAccountCanSign
+        !showsRelays && (opensVaultDashboard || opensMyWeb || configService.activeAccountCanSign)
     }
 
     private var collapsedFABColor: Color {
