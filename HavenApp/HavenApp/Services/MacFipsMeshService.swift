@@ -12,7 +12,8 @@ import Security
 /// the public seeds, capped, to Haven's mesh door (meshPlainPort, open while
 /// SetMeshServingC(1)), as the iPhone kiosk's visitors do: blob reads and
 /// owner-signed writes only, never the relay port. With no devices it does
-/// not start, since an empty list would be open to anyone. The vaults of
+/// not start, since an empty list would be open to anyone; only a `.fips`
+/// page on screen runs one that reads and shares nothing (`MacPageEngine`). The vaults of
 /// people you follow are read through the seeds with no dial (ingressURL).
 @MainActor
 final class MacFipsMeshService: ObservableObject {
@@ -35,6 +36,8 @@ final class MacFipsMeshService: ObservableObject {
     /// The options the running engine started with (devices, relays, port).
     /// My Devices is fixed at start, so a change restarts the engine.
     private var runningKey: String?
+    /// No devices listed, and the engine is up for the browser's pages only.
+    private var pageEngine: UUID?
     /// The last start or stop sent to the engine; each new one waits for it.
     private var engineOp: Task<Void, Never>?
     /// Bumped by each sync; only the latest one reports back.
@@ -121,12 +124,13 @@ final class MacFipsMeshService: ObservableObject {
                     ? "Add a device under My Devices. Only your own devices can reach this Mac."
                     : "Could not start the mesh"
             }
-            if runningKey != nil || running { stopEngine() }
+            if runningKey != nil || running || pageEngine != nil { stopEngine() }
             return
         }
         let key = "\(json)|\(port)"
         guard key != runningKey else { return }
-        let restart = runningKey != nil || running
+        let restart = runningKey != nil || running || pageEngine != nil
+        pageEngine = nil
         runningKey = key
         starting = true
         let previous = engineOp
@@ -160,6 +164,7 @@ final class MacFipsMeshService: ObservableObject {
 
     private func stopEngine() {
         runningKey = nil
+        pageEngine = nil
         starting = false
         pollTimer?.invalidate()
         pollTimer = nil
@@ -175,6 +180,7 @@ final class MacFipsMeshService: ObservableObject {
     nonisolated private static func stopAndCloseDoor() {
         SetMeshServingC(0)
         NvFipsStop()
+        MacPageEngine.isUp = false
     }
 
     private func startPolling() {
@@ -185,7 +191,8 @@ final class MacFipsMeshService: ObservableObject {
     }
 
     func refresh() {
-        guard let raw = NvFipsStatusJSON() else { return }
+        // Reading a page is not "on the mesh": no device can reach this Mac.
+        guard !MacPageEngine.isUp, let raw = NvFipsStatusJSON() else { return }
         defer { NvFipsFreeString(raw) }
         status = try? JSONDecoder().decode(Status.self, from: Data(String(cString: raw).utf8))
         if let npub = status?.npub, npub != storedNpub {
@@ -225,8 +232,8 @@ final class MacFipsMeshService: ObservableObject {
 
     /// A loopback base, `http://127.0.0.1:<port>/<token>`, whose requests reach
     /// `meshNpub`'s vault over the mesh, or nil (the photo then loads from its
-    /// URL). Only while the Mesh switch has the engine up: reading never
-    /// starts it. A vault outside My Devices is reached through the seeds with
+    /// URL). Only while the Mesh switch has the engine up: reading a vault
+    /// never starts it. A vault outside My Devices is reached through the seeds with
     /// no dial (`read_anyone`). Can take ~10 s. Never log it: the path holds
     /// the ingress token.
     func ingressURL(meshNpub: String) async -> URL? {
@@ -234,7 +241,9 @@ final class MacFipsMeshService: ObservableObject {
     }
 
     /// `ingressURL`, saying why when there is none (the in-app browser's copy).
-    func siteIngress(meshNpub: String) async -> MeshSiteIngress {
+    /// `forPage`: a browser window asks, which may start the engine for its
+    /// pages when no device is listed (`browsingEnded` stops it).
+    func siteIngress(meshNpub: String, port: Int = FipsURL.meshPort, forPage: Bool = false) async -> MeshSiteIngress {
         // A vault on Archy: FIPS Node's way or none, whatever this switch says.
         if let archy = await ArchyVaultRoute.ingress(peer: meshNpub) { return archy }
         guard enabled else {
@@ -244,7 +253,8 @@ final class MacFipsMeshService: ObservableObject {
         // FIPS Node runs: its tunnel reaches the vault (own devices and
         // strangers alike); the engine stays up only as this Mac's door.
         if let base = FipsNodeSwitch.ingressBase(meshNpub: meshNpub) { return .ready(base) }
-        guard runningKey != nil else {
+        if forPage { startForPages() }
+        guard runningKey != nil || (forPage && pageEngine != nil) else {
             MeshDiagnostics.log("mesh ingress to \(meshNpub.prefix(12))…: mesh engine not running\(lastError.map { " (\($0))" } ?? "")")
             return .engineOff
         }
@@ -252,8 +262,9 @@ final class MacFipsMeshService: ObservableObject {
         let previous = engineOp
         return await Task.detached(priority: .userInitiated) { () -> MeshSiteIngress in
             await previous?.value
+            guard let port = UInt16(exactly: port) else { return .failed }
             var out: UnsafeMutablePointer<CChar>?
-            let rc = NvFipsIngress(meshNpub, &out)
+            let rc = NvFipsIngressPort(meshNpub, port, &out)
             guard rc == 0, let out else {
                 MeshDiagnostics.log("mesh ingress to \(meshNpub.prefix(12))…: dial failed (rc \(rc): peer not connected or no route)")
                 return MeshSiteIngress(failure: rc)
@@ -261,6 +272,29 @@ final class MacFipsMeshService: ObservableObject {
             defer { NvFipsFreeString(out) }
             return URL(string: String(cString: out)).map(MeshSiteIngress.ready) ?? .failed
         }.value
+    }
+
+    // MARK: - Pages with no device listed
+
+    /// Nothing to do when the engine is already up, or a device is listed.
+    private func startForPages() {
+        guard enabled, runningKey == nil, pageEngine == nil,
+              let options = MeshDevicesLogic.macPageEngineOptions(devices: ConfigService.shared.config.meshDevices, ownNpub: ownNpub),
+              let data = try? JSONSerialization.data(withJSONObject: options, options: .sortedKeys) else { return }
+        let id = UUID()
+        pageEngine = id
+        let previous = engineOp
+        engineOp = Task.detached(priority: .userInitiated) {
+            await previous?.value
+            guard !MacPageEngine.start(nsec: Self.meshNsec(), options: String(decoding: data, as: UTF8.self)) else { return }
+            // Didn't start: the next page asks again.
+            await MainActor.run { if self.pageEngine == id { self.pageEngine = nil } }
+        }
+    }
+
+    /// The last browser window closed.
+    func browsingEnded() {
+        if pageEngine != nil { stopEngine() }
     }
 
     // MARK: - Mesh key

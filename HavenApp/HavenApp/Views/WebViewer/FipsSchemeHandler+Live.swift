@@ -8,11 +8,11 @@ import UIKit
 /// tested in MediaLogicTests.
 extension FipsSchemeHandler {
     nonisolated static var live: Ingress {
-        { npub in
+        { npub, port in
             #if os(iOS)
-            return await FipsMeshService.shared.siteIngress(meshNpub: npub)
+            return await FipsMeshService.shared.siteIngress(meshNpub: npub, port: port)
             #else
-            return await MacFipsMeshService.shared.siteIngress(meshNpub: npub)
+            return await MacFipsMeshService.shared.siteIngress(meshNpub: npub, port: port, forPage: InAppBrowser.isOpen)
             #endif
         }
     }

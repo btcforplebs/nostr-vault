@@ -34,13 +34,14 @@ final class MeshPageRulesTests: XCTestCase {
                 expect(await onPhone(node, port: port), .blocked(why), "\(link) \(port)")
             }
         }
-        // Not installed: the built-in node, port 80, app on screen. Whatever answered on loopback.
+        // Not installed: the built-in node, app on screen. Whatever answered on loopback.
         for link in [on, .off, .notYours(other)] {
             XCTAssertEqual(FipsNodePresence.of(installed: false, link: link), .notInstalled)
         }
         expect(await onPhone(.notInstalled, port: 80), .builtIn)
         expect(await onPhone(.notInstalled, port: 80, appOpen: false), .blocked(.appNotOpen))
-        expect(await onPhone(.notInstalled, port: 8080), .blocked(.portNeedsFipsNode))
+        expect(await onPhone(.notInstalled, port: 8080), .builtIn, "any port")
+        expect(await onPhone(.notInstalled, port: 8080, appOpen: false), .blocked(.appNotOpen))
     }
 
     func testAPairedDeviceOnPort80AlwaysUsesTheBuiltInNode() async {
@@ -52,7 +53,7 @@ final class MeshPageRulesTests: XCTestCase {
         // Its other ports follow the table.
         expect(await onPhone(.running, paired: true, port: 8080), .fipsNode)
         expect(await onPhone(.installedNotReady(.off), paired: true, port: 8080), .blocked(.turnOnFipsNode))
-        expect(await onPhone(.notInstalled, paired: true, port: 8080), .blocked(.portNeedsFipsNode))
+        expect(await onPhone(.notInstalled, paired: true, port: 8080), .builtIn)
     }
 
     func testOneLostHelloIsNotANodeThatIsOff() {
@@ -62,11 +63,11 @@ final class MeshPageRulesTests: XCTestCase {
         XCTAssertFalse(FipsNodePresence.worthAskingAgain(.notYours(real)))
     }
 
-    func testTheMacReadsPagesAsBefore() {
+    func testTheMacUsesItsOwnNodeUnlessFipsNodeIsLinked() {
         XCTAssertEqual(MeshPageRoute.onMac(linked: false, port: 80), .builtIn)
         XCTAssertEqual(MeshPageRoute.onMac(linked: true, port: 80), .builtIn)
         XCTAssertEqual(MeshPageRoute.onMac(linked: true, port: 8080), .fipsNode)
-        XCTAssertEqual(MeshPageRoute.onMac(linked: false, port: 8080), .blocked(.portNeedsFipsNode))
+        XCTAssertEqual(MeshPageRoute.onMac(linked: false, port: 8080), .builtIn)
     }
 
     // MARK: R2, a page opening a site

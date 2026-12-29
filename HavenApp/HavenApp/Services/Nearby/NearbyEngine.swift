@@ -25,6 +25,10 @@ struct NearbyEngineStatus: Decodable, Equatable {
 
 final class LiveNearbyEngine: NearbyEngine {
     func status() -> NearbyEngineStatus {
+        #if os(macOS)
+        // Up only to read a page: this Mac must not advertise itself for it.
+        if MacPageEngine.isUp { return .stopped }
+        #endif
         guard let raw = NvFipsStatusJSON() else { return .stopped }
         defer { NvFipsFreeString(raw) }
         return (try? JSONDecoder().decode(NearbyEngineStatus.self, from: Data(String(cString: raw).utf8))) ?? .stopped

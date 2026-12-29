@@ -165,6 +165,8 @@ enum InAppBrowser {
     }
     #else
     private static var windows: [NSWindow] = []
+    /// A browser window is up (the Mac's mesh may run for its pages).
+    static var isOpen: Bool { !windows.isEmpty }
 
     static func open(_ url: URL?) {
         let model = InAppBrowserModel(url: url)
@@ -189,6 +191,7 @@ enum InAppBrowser {
             MainActor.assumeIsolated {
                 model.close()
                 windows.removeAll { $0 === window }
+                if !isOpen { MacFipsMeshService.shared.browsingEnded() }
                 if let token { NotificationCenter.default.removeObserver(token) }
             }
         }

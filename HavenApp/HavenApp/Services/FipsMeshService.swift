@@ -440,7 +440,7 @@ final class FipsMeshService: ObservableObject {
 
     /// `ingressURL`, saying why when there is none: the in-app browser tells
     /// "mesh off" from "mesh not ready yet" from "no route".
-    func siteIngress(meshNpub: String) async -> MeshSiteIngress {
+    func siteIngress(meshNpub: String, port: Int = FipsURL.meshPort) async -> MeshSiteIngress {
         // A vault on Archy: FIPS Node's way or none, whatever this switch says.
         if let archy = await ArchyVaultRoute.ingress(peer: meshNpub) { return archy }
         guard FipsMeshSettings.enabled else { return .meshOff }
@@ -451,7 +451,7 @@ final class FipsMeshService: ObservableObject {
         let previous = engineOp
         let op = Task.detached(priority: .userInitiated) { () -> MeshSiteIngress in
             await previous?.value
-            return Self.startClientAndIngress(meshNpub: meshNpub, closeDoor: !sharing, clientOptions: clientOptions)
+            return Self.startClientAndIngress(meshNpub: meshNpub, port: port, closeDoor: !sharing, clientOptions: clientOptions)
         }
         engineOp = Task { _ = await op.value }
         clientOps += 1
@@ -682,8 +682,8 @@ final class FipsMeshService: ObservableObject {
         }
     }
 
-    nonisolated private static func startClientAndIngress(meshNpub: String, closeDoor: Bool, clientOptions: String) -> MeshSiteIngress {
-        guard let nsec = meshNsec() else { return .failed }
+    nonisolated private static func startClientAndIngress(meshNpub: String, port: Int, closeDoor: Bool, clientOptions: String) -> MeshSiteIngress {
+        guard let port = UInt16(exactly: port), let nsec = meshNsec() else { return .failed }
         // Idempotent: a running engine (kiosk or an earlier client start) is
         // reused. A client answers and dials only My Devices; anyone else's
         // vault is read through the seeds without learning this phone's
@@ -691,7 +691,7 @@ final class FipsMeshService: ObservableObject {
         guard NvFipsStart(nsec, clientOptions) == 0 else { return .failed }
         if closeDoor { SetMeshServingC(0) }
         var out: UnsafeMutablePointer<CChar>?
-        let rc = NvFipsIngress(meshNpub, &out)
+        let rc = NvFipsIngressPort(meshNpub, port, &out)
         guard rc == 0, let out else {
             print("FipsMesh: ingress to \(meshNpub.prefix(16)) failed (\(rc))")
             return MeshSiteIngress(failure: rc)

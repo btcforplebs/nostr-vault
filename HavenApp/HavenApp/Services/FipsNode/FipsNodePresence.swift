@@ -42,7 +42,7 @@ enum FipsNodePresence: Equatable {
 enum MeshPageRoute: Equatable {
     /// FIPS Node's tunnel, any port.
     case fipsNode
-    /// Nostr Vault's built-in node, port 80 only.
+    /// Nostr Vault's built-in node, any port.
     case builtIn
     /// Not now: the page says why.
     case blocked(MeshPageBlock)
@@ -50,8 +50,6 @@ enum MeshPageRoute: Equatable {
 
 enum MeshPageBlock: Equatable {
     case turnOnFipsNode, fipsNodeStarting, updateFipsNode, otherFipsNode
-    /// Another port, and no FIPS Node to carry it.
-    case portNeedsFipsNode
     /// The app is not on screen: the built-in node opens no page then.
     case appNotOpen
 }
@@ -72,15 +70,14 @@ extension MeshPageRoute {
         case .installedNotReady(.notYours): return .blocked(.otherFipsNode)
         case .installedNotReady: return .blocked(.turnOnFipsNode)
         case .notInstalled:
-            guard port == FipsURL.meshPort else { return .blocked(.portNeedsFipsNode) }
             return appOpen() ? .builtIn : .blocked(.appNotOpen)
         }
     }
 
-    /// The Mac, as before: its own engine for port 80, the checked link to
-    /// FIPS Node for any other port.
+    /// The Mac: its own engine for port 80. Any other port goes through the
+    /// checked link to FIPS Node when there is one, else its own engine too.
     static func onMac(linked: Bool, port: Int) -> MeshPageRoute {
         if port == FipsURL.meshPort { return .builtIn }
-        return linked ? .fipsNode : .blocked(.portNeedsFipsNode)
+        return linked ? .fipsNode : .builtIn
     }
 }

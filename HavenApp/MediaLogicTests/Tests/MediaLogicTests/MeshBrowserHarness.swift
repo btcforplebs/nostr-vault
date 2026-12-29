@@ -35,13 +35,21 @@ final class CountingServer: @unchecked Sendable {
         "HTTP/1.1 302 Found\r\nLocation: \(to)\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
     }
 
+    /// The engine door's word that a request never left (nvfips.h): the
+    /// request's own `X-Nvfips-Attempt` said back.
+    static let neverLeft = "HTTP/1.1 504 Not Connected\r\nX-Nvfips-Not-Connected: {attempt}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+
+    /// The `X-Nvfips-Attempt` of each request, "" without one.
+    private(set) var attempts: [String] = []
+
     private func serve(_ c: NWConnection) {
         c.start(queue: .global())
         c.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [self] data, _, _, _ in
             guard let data, let head = String(data: data, encoding: .utf8) else { return c.cancel() }
             let path = head.split(separator: " ").dropFirst().first.map(String.init) ?? "?"
-            lock.withLock { seen.append(path) }
-            guard let reply = answer(path) else { return c.forceCancel() }
+            let attempt = head.components(separatedBy: "\r\n").first { $0.lowercased().hasPrefix("x-nvfips-attempt: ") }?.dropFirst(18) ?? ""
+            lock.withLock { seen.append(path); attempts.append(String(attempt)) }
+            guard let reply = answer(path)?.replacingOccurrences(of: "{attempt}", with: attempt) else { return c.forceCancel() }
             c.send(content: Data(reply.utf8), completion: .contentProcessed { _ in c.cancel() })
         }
     }

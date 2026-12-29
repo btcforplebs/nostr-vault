@@ -213,7 +213,7 @@ final class SavedSitesTests: XCTestCase {
         let page = CountingServer.page("<title>panel</title>")
         let server = try CountingServer { _ in page }
         var read: [String] = []
-        let handler = FipsSchemeHandler(ingress: { _ in .ready(URL(string: "http://127.0.0.1:\(server.port)")!) },
+        let handler = FipsSchemeHandler(ingress: { _, _ in .ready(URL(string: "http://127.0.0.1:\(server.port)")!) },
                                         route: { _, _ in .fipsNode },
                                         lookUp: { [FipsNodeRouteLogic.fipsAddress(npub: $0)!] })
         handler.tunnelRequest = { viewer, _, _ in

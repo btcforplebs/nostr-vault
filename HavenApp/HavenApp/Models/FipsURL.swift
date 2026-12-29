@@ -15,9 +15,8 @@ enum FipsURL {
     /// The browser's scheme for mesh pages.
     static let scheme = "nvfips"
 
-    /// A site's default port. The app's own mesh door (the engine's loopback
-    /// ingress, fips-v2 `MESH_PORT`) reaches this port only; other ports go
-    /// through FIPS Node (`MeshPortRoute`).
+    /// A site's default port, and the only one a vault shares itself on
+    /// (fips-v2 `MESH_PORT`).
     static let meshPort = 80
 
     /// The site port a viewer URL reads from: its own, or `meshPort`.
@@ -89,18 +88,20 @@ enum FipsURL {
 
     /// The door request for a viewer URL: `<base><path>?<query>`, where
     /// `base` is the engine's `http://127.0.0.1:<port>/<token>` or FIPS
-    /// Node's `http://[fd…]`. The fragment stays in the page. A port other
-    /// than 80 goes only through FIPS Node, on that port: the engine's door
-    /// has no other (`reachesPort`). Nil when the base or the URL is not one.
-    static func ingressURL(base: URL, forViewer url: URL) -> URL? {
-        guard npub(inViewer: url) != nil, reachesPort(base: base, forViewer: url),
+    /// Node's `http://[fd…]`. The fragment stays in the page. `doorPort` is
+    /// the site port the door was opened for: an engine door reaches that one
+    /// only, FIPS Node's address any. Nil when the base or the URL is not one,
+    /// or the door is another port's.
+    static func ingressURL(base: URL, doorPort: Int = meshPort, forViewer url: URL) -> URL? {
+        let viaNode = FipsNodeRouteLogic.isFipsNodeBase(base)
+        guard npub(inViewer: url) != nil, viaNode || doorPort == port(inViewer: url),
               let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
               base.scheme == "http", let baseHost = base.host,
-              baseHost == "127.0.0.1" || baseHost == "::1" || FipsNodeRouteLogic.isFipsNodeBase(base)
+              baseHost == "127.0.0.1" || baseHost == "::1" || viaNode
         else { return nil }
         var root = base.absoluteString
         let sitePort = port(inViewer: url)
-        if sitePort != meshPort, var withPort = URLComponents(url: base, resolvingAgainstBaseURL: false) {
+        if viaNode, sitePort != meshPort, var withPort = URLComponents(url: base, resolvingAgainstBaseURL: false) {
             withPort.port = sitePort
             guard let rooted = withPort.url else { return nil }
             root = rooted.absoluteString
@@ -110,13 +111,6 @@ enum FipsURL {
         if !path.hasPrefix("/") { path = "/" + path }
         let query = parts.percentEncodedQuery.map { "?\($0)" } ?? ""
         return URL(string: root + path + query)
-    }
-
-    /// Whether `base` can carry the viewer URL's port: port 80 through any
-    /// door, another port only through FIPS Node's tunnel (the engine's
-    /// loopback door dials port 80 and nothing else).
-    static func reachesPort(base: URL, forViewer url: URL) -> Bool {
-        port(inViewer: url) == meshPort || FipsNodeRouteLogic.isFipsNodeBase(base)
     }
 
     /// This device's IPv6 interface addresses, with their interface names.
