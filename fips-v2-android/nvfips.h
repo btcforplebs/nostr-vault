@@ -19,6 +19,12 @@ int32_t NvFipsUnexport(void);
 // http://127.0.0.1:<port>/<token>; append the path. The token keeps other
 // apps out: never log it.
 int32_t NvFipsIngress(const char *npub, char **url_out);
+// The same to any port of the npub (0 is -1). One door and one token per npub
+// and port. The port must come from an address the app checked. A request with
+// the header "X-Nvfips-Attempt: <1-64 letters or digits>" that never left gets
+// a 504 with "X-Nvfips-Not-Connected: <the same value>" and may be sent again;
+// any other end may have reached the site. The site never sees the header.
+int32_t NvFipsIngressPort(const char *npub, uint16_t port, char **url_out);
 // Hand signed events (one JSON object or a list) to the browser relay page
 // `relay_npub` over the mesh. Blocks up to timeout_ms: call off the main
 // thread. On 0, *result_out is the result JSON ({"ok":…,"acks":…}).

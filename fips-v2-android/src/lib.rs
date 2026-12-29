@@ -160,6 +160,9 @@ struct StrangersOut {
 struct Reading {
     npub: String,
     port: u16,
+    /// The mesh port it reaches.
+    #[serde(skip)]
+    to: u16,
     /// Read over the strangers' stack, without a dial (read_anyone).
     #[serde(skip)]
     via_mesh: bool,
@@ -612,13 +615,21 @@ pub fn unexport() -> i32 {
 }
 
 /// A loopback URL base, `http://127.0.0.1:<port>/<token>`, whose requests
-/// reach `npub`'s shared relay over the mesh: append the path (`/<sha256>`,
+/// reach `npub`'s port `to` over the mesh (`MESH_PORT` is where a vault shares
+/// its relay): append the path (`/<sha256>`,
 /// or nothing for the relay). The token keeps other apps on the phone out, so
-/// it is never logged or put in `status_json`. The same npub gets the same URL. Any npub works (see `IngressRoute`): one the node did
+/// it is never logged or put in `status_json`. The same npub
+/// and port get the same URL; another port gets its own, with its own token.
+/// `to` must come from an address the app checked, never from a page's
+/// request: nothing in the request can change where a door goes. A request may
+/// ask to be told when it never left (stack.rs `ATTEMPT`). Any npub works (see `IngressRoute`): one the node did
 /// not start with is added as a peer, found through its Nostr advert.
 /// Waits up to 10 s for the node: call it off the UI thread. At most 32
-/// vaults stay open; opening one more closes the least recently read.
-pub fn ingress(npub: &str) -> Result<String, i32> {
+/// doors stay open; opening one more closes the least recently read.
+pub fn ingress(npub: &str, to: u16) -> Result<String, i32> {
+    if to == 0 {
+        return Err(ERR_CONFIG);
+    }
     let (route, control) = match state().as_ref() {
         Some(run) => (ingress_route(run.own.as_ref(), run.read_anyone, npub), run.control.clone()),
         None => return Err(ERR_NOT_RUNNING),
@@ -662,21 +673,18 @@ pub fn ingress(npub: &str) -> Result<String, i32> {
         // read_anyone always starts the strangers' stack.
         (true, None) => return Err(ERR_START),
     };
-    match ctl.connect_port(peer.address().to_ipv6()) {
+    match ctl.connect_port(peer.address().to_ipv6(), to) {
         Ok(reader) => {
             let port = reader.port;
             // Most recently read last; past the cap the stalest listener goes,
             // matching the node's own cap on peers added this way.
-            run.reading.retain(|r| r.npub != npub);
-            run.reading.push(Reading { npub: npub.to_string(), port, via_mesh });
-            while run.reading.len() > MAX_READING {
-                let old = run.reading.remove(0);
+            for old in note_read(&mut run.reading, Reading { npub: npub.to_string(), port, to, via_mesh }) {
                 if let Ok(id) = PeerIdentity::from_npub(&old.npub) {
                     let ctl = match (old.via_mesh, run.strangers.as_ref()) {
                         (true, Some(s)) => &s.ctl,
                         _ => &run.ctl,
                     };
-                    ctl.close_connect(id.address().to_ipv6());
+                    ctl.close_connect(id.address().to_ipv6(), old.to);
                 }
             }
             Ok(reader.url())
@@ -686,6 +694,15 @@ pub fn ingress(npub: &str) -> Result<String, i32> {
             Err(ERR_START)
         }
     }
+}
+
+/// Put `new` last, once per npub and port, and hand back what fell off the
+/// front: those doors are to be closed.
+fn note_read(reading: &mut Vec<Reading>, new: Reading) -> Vec<Reading> {
+    reading.retain(|r| (&r.npub, r.to) != (&new.npub, new.to));
+    reading.push(new);
+    let over = reading.len().saturating_sub(MAX_READING);
+    reading.drain(..over).collect()
 }
 
 /// How `ingress` reaches a vault.
@@ -708,7 +725,7 @@ fn ingress_route(own: Option<&own_devices::OwnDevices>, read_anyone: bool, npub:
     }
 }
 
-/// Vaults open for reading at once (the node keeps as many runtime peers).
+/// Doors (npub and port) open for reading at once (the node keeps as many runtime peers).
 const MAX_READING: usize = 32;
 
 /// How long `ingress` waits for the node to take a new peer.
@@ -849,7 +866,7 @@ fn status_of(state: Option<&Running>) -> String {
             exported: run.exported.filter(|_| !run.cap_reached()).into_iter().collect(),
             peers: run.peers.lock().map(|p| p.clone()).unwrap_or_default(),
             sessions: run.sessions.lock().map(|p| p.clone()).unwrap_or_default(),
-            reading: run.reading.iter().map(|r| Reading { npub: r.npub.clone(), port: r.port, via_mesh: r.via_mesh }).collect(),
+            reading: run.reading.iter().map(|r| Reading { npub: r.npub.clone(), port: r.port, to: r.to, via_mesh: r.via_mesh }).collect(),
             counters: CountersOut::from(&run.ctl.counters),
             cap_reached: run.cap_reached(),
             max_serve_bytes: run.serve_total(),
@@ -1001,8 +1018,24 @@ mod jni_api {
         npub: JString,
     ) -> jstring {
         let result = match jstr(&mut env, &npub) {
-            Some(npub) => guarded(Err(ERR_START), move || ingress(&npub)),
+            Some(npub) => guarded(Err(ERR_START), move || ingress(&npub, MESH_PORT)),
             None => Err(ERR_BAD_NPUB),
+        };
+        out(&mut env, result.unwrap_or_else(|code| code.to_string()))
+    }
+
+    #[unsafe(no_mangle)]
+    /// `nativeIngress` to any port of `npub`, 1 to 65535 ("-1" otherwise).
+    pub extern "system" fn Java_com_nostrvault_fips_FipsBridge_nativeIngressPort(
+        mut env: JNIEnv,
+        _class: JClass,
+        npub: JString,
+        port: jint,
+    ) -> jstring {
+        let result = match (jstr(&mut env, &npub), u16::try_from(port)) {
+            (Some(npub), Ok(port)) => guarded(Err(ERR_START), move || ingress(&npub, port)),
+            (None, _) => Err(ERR_BAD_NPUB),
+            (_, Err(_)) => Err(ERR_CONFIG),
         };
         out(&mut env, result.unwrap_or_else(|code| code.to_string()))
     }
@@ -1515,15 +1548,15 @@ mod tests {
     fn a_closed_read_port_is_reopened_fresh() {
         let ctl = stack::Control::new();
         let peer: Ipv6Addr = "fd00::1".parse().unwrap();
-        let first = ctl.connect_port(peer).unwrap();
-        assert_eq!(ctl.connect_port(peer).unwrap(), first, "reused while open");
-        ctl.close_connect(peer);
+        let first = ctl.connect_port(peer, MESH_PORT).unwrap();
+        assert_eq!(ctl.connect_port(peer, MESH_PORT).unwrap(), first, "reused while open");
+        ctl.close_connect(peer, MESH_PORT);
         assert!(ctl.connect_ports().is_empty());
-        let second = ctl.connect_port(peer).unwrap();
+        let second = ctl.connect_port(peer, MESH_PORT).unwrap();
         assert_ne!(second.port, first.port, "a fresh listener, not the closed one");
         assert_ne!(second.url(), first.url(), "and a fresh token");
-        ctl.close_connect("fd00::2".parse().unwrap()); // never opened: no-op
-        assert_eq!(ctl.connect_ports(), vec![(peer, second.port)]);
+        ctl.close_connect("fd00::2".parse().unwrap(), MESH_PORT); // never opened: no-op
+        assert_eq!(ctl.connect_ports(), vec![(peer, MESH_PORT, second.port)]);
     }
 
     #[test]
@@ -1539,12 +1572,31 @@ mod tests {
     #[test]
     fn ingress_and_unexport_need_a_running_node() {
         assert_eq!(unexport(), ERR_NOT_RUNNING);
-        assert_eq!(ingress("npub1nope"), Err(ERR_NOT_RUNNING));
+        assert_eq!(ingress("npub1nope", MESH_PORT), Err(ERR_NOT_RUNNING));
+        assert_eq!(ingress("npub1nope", 8080), Err(ERR_NOT_RUNNING));
+        assert_eq!(ingress("npub1nope", 0), Err(ERR_CONFIG));
+    }
+
+    #[test]
+    fn doors_are_counted_and_dropped_by_npub_and_port() {
+        let door = |npub: &str, to: u16| Reading { npub: npub.into(), port: to, to, via_mesh: true };
+        let mut reading = Vec::new();
+        for to in 1..=MAX_READING as u16 {
+            assert!(note_read(&mut reading, door("a", to)).is_empty());
+        }
+        // Read again: the same door moves to the back, nothing is dropped.
+        assert!(note_read(&mut reading, door("a", 1)).is_empty());
+        assert_eq!(reading.len(), MAX_READING);
+        // The same port of another npub is another door: the stalest one goes.
+        let gone = note_read(&mut reading, door("b", 1));
+        assert_eq!(gone.iter().map(|r| (r.npub.as_str(), r.to)).collect::<Vec<_>>(), [("a", 2)]);
+        assert_eq!(reading.len(), MAX_READING);
     }
 
     // Two stacks wired TUN to TUN in-process, no FIPS node: what the stack
     // does with sharing, reading, counters and stop.
     mod two_stacks {
+        use crate::MESH_PORT;
         use crate::stack::{self, Control};
         use std::io::{Read, Write};
         use std::net::{Ipv6Addr, SocketAddr, TcpListener, TcpStream};
@@ -1684,9 +1736,9 @@ mod tests {
             b.ctl.set_serve(Some(relay("B:")));
 
             // Share and read at once: each side reads the other over one TUN.
-            let to_b = a.ctl.connect_port(B).unwrap();
-            let to_a = b.ctl.connect_port(A).unwrap();
-            assert_eq!(a.ctl.connect_port(B).unwrap(), to_b, "same peer, same port");
+            let to_b = a.ctl.connect_port(B, MESH_PORT).unwrap();
+            let to_a = b.ctl.connect_port(A, MESH_PORT).unwrap();
+            assert_eq!(a.ctl.connect_port(B, MESH_PORT).unwrap(), to_b, "same peer, same port");
             let mut ab = open(to_b);
             let mut ba = open(to_a);
             assert_eq!(ask(&mut ab, "ping").unwrap(), "B:ping");
@@ -1733,7 +1785,7 @@ mod tests {
             // "B:ping" is 6 bytes back to the mesh: the second answer crosses 10.
             b.ctl.set_limits(stack::ServeLimits { total_bytes: 10, ..Default::default() });
             b.ctl.set_serve(Some(relay("B:")));
-            let to_b = a.ctl.connect_port(B).unwrap();
+            let to_b = a.ctl.connect_port(B, MESH_PORT).unwrap();
             let mut ab = open(to_b);
             assert_eq!(ask(&mut ab, "ping").unwrap(), "B:ping");
             assert!(!b.ctl.cap_reached(), "under the cap");
@@ -1756,7 +1808,7 @@ mod tests {
             let (a, b) = pair();
             b.ctl.set_limits(stack::ServeLimits { per_peer_bytes: 10, ..Default::default() });
             b.ctl.set_serve(Some(relay("B:")));
-            let to_b = a.ctl.connect_port(B).unwrap();
+            let to_b = a.ctl.connect_port(B, MESH_PORT).unwrap();
             let mut ab = open(to_b);
             assert_eq!(ask(&mut ab, "ping").unwrap(), "B:ping");
             // The answer that crosses the cap may arrive before the cut.
@@ -1773,7 +1825,7 @@ mod tests {
             let (a, b) = pair();
             b.ctl.set_limits(stack::ServeLimits { per_peer_open: 1, ..Default::default() });
             b.ctl.set_serve(Some(relay("B:")));
-            let to_b = a.ctl.connect_port(B).unwrap();
+            let to_b = a.ctl.connect_port(B, MESH_PORT).unwrap();
             let mut first = open(to_b);
             assert_eq!(ask(&mut first, "one").unwrap(), "B:one");
             let mut second = open(to_b);
@@ -1791,7 +1843,7 @@ mod tests {
             let (a, b) = pair();
             let (addr, heads) = relay_heads("B:");
             b.ctl.set_serve(Some(addr));
-            let r = a.ctl.connect_port(B).unwrap();
+            let r = a.ctl.connect_port(B, MESH_PORT).unwrap();
             let get = |x: &std::sync::atomic::AtomicU64| x.load(Ordering::Relaxed);
             let refused = |mut s: TcpStream| {
                 let mut buf = [0u8; 64];
@@ -1830,7 +1882,7 @@ mod tests {
             let (a, b) = pair();
             let (addr, heads) = relay_heads("B:");
             b.ctl.set_serve(Some(addr));
-            let r = a.ctl.connect_port(B).unwrap();
+            let r = a.ctl.connect_port(B, MESH_PORT).unwrap();
 
             // Another app connecting as fast as it can, never sending a byte.
             let stop = Arc::new(AtomicBool::new(false));
@@ -1865,7 +1917,7 @@ mod tests {
         fn read_of_a_silent_peer_gives_up() {
             let (a, b) = pair();
             // Nothing answers for this address: B's stack drops what is not its own.
-            let nobody = a.ctl.connect_port(Ipv6Addr::new(0xfd00, 0, 0, 0, 0, 0, 0, 0xc)).unwrap();
+            let nobody = a.ctl.connect_port(Ipv6Addr::new(0xfd00, 0, 0, 0, 0, 0, 0, 0xc), MESH_PORT).unwrap();
             let mut s = open(nobody);
             let get = |x: &std::sync::atomic::AtomicU64| x.load(Ordering::Relaxed);
             wait_for("the read to open", || get(&a.ctl.counters.read_open) == 1);
@@ -1874,10 +1926,72 @@ mod tests {
 
             // An answered read idles past the connect timeout without being cut.
             b.ctl.set_serve(Some(relay("B:")));
-            let mut ok = open(a.ctl.connect_port(B).unwrap());
+            let mut ok = open(a.ctl.connect_port(B, MESH_PORT).unwrap());
             assert_eq!(ask(&mut ok, "one").unwrap(), "B:one");
             std::thread::sleep(Duration::from_millis(1500));
             assert_eq!(ask(&mut ok, "two").unwrap(), "B:two");
+            a.ctl.stop();
+            b.ctl.stop();
+        }
+
+        /// What the door answers a GET that asks to be told (`X-Nvfips-Attempt`).
+        fn attempt(r: stack::Reader, value: &str) -> String {
+            let mut s = connect(r);
+            s.write_all(format!("GET /{}/ HTTP/1.1\r\nX-Nvfips-Attempt: {value}\r\n\r\n", token(&r)).as_bytes()).unwrap();
+            let mut got = Vec::new();
+            let _ = s.read_to_end(&mut got);
+            String::from_utf8_lossy(&got).into_owned()
+        }
+
+        #[test]
+        fn each_port_has_its_own_door_and_a_vault_answers_on_80_only() {
+            let (a, b) = pair();
+            b.ctl.set_serve(Some(relay("B:")));
+            let p80 = a.ctl.connect_port(B, MESH_PORT).unwrap();
+            let p8080 = a.ctl.connect_port(B, 8080).unwrap();
+            assert_eq!(a.ctl.connect_port(B, 8080).unwrap(), p8080, "same port, same door");
+            assert_ne!(p80.port, p8080.port);
+            assert_ne!(token(&p80), token(&p8080));
+            assert_eq!(ask(&mut open(p80), "x").unwrap(), "B:x");
+            assert!(ask(&mut open(p8080), "x").is_err(), "nothing listens on 8080");
+            // One port's token opens no other port.
+            let mut s = connect(p80);
+            s.write_all(UPGRADE.replace("{token}", &token(&p8080)).as_bytes()).unwrap();
+            assert!(ask(&mut s, "x").is_err());
+
+            a.ctl.close_connect(B, 8080);
+            wait_for("8080's door to shut", || TcpStream::connect(("127.0.0.1", p8080.port)).is_err());
+            assert_eq!(ask(&mut open(p80), "y").unwrap(), "B:y", "80 stays open");
+            a.ctl.stop();
+            b.ctl.stop();
+        }
+
+        #[test]
+        fn a_request_that_never_left_is_said_and_one_that_left_is_not() {
+            let (a, b) = pair();
+            let said = |got: &str, v: &str| got.starts_with("HTTP/1.1 504 ") && got.contains(&format!("X-Nvfips-Not-Connected: {v}\r\n"));
+            let b8080 = a.ctl.connect_port(B, 8080).unwrap();
+            // Refused, then no answer at all.
+            assert!(said(&attempt(b8080, "one"), "one"));
+            a.cut.store(true, Ordering::Relaxed);
+            assert!(said(&attempt(b8080, "two"), "two"));
+            a.cut.store(false, Ordering::Relaxed);
+            // Not asked: a reset, as ever.
+            let mut s = open(b8080);
+            assert!(ask(&mut s, "x").is_err());
+
+            // Connected, then cut before any answer: the site has the request
+            // (without the marker), so nothing is said.
+            let l = TcpListener::bind("127.0.0.1:0").unwrap();
+            b.ctl.set_serve(Some(l.local_addr().unwrap()));
+            let site = std::thread::spawn(move || {
+                let (mut s, _) = l.accept().unwrap();
+                let mut buf = [0u8; 512];
+                let n = s.read(&mut buf).unwrap();
+                String::from_utf8_lossy(&buf[..n]).into_owned()
+            });
+            assert_eq!(attempt(a.ctl.connect_port(B, MESH_PORT).unwrap(), "three"), "");
+            assert_eq!(site.join().unwrap(), "GET / HTTP/1.1\r\nConnection: close\r\n\r\n");
             a.ctl.stop();
             b.ctl.stop();
         }
@@ -1886,7 +2000,7 @@ mod tests {
         fn a_friend_who_vanishes_is_let_go() {
             let (a, b) = pair();
             b.ctl.set_serve(Some(relay("B:")));
-            let mut s = open(a.ctl.connect_port(B).unwrap());
+            let mut s = open(a.ctl.connect_port(B, MESH_PORT).unwrap());
             assert_eq!(ask(&mut s, "hi").unwrap(), "B:hi");
             let get = |x: &std::sync::atomic::AtomicU64| x.load(Ordering::Relaxed);
 
@@ -1911,7 +2025,7 @@ mod tests {
             // Nothing listens on the forward port.
             let dead = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
             b.ctl.set_serve(Some(dead));
-            let to_b = a.ctl.connect_port(B).unwrap();
+            let to_b = a.ctl.connect_port(B, MESH_PORT).unwrap();
             for _ in 0..3 {
                 assert!(ask(&mut open(to_b), "x").is_err());
             }

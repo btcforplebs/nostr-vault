@@ -503,7 +503,7 @@ mod tests {
         let c = ctl.clone();
         std::thread::spawn(move || stack::run_with(from, 1280, out, from_peer, &c));
         let local = TcpListener::bind("127.0.0.1:0").unwrap();
-        let reader = ctl.add_connect(local, to, None).unwrap();
+        let reader = ctl.add_connect(local, to, crate::MESH_PORT, None).unwrap();
         (ctl, reader.port)
     }
 
