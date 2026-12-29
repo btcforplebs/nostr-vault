@@ -23,14 +23,30 @@ import kotlinx.serialization.json.*
         val all = filterForCurrentFeed(_notes.value, config, blockedPubkeys)
         // Underrated shows the first pages asked for (50 at a time); others whole.
         dvmFilteredTotal = all.size
-        val shown = LocalDvmFeeds.shownCount(all.size, dvmRevealed, LocalDvmFeeds.pageSize(_feedMode.value))
-        _filteredNotes.value = if (shown < all.size) all.take(shown) else all
+        _filteredNotes.value = firstPages(all)
+        _filteredMediaNotes.value = filterForMediaGrid(_notes.value, config, blockedPubkeys)
 
+        _parentIsNextNote.value = feedFilterEngine.computeParentIsNext(_filteredNotes.value)
+        filterPasses.update { it + 1 }
+    }
+
+    /** The pages of [all] asked for so far, on a feed that pages; the whole list elsewhere. */
+    internal fun FeedService.firstPages(all: List<FeedNote>): List<FeedNote> {
+        val shown = LocalDvmFeeds.shownCount(all.size, dvmRevealed, LocalDvmFeeds.pageSize(_feedMode.value))
+        return if (shown < all.size) all.take(shown) else all
+    }
+
+    /** The Media grid's own filter. */
+    internal fun FeedService.filterForMediaGrid(
+        notes: List<FeedNote>,
+        config: HavenConfig,
+        blockedPubkeys: Set<String>,
+    ): List<FeedNote> {
         // Following media for nobody shows nothing. The note list outlives a
         // scope switch, so Global's media would otherwise stay on the grid.
-        val followingNobody = _mediaFeedMode.value == MediaFeedMode.FOLLOWING && _followedPubkeys.value.isEmpty()
-        _filteredMediaNotes.value = if (followingNobody) emptyList() else feedFilterEngine.filterMediaNotes(
-            notes = _notes.value,
+        if (_mediaFeedMode.value == MediaFeedMode.FOLLOWING && _followedPubkeys.value.isEmpty()) return emptyList()
+        return feedFilterEngine.filterMediaNotes(
+            notes = notes,
             blocked = blockedPubkeys,
             wotPubkeys = myWeb(),
             isGlobalMedia = _mediaFeedMode.value == MediaFeedMode.GLOBAL,
@@ -39,8 +55,6 @@ import kotlinx.serialization.json.*
             mutes = config.muteRulesForActiveAccount(),
             ownPubkeys = deviceAccountHexes(),
         )
-
-        _parentIsNextNote.value = feedFilterEngine.computeParentIsNext(_filteredNotes.value)
     }
 
     internal fun FeedService.filterForCurrentFeed(

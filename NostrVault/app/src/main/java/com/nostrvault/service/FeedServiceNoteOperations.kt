@@ -42,32 +42,6 @@ fun FeedService.removeNote(id: String) {
     recomputeFilteredNotes()
 }
 
-    /**
-     * How many staged new posts the current feed would actually show. The raw
-     * pending list is unfiltered, and in Global with the Web of Trust on most
-     * of it is filtered out: counting it raw put "50 new posts" on a pill that
-     * revealed nothing.
-     */
-    internal fun FeedService.visiblePendingCountImpl(pending: List<FeedNote>): Int {
-        if (pending.isEmpty()) return 0
-        val config = configStore.config.value
-        val blockedPubkeys = config.blockedForActiveAccount()
-            .mapNotNull { nostrService.npubToHex(it) }.toSet()
-        return if (_feedMode.value == FeedMode.MEDIA) {
-            feedFilterEngine.filterMediaNotes(
-                notes = pending,
-                blocked = blockedPubkeys,
-                // The same web the grid uses, or the count said more than appeared.
-                wotPubkeys = myWeb(),
-                isGlobalMedia = _mediaFeedMode.value == MediaFeedMode.GLOBAL,
-                globalRequiresTrust = !config.globalShowsEveryone,
-                authorOf = ::authorOf,
-            ).size
-        } else {
-            filterForCurrentFeed(pending, config, blockedPubkeys).size
-        }
-    }
-
     internal fun FeedService.applyPendingNotesImpl() {
         val pending = _pendingNotes.value
         if (pending.isEmpty()) return

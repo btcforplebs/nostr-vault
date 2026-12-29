@@ -13,11 +13,9 @@ import com.nostrvault.data.model.FeedProfile
 import com.nostrvault.data.model.MediaFeedMode
 import com.nostrvault.data.model.NoteStats
 import com.nostrvault.data.model.FeedThread
-import com.nostrvault.data.model.FeedThreadGrouping
 import com.nostrvault.data.model.FeedThreadOrderFreeze
 import com.nostrvault.data.model.FeedThreadReplies
 import com.nostrvault.data.model.mutedFor
-import com.nostrvault.service.feedMuteCheck
 import com.nostrvault.data.model.PopularFilter
 import com.nostrvault.data.model.Reel
 import com.nostrvault.data.model.ReelsScope
@@ -26,6 +24,9 @@ import com.nostrvault.service.MarketplaceFeedService
 import com.nostrvault.service.ReelsFeedService
 import com.nostrvault.service.FeedService
 import com.nostrvault.service.dvmHasMore
+import com.nostrvault.service.PendingPosts
+import com.nostrvault.service.groupIntoThreads
+import com.nostrvault.service.pendingPosts
 import com.nostrvault.service.NostrService
 import com.nostrvault.service.deleteNote
 import com.nostrvault.service.ScrollPosition
@@ -281,21 +282,6 @@ class FeedViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), feedService.extendedNetworkPubkeys.value.isNotEmpty())
     val followedPubkeys: StateFlow<List<String>> = feedService.followedPubkeys
 
-    // ── Pending notes (new posts indicator) ────────────────────
-    // Counted through the current feed's filter, not raw: Global with the Web
-    // of Trust on drops most of what arrives, and a raw count put a "new posts"
-    // pill over nothing. Re-counted when the filter's inputs change (they all
-    // end in a new filtered list or a config change).
-    val pendingNoteCount: StateFlow<Int> = combine(
-        feedService.pendingNotes,
-        feedService.filteredNotes,
-        feedService.filteredMediaNotes,
-        configStore.config,
-    ) { pending, _, _, _ -> feedService.visiblePendingCount(pending) }
-        .distinctUntilChanged()
-        .flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
-
     fun applyPendingNotes() {
         feedService.applyPendingNotes()
     }
@@ -470,6 +456,15 @@ class FeedViewModel @Inject constructor(
     }.distinctUntilChanged()
         .flowOn(Dispatchers.Default)
 
+    /**
+     * The posts waiting behind the New Posts pill: how many this feed shows,
+     * and how many a tap adds to this view (FeedServicePendingCount.kt).
+     */
+    val pendingPosts: StateFlow<PendingPosts> = feedService
+        .pendingPosts(threadedModeEnabled, resolvedAncestorIds.onStart { emit(emptySet()) })
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), PendingPosts.NONE)
+
     /** The threads the last grouping built, so a regroup lays out only the changed ones. */
     private val threadMemo = FeedThreadMemo()
 
@@ -544,28 +539,13 @@ class FeedViewModel @Inject constructor(
     ): List<FeedThread> =
         // Hashtags groups its own sections (HashtagsFeed).
         if (!threaded || _feedMode.value == FeedMode.HASHTAGS) emptyList<FeedThread>().also { threadOrder.resort() } else {
-            val blocked = feedService.blockedHexForActiveAccount()
-            val mutes = feedService.feedMuteCheck()
             // Popular holds only top-level posts, and Global's stream rarely
             // carries the replies to what it shows, so their replies are
             // fetched separately for this view, and the feed's own order is
             // kept: a reply landing later doesn't reshuffle the posts.
             val fetchesReplies = FeedThreadReplies.fetchesReplies(feedService.feedMode.value)
             if (fetchesReplies) feedService.loadFeedThreadReplies(notes.map { it.id })
-            val pool = if (fetchesReplies) {
-                // Fetched replies skip the feed filter: a muted one goes here.
-                FeedThreadReplies.attach(notes, fetchedReplies.values.filterNot(mutes::hides), blocked)
-            } else {
-                notes
-            }
-            val threads = FeedThreadGrouping.withoutBlocked(
-                FeedThreadGrouping.build(pool, keepFeedOrder = fetchesReplies, memo = threadMemo) { id ->
-                    // A blocked author's or muted post is never pulled in as context.
-                    feedService.findNote(id)?.takeIf { it.pubkey !in blocked && !mutes.hides(it) }
-                },
-                blocked,
-                mutes::hides,
-            ) { id -> feedService.findNote(id) }
+            val threads = feedService.groupIntoThreads(notes, fetchedReplies, threadMemo)
             // Popular and Global already keep the feed's order.
             if (fetchesReplies) threads else threadOrder.apply(threads)
         }
