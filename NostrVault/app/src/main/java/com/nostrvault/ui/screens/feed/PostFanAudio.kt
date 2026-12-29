@@ -1,14 +1,11 @@
 package com.nostrvault.ui.screens.feed
 
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.nostrvault.ui.screens.audio.AudioTab
 import com.nostrvault.ui.screens.audio.AudioTabState
-import com.nostrvault.ui.screens.audio.publish.NewSongPage
+import com.nostrvault.ui.screens.audio.publish.NewSongSheet
 import com.nostrvault.ui.screens.podcasts.PodcastsPage
 import com.nostrvault.ui.screens.podcasts.PodcastsTabState
 import com.nostrvault.ui.screens.podcasts.publish.PodcastPublishViewModel
@@ -38,14 +35,10 @@ object PostFanAudio {
  * Episode opens the Podcasts tab on the page [PostFanAudio.episodePage] picks.
  * [onOpenAudio] brings the Audio feed forward; [onDone] clears [pick].
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun PostFanAudioLauncher(pick: PostFanType?, onOpenAudio: () -> Unit, onDone: () -> Unit) {
     when (pick) {
-        PostFanType.SONG -> ModalBottomSheet(
-            onDismissRequest = onDone,
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        ) { NewSongPage(onClose = onDone) }
+        PostFanType.SONG -> NewSongSheet(onClose = onDone)
         PostFanType.EPISODE -> {
             val model: PodcastPublishViewModel = hiltViewModel()
             LaunchedEffect(pick) {

@@ -32,6 +32,14 @@ struct ChatMentionTokens: Equatable {
 
     mutating func clear() { map = [:] }
 
+    /// These and `other`'s together; nil when one label stands for two people.
+    func adding(_ other: ChatMentionTokens) -> ChatMentionTokens? {
+        guard other.map.allSatisfy({ map[$0.key] == nil || map[$0.key] == $0.value }) else { return nil }
+        var both = self
+        both.map.merge(other.map) { mine, _ in mine }
+        return both
+    }
+
     /// `text` with each label still in it as `nostr:nprofile1…` (with `relay`
     /// as its hint), and whose labels they were, in order. A label counts only
     /// as a whole word: after the start or a space, and not followed by a

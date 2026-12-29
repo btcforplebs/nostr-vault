@@ -19,13 +19,25 @@ struct NewSongView: View {
     @State private var genre = ""
     @State private var notes = ""
     @State private var cover = ""
+    @State private var coverUploading = false
     @State private var picking = false
     @State private var file: URL?
     @State private var audio: PublishedAudio?
     @State private var busy = false
     @State private var error: String?
+    /// The account the form was opened as; it posts as no other.
+    @State private var openedAs: PostingAccount.Lock?
     @State private var done = false
     @State private var splits: [SongZapSplit.Recipient] = []
+    /// One per form: a second try replaces the first instead of adding a song.
+    @State private var newD = MusicTrackBuilder.newD()
+    /// The form as it opened.
+    @State private var openedFields = Array(repeating: "", count: 6)
+    @State private var openedSplits: [SongZapSplit.Recipient] = []
+
+    private var fieldsNow: [String] { [title, artist, album, genre, notes, cover] }
+    /// Typed, changed or uploaded, and not out yet.
+    private var hasWork: Bool { !done && (file != nil || fieldsNow != openedFields || splits != openedSplits) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -53,13 +65,13 @@ struct NewSongView: View {
                 TextField("Lyrics or notes (optional)", text: $notes, axis: .vertical)
                     .lineLimit(3...8)
                     .textFieldStyle(.roundedBorder)
-                PublishCoverPicker(url: $cover)
+                PublishCoverPicker(url: $cover, uploading: $coverUploading)
                 SongSplitEditor(recipients: $splits, owner: owner)
-                Button(action: publish) {
+                Button(action: publishAsOpened) {
                     HStack { if busy { ProgressView().controlSize(.small) }; Text(editing == nil ? "Publish song" : "Save changes") }
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(problem != nil || busy)
+                .disabled(problem != nil || busy || coverUploading)
                 if let problem, file != nil || !title.isEmpty {
                     Text(problem).font(.appSystem(size: 12)).foregroundColor(.secondary)
                 }
@@ -69,6 +81,7 @@ struct NewSongView: View {
                     .font(.appSystem(size: 13)).foregroundColor(.secondary)
             }
         }
+        .preference(key: UnsentAudioWork.self, value: hasWork)
         .fileImporter(isPresented: $picking, allowedContentTypes: [.audio], allowsMultipleSelection: true) { result in
             guard case .success(let urls) = result, !urls.isEmpty else { return }
             if AudioPublishKind.forPick(count: urls.count, current: .song) == .album {
@@ -78,6 +91,7 @@ struct NewSongView: View {
             }
         }
         .onAppear(perform: prefill)
+        .onAppear { if openedAs == nil { openedAs = ModePostPublisher.lockAccount(configService: .shared) } }
     }
 
     private var problem: String? {
@@ -93,6 +107,8 @@ struct NewSongView: View {
         genre = t.genres.first ?? ""; notes = t.notes; cover = t.artworkURL?.absoluteString ?? ""
         let shared = SongZapSplit.recipients(tags: t.zapTags, author: t.pubkey)
         splits = SongZapSplit.isSplit(shared, author: t.pubkey) ? shared : []
+        openedFields = fieldsNow
+        openedSplits = splits
     }
 
     private var owner: String { config.activeAccountHexPubkey.lowercased() }
@@ -117,6 +133,16 @@ struct NewSongView: View {
         }
     }
 
+    /// Only as the account the form was opened as: its files went up as that one.
+    private func publishAsOpened() {
+        do {
+            if let openedAs { try ModePostPublisher.checkStill(openedAs) }
+            publish()
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
     private func publish() {
         let fields = MusicTrackBuilder.Fields(
             title: title.trimmingCharacters(in: .whitespacesAndNewlines), artist: artist.isEmpty ? nil : artist,
@@ -132,7 +158,7 @@ struct NewSongView: View {
             template = MusicTrackBuilder.edited(tags: tags, fields: fields)
         } else {
             guard let audio else { return }
-            template = MusicTrackBuilder.song(.init(d: MusicTrackBuilder.newD(), title: fields.title, artist: fields.artist,
+            template = MusicTrackBuilder.song(.init(d: newD, title: fields.title, artist: fields.artist,
                                                     album: fields.album, image: fields.image, audio: audio,
                                                     genres: fields.genres, notes: notes,
                                                     zapTags: fields.zapTags ?? []))

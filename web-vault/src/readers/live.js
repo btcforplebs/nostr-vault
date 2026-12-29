@@ -1,7 +1,7 @@
 // The Live feed (NIP-53 kind 30311), ported from the iPhone's LiveFeedService, LiveStream and LiveChat. Nothing is
 // written to Haven: a stream only matters while it runs, and a saved one is a gravestone (of 632 stream events
 // pulled on 2026-09-05, 478 had already ended).
-import { naddrEncode } from "nostr-tools/nip19"
+import { naddrOf } from "./naddr.js"
 import { pool, uniq } from "../net/pool.js"
 import { globalTrust } from "./trust.js"
 import { hostOf, liveHost } from "./live-host.js"
@@ -139,7 +139,8 @@ export async function fetchStreams({ scope, me, follows, readRelays, blocked, qu
 /** "Open in zap.stream": the stream's naddr, by who signed it, with up to two of its own relays as hints. */
 export function streamLink(s) {
   const relays = s.chatRelays.filter(r => /^wss?:\/\//.test(r)).slice(0, 2)
-  return `https://zap.stream/${naddrEncode({ kind: LIVE_KIND, pubkey: s.author, identifier: s.identifier, relays })}`
+  // Without an address (naddr.js) it has no page of its own there: the site's front page.
+  return `https://zap.stream/${naddrOf({ kind: LIVE_KIND, pubkey: s.author, identifier: s.identifier, relays }) ?? ""}`
 }
 
 /** Where the chat is: the stream's own relays, then the usual chat relays. */

@@ -125,6 +125,8 @@ struct ThreadedReplyNode: View {
                     reactions: groupedReactionsForReply(reply.id),
                     zapCount: zapTotalForReply(reply.id).count,
                     zapSats: zapTotalForReply(reply.id).sats,
+                    zapReceipts: perNoteZaps[reply.id] ?? [],
+                    zapRecipients: ZapReceiptCheck.recipients(author: reply.pubkey, tags: reply.tags),
                     repostCount: repostCountForReply(reply.id)
                 )) : nil
             )

@@ -5,30 +5,11 @@ import SwiftUI
 struct GifPickerSheet: View {
     var onSelect: (GifItem) -> Void
 
-    /// Everything a single source remembers between switches. Held per source
-    /// so flipping back and forth does not re-fetch a page of previews that is
-    /// already on screen -- the expensive part of this sheet is the grid of
-    /// animated GIFs, not the search request.
-    private struct SourceState {
-        /// The query these results answer. A mismatch with the field means
-        /// they are stale and the source needs to search again.
-        var query = ""
-        var items: [GifItem] = []
-        var revealed = 0
-        var nextPage = 0
-        var reachedEnd = false
-        var errorMessage: String?
-        /// A request for `query` has come back. Until it has, an empty grid
-        /// means "nothing asked for yet", not "nothing found" -- the search
-        /// runs on return, so the field is full long before the grid is.
-        var hasSearched = false
-    }
-
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
     @State private var source: GifSource = GifSource.available.first ?? .nostrBuild
     @ObservedObject private var configService = ConfigService.shared
-    @State private var states: [GifSource: SourceState] = [:]
+    @State private var states: [GifSource: GifSearchResults] = [:]
     @State private var isSearching = false
     @State private var searchTask: Task<Void, Never>?
     @State private var selectingID: String?
@@ -48,7 +29,7 @@ struct GifPickerSheet: View {
     /// all, so "show more" can't walk a free service forever.
     private let maxPages = 5
 
-    private var state: SourceState { states[source] ?? SourceState() }
+    private var state: GifSearchResults { states[source] ?? GifSearchResults() }
     private var trimmedQuery: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
@@ -204,7 +185,7 @@ struct GifPickerSheet: View {
 
     @ViewBuilder
     private var content: some View {
-        if let errorMessage = state.errorMessage {
+        if let errorMessage = state.errorMessage, state.items.isEmpty {
             placeholder(icon: "exclamationmark.triangle", text: errorMessage)
                 .frame(maxHeight: .infinity)
         } else if state.items.isEmpty {
@@ -212,7 +193,7 @@ struct GifPickerSheet: View {
                 searchingPlaceholder
                     .frame(maxHeight: .infinity)
             } else if state.hasSearched && !trimmedQuery.isEmpty {
-                placeholder(icon: "film", text: source.noResults(for: trimmedQuery))
+                placeholder(icon: "film", text: source.noResults(for: state.query))
                     .frame(maxHeight: .infinity)
             } else {
                 placeholder(icon: "quote.bubble", text: source.searchPrompt)
@@ -232,6 +213,14 @@ struct GifPickerSheet: View {
                             .padding(.top, 16)
                             .padding(.bottom, 12)
                     } else if canShowMore {
+                        // A page that failed leaves what is already here.
+                        if let errorMessage = state.errorMessage {
+                            Text(errorMessage)
+                                .font(.appSystem(size: 13))
+                                .foregroundColor(.secondary)
+                                .multilineTextAlignment(.center)
+                                .padding(.top, 16)
+                        }
                         Button {
                             showMore()
                         } label: {
@@ -360,7 +349,7 @@ struct GifPickerSheet: View {
         source = newSource
         guard !trimmedQuery.isEmpty else { return }
         if states[newSource]?.query != trimmedQuery {
-            states[newSource] = SourceState(query: trimmedQuery)
+            states[newSource] = GifSearchResults(query: trimmedQuery)
             fetchNextPage()
         }
     }
@@ -376,27 +365,25 @@ struct GifPickerSheet: View {
         }
         // Other sources keep their results; they are re-checked against the
         // query when the scope is switched.
-        states[source] = SourceState(query: trimmedQuery)
+        states[source] = GifSearchResults(query: trimmedQuery)
         fetchNextPage()
     }
 
     /// Reveals already-fetched items first, and only asks the source for
     /// another page once the current one is fully on screen.
     private func showMore() {
-        if state.revealed < state.items.count {
-            states[source]?.revealed = min(state.revealed + revealStep, state.items.count)
-            return
-        }
+        if states[source]?.revealMore(revealStep) == true { return }
         guard source.supportsPaging, !state.reachedEnd, !isSearching, state.nextPage < maxPages else { return }
-        guard !trimmedQuery.isEmpty else { return }
+        guard !state.query.isEmpty else { return }
         fetchNextPage()
     }
 
+    /// The next page of the search on screen, whatever the field says now.
     private func fetchNextPage() {
         let requested = source
-        let text = trimmedQuery
+        let text = states[requested]?.query ?? trimmedQuery
         let page = states[requested]?.nextPage ?? 0
-        states[requested]?.errorMessage = nil
+        states[requested]?.asking()
         isSearching = true
         searchTask = Task {
             do {
@@ -410,8 +397,7 @@ struct GifPickerSheet: View {
             } catch {
                 guard !Task.isCancelled else { return }
                 await MainActor.run {
-                    states[requested]?.errorMessage = error.localizedDescription
-                    states[requested]?.hasSearched = true
+                    states[requested]?.failed(error.localizedDescription)
                     if source == requested { isSearching = false }
                     // nostr.build is the default but answers nothing until the
                     // app's registration is approved: step to the next source
@@ -430,16 +416,7 @@ struct GifPickerSheet: View {
     private func apply(_ items: [GifItem], for requested: GifSource, page: Int, query text: String) {
         // The field may have moved on while the request was in flight.
         guard states[requested]?.query == text else { return }
-        // A later page can hand back GIFs we already hold. Dedupe,
-        // and treat an all-duplicate page as the end.
-        states[requested]?.hasSearched = true
-        let known = Set(states[requested]?.items.map(\.id) ?? [])
-        let fresh = items.filter { !known.contains($0.id) }
-        states[requested]?.items.append(contentsOf: fresh)
-        states[requested]?.reachedEnd = !requested.supportsPaging || fresh.isEmpty
-        states[requested]?.nextPage = page + 1
-        let total = states[requested]?.items.count ?? 0
-        states[requested]?.revealed = min((states[requested]?.revealed ?? 0) + revealStep, total)
+        states[requested]?.add(items, number: page, paging: requested.supportsPaging, step: revealStep)
         if source == requested { isSearching = false }
     }
 

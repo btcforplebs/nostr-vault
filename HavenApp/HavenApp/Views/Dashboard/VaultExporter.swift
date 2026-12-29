@@ -65,6 +65,10 @@ final class VaultExporter: ObservableObject {
     @Published private(set) var statusMessage = ""
     @Published private(set) var statusIsError = false
     @Published var shareURL: URL?
+    #if os(iOS)
+    /// What the share sheet was opened for.
+    private var sharing: Kind?
+    #endif
 
     var isBusy: Bool { running != nil }
 
@@ -93,11 +97,6 @@ final class VaultExporter: ObservableObject {
             clearStatusLater()
             return
         }
-        switch kind {
-        case .notes: VaultHistory.lastNotesBackup = Date()
-        case .media: VaultHistory.lastMediaBackup = Date()
-        }
-
         #if os(macOS)
         let panel = NSSavePanel()
         panel.title = kind.panelTitle
@@ -107,10 +106,9 @@ final class VaultExporter: ObservableObject {
 
         if panel.runModal() == .OK, let destURL = panel.url {
             do {
-                if FileManager.default.fileExists(atPath: destURL.path) {
-                    try FileManager.default.removeItem(at: destURL)
-                }
-                try FileManager.default.moveItem(at: URL(fileURLWithPath: tempPath), to: destURL)
+                // The old backup goes only once the new one is complete.
+                try BackupFileReplace.move(URL(fileURLWithPath: tempPath), to: destURL)
+                recordMade(kind)
                 setStatus("Saved to \(destURL.lastPathComponent)")
             } catch {
                 setStatus("Failed to save: \(error.localizedDescription)", isError: true)
@@ -121,10 +119,31 @@ final class VaultExporter: ObservableObject {
         }
         clearStatusLater()
         #else
+        sharing = kind
         shareURL = URL(fileURLWithPath: tempPath)
         setStatus("Ready to share")
         #endif
     }
+
+    /// "Last made" only once the file is really saved or shared: a save that
+    /// failed or was cancelled leaves no backup.
+    private func recordMade(_ kind: Kind) {
+        switch kind {
+        case .notes: VaultHistory.lastNotesBackup = Date()
+        case .media: VaultHistory.lastMediaBackup = Date()
+        }
+    }
+
+    #if os(iOS)
+    /// The share sheet's own answer; it can come just after `shareClosed`.
+    func shareEnded(completed: Bool, error: Error?) {
+        guard completed, error == nil, let kind = sharing else { return }
+        sharing = nil
+        recordMade(kind)
+        setStatus("\(kind.noun) backup shared")
+        clearStatusLater()
+    }
+    #endif
 
     /// The share sheet closed (shared or not): the zip in tmp/ is no longer
     /// needed, and a media backup is as big as the vault.
@@ -147,3 +166,19 @@ final class VaultExporter: ObservableObject {
         }
     }
 }
+
+#if os(iOS)
+/// The share sheet for a backup file, which says whether it was shared.
+struct BackupShareSheet: UIViewControllerRepresentable {
+    let file: URL
+    let ended: (_ completed: Bool, _ error: Error?) -> Void
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        let sheet = UIActivityViewController(activityItems: [file], applicationActivities: nil)
+        sheet.completionWithItemsHandler = { _, completed, _, error in ended(completed, error) }
+        return sheet
+    }
+
+    func updateUIViewController(_ sheet: UIActivityViewController, context: Context) {}
+}
+#endif

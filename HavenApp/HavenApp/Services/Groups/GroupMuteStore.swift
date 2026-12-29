@@ -57,4 +57,10 @@ final class GroupMuteStore: ObservableObject {
             return String(localized: "Muted until \(date.formatted(style))")
         }
     }
+
+    /// Factory Reset: every account's, here and on disk.
+    func forgetForReset() {
+        marks = [:]
+        UserDefaults.standard.removeObject(forKey: Self.defaultsKey)
+    }
 }

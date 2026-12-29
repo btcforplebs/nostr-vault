@@ -3,8 +3,9 @@ import Foundation
 /// Previews of groups we're not in, and join requests waiting for an admin
 /// (one-tap join part 1, RESEARCH/NV_ONE_TAP_JOIN_2026_12_04.md).
 ///
-/// - A preview reads only the group's 39000-39002 (and 39004), on the group's
-///   own socket. Its relay is not added to the sign-in list: NIP-42 signs in
+/// - A preview (the group's page, `GroupInfoView`) reads the group's
+///   39000-39002 (and 39004), on the group's own socket, and its chat only
+///   while the page is open and the group isn't private. Its relay is not added to the sign-in list: NIP-42 signs in
 ///   only after Join is tapped, never just for looking.
 /// - A request the relay took but no admin answered within `GroupJoin.deadline`
 ///   stays as a "Requested" row (`GroupRequestStore`). Its metadata REQ and a
@@ -20,13 +21,44 @@ extension GroupService {
         guard !account.isEmpty else { return }
         previewing[ref, default: 0] += 1
         watch(ref, content: false)
+        followPageChat(ref)
     }
 
     /// The preview closed: stop reading `ref` unless something else still does.
     func endPreview(_ ref: GroupRef) {
         guard let count = previewing[ref] else { return }
         previewing[ref] = count > 1 ? count - 1 : nil
+        followPageChat(ref)
         dropMetadataIfUnused(ref)
+    }
+
+    /// One of the account's groups (its rows).
+    func isMember(_ ref: GroupRef) -> Bool { entries.contains { $0.ref == ref } }
+
+    /// Starts or stops reading the chat of a group we're not in: read only
+    /// while its page is open and its 39000 says it isn't private, and
+    /// forgotten when either ends. A group we're in is `apply`'s.
+    func followPageChat(_ ref: GroupRef) {
+        guard !isMember(ref) else { return }
+        if GroupPage.readsChat(isMember: false, isPrivate: states[ref]?.info?.isPrivate, open: previewing[ref] != nil) {
+            watch(ref, content: true)
+            return
+        }
+        let reading = subscriptions.filter { $0.value.ref == ref && $0.value.role == .content }.map(\.key)
+        guard !reading.isEmpty else { return }
+        for id in reading {
+            sockets[ref.relayURL]?.unsubscribe(id)
+            subscriptions[id] = nil
+        }
+        guard var state = states[ref] else { return }
+        state.timeline = GroupTimeline()
+        state.reactions = MessageReactionSet()
+        state.removals = GroupRemovals()
+        state.loaded = false
+        state.older = .loading
+        forgetHistory(ref)
+        if state.problemRole == .content { state.problem = nil }
+        states[ref] = state
     }
 
     /// Whether `ref`'s metadata REQ must stay open though it isn't a row.

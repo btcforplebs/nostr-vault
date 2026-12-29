@@ -461,7 +461,7 @@ struct NoteDetailView: View {
                 .environmentObject(configService)
         }
         .sheet(isPresented: $showingZappersSheet) {
-            ZappersListView(zaps: parsedZaps, onDismiss: { showingZappersSheet = false })
+            ZappersListView(zaps: parsedZaps, recipients: zapRecipients, onDismiss: { showingZappersSheet = false })
                 .environmentObject(nostrService)
         }
         .sheet(isPresented: $showingReactorsSheet) {

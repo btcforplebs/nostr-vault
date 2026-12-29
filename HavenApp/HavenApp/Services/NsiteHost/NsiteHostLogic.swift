@@ -517,6 +517,9 @@ struct NsiteBook: Codable, Equatable {
     private(set) var removed: [String: NsiteVersion] = [:]
     /// "Start my sites when Nostr Vault opens".
     private(set) var startWithApp = false
+    /// Of `removed`, the sites deleted everywhere: their file list is gone,
+    /// so there is nothing to put back. Older files decode it as nil.
+    private(set) var deleted: [String]?
 
     static func key(account: String, d: String) -> String { "\(account):\(d)" }
 
@@ -547,6 +550,7 @@ struct NsiteBook: Codable, Equatable {
         let new = NsiteSite(account: account, d: d, name: name, port: port, on: false, version: version, bytes: bytes)
         sites.append(new)
         removed[key] = nil
+        deleted?.removeAll { $0 == key }
         return new
     }
 
@@ -575,6 +579,16 @@ struct NsiteBook: Codable, Equatable {
         sites.removeAll { $0.key == key }
         removed[key] = site.version
     }
+
+    /// Off the list, and deleted on every device.
+    mutating func delete(_ key: String) {
+        guard site(key) != nil else { return }
+        remove(key)
+        deleted = (deleted ?? []).filter { $0 != key } + [key]
+    }
+
+    /// Taken off this device's list only: it can come back from the Vault.
+    func canPutBack(_ key: String) -> Bool { removed[key] != nil && deleted?.contains(key) != true }
 
     mutating func allowRoot(_ key: String) { removed[key] = nil }
 

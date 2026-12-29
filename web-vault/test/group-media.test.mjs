@@ -144,5 +144,5 @@ test("U4: words typed while the media went up stay in the box; the sent words ar
   assert.equal(boxAfterSend("look at this and also", "look at this"), "look at this and also")
   assert.equal(boxAfterSend("", ""), "")
   const src = readFileSync(new URL("../src/screens/GroupChatScreen.jsx", import.meta.url), "utf8")
-  assert.match(src, /setText\(cur => \{ const next = boxAfterSend\(cur, typed\)/)
+  assert.match(src, /const left = boxAfterSend\(d\.text, typed\); return \{ uploading: null, text: left/)
 })

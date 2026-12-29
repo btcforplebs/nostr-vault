@@ -11,7 +11,8 @@ final class NWCBalanceStore: ObservableObject {
 
     @Published private(set) var sats: Int?
     @Published private(set) var fetchedAt: Date?
-    @Published private(set) var loading = false
+    @Published private var reads = WalletReadTurn()
+    var loading: Bool { reads.loading }
     @Published private(set) var error: String?
     /// The link `sats` was read from.
     private(set) var uri = ""
@@ -28,6 +29,7 @@ final class NWCBalanceStore: ObservableObject {
     func show(uri: String) {
         guard uri != self.uri else { return }
         self.uri = uri
+        reads.walletChanged()
         error = nil
         if let saved = defaults.dictionary(forKey: Self.key),
            saved["wallet"] as? String == Self.walletKey(uri),
@@ -42,7 +44,7 @@ final class NWCBalanceStore: ObservableObject {
 
     /// Connect just read this balance: keep it so the card doesn't ask twice.
     func set(sats: Int, uri: String) {
-        self.uri = uri
+        show(uri: uri)
         record(sats)
     }
 
@@ -50,22 +52,25 @@ final class NWCBalanceStore: ObservableObject {
     func refresh() async {
         let uri = ConfigService.shared.config.nwcURI
         show(uri: uri)
-        guard !uri.isEmpty, !loading else { return }
-        loading = true
+        guard !uri.isEmpty, let read = reads.start() else { return }
         error = nil
+        var msat: Int?
+        var problem: String?
         do {
-            let msat = try await NWCService.getBalance()
-            if uri == ConfigService.shared.config.nwcURI { record(msat / 1000) }
+            msat = try await NWCService.getBalance()
         } catch NWCService.NWCError.timedOut {
-            error = WalletAppRules.readTimedOut(WalletAppTag.app(for: uri))
+            problem = WalletAppRules.readTimedOut(WalletAppTag.app(for: uri))
         } catch let err as NSError where err.domain == "NWC" {
             // A Zeus connection past its expiry answers RESTRICTED (Z1).
-            self.error = WalletAppRules.expiredConnection(code: err.userInfo["code"] as? String,
-                                                          app: WalletAppTag.app(for: uri)) ?? err.localizedDescription
+            problem = WalletAppRules.expiredConnection(code: err.userInfo["code"] as? String,
+                                                       app: WalletAppTag.app(for: uri)) ?? err.localizedDescription
         } catch {
-            self.error = error.localizedDescription
+            problem = error.localizedDescription
         }
-        loading = false
+        // The wallet changed while this one was answering: its balance and
+        // its error are not the new wallet's.
+        guard reads.finish(read), uri == ConfigService.shared.config.nwcURI else { return }
+        if let msat { record(msat / 1000) } else { error = problem }
     }
 
     private func record(_ sats: Int) {

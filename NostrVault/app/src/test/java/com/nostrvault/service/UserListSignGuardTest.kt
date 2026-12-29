@@ -70,7 +70,7 @@ class UserListSignGuardTest {
     fun `only these places sign a user list`() {
         assertEquals(
             mapOf(
-                // Follow / unfollow taps, follow-many and Restore, through publishContactList.
+                // Follow / unfollow taps and follow-many, through publishContactList.
                 "com/nostrvault/service/FeedServiceFollow.kt" to setOf(3),
                 // Interests: the hashtag follow tap.
                 "com/nostrvault/service/InterestListService.kt" to setOf(10015),

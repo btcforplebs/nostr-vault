@@ -135,6 +135,7 @@ extension BlossomService {
         let mirrors = mirrorToExternal ? await MainActor.run { configService.config.activeBlossomMirrors } : []
         var failedMirrors: [String] = []
         if !mirrors.isEmpty {
+            await BlobsInUse.shared.claim(sha256, by: UUID())
             logger.info("saveToLocalRelay: mirroring to \(mirrors.count) external server(s)")
             failedMirrors = await withTaskGroup(of: (String, Bool).self, returning: [String].self) { group in
                 for (index, mirror) in mirrors.enumerated() {

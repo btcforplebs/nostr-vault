@@ -25,6 +25,9 @@ struct CustomZapSheet: View {
     @FocusState private var isTextFieldFocused: Bool
     @FocusState private var isCommentFocused: Bool
 
+    /// `ZapService` refuses more than this.
+    private static let maxSats = 10_000_000
+
     private let presetAmounts: [(sats: Int, label: String)] = [
         (21, "21"), (100, "100"), (500, "500"), (1_000, "1K"),
         (5_000, "5K"), (10_000, "10K"), (50_000, "50K")
@@ -33,10 +36,8 @@ struct CustomZapSheet: View {
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 10), count: 4)
 
     private var effectiveAmount: Int {
-        if isCustomActive, let custom = Int(customAmountText), custom > 0 {
-            return custom
-        }
-        return selectedAmount
+        // A typed amount is sent as typed or not at all, never swapped for the preset.
+        isCustomActive ? TypedAmount.sats(customAmountText, max: Self.maxSats) ?? 0 : selectedAmount
     }
 
     var body: some View {
@@ -169,9 +170,7 @@ struct CustomZapSheet: View {
                 #endif
                 .focused($isTextFieldFocused)
                 .onChange(of: customAmountText) { _, newValue in
-                    let filtered = newValue.filter { $0.isNumber }
-                    if filtered != newValue { customAmountText = filtered }
-                    isCustomActive = !filtered.isEmpty
+                    isCustomActive = !newValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 }
 
             Text("sats")

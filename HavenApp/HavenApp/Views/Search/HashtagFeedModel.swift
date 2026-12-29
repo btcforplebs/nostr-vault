@@ -31,7 +31,9 @@ final class HashtagFeedModel: ObservableObject {
     private var othersFilters: [[String: Any]] = []
     private var wantedTags = Set<String>()
     private var wantedAuthors: Set<String>?
-    private var exhausted = Set<Section>()
+    private var ends: [Section: FeedPageEnd] = [:]
+    /// People blocked since the sockets opened; their posts stay out.
+    private var blocked = Set<String>()
     private var pageClients: [WebSocketClient] = []
     private var pageCancellables = Set<AnyCancellable>()
     private var page = 0
@@ -116,7 +118,7 @@ final class HashtagFeedModel: ObservableObject {
         // Filters are rebuilt below; a resumed list keeps what it learned about its end.
         followsFilters = []
         othersFilters = []
-        if !resuming { exhausted = [] }
+        if !resuming { ends = [:] }
 
         // NIP-24 says t tags are lowercase; some clients keep the typed case.
         // Capped so the REQ stays under relay message limits.
@@ -164,6 +166,7 @@ final class HashtagFeedModel: ObservableObject {
 
         let relays = ConfigService.shared.config.accountFeedRelays.compactMap(URL.init(string:))
         let blocked = ConfigService.shared.activeAccountBlockedHexPubkeys
+        self.blocked = blocked
         let mutes = MuteListStore.shared.active
         for relay in relays {
             let client = WebSocketClient()
@@ -171,14 +174,6 @@ final class HashtagFeedModel: ObservableObject {
             // NIP-42 on your own relays: a refused REQ is signed for and sent again.
             client.answerRelayAuth()
             clients.append(client)
-            var sent = false
-            client.$connectionState
-                .sink { [weak client] state in
-                    guard state == .connected, !sent, let client else { return }
-                    sent = true
-                    client.send(text: req)
-                }
-                .store(in: &cancellables)
             client.messageSubject
                 .receive(on: queue)
                 .compactMap { message -> FeedNote?? in
@@ -196,7 +191,11 @@ final class HashtagFeedModel: ObservableObject {
                     }
                 }
                 .store(in: &cancellables)
-            client.connect(url: relay)
+            // A dropped line comes back by itself; posts already here are skipped by id.
+            client.keepOpen(relay, wanted: { [weak self, weak client] in
+                guard let self, self.generation == gen else { return false }
+                return self.clients.contains { $0 === client }
+            }, ask: { $0.send(text: req) }).store(in: &cancellables)
         }
         // Never spin forever if every relay is slow or down.
         DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
@@ -206,6 +205,23 @@ final class HashtagFeedModel: ObservableObject {
     }
 
     static let maxTags = 100
+
+    /// Someone was blocked while the feed is open: their posts go at once.
+    func pruneBlocked() {
+        blocked = ConfigService.shared.activeAccountBlockedHexPubkeys
+        let theirs: (FeedNote) -> Bool = { [blocked] in blocked.contains($0.pubkey) }
+        guard fromFollows.contains(where: theirs) || fromOthers.contains(where: theirs) || pool.contains(where: theirs) else { return }
+        fromFollows.removeAll(where: theirs)
+        fromOthers.removeAll(where: theirs)
+        pool.removeAll(where: theirs)
+    }
+
+    /// Pull to refresh: open lines afresh and look for older posts again,
+    /// keeping what is on screen. `restart` is the view's own `start`.
+    func reload(_ restart: () -> Void) {
+        ends = [:]
+        restart()
+    }
 
     func stop() {
         clients.forEach { $0.disconnect() }
@@ -249,7 +265,7 @@ final class HashtagFeedModel: ObservableObject {
         // Screened, the oldest post asked for is in the pool, not the list.
         let list = section == .follows ? fromFollows : (screening ? pool : fromOthers)
         let base = section == .follows ? followsFilters : othersFilters
-        guard loadingOlder == nil, !exhausted.contains(section),
+        guard loadingOlder == nil, ends[section]?.reached != true,
               let oldest = list.last, !base.isEmpty else { return }
         // Inclusive, so posts sharing the oldest second are not skipped; seen drops repeats.
         let until = Int(FeedEventTime.seconds(oldest.createdAt))
@@ -270,9 +286,10 @@ final class HashtagFeedModel: ObservableObject {
         loadingOlder = section
         var added = 0
         var pending = Set<ObjectIdentifier>()
+        var asked = 0
         let finish: () -> Void = { [weak self] in
             guard let self, self.generation == gen, self.page == thisPage, self.loadingOlder != nil else { return }
-            if added == 0 { self.exhausted.insert(section) }
+            self.ends[section, default: FeedPageEnd()].pageDone(added: added, answered: asked - pending.count, asked: asked)
             self.stopPage()
         }
         let relays = ConfigService.shared.config.accountFeedRelays.compactMap(URL.init(string:))
@@ -280,6 +297,7 @@ final class HashtagFeedModel: ObservableObject {
         let mutes = MuteListStore.shared.active
         let wantedTags = wantedTags
         let wantedAuthors = wantedAuthors
+        asked = relays.count
         for relay in relays {
             let client = WebSocketClient()
             client.isTemporary = true
@@ -325,7 +343,7 @@ final class HashtagFeedModel: ObservableObject {
         // Same split as `insert`: with the shield off there is one list.
         let home: Section = TopicFeedFilter.inFollowsGroup(author: note.pubkey, follows: follows,
                                                            trustScoped: shownTrust != nil, screened: screening) ? .follows : .others
-        guard home == section,
+        guard home == section, !blocked.contains(note.pubkey),
               seen.insert(note.id).inserted else { return false }
         if section == .others && screening {
             Self.insert(note, into: &pool)
@@ -348,7 +366,7 @@ final class HashtagFeedModel: ObservableObject {
     private static let maxNotes = 1500
 
     private func insert(_ note: FeedNote) {
-        guard seen.insert(note.id).inserted else { return }
+        guard !blocked.contains(note.pubkey), seen.insert(note.id).inserted else { return }
         if TopicFeedFilter.inFollowsGroup(author: note.pubkey, follows: follows,
                                           trustScoped: shownTrust != nil, screened: screening) {
             Self.insert(note, into: &fromFollows)

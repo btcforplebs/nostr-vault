@@ -59,7 +59,7 @@ final class ShareModel: ObservableObject {
         guard let type = mediaType(of: provider) else { return false }
         let name = provider.suggestedName ?? (type.conforms(to: .movie) ? "video" : "photo")
         let ext = type.preferredFilenameExtension ?? (type.conforms(to: .movie) ? "mov" : "jpg")
-        let preferred = (name as NSString).pathExtension.isEmpty ? "\(name).\(ext)" : name
+        let preferred = NVShareInbox.fileName(name, isVideo: type.conforms(to: .movie), realExtension: ext)
 
         if await copyFileRepresentation(provider, type: type, preferredName: preferred) { return true }
         // Some apps share an in-memory image (a screenshot, an edited photo)

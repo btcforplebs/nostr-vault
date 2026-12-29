@@ -12,6 +12,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -141,6 +142,10 @@ func (s *copyServer) serveSync(w http.ResponseWriter, r *http.Request, what stri
 			return
 		}
 		copyJSON(w, http.StatusOK, map[string]any{"files": files, "more": more})
+	case what == "files/want" && r.Method == http.MethodPost:
+		s.serveFilesWant(w, r, tokenHash) // copyv2_files.go
+	case strings.HasPrefix(what, "file/") && r.Method == http.MethodPut:
+		s.servePutFile(w, r, tokenHash, strings.TrimPrefix(what, "file/"))
 	case strings.HasPrefix(what, "file/") && r.Method == http.MethodGet:
 		sha := strings.TrimPrefix(what, "file/")
 		own, err := copyOwnMediaSet(ctx)
@@ -357,7 +362,10 @@ func copyOwnMediaSet(ctx context.Context) (map[string]bool, error) {
 		return nil, err
 	}
 	own := copyOwnMedia(uploaders, accounts)
-	deleted := copyDeletedAt()
+	deleted, err := copyDeletedAt()
+	if err != nil {
+		return nil, err
+	}
 	for sha := range own {
 		if rec := records[sha]; rec != nil && copyIsDeleted(deleted, sha, rec.PubKey, int64(rec.CreatedAt)) {
 			delete(own, sha)
@@ -378,7 +386,10 @@ func copyOwnFilesSince(ctx context.Context, since, until int64, after string) ([
 		return nil, false, err
 	}
 	own := copyOwnMedia(uploaders, accounts)
-	deleted := copyDeletedAt()
+	deleted, err := copyDeletedAt()
+	if err != nil {
+		return nil, false, err
+	}
 	var out []copyFile
 	for sha, rec := range records {
 		at := int64(rec.CreatedAt)
@@ -387,7 +398,7 @@ func copyOwnFilesSince(ctx context.Context, since, until int64, after string) ([
 		}
 		f := copyFile{SHA256: sha, Pubkey: rec.PubKey, CreatedAt: int64(rec.CreatedAt)}
 		if t := rec.Tags.GetFirst([]string{"type", ""}); t != nil {
-			f.Type = (*t)[1]
+			f.Type = restoredBlobType((*t)[1]) // inert for a site page: a B from before refuses its record otherwise
 		}
 		if t := rec.Tags.GetFirst([]string{"size", ""}); t != nil {
 			f.Size = (*t)[1]
@@ -411,25 +422,22 @@ func copyOwnFilesSince(ctx context.Context, since, until int64, after string) ([
 
 var copySyncMu sync.Mutex
 
+// loadCopySync: the marks (copySyncMu held). See readCopySync.
 func loadCopySync() map[string]int64 {
-	out := map[string]int64{}
-	if raw, err := os.ReadFile(copySyncFile); err == nil {
-		_ = json.Unmarshal(raw, &out)
-	}
-	return out
+	all, _ := readCopySync()
+	return all
 }
 
 // markCopySynced records a good catch-up (or the first copy) with peer at t.
 func markCopySynced(peer string, t int64) {
 	copySyncMu.Lock()
 	defer copySyncMu.Unlock()
-	all := loadCopySync()
-	all[copyPeerKey(peer)] = t
-	raw, _ := json.Marshal(all)
-	tmp := copySyncFile + ".tmp"
-	if err := os.WriteFile(tmp, raw, 0o600); err == nil {
-		_ = os.Rename(tmp, copySyncFile)
+	all, err := readCopySync()
+	if err != nil {
+		return // there, but not readable now: don't write over it
 	}
+	all[copyPeerKey(peer)] = t
+	saveCopySync(all)
 }
 
 // clearCopySynced drops peer's catch-up marker: its next catch-up compares
@@ -437,27 +445,25 @@ func markCopySynced(peer string, t int64) {
 func clearCopySynced(peer string) {
 	copySyncMu.Lock()
 	defer copySyncMu.Unlock()
-	all := loadCopySync()
-	full, notes, deletes := copyPeerKey(peer), copyPeerKey(peer+copySyncNotesOnlyMark), copyPeerKey(peer+copySyncDeletesMark)
-	_, hasFull := all[full]
-	_, hasNotes := all[notes]
-	_, hasDeletes := all[deletes]
-	if !hasFull && !hasNotes && !hasDeletes {
+	all, err := readCopySync()
+	if err != nil {
 		return
 	}
-	delete(all, full)
-	delete(all, notes)
-	delete(all, deletes)
-	raw, _ := json.Marshal(all)
-	tmp := copySyncFile + ".tmp"
-	if err := os.WriteFile(tmp, raw, 0o600); err == nil {
-		_ = os.Rename(tmp, copySyncFile)
+	before := len(all)
+	delete(all, copyPeerKey(peer)+copyLostSuffix)
+	for _, mark := range []string{"", copySyncNotesOnlyMark, copySyncDeletesMark, copySyncSentMark, copySyncAllFilesMark, copySyncAllSentMark} {
+		delete(all, copyPeerKey(peer+mark))
 	}
+	if len(all) == before {
+		return
+	}
+	saveCopySync(all)
 }
 
 // copySyncResult: what one catch-up moved.
 type copySyncResult struct {
 	Got, Sent, Files int
+	FilesSent        int
 	Gone             int // files removed by the peer's delete list
 	Settings         string
 	Accounts         string
@@ -473,8 +479,9 @@ func (c *copyClient) store(name string) DBBackend {
 // sync is one catch-up with A: notes both ways, own files A has, settings.
 func (c *copyClient) sync(ctx context.Context) (copySyncResult, error) {
 	var res copySyncResult
+	off := copyTakeOffSignal()
 	c.token = copyPeerToken(c.peer)
-	if c.token == "" {
+	if c.token == "" || copyPeerRemoved(c.peer) {
 		return res, copyErr("auth_refused")
 	}
 	// A light device's rounds keep their own mark: turning full copy on
@@ -485,8 +492,12 @@ func (c *copyClient) sync(ctx context.Context) (copySyncResult, error) {
 		mark = c.peer + copySyncNotesOnlyMark
 	}
 	copySyncMu.Lock()
-	last := loadCopySync()[copyPeerKey(mark)]
+	marks, err := readCopySync()
 	copySyncMu.Unlock()
+	if err != nil {
+		return res, err // no marks would look like a first copy
+	}
+	last := marks[copyPeerKey(mark)]
 	started := time.Now().Unix()
 	since := int64(0)
 	if last > 0 {
@@ -512,12 +523,14 @@ func (c *copyClient) sync(ctx context.Context) (copySyncResult, error) {
 	if deletesSince > 0 {
 		deletesSince -= int64(copySyncOverlap / time.Second)
 	}
-	gone, err := c.syncDeletes(ctx, deletesSince)
+	gone, swapped, err := c.syncDeletes(ctx, deletesSince)
 	res.Gone = gone
 	if err != nil {
 		return res, err
 	}
-	markCopySynced(deletesMark, started)
+	if swapped {
+		markCopySynced(deletesMark, started)
+	}
 	allIDs := true
 	for _, store := range copySyncStores {
 		db := c.store(store)
@@ -537,10 +550,21 @@ func (c *copyClient) sync(ctx context.Context) (copySyncResult, error) {
 	files, allFiles := 0, true
 	if !c.notesOnly {
 		var err error
-		files, allFiles, err = c.syncFiles(ctx, since)
+		from, all := filesSince(c.peer+copySyncAllFilesMark, since)
+		pullCtx, stop := untilOff(ctx, off)
+		files, allFiles, err = c.syncFiles(pullCtx, from, copyMaybeRemovedBefore(marks, c.peer, since))
+		if err != nil && pullCtx.Err() != nil && ctx.Err() == nil {
+			// The app switched taking files off: not a failure. The round is
+			// not marked, so the rest comes once it is on again.
+			allFiles, err = false, nil
+		}
+		stop()
 		res.Files = files
 		if err != nil {
 			return res, err
+		}
+		if all && allFiles {
+			markCopySynced(c.peer+copySyncAllFilesMark, started)
 		}
 	}
 	res.Settings, _ = c.syncSettings(ctx)
@@ -551,7 +575,12 @@ func (c *copyClient) sync(ctx context.Context) (copySyncResult, error) {
 	if allFiles && allIDs {
 		markCopySynced(mark, started)
 	}
-	slog.Info("copy catch-up done", "got", res.Got, "sent", res.Sent, "files", res.Files, "gone", res.Gone, "settings", res.Settings, "accounts", res.Accounts)
+	// This device's own files to A, last and with a mark of its own: a long
+	// send that is cut keeps the round above.
+	if res.FilesSent, err = c.sendFiles(ctx); err != nil {
+		return res, err
+	}
+	slog.Info("copy catch-up done", "got", res.Got, "sent", res.Sent, "files", res.Files, "files_sent", res.FilesSent, "gone", res.Gone, "settings", res.Settings, "accounts", res.Accounts)
 	return res, nil
 }
 
@@ -689,11 +718,15 @@ func (c *copyClient) syncStore(ctx context.Context, store string, db DBBackend, 
 	return got, sent, complete, nil
 }
 
-func (c *copyClient) syncFiles(ctx context.Context, since int64) (int, bool, error) {
-	n := 0
+func (c *copyClient) syncFiles(ctx context.Context, since, checkBefore int64) (int, bool, error) {
+	n, noSpace, unread := 0, 0, 0
 	seen := map[string]bool{}
 	// The delete list, read once for the round (it was swapped just before).
-	deleted := copyDeletedAt()
+	deleted, err := copyDeletedAt()
+	if err != nil {
+		return 0, false, err
+	}
+	noted := copyNotedFrom()
 	until, after := int64(0), ""
 	for {
 		path := fmt.Sprintf("/copy/v2/sync/files?since=%d", since)
@@ -725,7 +758,18 @@ func (c *copyClient) syncFiles(ctx context.Context, since int64) (int, bool, err
 			}
 			seen[f.SHA256] = true
 			fresh++
+			if _, err := copyRemovalsRead(); err != nil {
+				unread++ // can't tell what was removed: asked for again next round
+				continue
+			}
+			if f.CreatedAt < checkBefore && isBlobHash(f.SHA256) && copyBlobFile(f.SHA256) == "" && copyMaybeRemoved(ctx, f, noted) {
+				continue
+			}
 			got, err := c.syncFile(ctx, f, deleted)
+			if errors.Is(err, errCopyNoFit) {
+				noSpace++ // smaller files still come; not marked, so this one stays in reach
+				continue
+			}
 			if err != nil {
 				return n, false, err
 			}
@@ -734,7 +778,13 @@ func (c *copyClient) syncFiles(ctx context.Context, since int64) (int, bool, err
 			}
 		}
 		if !list.More {
-			return n, true, nil
+			if noSpace > 0 {
+				slog.Warn("copy catch-up: not enough space, files left on the other device", "files", noSpace)
+			}
+			if unread > 0 {
+				slog.Warn("copy catch-up: the list of removed files can't be read, files left for the next round", "files", unread)
+			}
+			return n, noSpace == 0 && unread == 0, nil
 		}
 		// An A that ignores the cursor sends the same page again: stop, not
 		// done, so the round is not marked and older files stay in reach.
@@ -745,43 +795,6 @@ func (c *copyClient) syncFiles(ctx context.Context, since int64) (int, bool, err
 		last := list.Files[len(list.Files)-1]
 		until, after = last.CreatedAt, last.SHA256
 	}
-}
-
-// syncFile fetches one own file A listed, unless it is here already, was
-// deleted, or the owner removed it from this device (copyIsRemovedHere). False
-// when A answers 404 (not its own file, or gone) or the bytes don't match
-// the hash: retrying would bring the same, so it does not hold the round
-// back. Any other answer (a 5xx, a busy A) is an error, so the round stays
-// unrecorded and the file stays in the window (Tron #1864).
-func (c *copyClient) syncFile(ctx context.Context, f copyFile, deleted map[string]int64) (bool, error) {
-	if !isBlobHash(f.SHA256) || copyBlobFile(f.SHA256) != "" || copyIsDeleted(deleted, f.SHA256, f.Pubkey, f.CreatedAt) ||
-		copyIsRemovedHere(f.SHA256) {
-		return false, nil
-	}
-	resp, err := c.do(ctx, http.MethodGet, "/copy/v2/sync/file/"+f.SHA256, nil, nil)
-	if err != nil {
-		return false, err
-	}
-	defer resp.Body.Close()
-	switch resp.StatusCode {
-	case http.StatusOK:
-	case http.StatusNotFound:
-		return false, nil
-	default:
-		return false, statusError(resp.StatusCode)
-	}
-	ok, err := storeCopyBlob(f.SHA256, resp.Body)
-	if err != nil || !ok {
-		return false, err
-	}
-	// Its record, in Keep's shape, only now that the file is here.
-	rec := &nostr.Event{PubKey: f.Pubkey, Kind: 24242, CreatedAt: nostr.Timestamp(f.CreatedAt),
-		Tags: nostr.Tags{{"x", f.SHA256}, {"type", f.Type}, {"size", f.Size}}}
-	rec.ID = rec.GetID()
-	if blossomDB != nil {
-		importBlobRecord(ctx, blossomDB, rec, time.Now())
-	}
-	return true, nil
 }
 
 // syncSettings: both sides end with the merge of the two files

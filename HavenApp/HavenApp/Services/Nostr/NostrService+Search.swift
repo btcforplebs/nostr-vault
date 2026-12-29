@@ -31,14 +31,10 @@ extension NostrService {
             query: trimmed,
             searchRelays: SearchRelaySettings.relays.compactMap { URL(string: $0) },
             deviceRelay: deviceRelay)
-        // `macRelayURL(config:)` is "" on macOS: there the Mac relay is the
-        // device relay above.
-        let mac = RelayConfiguration.macRelayURL(config: ConfigService.shared.config)
-        if !mac.isEmpty, let macURL = URL(string: mac), macURL.host != deviceRelay?.host {
-            request.macRelay = macURL
-        }
+        request.macRelay = searchMacRelay(deviceRelay: deviceRelay)
         request.cachedProfiles = profiles
         request.own = Set([activeHexPubkey, ownerHexPubkey].filter { !$0.isEmpty })
+        request.ownNoteAuthors = ConfigService.shared.allAccountHexes
         request.follows = Set(follows)
         request.wot = FeedService.shared.webOfTrustForRanking
 
@@ -51,6 +47,20 @@ extension NostrService {
         globalSearchSession = session
         session.start()
         return session
+    }
+
+    /// The Mac relay Global search asks beside this device's store.
+    /// `macRelayURL(config:)` is "" on macOS: there it is the device relay.
+    private func searchMacRelay(deviceRelay: URL?) -> URL? {
+        let mac = RelayConfiguration.macRelayURL(config: ConfigService.shared.config)
+        guard !mac.isEmpty, let url = URL(string: mac), url.host != deviceRelay?.host else { return nil }
+        return url
+    }
+
+    /// The sources the next Global search will ask, all still searching.
+    func plannedSearchSources(deviceRelay: URL?) -> [GlobalSearchSourceStatus] {
+        GlobalSearchSession.plannedSources(searchRelays: SearchRelaySettings.relays.compactMap { URL(string: $0) },
+                                           macRelay: searchMacRelay(deviceRelay: deviceRelay))
     }
 
     /// NIP-50 lookup against the search relays only. Used by @-mention lookup:

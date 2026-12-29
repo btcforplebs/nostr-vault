@@ -1,5 +1,6 @@
 package com.nostrvault.ui.screens
 
+import com.nostrvault.data.model.MediaPostRetry
 import com.nostrvault.data.model.PostingAccount
 import com.nostrvault.data.model.QueuedMediaPost
 import kotlinx.coroutines.CoroutineScope
@@ -36,6 +37,8 @@ internal class ComposeNoteUploads(
     private val activeAccount: () -> PostingAccount.Lock,
     /** Media picked from the relay: already hosted, published as-is. */
     private val hostedMedia: (Attachment) -> QueuedMediaPost.Media,
+    /** The media servers whose links others can open, as set up now. */
+    private val outsideServers: () -> List<String> = { emptyList() },
 ) {
     private val _states = MutableStateFlow<Map<String, ComposeNoteUpload>>(emptyMap())
     val states: StateFlow<Map<String, ComposeNoteUpload>> = _states.asStateFlow()
@@ -103,7 +106,8 @@ internal class ComposeNoteUploads(
      * (a failed upload, or one saved on this device only while the servers
      * were down) is tried again now, as Post always did; and as before, once
      * one of this Post's tries finds every outside server down, the rest are
-     * saved here only rather than each waiting out the same retry.
+     * saved here only rather than each waiting out the same retry. A server
+     * that refused or lost the file a moment ago isn't sent it again.
      */
     suspend fun await(attachments: List<Attachment>, postAs: PostingAccount.Lock): ComposeNoteViewModel.AttachmentUploadResult {
         val media = mutableListOf<QueuedMediaPost.Media>()
@@ -118,9 +122,16 @@ internal class ComposeNoteUploads(
             // Picked as one account, posted as another: upload it again as the
             // posting account, so its note carries no link the other put up.
             val oldUrl = (state as? ComposeNoteUpload.Done)?.takeIf { it.needsReupload(postAs.hex) }?.media?.url
-            if (state !is ComposeNoteUpload.Done || state.media.url == null || oldUrl != null) {
+            // Another account may be let in where the first was not, so only its own refusals count.
+            val justRefused = (state as? ComposeNoteUpload.Done)?.takeIf { it.media.url == null && it.signedBy(postAs.hex) }
+                ?.media?.refusedBy?.filter { it.isJustNow() }.orEmpty()
+            if (MediaPostRetry.allRefused(outsideServers(), justRefused.associate { it.server to it.status })) {
+                // Every server has said no: nothing to try. Only this Post takes the answer; the next one asks again.
+                val done = state as ComposeNoteUpload.Done
+                set(attachment.id, done.copy(media = done.media.copy(refusedBy = emptyList())))
+            } else if (state !is ComposeNoteUpload.Done || state.media.url == null || oldUrl != null) {
                 set(attachment.id, ComposeNoteUpload.Waiting)
-                run(attachment, skipOutside = unreachable.isNotEmpty(), signAs = postAs)
+                run(attachment.copy(justRefused = justRefused), skipOutside = unreachable.isNotEmpty(), signAs = postAs)
                 state = _states.value[attachment.id]
                 val newUrl = (state as? ComposeNoteUpload.Done)?.media?.url
                 if (oldUrl != null && newUrl != oldUrl) onRelink?.invoke(oldUrl, newUrl)

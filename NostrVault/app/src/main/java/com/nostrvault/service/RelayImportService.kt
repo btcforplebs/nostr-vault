@@ -14,6 +14,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -110,7 +111,7 @@ class RelayImportService @Inject constructor(
 
     private var importJob: Job? = null
 
-    /** Set when the relay couldn't be restarted after an import (the app was
+    /** Set when the relay couldn't be restarted after an import or export (the app was
      *  in the background). MainActivity starts it on the next foreground. */
     @Volatile private var relayRestartPending = false
 
@@ -230,18 +231,23 @@ class RelayImportService @Inject constructor(
                 ImportForegroundService.stop(context)
                 // 4. Restart relay in normal mode
                 delay(1000)
-                // Setup's import tour can leave the app before a long import
-                // ends, and a foreground service can't be started from the
-                // background (Android 12+). The relay then starts when the
-                // app is next in the foreground rather than taking it down.
-                runCatching { RelayForegroundService.start(context) }
-                    .onFailure {
-                        Log.w(TAG, "Relay restart after import failed: ${it.message}")
-                        relayRestartPending = true
-                    }
+                restartRelay()
             }
         }
         return true
+    }
+
+    /**
+     * Starts the relay again after an import, export or restore. The person can leave the app before a long one
+     * ends, and a foreground service can't be started from the background (Android 12+). The relay then starts when
+     * the app is next in the foreground rather than taking it down.
+     */
+    private fun restartRelay() {
+        runCatching { RelayForegroundService.start(context) }
+            .onFailure {
+                Log.w(TAG, "Relay restart failed: ${it.message}")
+                relayRestartPending = true
+            }
     }
 
     /**
@@ -282,29 +288,32 @@ class RelayImportService @Inject constructor(
         }
         _vaultOp.value = true
         updateBusy()
-        onStatus(ExclusiveDbOp.STOPPING_LINE)
-        RelayForegroundService.stop(context)
-
-        // Re-apply env so the Go op's loadConfig()/initDBs() see the right DB paths.
-        val config = configStore.config.value
-        val relayDataDir = File(context.filesDir, "relay_data")
-        RelayConfiguration.ensureDirectories(relayDataDir)
-        RelayConfiguration.generateEnvDictionary(config, relayDataDir).forEach { (key, value) ->
-            HavenBridge.setEnv(key, value)
-        }
-
         return try {
+            onStatus(ExclusiveDbOp.STOPPING_LINE)
+            RelayForegroundService.stop(context)
+
+            // Re-apply env so the Go op's loadConfig()/initDBs() see the right DB paths.
+            val config = configStore.config.value
+            val relayDataDir = File(context.filesDir, "relay_data")
+            RelayConfiguration.ensureDirectories(relayDataDir)
+            RelayConfiguration.generateEnvDictionary(config, relayDataDir).forEach { (key, value) ->
+                HavenBridge.setEnv(key, value)
+            }
+
             withContext(Dispatchers.IO) {
                 delay(2500) // let onDestroy -> StopRelayC start the shutdown
                 // The shutdown can take far longer than Go's own 10 s wait (ExclusiveDbOp).
                 ExclusiveDbOp.run(op = op, onStatus = onStatus)
             }
         } finally {
-            onStatus("Restarting relay…")
-            delay(500)
-            RelayForegroundService.start(context)
-            _vaultOp.value = false
-            updateBusy()
+            // Leaving the page cancels the caller; the vault must start again all the same.
+            withContext(NonCancellable) {
+                onStatus("Restarting relay…")
+                delay(500)
+                restartRelay()
+                _vaultOp.value = false
+                updateBusy()
+            }
         }
     }
 

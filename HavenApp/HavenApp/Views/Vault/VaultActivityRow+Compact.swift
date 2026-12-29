@@ -24,6 +24,7 @@ extension VaultActivityRow {
                     .lineLimit(1)
             }
             Spacer(minLength: 0)
+            ZapNotCheckedLabel(receipts: line.receipts, recipients: zapRecipients)
             if isUnread {
                 Circle()
                     .fill(Color.havenPurple)
@@ -41,6 +42,7 @@ extension VaultActivityRow {
         #endif
         .accessibilityElement(children: .combine)
         .accessibilityValue(isUnread ? "New" : "")
+        .checksZapReceipts(line.receipts, recipients: zapRecipients)
     }
 }
 

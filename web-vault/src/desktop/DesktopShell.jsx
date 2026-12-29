@@ -22,7 +22,7 @@ import { readerOpenFor } from "../napplet/reader-intents.js"
 import { NAPPLET_KEY_EVENT, READER_CMD_EVENT, ROW_CMDS } from "../napplet/napplet-keys.js"
 import { compose } from "../net/actions.js"
 import { parseHash, withParam, sideOf, SPLIT, FULL, WOT_FIND_HASH } from "./routes.js"
-import { keyCommand, SHEET } from "./keys.js"
+import { keyCommand, OVERLAY, SEND_BUTTON, SHEET } from "./keys.js"
 import { noteById } from "./noteIndex.js"
 import { Sidebar } from "./Sidebar.jsx"
 import { SplitPane } from "./SplitPane.jsx"
@@ -40,7 +40,6 @@ import "../styles/vault-light.css"
 const HEX = /^[0-9a-f]{64}$/
 const LABEL = { feed: "Feed", profile: "Profile", vault: "Vault", messages: "Messages", notifications: "Notifications", settings: "Settings", wot: "WoT", relay: "Vault Mesh", devices: "Vault Mesh" }
 const ROW = ".note, .dm-row, .person-row, .settings-row, .media-tile, .vault-thumb"
-const OVERLAY = "dialog[open], .dash-sheet, .ctx-menu, .side-pop, .vault-menu-list, .more-menu, .zap-picker, #mention-picker"
 
 /** `mode`: "single" | "rail" | "full". `hash` is the address shown; `lastList` the list screen Compose opened over. */
 export function DesktopShell({ ctx, mode, hash, lastList }) {
@@ -104,7 +103,7 @@ export function DesktopShell({ ctx, mode, hash, lastList }) {
   if (!other && LABEL[view.route]) from.current = view.route
 
   const closeDetail = () => {
-    location.hash = withParam(withParam(withParam(composing ? lastList : hash, "note", null), "by", null), "dm", null)
+    location.hash = ["note", "by", "dm", "group", "code"].reduce((h, name) => withParam(h, name, null), composing ? lastList : hash)
   }
   const cameIn = useRef(false) // Compose reached by navigating here (Back closes it), not opened cold from a link
   useEffect(() => { if (!composing) cameIn.current = true }, [composing])
@@ -298,7 +297,7 @@ function useShortcuts(o) {
         case "send": {
           const el = document.activeElement, form = el.closest("form")
           if (form) return form.requestSubmit()
-          const btn = el.closest(".screen")?.querySelector("button.primary:not(:disabled)")
+          const btn = el.closest(".screen")?.querySelector(SEND_BUTTON)
           return btn ? btn.click() : false
         }
       }

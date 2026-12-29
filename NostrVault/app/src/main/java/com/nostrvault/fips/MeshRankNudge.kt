@@ -12,7 +12,7 @@ import kotlinx.serialization.json.JsonPrimitive
  */
 object MeshRankNudge {
     const val READY_MARKER = "RANK_READY peer="
-    /** While the app runs, every device it copies from is checked this often. */
+    /** A paired desktop's rank is pulled this often, and so are the checks while the app is off screen. */
     const val RECHECK_EVERY_S = 60L * 60
 
     /** The npub a `RANK_READY` line names, or null for any other line. */

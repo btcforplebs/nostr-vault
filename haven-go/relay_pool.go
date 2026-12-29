@@ -298,6 +298,13 @@ func (rp *relayPool) dropLocked(url string) {
 
 // sweep closes public relays idle for rp.idle and forgets stale bookkeeping.
 func (rp *relayPool) sweep() {
+	for _, url := range rp.openURLs() {
+		if neverConnect.blocks(url) { // blocked since it was opened
+			rp.mu.Lock()
+			rp.dropLocked(url)
+			rp.mu.Unlock()
+		}
+	}
 	rp.mu.Lock()
 	defer rp.mu.Unlock()
 	now := rp.now()

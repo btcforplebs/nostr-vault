@@ -106,15 +106,15 @@ enum VaultDashboard {
 
 /// The Vault tab's modes, in menu order.
 enum VaultMode: String, CaseIterable {
-    /// "Vault": everything that came in, in one list, like a notifications
-    /// page. The tab opens on it.
+    /// "Recent": everything that came in, in one list, like a notifications
+    /// page. The tab opens on it. Not "Vault": that is the tab (Logen, 2026-12-23).
     case activity
     case notes, articles, highlights, media
     /// Saved custom emoji sets (EmojiVaultView), kept out of Media.
     case emoji
     case likes, zaps, bookmarks, followers
 
-    var title: String { self == .activity ? "Vault" : rawValue.capitalized }
+    var title: String { self == .activity ? "Recent" : rawValue.capitalized }
 
     var symbol: String {
         switch self {
@@ -165,10 +165,13 @@ enum VaultMode: String, CaseIterable {
 
 /// The Vault tab's mode picker, built like the Feed tab's: the mode's icon,
 /// its name, and a chevron. The menu lists the
-/// modes, then the Vault Dashboard, as the feed menu ends with its dashboard.
+/// modes. The Vault Dashboard is the page's own button (Logen, 2026-12-23);
+/// the menu ends with it only where the page has no such button.
 struct VaultModePill: View {
     let mode: VaultMode
     var zapsOnly = false
+    /// The page has no Vault button: the menu is the way to the dashboard.
+    var listsDashboard = false
     @ObservedObject private var section = VaultSection.shared
     @ObservedObject private var dmService = DMService.shared
     @EnvironmentObject var relayManager: RelayProcessManager
@@ -205,10 +208,12 @@ struct VaultModePill: View {
             } label: { EmptyView() }
             .pickerStyle(.inline)
 
-            Divider()
+            if listsDashboard {
+                Divider()
 
-            Button { NotificationCenter.default.post(name: .openRelayDashboard, object: nil) } label: {
-                Label(VaultDashboard.title, systemImage: VaultDashboard.symbol)
+                Button { NotificationCenter.default.post(name: .openRelayDashboard, object: nil) } label: {
+                    Label(VaultDashboard.title, systemImage: VaultDashboard.symbol)
+                }
             }
         } label: {
             HStack(spacing: 0) {
@@ -235,7 +240,7 @@ struct VaultModePill: View {
         .buttonStyle(.plain)
         .accessibilityLabel("Vault: \(mode.title)")
         .accessibilityValue(hasNewElsewhere ? "New activity" : "")
-        .accessibilityHint("Switch between everything new, notes, articles, highlights, media, emoji, likes, zaps, bookmarks, followers and messages, or open the Vault Dashboard")
+        .accessibilityHint("Switch between everything new, notes, articles, highlights, media, emoji, likes, zaps, bookmarks and followers" + (listsDashboard ? ", or open the Vault Dashboard" : ""))
     }
 }
 

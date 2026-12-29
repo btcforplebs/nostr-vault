@@ -40,6 +40,8 @@ data class NostrTrack(
     val deleted: Boolean = false,
     /** Who a zap pays instead of the author (NIP-57 `zap` tags); empty pays [pubkey]. */
     val zapSplits: List<com.nostrvault.data.audio.ZapSplit> = emptyList(),
+    /** Its `zap` tags as written, for boosts and streaming sats ([com.nostrvault.data.audio.SongValueSplit]). */
+    val zapTags: List<List<String>> = emptyList(),
 ) {
     /** `kind:pubkey:d`, the address comments and zaps point at. */
     val address: String get() = "$kind:$pubkey:$d"
@@ -86,6 +88,7 @@ data class NostrTrack(
                 trackNumber = position(first("track_number")), discNumber = position(first("disc_number")),
                 deleted = tags.any { it.firstOrNull() == "deleted" },
                 zapSplits = com.nostrvault.data.audio.ZapSplits.parse(tags),
+                zapTags = tags.filter { it.firstOrNull() == "zap" },
             )
         }
 

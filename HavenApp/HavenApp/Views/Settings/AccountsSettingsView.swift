@@ -13,6 +13,9 @@ struct AccountsSettingsView: View {
     // Account Detail Sheet
     @State private var selectedAccountNpub: String? = nil
 
+    // Delete Account sheet, opened by a swipe
+    @State private var deletingNpub: String? = nil
+
     // Import Key Sheet
     @State private var importingNpub: String? = nil
 
@@ -27,17 +30,19 @@ struct AccountsSettingsView: View {
             Section {
                 ForEach(configService.allAccountNpubs, id: \.self) { npub in
                     accountRow(npub: npub)
-                }
-                .onDelete { indexSet in
-                    // Read every npub before removing any: each removal shifts the list.
-                    let npubs = indexSet.filter { $0 > 0 }.map { configService.allAccountNpubs[$0] }
-                    for npub in npubs { configService.removeAccount(npub: npub) }
+                        // Only asks: the Delete Account page says what goes and
+                        // deletes. No `.onDelete`, which takes the row out at once.
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                            if npub != configService.config.ownerNpub {
+                                Button("Delete…") { deletingNpub = npub }.tint(.red)
+                            }
+                        }
                 }
             } header: {
                 Text("Accounts").settingInfo(.accountAccounts)
             } footer: {
                 #if os(iOS)
-                Text("Tap an account to manage its keys. Swipe to remove.")
+                Text("Tap an account to manage its keys. Swipe to delete one.")
                 #else
                 Text("Click an account to manage its keys or remove it.")
                 #endif
@@ -67,6 +72,12 @@ struct AccountsSettingsView: View {
             set: { importingNpub = $0?.id }
         )) { item in
             ImportKeySheetView(onDismiss: { importingNpub = nil }, configService: configService, npub: item.id)
+        }
+        .sheet(item: Binding<IdentifiableString?>(
+            get: { deletingNpub.map { IdentifiableString(id: $0) } },
+            set: { deletingNpub = $0?.id }
+        )) { item in
+            DeleteAccountView(configService: configService, npub: item.id) { _ in deletingNpub = nil }
         }
         .sheet(item: Binding<IdentifiableString?>(
             get: { revealingNpub.map { IdentifiableString(id: $0) } },

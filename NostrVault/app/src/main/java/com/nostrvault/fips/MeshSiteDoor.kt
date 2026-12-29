@@ -15,6 +15,10 @@ class MeshSiteDoor @Inject constructor(
     private val configStore: ConfigStore,
     private val mesh: FipsMeshManager,
 ) {
+    /** [MeshEnginePlan.everyOwnDevice], now. */
+    fun ownDevices(): Set<String> =
+        MeshEnginePlan.everyOwnDevice(configStore.config.value, mesh.status.value.npub ?: runCatching { MeshKeySigner.npub() }.getOrNull())
+
     fun ingress(npub: String): MeshSiteIngress {
         val config = configStore.config.value
         if (!config.fipsMeshEnabled) return MeshSiteIngress.MeshOff

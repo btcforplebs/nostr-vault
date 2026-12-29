@@ -73,7 +73,7 @@ between pills, 16 pt side margins, `Motion.pillTransition` in and out.
 
 While the app is in front, the system banner does **not** show. The same
 event shows once, as a level-2 pill in the lane. A tap on any of them opens
-the Vault tab on its "Vault" list, scrolled to the top where the newest is,
+the Vault tab on its "Recent" list, scrolled to the top where the newest is,
 whatever kind it was (Logen 2026-12-16). The system
 banner is only for when the app is in the background.
 
@@ -109,7 +109,7 @@ sound. They are gathered into **one** pill with **one** sound:
   all of it starts on one frame and runs on one spring (`Motion.tapOpen`).
 - iPad sidebar and Mac window: beside the sidebar, level with the Vault row
   (the Mac's Notes row), arrow pointing left.
-- Accent tone, regular size. Tap opens the Vault on its "Vault" list, at the top.
+- Accent tone, regular size. Tap opens the Vault on its "Recent" list, at the top.
 - Gathering stops 12 s after the return if nothing came, otherwise 6 s after
   the last arrival, and never later than 30 s after the return. The pill
   shows at least 6 s. After that, arrivals get the ordinary top pill.

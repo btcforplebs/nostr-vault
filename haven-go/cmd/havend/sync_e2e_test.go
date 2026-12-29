@@ -3,7 +3,8 @@
 // End-to-end run of the box catching up from another of the owner's vaults
 // (One Vault spec E3): two boxes of one throwaway owner on loopback. Vault A
 // holds a note and a file; box B pulls them with a first copy it starts with
-// its own mesh key, then a second file with a catch-up. nv-mesh's dial.sock
+// its own mesh key, then a second file with a catch-up, which also takes a file
+// of B's to A. nv-mesh's dial.sock
 // is played by the test (it hands B A's loopback port and signs the start
 // with B's mesh key, as dial.rs does); everything else is the real havend
 // and engine. Run with:
@@ -330,6 +331,9 @@ func TestBoxSyncEndToEnd(t *testing.T) {
 	// A new file on A arrives with a catch-up (Sync now).
 	file2 := []byte("vault A's second file " + strconv.FormatInt(time.Now().UnixNano(), 10))
 	hash2 := a.upload(t, owner, file2)
+	// And one on B goes to A with the same catch-up: files go both ways.
+	file3 := []byte("vault B's own file " + strconv.FormatInt(time.Now().UnixNano(), 10))
+	hash3 := b.upload(t, owner, file3)
 	started = time.Now().Unix()
 	if code, out := call(t, b.base, owner, "POST", "/api/box/sync/now", []byte(`{"device":"`+aMesh.npub+`"}`)); code != 202 {
 		t.Fatalf("sync now %d %v", code, out)
@@ -344,6 +348,12 @@ func TestBoxSyncEndToEnd(t *testing.T) {
 	}
 	if got := b.blob(hash2); !bytes.Equal(got, file2) {
 		t.Fatalf("A's second file not on B after the catch-up: %q", got)
+	}
+	if got := a.blob(hash3); !bytes.Equal(got, file3) {
+		t.Fatalf("B's file not on A after the catch-up: %q (%v)", got, dev)
+	}
+	if last := dev["last"].(map[string]any); last["filesSent"] != 1.0 {
+		t.Fatalf("catch-up says %v, want 1 file sent", last)
 	}
 	t.Logf("B after the catch-up: %v", dev)
 }

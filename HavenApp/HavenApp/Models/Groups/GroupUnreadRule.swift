@@ -29,6 +29,12 @@ enum GroupUnreadRule {
         return newest > seen
     }
 
+    /// How many messages from others came after `seen`, for "3 new" on the group's page.
+    static func newCount(_ messages: [GroupMessage], seen: Int?) -> Int {
+        guard let seen else { return 0 }
+        return messages.filter { !$0.isFromMe && $0.createdAt > seen }.count
+    }
+
     /// The `seen` mark to record for a group whose history just loaded and
     /// has no record: its newest message (0 for an empty group, so the first
     /// message to arrive later counts as unread).

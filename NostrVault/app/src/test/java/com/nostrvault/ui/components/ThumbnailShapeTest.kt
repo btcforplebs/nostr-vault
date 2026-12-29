@@ -23,10 +23,11 @@ class ThumbnailShapeTest {
         assertNull(knownAspectRatio(emptyList(), url))
     }
 
-    @Test fun `the size the author gave still wins`() {
-        rememberThumbnailShape(url, shown = url, 160, 160)
+    @Test fun `the photo's own shape beats the size the author gave`() {
         val tags = listOf(listOf("imeta", "url $url", "dim 300x600"))
         assertEquals(0.5f, knownAspectRatio(tags, url)!!, 0.001f)
+        rememberThumbnailShape(url, shown = url, 160, 160)
+        assertEquals(1f, knownAspectRatio(tags, url)!!, 0.001f)
     }
 
     @Test fun `a small copy or a video's poster may be cut, so neither counts`() {

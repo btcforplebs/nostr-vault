@@ -1,30 +1,44 @@
 import Foundation
 
-/// Who on your web is live right now, for the WOT tab's live rings: NIP-53
-/// streams (kind 30311, `status live`) from your feed relays, and HiveTalk
-/// rooms (kind 30312 from beeswax and relay.hivetalk.org, people from its
-/// `/api/list-users`). Read-only: nothing is signed or posted.
+/// Who on your web is live right now, for the WOT tab's live rings and its
+/// live button: NIP-53 streams (kind 30311, `status live`) from your feed
+/// relays, and HiveTalk rooms (people from its `/api/list-users`, kind 30312
+/// from beeswax and relay.hivetalk.org). Read-only: nothing is signed or posted.
 ///
 /// Runs while the WOT tab's globe is on screen (`run`), and asks again on a
-/// calm timer.
+/// calm timer. Who was live is shown at once (`WotLiveBook`), and each answer
+/// as it comes in: nothing waits for the slowest relay or room.
 @MainActor
 final class WotLiveLensService: ObservableObject {
     static let shared = WotLiveLensService()
 
     @Published private(set) var sessions: [WotLiveSession] = []
+    /// A round has ended, so an empty list means nobody is live.
+    @Published private(set) var hasLooked = false
 
-    /// How often an open lens asks again (Logen: at least 60 s).
+    /// What the live button and its list say with nobody live.
+    var emptyLine: String { LiveNow.nobodyLine(hasLooked: hasLooked) }
+
+    /// How often an open globe asks again (Logen: at least 60 s).
     static let refreshEvery: Duration = .seconds(90)
     private static let lookupTimeout: TimeInterval = 10
     /// HiveTalk rooms asked about per round; `list-rooms` is the live list.
     private static let maxRooms = 40
+    /// How many of them at once.
+    private static let roomsAtOnce = 6
+    /// Streams asked for by name each round (`WotLiveBook.onAir`).
+    private static let maxNamed = 50
 
-    private var streamEvents: [String: LiveStatusBook.Event] = [:]
-    /// The newest 30312 per room name: bounded by the rooms that exist.
+    private var book: WotLiveBook
+    /// The newest 30312 per room name this round: a spammer's names never
+    /// pile up past one round (Tron, #3950).
     private var roomEvents: [String: LiveStatusBook.Event] = [:]
-    private var wot: Set<String> = []
+    private var announces: [String: WotLiveSessions.RoomAnnounce] = [:]
+    private var web: Set<String> = []
+    private var webIndex: WotLiveSessions.PrefixIndex?
+    private var publishing: Task<Void, Never>?
 
-    private init() {}
+    private init() { book = Self.load() }
 
     /// The session `pubkey` is in, streams first.
     func session(for pubkey: String) -> WotLiveSession? {
@@ -32,70 +46,85 @@ final class WotLiveLensService: ObservableObject {
             ?? sessions.first { $0.members.contains(pubkey) }
     }
 
-    /// Asks now and then every `refreshEvery` until cancelled. `wot` is
-    /// everyone on your web, at every hop.
-    func run(wot: Set<String>) async {
-        self.wot = wot
+    /// Everyone on your web, at every hop. It grows as your follows and your
+    /// desktop Vault's ranking load: whoever is live in it shows right then.
+    func setWeb(_ next: Set<String>) {
+        guard next != web else { return }
+        web = next
+        webIndex = nil
+        publish()
+    }
+
+    /// Shows who was live, asks now, and then every `refreshEvery` until
+    /// cancelled. What it found stays for the next time: `publish` drops what
+    /// has gone stale since.
+    func run() async {
+        publish()
         while !Task.isCancelled {
             await refresh()
             try? await Task.sleep(for: Self.refreshEvery)
         }
-        // Off screen or covered: a ring must not come back stale (Tron, #3954).
-        stop()
     }
 
-    /// Clears the lens when it turns off.
-    func stop() {
-        if !sessions.isEmpty { sessions = [] }
-    }
+    // MARK: - A round
 
-    // MARK: - Private
+    private static var now: Int64 { Int64(Date().timeIntervalSince1970) }
 
     private func refresh() async {
-        let now = Int64(Date().timeIntervalSince1970)
-        let since = now - LiveChat.staleAfterSeconds - 60
-        // Only the newest round's window is kept: an old event can't be live.
-        streamEvents = streamEvents.filter { $0.value.createdAt >= since }
-        // Each round asks for the announcements again; a spammer's room
-        // names never pile up past one round (Tron, #3950).
-        roomEvents.removeAll()
-        queryStreams(since: since)
-        queryRoomAnnounces()
-        // The relay lookups answer within `lookupTimeout`; the rooms to ask
-        // about depend on the announcements (closed and private are skipped).
-        try? await Task.sleep(for: .seconds(Self.lookupTimeout + 1))
+        book.beginRound(now: Self.now)
+        roomEvents = [:]
+        async let streams = askStreams()
+        async let announced = ask(WotLiveSessions.hiveRelays, name: "lens-hive",
+                                  filters: [["kinds": [30312], "limit": 300]], kind: 30312)
+        // The rooms HiveTalk says are running, without waiting for the relays.
+        let listed = await Self.roomList()
+        let running = Array((listed ?? []).prefix(Self.maxRooms))
+        await askRooms(running)
+        // Then the ones only announced; closed and private are skipped.
+        _ = await announced
         guard !Task.isCancelled else { return }
-        let live = await hiveRooms(announces: WotLiveSessions.announces(Array(roomEvents.values)), now: now)
+        announces = WotLiveSessions.announces(Array(roomEvents.values))
+        let all = WotLiveSessions.roomsToAsk(live: running, announces: announces, now: Self.now, max: Self.maxRooms)
+        await askRooms(all.filter { !running.contains($0) })
+        let everyRelayAnswered = await streams
+        // Cut short (the tab went away): no answer isn't "not live".
         guard !Task.isCancelled else { return }
-        publish(rooms: live, now: Int64(Date().timeIntervalSince1970))
+        if listed != nil { book.keepRooms(Set(all)) }
+        book.endRound(everyRelayAnswered: everyRelayAnswered)
+        publish()
+        if !hasLooked { hasLooked = true }
+        save()
     }
 
-    private func publish(rooms: [(String, [String])], now: Int64) {
-        let blocked = ConfigService.shared.activeAccountBlockedHexPubkeys
-        let announces = WotLiveSessions.announces(Array(roomEvents.values))
-        let roomSessions = rooms.compactMap {
-            WotLiveSessions.room($0.0, people: $0.1, announce: announces[$0.0], wot: wot, blocked: blocked)
+    private func askStreams() async -> Bool {
+        let now = Self.now
+        var filters: [[String: Any]] = [["kinds": [30311], "since": WotLiveBook.since(now), "limit": 300]]
+        let known = book.onAir(web: web, now: now).values.prefix(Self.maxNamed).compactMap { stream in
+            stream.event.tags.first { $0.count >= 2 && $0[0] == "d" }.map { (stream.event.pubkey, $0[1]) }
         }
-        let next = WotLiveSessions.streams(Array(streamEvents.values), wot: wot, blocked: blocked, now: now)
-            + roomSessions
-        if next != sessions { sessions = next }
-    }
-
-    private func queryStreams(since: Int64) {
-        let filters: [[String: Any]] = [["kinds": [30311], "since": since, "limit": 300]]
-        let subId = "lens-\(UUID().uuidString.prefix(8))"
-        for url in ConfigService.shared.config.activeFeedRelays.compactMap({ URL(string: $0) }) {
-            LookupSocketPool.shared.query(url: url, subId: subId, filters: filters, timeout: Self.lookupTimeout,
-                                          onMessage: { [weak self] in self?.take($0, kind: 30311) })
+        if !known.isEmpty {
+            filters.append(["kinds": [30311], "authors": Array(Set(known.map(\.0))), "#d": Array(Set(known.map(\.1)))])
         }
+        return await ask(ConfigService.shared.config.activeFeedRelays, name: "lens", filters: filters, kind: 30311)
     }
 
-    private func queryRoomAnnounces() {
-        let subId = "lens-hive-\(UUID().uuidString.prefix(8))"
-        for url in WotLiveSessions.hiveRelays.compactMap({ URL(string: $0) }) {
-            LookupSocketPool.shared.query(url: url, subId: subId, filters: [["kinds": [30312], "limit": 300]],
-                                          timeout: Self.lookupTimeout,
-                                          onMessage: { [weak self] in self?.take($0, kind: 30312) })
+    /// Asks each relay once; true when every one sent all it has.
+    private func ask(_ relays: [String], name: String, filters: [[String: Any]], kind: Int) async -> Bool {
+        var seen = Set<String>()
+        let urls = relays.compactMap { URL(string: $0) }.filter { seen.insert(LookupSocketPool.relayKey($0)).inserted }
+        guard !urls.isEmpty else { return false }
+        let subId = "\(name)-\(UUID().uuidString.prefix(8))"
+        return await withCheckedContinuation { done in
+            var left = urls.count, all = true
+            for url in urls {
+                LookupSocketPool.shared.query(url: url, subId: subId, filters: filters, timeout: Self.lookupTimeout,
+                                              onMessage: { [weak self] in self?.take($0, kind: kind) },
+                                              onEnd: { outcome in
+                                                  if outcome != .eose { all = false }
+                                                  left -= 1
+                                                  if left == 0 { done.resume(returning: all) }
+                                              })
+            }
         }
     }
 
@@ -108,8 +137,8 @@ final class WotLiveLensService: ObservableObject {
               let createdAt = event["created_at"] as? Int64, let tags = event["tags"] as? [[String]]
         else { return }
         if kind == LiveAnnouncement.kind {
-            guard streamEvents[id] == nil, let checked = LiveAnnouncement(event)?.checked() else { return }
-            streamEvents[id] = checked
+            guard let heard = LiveAnnouncement(event), let news = book.take(heard, now: Self.now) else { return }
+            if web.contains(news.host) { publishSoon() }
         } else if let room = WotLiveSessions.value("room", tags) {
             if let have = roomEvents[room], have.createdAt >= createdAt { return }
             // Anyone may announce any room, so who signed it says nothing.
@@ -117,23 +146,92 @@ final class WotLiveLensService: ObservableObject {
         }
     }
 
-    /// Live HiveTalk rooms and the pubkeys in each.
-    private func hiveRooms(announces: [String: WotLiveSessions.RoomAnnounce], now: Int64) async -> [(String, [String])] {
-        var live: [String] = []
-        if let url = URL(string: "list-rooms", relativeTo: WotLiveSessions.hiveAPI), let data = await Self.get(url) {
-            live = WotLiveSessions.roomNames(listRooms: data)
+    /// Who is in each room, a few rooms at a time; each shows as it answers.
+    private func askRooms(_ names: [String]) async {
+        await withTaskGroup(of: (String, [String]?).self) { group in
+            var waiting = names.makeIterator()
+            for name in names.prefix(Self.roomsAtOnce) {
+                _ = waiting.next()
+                group.addTask { (name, await Self.people(in: name)) }
+            }
+            for await (name, people) in group {
+                guard !Task.isCancelled else { continue }
+                // No answer keeps who was there, until `WotLiveBook.roomFresh`.
+                if let people {
+                    book.setRoom(name, people: people, now: Self.now)
+                    publishSoon()
+                }
+                if let next = waiting.next() { group.addTask { (next, await Self.people(in: next)) } }
+            }
         }
-        let names = WotLiveSessions.roomsToAsk(live: live, announces: announces, now: now, max: Self.maxRooms)
-        var out: [(String, [String])] = []
-        for name in names {
-            var parts = URLComponents(url: WotLiveSessions.hiveAPI.appendingPathComponent("list-users"),
-                                      resolvingAgainstBaseURL: true)
-            parts?.queryItems = [URLQueryItem(name: "roomName", value: name)]
-            guard let url = parts?.url, let users = await Self.get(url) else { continue }
-            let people = WotLiveSessions.pubkeys(listUsers: users)
-            if !people.isEmpty { out.append((name, people)) }
+    }
+
+    // MARK: - Showing
+
+    /// Answers come in bursts: one update for each.
+    private func publishSoon() {
+        guard publishing == nil else { return }
+        publishing = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(250))
+            self?.publishing = nil
+            self?.publish()
         }
-        return out
+    }
+
+    private func publish() {
+        let now = Self.now
+        let blocked = ConfigService.shared.activeAccountBlockedHexPubkeys
+        let rooms = book.freshRooms(now: now)
+        var next = WotLiveSessions.streams(book.streamEvents, wot: web, blocked: blocked, now: now)
+        if !rooms.isEmpty {
+            let index = webIndex ?? WotLiveSessions.PrefixIndex(web)
+            webIndex = index
+            next += rooms.compactMap {
+                WotLiveSessions.room($0.name, people: $0.people, announce: announces[$0.name], wot: index, blocked: blocked)
+            }
+        }
+        guard next != sessions else { return }
+        sessions = next
+        // Their names and pictures, so a ring never waits on initials.
+        NostrService.shared.fetchMissingProfiles(for: Array(Set(next.flatMap(\.members))))
+    }
+
+    // MARK: - Disk
+
+    private static let file = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+        .appendingPathComponent("wot_live.json")
+
+    private static func load() -> WotLiveBook {
+        guard let file, let data = try? Data(contentsOf: file),
+              let saved = try? JSONDecoder().decode(WotLiveBook.self, from: data) else { return WotLiveBook() }
+        return saved
+    }
+
+    /// Small: only who on your web is on air, and the rooms.
+    private func save() {
+        guard let file = Self.file else { return }
+        let saved = book.toSave(web: web, now: Self.now)
+        Task.detached(priority: .utility) {
+            guard let data = try? JSONEncoder().encode(saved) else { return }
+            try? data.write(to: file, options: .atomic)
+        }
+    }
+
+    // MARK: - HiveTalk
+
+    /// Rooms running now; nil when HiveTalk didn't answer.
+    private static func roomList() async -> [String]? {
+        guard let url = URL(string: "list-rooms", relativeTo: WotLiveSessions.hiveAPI) else { return nil }
+        return await get(url).map(WotLiveSessions.roomNames(listRooms:))
+    }
+
+    /// Who is in `room`; nil when HiveTalk didn't answer.
+    private static func people(in room: String) async -> [String]? {
+        var parts = URLComponents(url: WotLiveSessions.hiveAPI.appendingPathComponent("list-users"),
+                                  resolvingAgainstBaseURL: true)
+        parts?.queryItems = [URLQueryItem(name: "roomName", value: room)]
+        guard let url = parts?.url else { return nil }
+        return await get(url).map(WotLiveSessions.pubkeys(listUsers:))
     }
 
     private static func get(_ url: URL) async -> Data? {

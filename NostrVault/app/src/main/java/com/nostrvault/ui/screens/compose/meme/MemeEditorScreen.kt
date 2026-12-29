@@ -52,6 +52,10 @@ import kotlinx.coroutines.delay
 class MemeEditorState {
     var picture by mutableStateOf<MemePicture?>(null)
     var boxes by mutableStateOf<List<MemeTextBox>>(emptyList())
+    /** The empty boxes the editor opened with. */
+    var opened by mutableStateOf<List<MemeTextBox>>(emptyList())
+    /** A caption typed, or a box added, moved, resized or deleted. */
+    val changed: Boolean get() = boxes != opened
     var exporting by mutableStateOf(false)
     var error by mutableStateOf<String?>(null)
     val canAttach: Boolean get() = picture != null && !exporting && boxes.any { it.hasText }
@@ -83,7 +87,8 @@ fun MemeEditorScreen(template: MemeTemplate, state: MemeEditorState, modifier: M
             val loaded = MemePicture.load(template)
             state.picture = loaded
             if (state.boxes.isEmpty()) {
-                state.boxes = MemeTextBox.starting(minOf(3, template.boxCount))
+                state.opened = MemeTextBox.starting(minOf(3, template.boxCount))
+                state.boxes = state.opened
                 selectedId = state.boxes.first().id
             }
             playing = loaded is MemePicture.Animated

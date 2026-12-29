@@ -98,6 +98,11 @@ class AppDelegate: NSObject, ObservableObject {
                                                     in: ConfigService.shared.relayDataDir)
         RelayProcessManager.shared.startupMark("app launch")
 
+        // The mesh copy v2: resume a cut copy, catch up with linked devices,
+        // hand files over. Before setup too, as on iOS: a Mac that was just
+        // set up did none of it until the app was opened again.
+        Task { @MainActor in MeshCopyV2Service.shared.startWatching() }
+
         // Check if setup is complete
         if !ConfigService.shared.config.hasCompletedSetup {
             openWelcomeWindow()
@@ -127,9 +132,6 @@ class AppDelegate: NSObject, ObservableObject {
                 if BackgroundMode.shared.runsWindowServices {
                     FillYourVaultCoordinator.shared.start()
                 }
-                // The mesh copy v2: resume a cut copy, catch up with linked
-                // devices, keep copy-settings.json in step.
-                MeshCopyV2Service.shared.startWatching()
                 // The Mac's mesh engine, if its switch is on: My Devices reach
                 // the relay port through it, and the relay starts just after.
                 MacFipsMeshService.shared.sync()
@@ -360,6 +362,14 @@ class AppDelegate: NSObject, ObservableObject {
     }
     
     func openWelcomeWindow() {
+        // Closed or minimised, setup is still where they left it: a second
+        // one would start over and make another key.
+        if let welcomeWindow {
+            if welcomeWindow.isMiniaturized { welcomeWindow.deminiaturize(nil) }
+            welcomeWindow.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            return
+        }
         // Create the window
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 600, height: 700),
@@ -375,7 +385,7 @@ class AppDelegate: NSObject, ObservableObject {
         window.backgroundColor = .windowBackgroundColor
         
         // Prepare the content view with shared environment objects
-        let contentView = SetupWizardView { [weak window] in
+        let contentView = SetupWizardView { [weak self, weak window] in
             // On complete:
             #if DEBUG
             print("Setup complete, starting relay from AppDelegate...")
@@ -384,6 +394,7 @@ class AppDelegate: NSObject, ObservableObject {
                 RelayProcessManager.shared.startRelay(config: ConfigService.shared.config)
             }
             window?.close()
+            self?.welcomeWindow = nil
         }
         .environmentObject(ConfigService.shared)
         .environmentObject(RelayProcessManager.shared)

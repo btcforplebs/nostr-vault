@@ -306,9 +306,7 @@ final class HomeVaultLinkTests: XCTestCase {
                        "https://100.100.1.1", "https://nas.local", "https://blossom.lan"] {
             XCTAssertNil(HomeVaultLogic.publicBlobURL(server: server, sha256: sha, contentType: "image/png"), server)
         }
-        XCTAssertEqual(HomeVaultLogic.linkServer(mirrors: ["https://192.168.1.5:4443", "https://blossom.band/"], sha256: sha, contentType: "image/png"),
-                       "https://blossom.band/", "the first public one, skipping the home server")
-        XCTAssertNil(HomeVaultLogic.linkServer(mirrors: ["https://10.0.0.2"], sha256: sha, contentType: "image/png"))
+        XCTAssertNotNil(HomeVaultLogic.publicBlobURL(server: "https://blossom.band/", sha256: sha, contentType: "image/png"))
     }
 }
 

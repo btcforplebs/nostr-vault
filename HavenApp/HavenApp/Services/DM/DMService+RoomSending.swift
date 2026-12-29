@@ -34,7 +34,8 @@ extension DMService {
     /// way, so each reply files under the same conversation for everyone.
     func sendRoomDM(content: String, room: String, rumorKind: Int = 14, fileTags: [[String]] = [],
                     shown: String? = nil, rumorTimestamp: Int64? = nil, only: [String]? = nil,
-                    replyTo: String? = nil) async throws {
+                    replyTo: String? = nil, lock: ChatSendLock? = nil) async throws {
+        try check(lock)
         let ownHexPubkey = loadedAccountPubkey
         guard !ownHexPubkey.isEmpty else { throw Self.roomError("No active account loaded") }
         let members = DMRoom.members(room)
@@ -63,6 +64,7 @@ extension DMService {
         var wraps: [String: NostrEvent] = [:]
         for recipient in recipients { wraps[recipient] = try await wrap(to: recipient) }
         let selfWrap = try await wrap(to: ownHexPubkey)
+        try check(lock)
         guard switchGeneration == generation else {
             throw Self.roomError("The account changed before the message was sent")
         }

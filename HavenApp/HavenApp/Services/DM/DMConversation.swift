@@ -26,10 +26,36 @@ struct DMConversation: Identifiable, Codable {
     }
 }
 
+/// The order of a chat's messages: by time, and within one second by the
+/// message's own id, as in groups. Relays hand messages out in any order and
+/// a DM's time has no fractions, so without it a quick burst read 1, 3, 2,
+/// and differently on each device.
+enum DMMessageOrder {
+    static func isBefore(_ a: DMMessage, _ b: DMMessage) -> Bool {
+        if a.timestamp != b.timestamp { return a.timestamp < b.timestamp }
+        return key(a) < key(b)
+    }
+
+    /// The id every device sees: a gift wrap's differs per copy.
+    private static func key(_ m: DMMessage) -> String { m.rumorId ?? m.id }
+
+    /// Only messages of the same second change places: a saved chat keeps
+    /// what its clock differences did to it.
+    static func settleTies(_ messages: inout [DMMessage]) {
+        var start = 0
+        while start < messages.count {
+            var end = start + 1
+            while end < messages.count, messages[end].timestamp == messages[start].timestamp { end += 1 }
+            if end - start > 1 { messages[start..<end].sort(by: isBefore) }
+            start = end
+        }
+    }
+}
+
 /// One received message into the inbox list, done on a local copy so the
 /// service assigns its published `conversations` once per message (each write
 /// redraws every observer and resets the trust memo). Gives the same order as
-/// the old append + sort + `sortConversations()`, without re-sorting.
+/// an append + sort (`DMMessageOrder`) + `sortConversations()`, without re-sorting.
 enum DMConversationInsert {
     /// Adds `message` (not already in it) to conversation `id`, or starts that
     /// conversation, and moves it to its place in the newest-first list.
@@ -54,11 +80,10 @@ enum DMConversationInsert {
         return isNew
     }
 
-    /// Where `message` goes in oldest-first `messages`: after every message
-    /// at or before its time, as a stable sort after appending would put it.
+    /// Where `message` goes in oldest-first `messages`.
     static func messageIndex(for message: DMMessage, in messages: [DMMessage]) -> Int {
         var i = messages.count
-        while i > 0, messages[i - 1].timestamp > message.timestamp { i -= 1 }
+        while i > 0, DMMessageOrder.isBefore(message, messages[i - 1]) { i -= 1 }
         return i
     }
 

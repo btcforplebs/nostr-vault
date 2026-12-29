@@ -125,7 +125,7 @@ object RelayFocus {
 }
 
 /**
- * Parks a notification tap for the Vault tab's "Vault" list, which lands it on
+ * Parks a notification tap for the Vault tab's "Recent" list, which lands it on
  * its line ([com.nostrvault.data.model.VaultActivityFocus]); with no line it
  * hands the request on to [RelayFocus]. iOS `focusVaultLine` (#3215).
  */

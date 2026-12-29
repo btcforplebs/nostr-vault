@@ -367,7 +367,7 @@ final class LocalNotificationService {
             await Self.awaitAuthor(sender)
             let name = NostrService.shared.profiles[sender]?.bestName
             let text = NotificationPolicy.dmNotificationText(
-                NostrContentFormatter.resolveMentionsPlainText(DMFile.displayText(opened.message.content)),
+                MessagePreview.text(opened.message.content, replyTo: opened.message.replyTo, profiles: NostrService.shared.profiles),
                 showsText: ConfigService.shared.config.showDMTextInNotifications)
             deliver(id: id, type: type, name: name, preview: text, npub: npub)
         }
@@ -616,6 +616,12 @@ final class LocalNotificationService {
     /// without this, tapping a notification for a non-active whitelisted account would
     /// open the right tab but show the wrong account's data.
     static func navigate(type: String, id: String, npub: String? = nil, carried: [AnyHashable: Any] = [:]) {
+        // A filled-in form asks first (Mac): both the account and the page
+        // changing would drop it.
+        FormPageHold.shared.leave { go(type: type, id: id, npub: npub, carried: carried) }
+    }
+
+    private static func go(type: String, id: String, npub: String?, carried: [AnyHashable: Any]) {
         switchAccount(to: npub)
         // Every relay-event notification lands on its line in Vault › Vault,
         // outlined and marked seen, with the post one tap away (Logen

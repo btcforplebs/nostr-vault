@@ -52,6 +52,8 @@ class LiveChatService @Inject constructor(
     companion object {
         private const val TAG = "LiveChatService"
         const val CHAT_KIND = 1311
+        const val NOT_SIGNED = "Not sent: it wasn't signed. Your message is back in the box."
+        const val NOT_TAKEN = "Not sent: no relay took it. Your message is back in the box."
         const val ZAP_RECEIPT_KIND = 9735
         private const val BACKLOG = 100
 
@@ -294,11 +296,11 @@ class LiveChatService @Inject constructor(
      * rather than a loose note, and it carries zap.stream as its relay hint
      * because that is where the other clients look.
      *
-     * @return true when at least one relay accepted the send.
+     * @return null when at least one relay accepted the send, else why it didn't go.
      */
-    suspend fun send(stream: LiveStream, text: String): Boolean {
+    suspend fun send(stream: LiveStream, text: String): String? {
         val body = text.trim()
-        if (body.isEmpty()) return false
+        if (body.isEmpty()) return null
         val signed = try {
             nostrService.signEventAsync(
                 kind = CHAT_KIND,
@@ -312,9 +314,9 @@ class LiveChatService @Inject constructor(
         } catch (e: Exception) {
             Log.w(TAG, "chat signing failed: ${e.message}")
             null
-        } ?: return false
+        } ?: return NOT_SIGNED
 
-        return publish(stream, signed)
+        return if (publish(stream, signed)) null else NOT_TAKEN
     }
 
     /**

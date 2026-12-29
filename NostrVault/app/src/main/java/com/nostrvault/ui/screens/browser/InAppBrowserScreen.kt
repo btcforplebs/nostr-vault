@@ -30,6 +30,7 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -50,6 +51,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.nostrvault.fips.FipsUrl
+import com.nostrvault.fips.MeshPage
+import com.nostrvault.fips.MeshPageRules
 import com.nostrvault.ui.theme.NostrVaultIcons
 import com.nostrvault.ui.theme.PrimaryText
 import com.nostrvault.ui.theme.SecondaryText
@@ -102,7 +105,8 @@ fun InAppBrowserScreen(
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             // A web view with nothing to draw yet paints its background over the whole window, so the bar above would vanish.
-            AndroidView(factory = { model.webView }, modifier = Modifier.fillMaxSize().clipToBounds())
+            key(model.webView) { AndroidView(factory = { model.webView }, modifier = Modifier.fillMaxSize().clipToBounds()) }
+            if (model.pageStopped) PageStopped(onReload = model::reopenStopped)
             if (model.hasNoPage) SavedSitesStartPage(savedSites, onOpen = { focus.clearFocus(); model.openSaved(it) })
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -129,20 +133,37 @@ fun InAppBrowserScreen(
 
     model.leavingMesh?.let { url ->
         AlertDialog(
-            onDismissRequest = { model.leavingMesh = null },
+            onDismissRequest = model::dismissQuestion,
             title = { Text("Leave the mesh?") },
             text = { Text("${FipsUrl.hostOf(url) ?: url} is on the internet. It will see your IP address, as in any browser.") },
             confirmButton = { TextButton(onClick = model::leaveMesh) { Text("Open on the web") } },
-            dismissButton = { TextButton(onClick = { model.leavingMesh = null }) { Text("Stay on the mesh") } },
+            dismissButton = { TextButton(onClick = model::dismissQuestion) { Text("Stay on the mesh") } },
+        )
+    }
+    model.openingMesh?.let { url ->
+        AlertDialog(
+            onDismissRequest = model::dismissQuestion,
+            title = { Text("Open this mesh site?") },
+            text = { Text(MeshPageRules.question(url)) },
+            confirmButton = { TextButton(onClick = model::openMesh) { Text("Open site") } },
+            dismissButton = { TextButton(onClick = model::dismissQuestion) { Text("Cancel") } },
+        )
+    }
+    model.mustType?.let { url ->
+        AlertDialog(
+            onDismissRequest = model::dismissQuestion,
+            title = { Text(MeshPage.TypeAddress.title) },
+            text = { Text(MeshPageRules.mustType(url)) },
+            confirmButton = { TextButton(onClick = model::dismissQuestion) { Text("OK") } },
         )
     }
     model.confirmingExternal?.let { url ->
         AlertDialog(
-            onDismissRequest = { model.confirmingExternal = null },
+            onDismissRequest = model::dismissQuestion,
             title = { Text("Open in another app?") },
             text = { Text("This link opens in another app:\n\n${ExternalLink.shown(url)}") },
             confirmButton = { TextButton(onClick = model::openExternal) { Text("Open") } },
-            dismissButton = { TextButton(onClick = { model.confirmingExternal = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = model::dismissQuestion) { Text("Cancel") } },
         )
     }
     if (badgeInfo) {
@@ -158,6 +179,19 @@ fun InAppBrowserScreen(
             },
             confirmButton = { TextButton(onClick = { badgeInfo = false }) { Text("OK") } },
         )
+    }
+}
+
+/** In place of a page whose process ended. Never opened again by itself: a page that crashes would go round and round. */
+@Composable
+private fun PageStopped(onReload: () -> Unit) {
+    Column(
+        Modifier.fillMaxSize().background(Surface0).padding(32.dp),
+        verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text("This page stopped", color = PrimaryText, fontSize = 18.sp)
+        Text("It crashed or needed too much memory.", color = SecondaryText, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp, bottom = 12.dp))
+        TextButton(onClick = onReload) { Text("Open it again") }
     }
 }
 

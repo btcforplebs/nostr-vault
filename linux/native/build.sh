@@ -49,9 +49,10 @@ fi
 
 for arch in $archs; do
   bin=$work/$arch; mkdir -p "$bin"
-  # 2. havend and the engine: pure Go, -tags nolmdb for the engine (Badger only), as the image.
+  # 2. havend, the engine and nv-signer (the window's): pure Go, -tags nolmdb for the engine (Badger only), as the image.
   (cd "$root/haven-go" && CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -ldflags "-s -w -X 'main.version=$version ($commit)'" -o "$bin/havend" ./cmd/havend \
-    && CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -ldflags "-s -w" -tags nolmdb -o "$bin/haven-engine" .)
+    && CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -ldflags "-s -w" -tags nolmdb -o "$bin/haven-engine" . \
+    && CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -ldflags "-s -w" -o "$bin/nv-signer" ./cmd/nv-signer)
   # 3. nv-mesh (Rust; links nftables and D-Bus, see linux/mesh/Dockerfile).
   tdir=${CARGO_TARGET_DIR:-$root/linux/mesh/target}
   if [ "$arch" = "$host" ]; then

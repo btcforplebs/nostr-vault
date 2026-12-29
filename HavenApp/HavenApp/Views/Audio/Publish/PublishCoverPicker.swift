@@ -6,8 +6,9 @@ import SwiftUI
 /// link. A pasted https link works too.
 struct PublishCoverPicker: View {
     @Binding var url: String
+    /// True while a picked photo is on its way up; Publish waits for it.
+    @Binding var uploading: Bool
     @State private var item: PhotosPickerItem?
-    @State private var uploading = false
     @State private var error: String?
     @ObservedObject private var config = ConfigService.shared
 

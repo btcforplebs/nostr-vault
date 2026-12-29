@@ -8,6 +8,7 @@
 // refusals: a group relay is `wss://` on a public host, never a `.fips` or mesh address (the npub in a .fips name would
 // go to DNS), and never this machine (127.0.0.1, localhost, ::1, 0.0.0.0), where a vault may listen.
 import { decode } from "nostr-tools/nip19"
+import { plainReason } from "./auth-wording.js"
 import { meshHost } from "./mesh-host.js"
 import { parseDeletion, parseReaction } from "./msg-reactions.js"
 
@@ -106,8 +107,8 @@ export const canonicalId = ref => {
 // ---- Filters and tags ----
 
 /** Chat history and live messages: kind 9 by `#h`. */
-export const contentFilter = (ref, { limit = 200, since } = {}) =>
-  ({ kinds: [GROUP_KINDS.chat], "#h": [ref.id], limit, ...(since != null ? { since } : {}) })
+export const contentFilter = (ref, { limit = 200, since, until } = {}) =>
+  ({ kinds: [GROUP_KINDS.chat], "#h": [ref.id], limit, ...(since != null ? { since } : {}), ...(until != null ? { until } : {}) })
 /** Reactions on the chat's messages (kind 7 by `#h`, NIP-25 + NIP-29), apart from the chat's REQ so they never use up
  *  its limit. */
 export const reactionFilter = (ref, { limit = 500 } = {}) => ({ kinds: [GROUP_KINDS.reaction, GROUP_KINDS.deletion], "#h": [ref.id], limit })
@@ -144,14 +145,15 @@ export function joinTags(ref, code) {
 const tagValue = (ev, name) => ev?.tags?.find(t => Array.isArray(t) && t.length >= 2 && t[0] === name)?.[1]
 const HEX64 = /^[0-9a-f]{64}$/
 
-/** Name, picture and about from a 39000 of this group; null for another group's. */
+/** Name, picture, banner and about from a 39000 of this group; null for another group's. */
 export function groupInfo(ev, ref) {
   if (ev?.kind !== GROUP_KINDS.metadata || tagValue(ev, "d") !== ref.id) return null
   const name = String(tagValue(ev, "name") ?? "").trim()
-  const picture = String(tagValue(ev, "picture") ?? "")
+  const picture = String(tagValue(ev, "picture") ?? ""), banner = String(tagValue(ev, "banner") ?? "")
   return {
     name: name || ref.id,
     picture: /^https:\/\//i.test(picture) ? picture : "",
+    banner: /^https:\/\//i.test(banner) ? banner : "",
     about: String(tagValue(ev, "about") ?? ""),
     isPrivate: ev.tags.some(t => t[0] === "private"),
     isClosed: ev.tags.some(t => t[0] === "closed"),
@@ -218,7 +220,7 @@ export function confirmsMember(ev, ref, member) {
 
 // ---- What the relay's answers mean ----
 
-export const isAuthRequired = message => /^auth-required:/i.test(String(message ?? ""))
+export const isAuthRequired = message => /^auth-required:/i.test(plainReason(message))
 export const isDuplicate = message => /^duplicate:/i.test(String(message ?? ""))
 
 /** The relay's reason as a person reads it: the machine prefix (`restricted:`, `blocked:`…) dropped, a sentence if empty. */

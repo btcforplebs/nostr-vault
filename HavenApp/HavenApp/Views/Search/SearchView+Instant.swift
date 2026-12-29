@@ -21,28 +21,34 @@ extension SearchView {
         // Copies on write: nothing is copied here on the main thread.
         let profiles = nostrService.profiles
         let notes = feedService.notes
-        let own = Set([nostrService.activeHexPubkey, nostrService.ownerHexPubkey].filter { !$0.isEmpty })
+        let accounts = configService.allAccountHexes
+        let me = configService.activeAccountHexPubkey
         let follows = Set(feedService.followedPubkeys)
         let wot = feedService.webOfTrustForRanking
-        let circle = peopleSearchCircle(own: configService.activeAccountHexPubkey, follows: follows)
+        let circle = peopleSearchCircle(own: me, follows: follows)
         let blocked = blockFilter.blocked
         instantTask = Task.detached(priority: .userInitiated) {
             let found = SearchInstantLocal.match(
                 matcher: matcher, profiles: profiles, notes: notes,
                 profileFields: { [$0.displayName, $0.name, $0.about, $0.nip05] },
                 noteContent: \.content, noteTags: \.tags, createdAt: \.createdAt,
+                maxNotes: .max,
                 isCancelled: { Task.isCancelled })
             guard !Task.isCancelled else { return }
             var snapshot = GlobalSearchSnapshot()
-            snapshot.notes = GlobalSearchRanking.rankNotes(found.notes, own: own, follows: follows, wot: wot,
-                                                           pubkey: \.pubkey, createdAt: \.createdAt, id: \.id)
+            snapshot.notes = SearchOwnNotes.ranked(found.notes, accounts: accounts, follows: follows, wot: wot,
+                                                   limit: SearchInstantLocal.maxNotes,
+                                                   pubkey: \.pubkey, createdAt: \.createdAt, id: \.id)
+            snapshot.vaultNoteIds = SearchOwnNotes.ids(found.notes, by: accounts, pubkey: \.pubkey, id: \.id)
             // Ranked and trimmed here, off the main thread: a short query can
             // match most of a large cache (about is matched too), and main
             // ranks this list again on every stream update (Tron #3390).
-            snapshot.profiles = PeopleSearchRank.rank(found.profiles, query: trimmed, circle: circle,
-                                                      blocked: blocked, keepUnmatched: true,
-                                                      limit: SearchInstantLocal.maxProfiles,
-                                                      person: PeopleSearchRank.person)
+            // Found by name before found by bio, so the trim keeps names.
+            let ranked = PeopleSearchRank.rank(found.profiles, query: trimmed, circle: circle,
+                                               blocked: blocked, keepUnmatched: true,
+                                               person: PeopleSearchRank.person)
+            let people = PeopleSearchRank.byName(ranked, query: trimmed, person: PeopleSearchRank.person)
+            snapshot.profiles = Array((people.named + people.others).prefix(SearchInstantLocal.maxProfiles))
             guard !Task.isCancelled else { return }
             let answer = InstantSearchAnswer(query: trimmed, snapshot: snapshot)
             await MainActor.run { applyInstant(answer) }
@@ -63,9 +69,11 @@ extension SearchView {
             return
         }
         // The stream has not started for this query yet (the 300 ms pause).
-        // Whatever the last query's sources said no longer applies; the
-        // who/when filter re-applies to this answer until the stream's.
-        globalSources = []
+        // Whatever the last query's sources said no longer applies, but
+        // their row stays where it is, all searching again; the who/when
+        // filter re-applies to this answer until the stream's.
+        globalSources = nostrService.plannedSearchSources(deviceRelay: feedService.localRelayURL)
+        globalFinished = false
         globalSnapshot = answer.snapshot
         searchResults = filteredResults(from: answer.snapshot, query: lowered)
         isSearching = searchResults.isEmpty
@@ -76,14 +84,15 @@ extension SearchView {
     func mergedWithInstant(_ snapshot: GlobalSearchSnapshot, query: String) -> GlobalSearchSnapshot {
         guard let instant = instantAnswer, instant.query == query else { return snapshot }
         var merged = snapshot
+        merged.vaultNoteIds.formUnion(instant.snapshot.vaultNoteIds)
         merged.profiles = SearchInstantLocal.union(snapshot.profiles, instant.snapshot.profiles, key: \.pubkey)
         let notes = SearchInstantLocal.union(snapshot.notes, instant.snapshot.notes, key: \.id)
         if notes.count != snapshot.notes.count {
-            let own = Set([nostrService.activeHexPubkey, nostrService.ownerHexPubkey].filter { !$0.isEmpty })
-            merged.notes = Array(GlobalSearchRanking.rankNotes(notes, own: own, follows: Set(feedService.followedPubkeys),
-                                                               wot: feedService.webOfTrustForRanking,
-                                                               pubkey: \.pubkey, createdAt: \.createdAt, id: \.id)
-                .prefix(GlobalSearchSession.maxNotes))
+            merged.notes = SearchOwnNotes.ranked(notes, accounts: configService.allAccountHexes,
+                                                 follows: Set(feedService.followedPubkeys),
+                                                 wot: feedService.webOfTrustForRanking,
+                                                 limit: GlobalSearchSession.maxNotes,
+                                                 pubkey: \.pubkey, createdAt: \.createdAt, id: \.id)
         }
         return merged
     }

@@ -25,6 +25,7 @@ class MediaSaveService @Inject constructor(
 ) {
     companion object {
         private const val TAG = "MediaSaveService"
+        private const val PHOTOS_ONLY = "Only photos and videos can be saved to the gallery"
 
         /**
          * The type to file a download under. A caller's image/video hint wins,
@@ -37,9 +38,40 @@ class MediaSaveService @Inject constructor(
         internal fun resolveMimeType(hint: String?, contentType: String?, url: String): String? {
             fun clean(type: String?): String? = type?.substringBefore(';')?.trim()?.lowercase()?.ifEmpty { null }
             fun media(type: String?): String? = clean(type)?.takeIf { it.startsWith("image/") || it.startsWith("video/") }
-            val cleanHint = clean(hint)
+            // "image" or "video" alone is what the app's own lists say when no server named the type.
+            val cleanHint = clean(hint)?.takeUnless { it == "image" || it == "video" }
             if (cleanHint != null && media(cleanHint) == null && cleanHint != "application/octet-stream") return null
-            return media(cleanHint) ?: media(contentType) ?: mimeTypeForExtension(url) ?: "image/jpeg"
+            return media(cleanHint) ?: media(contentType) ?: mimeTypeForExtension(url)
+                ?: if (clean(hint) == "video") "video/mp4" else "image/jpeg"
+        }
+
+        /**
+         * The type to file a copy on this phone under: the caller's when it is a full one, then what the
+         * file starts with (a vault file is named by its hash), then its extension. Null when it is
+         * something the gallery cannot hold.
+         */
+        internal fun resolveFileType(file: File, hint: String?): String? =
+            resolveMimeType(hint, sniff(file), file.name)
+
+        /** The image/video type a file's first bytes give away, or null. */
+        internal fun sniff(file: File): String? {
+            val head = ByteArray(12)
+            runCatching { java.io.DataInputStream(file.inputStream()).use { it.readFully(head) } }.getOrElse { return null }
+            fun ascii(from: Int, to: Int) = String(head, from, to - from, Charsets.ISO_8859_1)
+            return when {
+                head[0] == 0xFF.toByte() && head[1] == 0xD8.toByte() -> "image/jpeg"
+                ascii(1, 4) == "PNG" -> "image/png"
+                ascii(0, 4) == "GIF8" -> "image/gif"
+                ascii(0, 4) == "RIFF" && ascii(8, 12) == "WEBP" -> "image/webp"
+                ascii(4, 8) == "ftyp" -> when (ascii(8, 12)) {
+                    "heic", "heix", "mif1", "msf1" -> "image/heic"
+                    "avif", "avis" -> "image/avif"
+                    "qt  " -> "video/quicktime"
+                    else -> "video/mp4"
+                }
+                head[0] == 0x1A.toByte() && head[1] == 0x45.toByte() -> "video/webm"
+                else -> null
+            }
         }
 
         /** image/video type for a URL's file extension, or null when it has none we know. */
@@ -100,9 +132,9 @@ class MediaSaveService @Inject constructor(
      */
     suspend fun saveToGallery(file: File, mimeType: String?): Result<Unit> = withContext(Dispatchers.IO) {
         try {
-            file.inputStream().use { input ->
-                saveStream(input, file.name, mimeType ?: guessMimeType(file.name))
-            }
+            val type = resolveFileType(file, mimeType)
+                ?: return@withContext Result.failure(Exception(PHOTOS_ONLY))
+            file.inputStream().use { input -> saveStream(input, file.name, type) }
         } catch (e: Exception) {
             Log.e(TAG, "Save file to gallery failed", e)
             Result.failure(e)
@@ -124,7 +156,7 @@ class MediaSaveService @Inject constructor(
                 val body = response.body
                     ?: return@withContext Result.failure(Exception("Empty response"))
                 val contentType = resolveMimeType(mimeType, response.header("Content-Type"), url)
-                    ?: return@withContext Result.failure(Exception("Only photos and videos can be saved to the gallery"))
+                    ?: return@withContext Result.failure(Exception(PHOTOS_ONLY))
                 val filename = url.substringAfterLast('/').take(12)
                 body.byteStream().use { input -> saveStream(input, filename, contentType) }
             }
@@ -182,6 +214,4 @@ class MediaSaveService @Inject constructor(
             Result.failure(e)
         }
     }
-
-    private fun guessMimeType(filename: String): String = mimeTypeForExtension(filename) ?: "image/jpeg"
 }

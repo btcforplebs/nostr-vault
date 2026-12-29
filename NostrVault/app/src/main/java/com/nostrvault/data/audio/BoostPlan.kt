@@ -1,6 +1,7 @@
 package com.nostrvault.data.audio
 
 import com.nostrvault.service.audio.ValueStreamLedger
+import com.nostrvault.util.TypedAmount
 import com.nostrvault.util.ZapComment
 
 /**
@@ -17,6 +18,9 @@ object BoostPlan {
 
     val presets: List<Long> = listOf(100, 500, 1_000, 5_000)
     const val MAX_SATS: Long = 1_000_000
+
+    /** The [preset], or what was [typed] instead: exactly that, or 0 (nothing to send) when it isn't an amount. */
+    fun amount(typed: String, preset: Long): Long = if (typed.isBlank()) preset else TypedAmount.sats(typed, MAX_SATS) ?: 0
 
     /** Whole sats per payable recipient, in the order given. Rounds down; a share under 1 sat is not sent. */
     fun payments(sats: Long, recipients: List<ValueStreamLedger.Recipient>): List<Payment> {

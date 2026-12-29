@@ -24,6 +24,7 @@ export function MusicScreen({ ctx }) {
   const [query, setQuery] = useState("")
   const [results, setResults] = useState(null)
   const [page, setPage] = useState(null) // { type: "artist", artist } | { type: "album", album }
+  const [searchErr, setSearchErr] = useState("") // the last search's, gone with the next one that works
   const seq = useRef(0), searchSeq = useRef(0) // apart, so a search can't drop Trending's answer
 
   const loadTrending = async () => {
@@ -38,11 +39,11 @@ export function MusicScreen({ ctx }) {
   // Search after a short pause in typing, as the iPhone does; an empty box goes back to Trending.
   useEffect(() => {
     const term = query.trim()
-    if (!term) { searchSeq.current++; setResults(null); return }
+    if (!term) { searchSeq.current++; setResults(null); setSearchErr(""); return }
     const n = ++searchSeq.current
     const t = setTimeout(async () => {
-      try { const r = await wl.search(term); if (n === searchSeq.current) setResults(r) }
-      catch (e) { if (n === searchSeq.current) { setResults([]); setError(`Search failed (${e?.message ?? e})`) } }
+      try { const r = await wl.search(term); if (n === searchSeq.current) { setResults(r); setSearchErr("") } }
+      catch (e) { if (n === searchSeq.current) { setResults([]); setSearchErr(`Search failed (${e?.message ?? e})`) } }
     }, 400)
     return () => clearTimeout(t)
   }, [query])
@@ -66,6 +67,7 @@ export function MusicScreen({ ctx }) {
           )}
         </div>
       )}
+      {searchErr && <div class="status-line">{searchErr}</div>}
       {error && (error === OFFLINE ? <button type="button" class="status-line link music-retry" onClick={() => { setTracks(null); loadTrending() }}>{error}</button> : <div class="status-line">{error}</div>)}
       {/* What your follows are playing now (their music status), then the songs they posted on Nostr (Audio plan B3),
           above Trending and Following. */}

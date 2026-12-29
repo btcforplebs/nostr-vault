@@ -78,7 +78,7 @@ internal fun dmRequestsLine(count: Int): String =
 
 /** The inbox is empty but requests are waiting: say so, and open them from here. Scrolls so pull-to-refresh works. */
 @Composable
-internal fun DMRequestsOnlyNotice(count: Int, onShowRequests: () -> Unit) {
+internal fun DMRequestsOnlyNotice(onShowRequests: () -> Unit) {
     val colors = LocalNostrVaultColors.current
     BoxWithConstraints(Modifier.fillMaxSize()) {
         Column(
@@ -92,7 +92,7 @@ internal fun DMRequestsOnlyNotice(count: Int, onShowRequests: () -> Unit) {
         ) {
             Text("No messages from your web yet", color = PrimaryText, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
             Text(
-                "${dmRequestsLine(count)}, from people outside your web.",
+                "Message requests are waiting, from people outside your web.",
                 color = SecondaryText,
                 fontSize = 14.sp,
                 textAlign = TextAlign.Center,

@@ -56,7 +56,7 @@ class SuggestedMediaServersTest {
     @Test
     fun matchesTheIosList() {
         assertEquals(
-            listOf("blossom.primal.net", "blossom.nostr.build", "nostr.media", "blossom.azzamo.media", "blossom.jumble.social", "nostrmedia.com"),
+            listOf("blossom.primal.net", "blossom.nostr.build", "blossom.azzamo.media", "blossom.jumble.social", "nostrmedia.com"),
             SuggestedMediaServers.all.map { it.host },
         )
     }

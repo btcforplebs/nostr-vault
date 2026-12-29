@@ -138,6 +138,8 @@ extension NoteDetailView {
                                 reactions: groupedReactionsForNote(parent.id),
                                 zapCount: zapTotalForNote(parent.id).count,
                                 zapSats: zapTotalForNote(parent.id).sats,
+                                zapReceipts: perNoteZaps[parent.id] ?? [],
+                                zapRecipients: ZapReceiptCheck.recipients(author: parent.pubkey, tags: parent.tags),
                                 repostCount: repostCountForNote(parent.id)
                             )) : nil
                         )

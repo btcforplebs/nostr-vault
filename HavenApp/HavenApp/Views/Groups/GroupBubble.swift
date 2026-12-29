@@ -25,17 +25,22 @@ struct GroupBubble: View {
     var mediaTypes: [String: String] = [:]
     /// Each link's width / height from its imeta `dim` (GroupMessage.mediaAspects).
     var mediaAspects: [String: Double] = [:]
+    /// The custom emoji its words use.
+    var emoji: [CustomEmoji]? = nil
     /// Opens a photo or video in the media viewer; the second argument is all of the message's.
     var onOpenMedia: ((URL, [URL]) -> Void)? = nil
     var mediaZoom: Namespace.ID? = nil
     /// Reply to it (long-press menu, swipe left); nil hides Reply.
     var onReply: (() -> Void)? = nil
+    /// The id of the message it replies to (MessageLinks.withoutParentCode).
+    var replyTo: String? = nil
     /// The message it replies to (author, first line), shown at its top; tap scrolls there.
     var quote: (name: String, line: String)? = nil
     var onQuote: (() -> Void)? = nil
 
-    private var parts: (text: String, images: [URL], videos: [URL]) {
-        DMAttachment.split(text, withVideos: true, types: mediaTypes)
+    private var parts: DMAttachment.Parts {
+        DMAttachment.namingFiles(DMAttachment.split(MessageLinks.withoutParentCode(text, replyTo: replyTo),
+                                                    withVideos: true, types: mediaTypes))
     }
 
     private var shape: UnevenRoundedRectangle {
@@ -63,7 +68,7 @@ struct GroupBubble: View {
                         .padding(.horizontal, 6)
                 }
                 content
-                    .messageReactionMenu(enabled: onReact != nil && state == nil, copyText: parts.text,
+                    .messageReactionMenu(enabled: onReact != nil && state == nil, copyText: DMAttachment.copyText(parts),
                                          mine: myReactions, onPick: { onReact?($0) }, onRemove: { onUnreact?($0) },
                                          onDelete: onDelete, onReply: onReply)
                     // VoiceOver's way to swipe-reply: a named action on the
@@ -84,6 +89,7 @@ struct GroupBubble: View {
     /// The photos and videos (a link on its own line, GroupPhoto; or named by imeta) above the words' bubble.
     private var content: some View {
         let split = parts
+        let linked = MessageLinks.split(split.text)
         let side = min(240, containerWidth * 0.6)
         let all = split.images + split.videos
         return VStack(alignment: fromMe ? .trailing : .leading, spacing: 4) {
@@ -120,8 +126,8 @@ struct GroupBubble: View {
                         .clipShape(RoundedRectangle(cornerRadius: 14))
                 }
             }
-            if !split.text.isEmpty || all.isEmpty {
-                Text(CleanMode.shown(MessageBubbleView.linked(split.text, fromMe: fromMe, names: mentionNames)))
+            if !linked.text.isEmpty || (all.isEmpty && split.audio.isEmpty && linked.items.isEmpty) {
+                MessageWords(text: CleanMode.shown(MessageBubbleView.linked(linked.text, fromMe: fromMe, names: mentionNames)), emoji: emoji)
                     .font(.appSystem(size: 15))
                     .foregroundColor(fromMe ? .onAccent : .primary)
                     .tint(fromMe ? Color.onAccent : .havenPurple)
@@ -147,6 +153,8 @@ struct GroupBubble: View {
                     )
                     .clipShape(shape)
             }
+            LockedAudioRows(links: split.audio).frame(width: wide)
+            ForEach(linked.items) { MessageLinkItem(item: $0, names: mentionNames, canPay: true).frame(width: wide) }
         }
         .opacity(state == nil ? 1 : 0.6)
     }

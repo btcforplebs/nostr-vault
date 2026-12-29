@@ -61,23 +61,15 @@ object NostrWebLinks {
     }
 
     /**
-     * Opens [url] in the system browser. A browser selector, so an installed
-     * Nostr app that claims these hosts doesn't catch the link; any app that
-     * views it if no browser is set up. Never a `.fips` address: there it
-     * would resolve the npub through DNS.
+     * Opens [url] in the phone's default browser. The selector asks for an app that opens any web page, so an app
+     * that claims only some hosts (this one, another Nostr app) doesn't catch the link, and no list of apps shows
+     * while there is a default browser. Never a `.fips` address: there it would resolve the npub through DNS.
      */
     fun openInSystemBrowser(context: Context, url: String) {
         if (com.nostrvault.fips.FipsUrl.isFipsHost(com.nostrvault.fips.FipsUrl.hostOf(url))) return
-        val uri = Uri.parse(url)
-        val view = Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE)
+        val browser = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        val browser = Intent(view).apply {
-            selector = Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_BROWSER)
-        }
-        try {
-            context.startActivity(browser)
-        } catch (_: ActivityNotFoundException) {
-            try { context.startActivity(view) } catch (_: ActivityNotFoundException) { }
-        }
+            .apply { selector = Intent(Intent.ACTION_VIEW, Uri.fromParts("http", "", null)).addCategory(Intent.CATEGORY_BROWSABLE) }
+        try { context.startActivity(browser) } catch (_: ActivityNotFoundException) { }
     }
 }

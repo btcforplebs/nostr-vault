@@ -38,13 +38,14 @@ type Fetcher interface {
 	Batch(refresh bool) int
 }
 
-// refreshFloor: a refresh's REQs ask for nothing older than a day before
-// the last finished pass started (State.DoneStart: a pass paused for days
+// refreshFloor: a REQ for newer lists asks for nothing older than a day
+// before they were last checked, or before this account's last finished pass
+// started if that was earlier (State.DoneStart: a pass paused for days
 // still read its first people at its start). Asking each person since their own stored list
 // (often years old) would read nearly every list again; anything newer than
-// the stored list but older than the floor was there at the last pass, so
-// it was read then. Missed only: a list backdated by over a day, or a person
-// who was not a reader last pass. The weekly full pass reads those.
+// the stored list but older than the floor was there at the last check, so
+// it was read then. Missed only: a list backdated by over a day; the weekly
+// full pass reads those. One nobody checked in time is read whole (share.go).
 const refreshFloor = 24 * time.Hour
 
 // Crawler walks out from one owner, reading only the lists of people who
@@ -57,7 +58,7 @@ type Crawler struct {
 	Fetch  Fetcher
 	Params Params
 	// ParamsVersion goes in the checkpoint; a change drops the checkpoint's
-	// place and starts the pass again at hop 1 (lists are read again).
+	// place and starts the pass again at hop 1.
 	ParamsVersion int
 	// Bar (0-100, a rank score): in rings 1 and 2, only people at or over
 	// it have their own list read.
@@ -72,6 +73,10 @@ type Crawler struct {
 	Wait func(ctx context.Context) bool
 	// Pace is the pause after each batch (working: 1 s).
 	Pace time.Duration
+	// FreshCheck: a list any account checked within this long is not asked
+	// for again. FreshWhole: one read whole within this long is not read
+	// whole again by a full pass, only asked for if newer. 0: always ask.
+	FreshCheck, FreshWhole time.Duration
 	// Now is the clock (tests).
 	Now func() time.Time
 	// Progress, when set, hears hop, place and total after each list.
@@ -97,18 +102,17 @@ func (c *Crawler) RunPass(ctx context.Context, refresh bool) (*Result, error) {
 		// New weights, no checkpoint, or a checkpoint of the other kind of
 		// pass: start this pass at hop 1.
 		st = State{Account: c.Owner, ParamsVersion: c.ParamsVersion, Hop: 1, Refresh: refresh,
-			FullAt: st.FullAt, RefreshAt: st.RefreshAt, DoneStart: st.DoneStart, GlobeStep: st.GlobeStep}
+			FullAt: st.FullAt, RefreshAt: st.RefreshAt, DoneStart: st.DoneStart, GlobeStep: st.GlobeStep, OwnLists: st.OwnLists}
 	}
 	if st.PassStart == 0 {
 		st.PassStart = c.now().Unix()
 	}
-	var floor int64
 	last := st.DoneStart
 	if last == 0 {
 		last = max(st.FullAt, st.RefreshAt) // a checkpoint from before DoneStart
 	}
-	if refresh && last > 0 {
-		floor = max(1, last-int64(refreshFloor/time.Second))
+	if err := c.beginOwn(&st, last); err != nil {
+		return nil, err
 	}
 	// Hop 1 reads the owner's own list; hop h reads the lists of the people
 	// at distance h-1 who pass the bar. Ranking out to MaxHop needs lists
@@ -134,7 +138,7 @@ func (c *Crawler) RunPass(ctx context.Context, refresh bool) (*Result, error) {
 			st.Next++
 		}
 		var err2 error
-		if full, err2 = c.readLists(ctx, &st, st.Hop, readers, refresh, false, floor); err2 != nil {
+		if full, err2 = c.readLists(ctx, &st, st.Hop, readers, refresh, false, last); err2 != nil {
 			return nil, err2
 		}
 		c.Store.Sync()
@@ -144,7 +148,7 @@ func (c *Crawler) RunPass(ctx context.Context, refresh bool) (*Result, error) {
 	// capped like a feed walk that filled (Tron, #2489), so the capped
 	// retry compacts before the next pass.
 	if !full {
-		gfull, err := c.walkGlobe(ctx, &st, refresh, floor)
+		gfull, err := c.walkGlobe(ctx, &st, refresh, last)
 		if err != nil {
 			return nil, err
 		}
@@ -182,11 +186,11 @@ func (c *Crawler) RunPass(ctx context.Context, refresh bool) (*Result, error) {
 // readLists reads readers' lists from st.Next on, a batch at a time,
 // keeping st's place (Next, Last) and the checkpoint. hop is what Progress
 // hears. globe: the lists are read for the globe only and are marked so
-// before they are stored (store_globe.go); the owner's feed read drops
-// the owner's mark.
+// before they are stored (store_globe.go). last: when this account's last
+// finished pass started.
 // full: the store reached its cap. ErrStopped: Wait said no or ctx ended,
 // with the place saved.
-func (c *Crawler) readLists(ctx context.Context, st *State, hop int, readers []string, refresh, globe bool, floor int64) (full bool, err error) {
+func (c *Crawler) readLists(ctx context.Context, st *State, hop int, readers []string, refresh, globe bool, last int64) (full bool, err error) {
 	// pause keeps the place: lists on disk first, then the checkpoint.
 	pause := func() error {
 		c.Store.Checkpoint(c.Dir, *st)
@@ -197,33 +201,23 @@ func (c *Crawler) readLists(ctx context.Context, st *State, hop int, readers []s
 		if !c.Wait(ctx) || ctx.Err() != nil {
 			return false, pause()
 		}
-		batch := readers[st.Next:min(len(readers), st.Next+max(1, c.Fetch.Batch(refresh)))]
-		asks := make([]Ask, len(batch))
-		var fresh []string // not stored yet
-		for i, pk := range batch {
-			// A full pass reads every list again (a resumed one starts
-			// at the checkpoint's place); a refresh asks only for newer.
-			asks[i].Pubkey = pk
-			have, stored := c.Store.CreatedAt(pk)
-			if stored && refresh {
-				asks[i].Since = have + 1
+		b := c.nextBatch(readers[st.Next:], refresh, last)
+		// A list this pass's feed walk asked for (the owner's own is one)
+		// counts in the feed and is never marked (Tron, #2489).
+		if globe {
+			var marks []string
+			for _, pk := range b.people {
+				if feed, _ := c.Store.Asked(c.Owner, pk); !feed {
+					marks = append(marks, pk)
+				}
 			}
-			if !stored {
-				fresh = append(fresh, pk)
-			}
-		}
-		// Only a list not stored yet is marked (Tron, #2489): a stored one
-		// already counts in the feed (an earlier, deeper feed pass of this
-		// account, or the shared store), so marking it would move feed
-		// scores, and marking the owner's own list would leave the feed
-		// with no owner. A list marked earlier stays marked.
-		if globe && len(fresh) > 0 {
-			if err := c.Store.MarkGlobe(c.Owner, fresh); err != nil {
+			if err := c.Store.MarkGlobe(c.Owner, marks); err != nil {
 				c.Store.Checkpoint(c.Dir, *st)
 				return false, err
 			}
 		}
-		got, err := c.Fetch.Fetch(ctx, asks, floor)
+		askedAt := c.now().Unix()
+		got, err := c.fetch(ctx, b)
 		if err != nil {
 			// No answer (no relay reached, or ctx ended) is not "no
 			// list": keep the place (before this batch) and stop, so
@@ -232,27 +226,32 @@ func (c *Crawler) readLists(ctx context.Context, st *State, hop int, readers []s
 			if ctx.Err() != nil {
 				return false, ErrStopped
 			}
-			return false, fmt.Errorf("trustrank: lists from %s…: %w", batch[0][:8], err)
+			return false, fmt.Errorf("trustrank: lists from %s…: %w", b.people[0][:8], err)
 		}
 		from := st.Next
-		for _, pk := range batch {
+		for _, pk := range b.people {
+			kept := true
 			if l, found := got[pk]; found {
 				limit := c.now().Add(maxSkew).Unix()
 				l.FollowsAt, l.MutesAt = min(l.FollowsAt, limit), min(l.MutesAt, limit)
 				// Kind by kind: a stale copy of one kind never replaces
 				// a newer stored one, even when the other kind is new.
-				if _, err := c.Store.PutList(pk, l); errors.Is(err, ErrFull) {
+				_, err := c.Store.PutList(pk, l)
+				if errors.Is(err, ErrFull) {
 					full = true // keep what we have and rank it
 					break
 				}
+				kept = err == nil
+			}
+			if ask, asked := b.asks[pk]; asked && kept {
+				c.Store.SetChecked(pk, askedAt, ask.Since == 0)
 			}
 			st.Last = pk
 			st.Next++
 		}
 		if !globe {
-			// Read by the feed walk now: these lists count in the feed. A
-			// failed write leaves the mark, the safe side (left out).
-			c.Store.UnmarkGlobe(c.Owner, readers[from:st.Next])
+			// Read by the feed walk now: these lists count in the feed.
+			c.Store.AddOwn(c.Owner, readers[from:st.Next])
 		}
 		if full {
 			return true, nil
@@ -264,7 +263,7 @@ func (c *Crawler) readLists(ctx context.Context, st *State, hop int, readers []s
 			c.Store.Checkpoint(c.Dir, *st)
 			lastSave, savedAt = c.now(), st.Next
 		}
-		if c.Pace > 0 {
+		if c.Pace > 0 && len(b.asks) > 0 {
 			select {
 			case <-ctx.Done():
 				return false, pause() // this batch is read; the place is st.Last

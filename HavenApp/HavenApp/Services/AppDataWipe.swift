@@ -4,7 +4,7 @@ import Foundation
 /// "Delete Account": the app's Caches and temp folders and its UserDefaults
 /// (settings). Factory Reset itself runs `sweepCaches`: the caches beside
 /// config.json (feed and follow-list snapshots, profiles, relay lists, DM
-/// caches) and the settings named after the account's pubkey.
+/// caches) and the settings named after each account's pubkey.
 /// Only the app's own storage: a sandboxed container, or folders named for
 /// this app.
 enum AppDataWipe {
@@ -51,12 +51,26 @@ enum AppDataWipe {
     /// (`followersSeenAt.<hex>` and the like, written back by open screens).
     static func sweepCaches(appSupport: URL, forgetting hex: String) {
         removeContents(of: appSupport, fm: .default, keeping: ["config.json", "haven_database"])
-        let hex = hex.lowercased()
-        guard hex.count == 64 else { return }
-        let defaults = UserDefaults.standard
-        for key in defaults.dictionaryRepresentation().keys where key.lowercased().contains(hex) {
-            defaults.removeObject(forKey: key)
+        AccountDataSweep.removeSettings(namedAfter: [hex], from: .standard)
+    }
+
+    /// Factory Reset: every account that was here, not only the main one,
+    /// and the settings shared by all accounts that hold one of them.
+    static func sweepCaches(appSupport: URL, forgetting hexes: Set<String>) {
+        removeContents(of: appSupport, fm: .default, keeping: ["config.json", "haven_database"])
+        AccountDataSweep.removeSettings(holding: hexes, from: .standard)
+        // The iOS app keeps running: a relay lookup already out can still note
+        // its answer under an account's name. An account signed in again keeps its own.
+        #if os(iOS)
+        for delay in [3.0, 10.0] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                MainActor.assumeIsolated {
+                    let gone = hexes.subtracting(ConfigService.shared.allAccountHexes)
+                    AccountDataSweep.removeSettings(namedAfter: gone, from: .standard)
+                }
+            }
         }
+        #endif
     }
 
     /// Delete Account for one account (not the main one): deletes the files

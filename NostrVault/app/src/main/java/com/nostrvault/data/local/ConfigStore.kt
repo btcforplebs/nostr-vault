@@ -3,6 +3,7 @@ package com.nostrvault.data.local
 import android.content.Context
 import android.util.Log
 import com.nostrvault.data.model.BlockedPeople
+import com.nostrvault.data.model.UnpublishedBlocks
 import com.nostrvault.data.remote.LocalTls
 import com.nostrvault.relay.AccountBunkerConfig
 import com.nostrvault.relay.DamusDefaults
@@ -22,6 +23,7 @@ import com.nostrvault.service.ListWipeWatcher
 import com.nostrvault.service.OwnListEdits
 import com.nostrvault.service.NIP46Service
 import com.nostrvault.service.SignerRouting
+import com.nostrvault.service.audio.ValueStreamSwitches
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -32,6 +34,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.runningFold
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -64,10 +67,14 @@ class ConfigStore @Inject constructor(
     @ApplicationContext private val context: Context,
 ) {
     private val json = Json { ignoreUnknownKeys = true; prettyPrint = true }
-    private val configFile get() = File(context.filesDir, "nostrvault_config.json")
+    private val configFile get() = File(context.filesDir, CONFIG_FILE)
 
     private val _config = MutableStateFlow(HavenConfig())
     val config: StateFlow<HavenConfig> = _config.asStateFlow()
+
+    /** Whether the saved config was read in this process. Until then [config] holds plain defaults, with no account. */
+    private val _loaded = MutableStateFlow(false)
+    val loaded: StateFlow<Boolean> = _loaded.asStateFlow()
 
     /** One write at a time, each of the config as it is then, so the last write is the newest. */
     private val saveLock = Mutex()
@@ -195,7 +202,31 @@ class ConfigStore @Inject constructor(
         restart = { RelayForegroundService.restartForSavedConfig() },
     )
 
+    /**
+     * The saved config is read before anything changes it. A process Android starts for a widget, a job or the relay
+     * has no screen to read it, and a change made to the defaults was saved over the owner's account.
+     */
+    @Synchronized
+    private fun loadFirst() {
+        if (!_loaded.value) reload()
+    }
+
+    /**
+     * For what starts the app: the screen, a boot, the relay. Read once per process, since what is in memory is newer
+     * than the file while a save is on its way: read again then, a linked device's change was undone and the old
+     * settings went out as the newest. An owner's key the credential store couldn't give at first is asked for again.
+     */
+    @Synchronized
+    fun loadIfNeeded() {
+        if (!_loaded.value) return reload()
+        val now = _config.value
+        if (now.ownerHexKey != null) return
+        val key = hexPubkey(now.ownerNpub)?.let { pub -> try { keyVault.read(pub) } catch (_: Exception) { null } } ?: return
+        _config.update { if (it.ownerNpub == now.ownerNpub && it.ownerHexKey == null) it.copy(ownerHexKey = key) else it }
+    }
+
     /** Load config from disk or create defaults. */
+    @Synchronized
     fun reload() {
         // Older builds saved the owner's key in the file; it moves to the
         // vault on the save below.
@@ -317,6 +348,9 @@ class ConfigStore @Inject constructor(
         val vaultsTaken = withVaults != loaded
         loaded = withVaults
         setConfig(loaded)
+        _loaded.value = true
+        // Only the accounts there now keep the old streaming switch.
+        ValueStreamSwitches.convertOnce(context, loaded)
         if (vaultsTaken || removedStarterPicks || droppedDamus || condensedLayouts != null || repliesBackOn || publicFallbackOn || keyInFile != null || secretsInFile.isNotEmpty()) CoroutineScope(Dispatchers.IO).launch { save() }
 
     }
@@ -368,15 +402,16 @@ class ConfigStore @Inject constructor(
      * Persist current config to disk: to a temp file, then renamed over the
      * old one, so a kill or a full disk mid-write leaves the old file whole.
      */
-    suspend fun save() = withContext(Dispatchers.IO) {
+    suspend fun save(): Boolean = withContext(Dispatchers.IO) {
+        loadFirst()
         saveLock.withLock {
             val cfg = _config.value
             try {
-                secretsInVault = secretSync.sync(
-                    ConfigSecrets.of(cfg),
-                    store = { account, value -> try { secretVault.write(account, value) } catch (_: Exception) { false } },
-                    delete = { account -> try { secretVault.delete(account) } catch (_: Exception) { false } },
-                )
+                val secrets = ConfigSecrets.of(cfg)
+                val store = { account: String, value: String -> try { secretVault.write(account, value) } catch (_: Exception) { false } }
+                val delete = { account: String -> try { secretVault.delete(account) } catch (_: Exception) { false } }
+                // A dropped secret goes only once the file no longer needs it (below).
+                secretsInVault = secretSync.sync(secrets, store) { it in secrets && delete(it) }
                 val keepInFile = vaultOwnerKeyForSave(cfg)
                 val onDisk = ConfigSecrets.stripped(cfg, secretsInVault)
                 val tmp = File(configFile.parentFile, configFile.name + ".tmp")
@@ -385,9 +420,12 @@ class ConfigStore @Inject constructor(
                     out.fd.sync()
                 }
                 Files.move(tmp.toPath(), configFile.toPath(), StandardCopyOption.ATOMIC_MOVE)
+                secretSync.sync(secrets, store, delete)
                 scrubSetAsideCopies(cfg)
+                true
             } catch (e: Exception) {
                 Log.e("ConfigStore", "config save failed: ${e.message}")
+                false
             }
         }
     }
@@ -418,7 +456,7 @@ class ConfigStore @Inject constructor(
     }
 
     private fun setAsideCopies(): List<File> =
-        configFile.parentFile?.listFiles()?.filter { it.name.startsWith("${configFile.name}.unreadable-") }.orEmpty()
+        configFile.parentFile?.listFiles()?.filter { it.name.startsWith(CONFIG_SET_ASIDE) }.orEmpty()
 
     private val _ownerKeyNotSaved = MutableStateFlow(false)
 
@@ -497,7 +535,7 @@ class ConfigStore @Inject constructor(
         Log.e("ConfigStore", "config unreadable, setting it aside: ${e.message}")
         try {
             if (!configFile.exists()) return
-            val aside = File(configFile.parentFile, "${configFile.name}.unreadable-${System.currentTimeMillis()}")
+            val aside = File(configFile.parentFile, "$CONFIG_SET_ASIDE${System.currentTimeMillis()}")
             val text = try { configFile.readText() } catch (_: Exception) { null }
             val key = text?.let { OWNER_KEY_IN_TEXT.find(it)?.groupValues?.get(1) }
             if (text != null && key != null && vaultOwnerKey(key, ownerNpubIn(text))) {
@@ -514,6 +552,7 @@ class ConfigStore @Inject constructor(
 
     /** Update config and auto-save (suspend). */
     suspend fun updateAsync(transform: (HavenConfig) -> HavenConfig) {
+        loadFirst()
         setConfig(transform(_config.value))
         save()
         relayApplier.configSaved(_config.value)
@@ -527,6 +566,7 @@ class ConfigStore @Inject constructor(
 
     /** Update config synchronously (saves in background). */
     fun update(transform: (HavenConfig) -> HavenConfig) {
+        loadFirst()
         setConfig(transform(_config.value))
         kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
             save()
@@ -561,6 +601,7 @@ class ConfigStore @Inject constructor(
             if (npub in cfg.blockedFor(key)) cfg
             else cfg.copy(
                 blockedNpubsPerAccount = cfg.blockedNpubsPerAccount + (key to (current + npub)),
+                unpublishedBlocksPerAccount = UnpublishedBlocks.adding(cfg, key, npub),
             )
         }
     }
@@ -688,9 +729,11 @@ class ConfigStore @Inject constructor(
     suspend fun resetApp() = withContext(Dispatchers.IO) {
         saveLock.withLock {
             val cfg = _config.value
+            // First, and never written again: the inbox still in memory saved the old chats back after the wipe.
+            com.nostrvault.service.DMAccountFiles.close(context.filesDir)
             configFile.delete()
             configFile.parentFile?.listFiles()
-                ?.filter { it.name.startsWith("${configFile.name}.unreadable-") }
+                ?.filter { it.name.startsWith(CONFIG_SET_ASIDE) }
                 ?.forEach { it.delete() }
             // The key the config file used to hold goes with it.
             val pub = hexPubkey(cfg.ownerNpub) ?: cfg.ownerHexKey?.let(publicKeyOf)
@@ -714,6 +757,9 @@ class ConfigStore @Inject constructor(
     }
 }
 
+private const val CONFIG_FILE = "nostrvault_config.json"
+/** How the copy of a config that could not be read is named; the time follows. */
+internal const val CONFIG_SET_ASIDE = "$CONFIG_FILE.unreadable-"
 private const val OWNER_KEY_FIELD = "ownerHexKey"
 private val OWNER_KEY_IN_TEXT = Regex("\"$OWNER_KEY_FIELD\"\\s*:\\s*\"([0-9a-fA-F]{64})\"")
 

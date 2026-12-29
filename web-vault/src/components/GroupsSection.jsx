@@ -1,6 +1,7 @@
 // The Groups tab of Messages (Messages tabs, Logen 12-03; before that a section under the one-to-one conversations: groups rebuild W2; Apple
 // Views/Groups/GroupInboxSection.swift, A3 #2941). One row per group in the account's kind 10009 and the joins made
 // here (net/groups.js), with "Join a group". Everything shown comes from net/groups.js; nothing here talks to a relay.
+import { openChatAt } from "../net/chat-open-at.js"
 import { useEffect, useState } from "preact/hooks"
 import { getGroups, onGroups } from "../net/groups.js"
 import { groupHost, groupKey } from "../net/group-ref.js"
@@ -16,6 +17,8 @@ import { useBlocks } from "./useBlocks.js"
 import { GroupMuteMenu, useGroupMute, BELL_OFF } from "./GroupMuteMenu.jsx"
 import { Icon } from "./FeedPickerMenu.jsx"
 import { LivePill, useLiveGroups } from "./GroupLive.jsx"
+import { groupAboutHash } from "../net/group-page.js"
+import { GroupRelaysSection } from "../screens/groups/GroupRelaysSection.jsx"
 
 /** What net/groups.js knows now, redrawn on every change. */
 export function useGroups() {
@@ -35,6 +38,9 @@ export function GroupFace({ name, picture, size = 44 }) {
     : <span class="group-face group-face-letter" style={{ width: `${size}px`, height: `${size}px` }} aria-hidden="true">{(name || "#").slice(0, 1).toUpperCase()}</span>
 }
 
+/** One message as a row's second line. */
+const lineOf = m => ({ text: `${m.mine ? "You: " : ""}${lastPreview(groupPreviewText(m.text))}`, at: m.at })
+
 /** A row's second line: why the group can't be shown, else the last message, else where it is in loading. `foldOf`
  *  (message -> FOLDS value, nothing revealed): a last message from outside your web shows its fold label, never its
  *  words, as the chat folds it (net/group-web-fold.js). */
@@ -45,20 +51,21 @@ export function rowLine(g, e, foldOf = null) {
   const last = st?.messages.at(-1)
   const folded = foldOf ? outsideLine(foldOf(last), last) : null
   if (folded) return { text: folded, at: last.at }
-  if (last) return { text: `${last.mine ? "You: " : ""}${lastPreview(groupPreviewText(last.text))}`, at: last.at }
+  if (last) return lineOf(last)
   return { text: st?.loaded ? "No messages yet" : "Loading…" }
 }
 
 /** One group's row; `live` (people in its voice room now) adds a "Live · N" pill. A group muted here (group-mute.js)
  *  keeps its dot, in grey, and wears a bell-slash by its name, so something new still shows without asking for
- *  attention; the bell at its end (or a right-click on it) picks the group's Notifications. */
-function GroupRow({ g, e, me, unread, foldOf, live = 0 }) {
-  const key = groupKey(e.ref), st = g.groups.get(key), name = st?.info?.name ?? e.name ?? e.ref.id, line = rowLine(g, e, foldOf)
+ *  attention; the bell at its end (or a right-click on it) picks the group's Notifications. `hit`: the message a search
+ *  found, shown instead of the last line (GroupsFound.jsx). */
+export function GroupRow({ g, e, me, unread, foldOf, live = 0, hit = null }) {
+  const key = groupKey(e.ref), st = g.groups.get(key), name = st?.info?.name ?? e.name ?? e.ref.id, line = hit ? lineOf(hit) : rowLine(g, e, foldOf)
   const [menu, setMenu] = useState(false)
   const muted = useGroupMute(me, key).mode === "muted"
   return (
     <div class="group-row-wrap">
-      <a class={`dm-row group-row${unread ? " unread" : ""}${muted ? " group-muted" : ""}`} href={groupHash(e.ref)}
+      <a class={`dm-row group-row${unread ? " unread" : ""}${muted ? " group-muted" : ""}`} href={groupHash(e.ref)} onClick={() => openChatAt(key, hit?.id)}
         onContextMenu={ev => { ev.preventDefault(); setMenu(true) }}>
         <span class="dm-avatar"><GroupFace name={name} picture={st?.info?.picture} />{unread && <span class="dm-dot" aria-hidden="true" />}</span>
         <span class="dm-row-text">
@@ -71,6 +78,8 @@ function GroupRow({ g, e, me, unread, foldOf, live = 0 }) {
           <span class={`dm-row-last${line.trouble ? " group-trouble" : ""}`}>{line.text}</span>
         </span>
       </a>
+      {/* The picture opens the group's page (a link of its own over the row's, as links don't nest); the row, its chat. */}
+      <a class="group-face-link" href={groupAboutHash(e.ref)} aria-label={`About ${name}`} title={`About ${name}`} />
       <GroupMuteMenu me={me} groupKey={key} name={name} open={menu} setOpen={setMenu} />
     </div>
   )
@@ -97,7 +106,7 @@ export function GroupsSection({ ctx }) {
         <p class="status-line muted small">{g.listLoaded ? "You're not in any groups yet." : "Looking for your groups…"}{g.canSign && g.listLoaded ? " Join one with its link." : ""}</p>
       )}
       {g.entries.map(e => <GroupRow key={groupKey(e.ref)} g={g} e={e} me={g.me} unread={unread.has(groupKey(e.ref))} foldOf={foldOf} live={live.get(groupKey(e.ref)) ?? 0} />)}
-      {/* Requests a closed group's relay took that no admin has approved yet: kept so you know you asked (one-tap
+      {/* Requests an invite-only group's relay took that no admin has approved yet: kept so you know you asked (one-tap
           join, Logen 12-04). Tapping one opens its page, with Cancel request. */}
       {g.requests.filter(r => !g.entries.some(e => groupKey(e.ref) === groupKey(r.ref))).map(r => {
         const st = g.groups.get(groupKey(r.ref)), name = st?.info?.name ?? r.name ?? r.ref.id
@@ -111,6 +120,7 @@ export function GroupsSection({ ctx }) {
           </a>
         )
       })}
+      <GroupRelaysSection refs={g.entries.map(e => e.ref)} />
       {creating && <GroupCreateSheet ctx={ctx} onClose={() => setCreating(false)} onCreated={ref => { setCreating(false); location.hash = groupHash(ref) }} />}
       {joining && <GroupJoinSheet onClose={() => setJoining(false)} onJoined={ref => { setJoining(false); location.hash = groupHash(ref) }} />}
     </section>

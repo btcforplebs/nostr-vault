@@ -195,6 +195,8 @@ final class EmojiVaultStore: ObservableObject {
                 case .dead:
                     tally.dead += 1
                     self.dead.insert(job.url)
+                case .notTried:
+                    if !Task.isCancelled { tally.notTried += 1 }
                 }
             }
             guard let self else { return }
@@ -251,6 +253,8 @@ final class EmojiVaultStore: ObservableObject {
     enum Fetched {
         case image(Data, mime: String)
         case tooBig, notImage, dead
+        /// Stopped, or this device is offline: nothing is known about the link.
+        case notTried
     }
 
     private nonisolated static let session: URLSession = {
@@ -268,13 +272,18 @@ final class EmojiVaultStore: ObservableObject {
         case .image(let data, let mime): return .image(data, mime: mime)
         case .tooBig: return .tooBig
         case .notImage: return .notImage
+        case .notTried: return .notTried
         case .dead: break
         }
         guard let want = EmojiVaultLogic.hashInURL(url) else { return .dead }
         for other in EmojiVaultLogic.otherServerURLs(for: url, own: ownServers) {
-            if case .image(let data, let mime) = await download(other),
-               SHA256.hash(data: data).map({ String(format: "%02x", $0) }).joined() == want {
+            switch await download(other) {
+            case .image(let data, let mime) where SHA256.hash(data: data).map({ String(format: "%02x", $0) }).joined() == want:
                 return .image(data, mime: mime)
+            case .notTried:
+                return .notTried
+            default:
+                continue
             }
         }
         return .dead
@@ -307,7 +316,7 @@ final class EmojiVaultStore: ObservableObject {
             guard let mime = sniffImage(data) else { return data.isEmpty ? .dead : .notImage }
             return .image(data, mime: mime)
         } catch {
-            return .dead
+            return EmojiVaultLogic.saysLinkIsDead(error) ? .dead : .notTried
         }
     }
 

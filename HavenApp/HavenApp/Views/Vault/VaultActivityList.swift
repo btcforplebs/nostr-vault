@@ -305,6 +305,8 @@ struct VaultActivityRow: View {
                 HStack(alignment: .center, spacing: 8) {
                     avatars
                     Spacer(minLength: 4)
+                    // On this line, so the answer coming in never makes the row taller.
+                    ZapNotCheckedLabel(receipts: line.receipts, recipients: zapRecipients)
                     Text(timeAgo)
                         .font(.appSystem(size: 12, weight: .medium))
                         .foregroundColor(.secondary)
@@ -347,7 +349,11 @@ struct VaultActivityRow: View {
         #endif
         .accessibilityElement(children: .combine)
         .accessibilityValue(isUnread ? "New" : "")
+        .checksZapReceipts(line.receipts, recipients: zapRecipients)
     }
+
+    /// The account a zap line's receipts paid (`VaultActivity.build`).
+    var zapRecipients: Set<String> { Set([line.imagesAuthor?.lowercased()].compactMap { $0 }) }
 
     // MARK: Pieces
 

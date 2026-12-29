@@ -2,10 +2,11 @@
 // keeps its draft; `RelayUrlList` draws it with Remove, an Add field, and Save and publish (Settings › Relays ›
 // Advanced › Blocked relays). The Relays page uses the hook alone for 10050, under its one Save bar. Draws early and
 // locks editing until the newest copy is known, as RelaysPage.
-import { useEffect, useState } from "preact/hooks"
+import { useEffect, useRef, useState } from "preact/hooks"
 import { publishList, ListNotSaved, NO_RELAY_LIST, relayUrl, relayUrlError, urlEntries, urlTags, addUrl, removeUrl, sameRows, neverConnectProblem, publishedLine } from "../net/list-edit.js"
 import { SkeletonList } from "../components/Loading.jsx"
 import { cachedList, keepList } from "../net/relays-open-cache.js"
+import { rebased } from "./settings/relays-draft.js"
 
 export const NEEDS_ONE = "Keep at least one relay, or nobody knows where to send your messages."
 
@@ -14,9 +15,16 @@ export const NEEDS_ONE = "Keep at least one relay, or nobody knows where to send
 export function useUrlList(ctx, kind, { needsOne = false } = {}) {
   const [loaded, setLoaded] = useState(null) // { event, checked, pending, noRelayList }
   const [urls, setUrls] = useState([])
+  const base = useRef(undefined) // the event the draft was last put on
   const [asks, setAsks] = useState(0) // reload(): read the list again
   useEffect(() => {
-    cachedList(ctx, kind, { on: ({ event }) => { setLoaded({ event, checked: false, pending: true }); setUrls(urlEntries(event)) } }).then(r => { setLoaded(r); setUrls(urlEntries(r.event)) }).catch(() => { setLoaded({ event: undefined, checked: false }) })
+    // Read again, a newer copy goes under what was changed on screen (relays-draft.js rebased).
+    const arrived = r => {
+      const was = urlEntries(base.current), now = urlEntries(r.event)
+      base.current = r.event
+      setLoaded(r); setUrls(urls => rebased(urls, was, now))
+    }
+    cachedList(ctx, kind, { on: ({ event }) => arrived({ event, checked: false, pending: true }) }).then(arrived).catch(() => arrived({ event: base.current, checked: false }))
   }, [kind, asks])
   const saved = urlEntries(loaded?.event)
   const dirty = !!loaded && !sameRows(urls, saved)
@@ -24,10 +32,10 @@ export function useUrlList(ctx, kind, { needsOne = false } = {}) {
   const save = async ({ also, urls: next = urls, confirmedNoList = false } = {}) => {
     try {
       const { event, relays } = await publishList(ctx, kind, urlTags(next, loaded.event), { previous: loaded.event, also, confirmedNoList })
-      setLoaded({ event, checked: true }); setUrls(urlEntries(event)); keepList(ctx, kind, event)
+      base.current = event; setLoaded({ event, checked: true }); setUrls(urlEntries(event)); keepList(ctx, kind, event)
       return publishedLine(relays)
     } catch (e) {
-      if (e instanceof ListNotSaved && e.checked) { setLoaded({ event: e.latest, checked: true }); setUrls(urlEntries(e.latest)); keepList(ctx, kind, e.latest) }
+      if (e instanceof ListNotSaved && e.checked) { base.current = e.latest; setLoaded({ event: e.latest, checked: true }); setUrls(urlEntries(e.latest)); keepList(ctx, kind, e.latest) }
       throw e
     }
   }

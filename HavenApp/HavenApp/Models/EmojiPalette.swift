@@ -32,6 +32,21 @@ struct ReactionPick: Codable, Hashable {
 /// by how often each one is used. Recents are the last `recentsMax` emoji
 /// reacted with, newest first. Pure, so the rules are testable.
 enum EmojiPalette {
+    /// What a tap on an emoji in the picker does.
+    enum Tap: Equatable {
+        case react
+        /// The quick bar is being edited: the emoji goes in this slot.
+        case replace(ReactionPick)
+        /// Being edited, with no slot chosen yet: nothing. It used to send
+        /// the emoji as a reaction.
+        case chooseSlotFirst
+    }
+
+    static func tap(editingBar: Bool, slot: ReactionPick?) -> Tap {
+        guard editingBar else { return .react }
+        return slot.map(Tap.replace) ?? .chooseSlotFirst
+    }
+
     static let quickSlots = 6
     static let recentsMax = 24
     /// Use counts kept; the least used go first past this.

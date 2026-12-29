@@ -44,6 +44,9 @@ internal class DMAttachmentTray<T>(private val discard: (T) -> Unit) {
 
     fun clearFailures() = _items.update { list -> list.map { it.copy(failure = null) } }
 
+    /** Empties the tray for someone else to keep: nothing is discarded. */
+    fun takeAll(): List<T> = _items.value.map { it.media }.also { _items.value = emptyList() }
+
     fun discardAll() {
         val old = _items.value
         _items.value = emptyList()

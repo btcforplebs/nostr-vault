@@ -90,6 +90,6 @@ struct PostFanGlyph: View {
                 .rotationEffect(.degrees(open || reduceMotion ? 45 : 0))
                 .opacity(open ? 1 : 0)
         }
-        .animation(ShellMotion.open(reduced: reduceMotion), value: open)
+        .animation(MenuMotion.glyph(reduced: reduceMotion), value: open)
     }
 }

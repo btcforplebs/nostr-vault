@@ -58,6 +58,15 @@ export function ScreenFailed({ onRetry }) {
   </main>
 }
 
+/** What a sheet says when its chunk didn't load. */
+export const SHEET_FAILED = "That didn't load. Check your connection, then tap it again."
+/** For a sheet over a screen: nothing is drawn, and the opener's `onFailed(text)` closes it and says so, so the button
+ *  that opened it works again. */
+export function SheetFailed({ onFailed }) {
+  useEffect(() => { onFailed?.(SHEET_FAILED) }, [])
+  return null
+}
+
 /**
  * The screen `key` (its export name) from `loader` (a static dynamic import of its module, so the bundler splits it).
  * Renders `fallback` while the chunk loads and `failed` if it couldn't (ScreenLoading and ScreenFailed unless told
@@ -83,7 +92,7 @@ export function lazyScreen(key, loader, { fallback: Fallback = ScreenLoading, fa
       return () => removeEventListener("online", f)
     }, [failed])
     if (Comp) return <Comp {...props} />
-    return failed ? <Failed onRetry={() => setRound(r => r + 1)} /> : <Fallback />
+    return failed ? <Failed {...props} onRetry={() => setRound(r => r + 1)} /> : <Fallback />
   }
   Lazy.displayName = `Lazy(${key})`
   /** Starts the chunk now, for a screen about to be shown (or a link that opens one). */

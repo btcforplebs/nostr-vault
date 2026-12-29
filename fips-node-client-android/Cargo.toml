@@ -1,0 +1,26 @@
+[package]
+name = "fips-node-client-android"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+# Sites on FIPS Node's mesh address (JNI for com.nostrvault.fips.FipsNodePipe). FIPS Node, the separate app, hands
+# Nostr Vault raw IPv6 packets over Binder; this puts a TCP layer on them. There is no node in here: no key, no
+# peers, no connection of its own. Kept apart from libnvfips (fips-v2-android), which does run one.
+[lib]
+name = "nvfipsnode"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# The TCP layer FIPS Node's own client library uses, without its `node` feature: that would link the node itself.
+fips-host = { git = "https://github.com/btcforplebs/fips-android", rev = "5c5eda010c516b42b6aa44148447056fe47559c9", default-features = false }
+libc = "0.2"
+tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "time", "macros"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"
+
+[profile.release]
+lto = "thin"
+strip = true

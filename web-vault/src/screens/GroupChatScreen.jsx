@@ -1,30 +1,36 @@
 // One group's chat (groups rebuild W2; Apple Views/Groups/GroupChatView.swift, A3 #2941): its kind 9 messages, oldest
-// first, the field to send one, and its info. Each message of yours shows Sending…, then sits in the chat once the
+// first, and the field to send one. A group you're not in, and one's own page (#/group/<key>/about), is GroupPage.jsx. Each message of yours shows Sending…, then sits in the chat once the
 // relay took it, or says Not sent with the relay's reason, Try again and Remove (net/groups.js). Nothing is silent.
 import { useCallback, useEffect, useRef, useState } from "preact/hooks"
 import { MessageName } from "../components/MessageName.jsx"
 import { ago } from "../components/time.js"
 import { GroupFace, rowLine, useGroups } from "../components/GroupsSection.jsx"
-import { GroupInfo } from "../components/GroupInfo.jsx"
-import { GroupPreview } from "../components/GroupPreview.jsx"
+import { GroupPage } from "./groups/GroupPage.jsx"
+import { GroupRelayPage } from "./groups/GroupRelayPage.jsx"
+import { openPageFromChat, takeVoiceJoin } from "./groups/group-page-nav.js"
+import { groupAboutHash, placeOfKey } from "../net/group-page.js"
 import { parseHash } from "../desktop/routes.js"
 import { DeleteMessageButton } from "../components/GroupAdminTools.jsx"
 import { isGroupAdmin } from "../net/group-admin.js"
 import { GroupPresenceStrip, GroupVoiceJoin } from "../components/GroupVoiceBar.jsx"
 import { activeRecently } from "../net/group-activity.js"
 import { getProfile } from "../net/profiles.js"
-import { boxAfterSend, sendGroupMedia } from "../net/group-photo.js"
+import { STOPPED, boxAfterSend, sendGroupMedia } from "../net/group-photo.js"
 import { GroupAttachButton, GroupAttachTray, GroupVaultPicker, clipboardPhotos, useGroupTray } from "../components/GroupAttach.jsx"
 import { GroupMessageMedia } from "../components/GroupMessageMedia.jsx"
 import { GroupReactorsSheet, useReactorTaps } from "../components/GroupReactorsSheet.jsx"
 import { GroupVoiceRoom } from "./GroupVoiceRoom.jsx"
-import { leaveVoiceRoomOf } from "../net/groups-voice.js"
 import { takeRoomOpen } from "../net/voice-minimise.js"
 import { openVoiceInBrowser, voiceNeedsBrowser } from "../net/voice-handoff.js"
-import { discardGroupMessage, previewGroup, reactInGroup, readGroupChat, removeGroupReaction, retryGroupMessage, sendGroupMessage } from "../net/groups.js"
+import { discardGroupMessage, reactInGroup, readGroupChat, removeGroupReaction, retryGroupMessage, sendGroupMessage } from "../net/groups.js"
 import { groupHost, groupKey } from "../net/group-ref.js"
 import { withoutReplyCode } from "../net/message-refs.js"
-import { backToMessages } from "./ConversationScreen.jsx"
+import { backToMessages, coarse, keyboardLift, sendsOnEnter } from "./ConversationScreen.jsx"
+import { useKeyboardFrame } from "../components/keyboard-frame.js"
+import { useChatDraft } from "../components/useChatDraft.js"
+import { chatDraftKey, freePreviews, givenBack, tokensIn } from "../net/chat-drafts.js"
+import "../net/chat-unsent.js" // asks before a page with an unsent message is left
+import { showToast } from "../components/Toast.jsx"
 import { markGroupSeen } from "../components/MessagesTabs.jsx"
 import { SECRET_KEY_BLOCKED, containsSecretKey } from "../net/secret-key-leak.js"
 import { fetchProfiles } from "../net/profiles.js"
@@ -39,7 +45,10 @@ import { GroupReplyBar, GroupReplyQuote } from "../components/GroupReply.jsx"
 import { groupReplyOf } from "../net/group-reply.js"
 import { DEFAULT_RELAYS, PROFILE_RELAYS, uniq } from "../net/pool.js"
 import { ChatFace } from "../components/ChatFace.jsx"
-import { useChatScroll } from "../components/chat-scroll.js"
+import { useChatPages } from "../components/chat-pages.js"
+import { ChatNewest } from "../components/ChatNewest.jsx"
+import { ChatOlder } from "../components/ChatOlder.jsx"
+import { groupOlder, loadOlderInGroup } from "../net/group-older.js"
 
 /** At most this many members' names are loaded for a chat (a big group's 39002 can list thousands). */
 export const MEMBER_NAMES_MAX = 300
@@ -51,10 +60,7 @@ export function memberNamesWanted(st, max = MEMBER_NAMES_MAX) {
 }
 
 /** "wss://host'id" (net/group-ref.js groupKey) -> { relay, id }, or null. */
-export function refOfKey(key) {
-  const i = String(key ?? "").lastIndexOf("'")
-  return i > 0 ? { relay: key.slice(0, i), id: key.slice(i + 1) } : null
-}
+export const refOfKey = key => placeOfKey(key)?.ref ?? null
 
 /** An invite's code riding on the group's address (#/group/<key>?code=…, or ?group=…&code=… beside Messages). */
 export const inviteCodeOf = hash => (parseHash(hash).params.get("code") ?? "").trim().slice(0, 200)
@@ -67,29 +73,42 @@ export function chatRows(st, outgoing, ref) {
   return [...(st?.messages ?? []), ...mine]
 }
 
+/** What a group's address shows: its chat, its page, or its relay's page. */
 export function GroupChatScreen({ ctx, groupKey: key }) {
+  const g = useGroups(), place = placeOfKey(key)
+  if (!place) return <main class="screen"><p class="status-line error">That isn't a group address.</p></main>
+  if (!place.ref.id) return <GroupRelayPage key={place.ref.relay} ctx={ctx} relay={place.ref.relay} g={g} /> // no group in it: the relay's page
+  const at = groupKey(place.ref), inGroup = g.entries.some(e => groupKey(e.ref) === at)
+  return place.about || !inGroup
+    ? <GroupPage key={at} ctx={ctx} groupRef={place.ref} g={g} inGroup={inGroup} code={inviteCodeOf(location.hash)} />
+    : <GroupChat key={at} ctx={ctx} groupKey={at} g={g} />
+}
+
+function GroupChat({ ctx, groupKey: key, g }) {
   const ref = refOfKey(key)
-  const g = useGroups()
-  const [text, setText] = useState("")
-  const [status, setStatus] = useState("")
-  const [info, setInfo] = useState(false)
+  const lift = keyboardLift(useKeyboardFrame(coarse()), globalThis.document?.documentElement.clientHeight ?? 0)
+  // The half-written message, its photos, its reply and how its send ended outlive this screen (net/chat-drafts.js).
+  const draft = useChatDraft(chatDraftKey(ctx.session.pubkey, "group", key))
+  const { text, setText, replying, setReplying, status, uploading } = draft
+  const setStatus = status => draft.put({ status })
+  const here = useRef(true)
+  useEffect(() => { here.current = true; return () => { here.current = false } }, [])
   // The voice room in place of the chat (group audio G5); opened at once when the mini bar's Back to room brought you.
-  const [voice, setVoice] = useState(() => takeRoomOpen(key))
-  const [voiceJoin, setVoiceJoin] = useState(false) // opened from Join (joins at once), not from the presence strip (idle)
-  // The Linux window has no WebRTC: Join opens the room in the browser, from the tap itself (net/voice-handoff.js).
+  const [voiceJoin, setVoiceJoin] = useState(() => takeVoiceJoin(key)) // opened from Join (joins at once), here or on its page, not from the presence strip (idle)
+  const [voice, setVoice] = useState(() => takeRoomOpen(key) || voiceJoin)
+  // The Linux window can't join a voice room: Join opens the room in the browser, from the tap itself (net/voice-handoff.js).
   const openVoice = () => { if (voiceNeedsBrowser()) openVoiceInBrowser(ref); setVoiceJoin(true); setVoice(true) }
   const peekVoice = () => { setVoiceJoin(false); setVoice(true) }
   // Leaving the group's chat keeps its voice room live: the app-wide mini bar (GroupVoiceMiniBar.jsx) has its Mute,
-  // Back to room and Leave (Apple #3288). Leaving the group itself (Info) leaves the room too.
+  // Back to room and Leave (Apple #3288). Leaving the group itself (its page) leaves the room too.
   // "Active recently" is re-read each minute, so someone drops off when their 10 minutes pass.
   const [now, setNow] = useState(() => Math.floor(Date.now() / 1000))
   useEffect(() => { const t = setInterval(() => setNow(Math.floor(Date.now() / 1000)), 60_000); return () => clearInterval(t) }, [])
   const end = useRef(null)
   const picker = useRef(null)
-  // Photos and videos ready to go with the next send, in one message (components/GroupAttach.jsx, Apple #3171), and
-  // the uploads' stage ("Uploading 2 of 3…") while they go up.
-  const tray = useGroupTray(key, setStatus)
-  const [uploading, setUploading] = useState("")
+  // Photos and videos ready to go with the next send, in one message (components/GroupAttach.jsx, Apple #3171).
+  // `uploading`: { stage: "Uploading 2 of 3…", stop() } while they go up, here or since you were last in this chat.
+  const tray = useGroupTray(draft, setStatus)
   const [vaultPick, setVaultPick] = useState(false)
   const busy = uploading || (tray.reading ? "reading" : "")
   // Who reacted to which message (GroupReactorsSheet.jsx, Apple #3167): a tap on a bubble's chips opens it.
@@ -99,10 +118,8 @@ export function GroupChatScreen({ ctx, groupKey: key }) {
   useEffect(() => setReactorsOf(""), [key])
   const field = useRef(null)
   // The message the next send replies to (net/group-reply.js): swipe a bubble left, or Reply in its hold bar. Until
-  // sent or ×; another chat drops it.
-  const [replying, setReplying] = useState(null)
+  // sent or ×.
   const startReply = m => { setReplying(m); field.current?.focus() }
-  useEffect(() => setReplying(null), [key])
   const { blocked, loaded } = useBlocks(ctx)
   const blocksLoaded = loaded === true // useBlocks gives no `loaded` before the account's list exists: that is not loaded
   // Messages from outside your web fold behind Reveal (net/group-web-fold.js), judged on the trust set Messages uses
@@ -118,27 +135,26 @@ export function GroupChatScreen({ ctx, groupKey: key }) {
   const folds = splitGroupRows(rows, { me: ctx.session.pubkey, follows: ctx.account?.follows ?? [], trusted, blocked, blocksLoaded, revealed })
   // A parent folded again (a new block list) is no longer one to answer: its words would sit in the reply bar.
   const replyTo = replying && folds.get(replying.id) === FOLDS.shown ? replying : null
-  // Opens at the newest message and stays there while you read it; scrolled up, nothing moves you (chat-scroll.js).
-  useChatScroll({ end, thread, rows, me: ctx.session.pubkey, key })
+  // Opens at the newest page and stays at its end while you read it; scrolled up, older pages come in at the top and
+  // nothing moves you (chat-pages.js). Past what is here the relay is asked, until it has nothing older.
+  const older = groupOlder(ref)
+  const loadOlder = opts => loadOlderInGroup(ref, opts)
+  const pages = useChatPages({ end, thread, rows, me: ctx.session.pubkey, key, older: { auto: !older.busy && !older.failed && !older.done, load: loadOlder } })
   // Read up to the newest message while the chat is open: the Messages tabs' dot (MessagesTabs.jsx).
   const newest = st?.messages?.at(-1)?.at
   useEffect(() => { if (ref && newest) markGroupSeen(ctx.session.pubkey, groupKey(ref), newest) }, [key, newest])
   const wanted = memberNamesWanted(st)
   // @ suggests the group's people (members, and anyone who wrote here); a pick goes out as nostr:nprofile naming the
   // group's relay, and that person gets a p tag (ChatMentions.jsx).
-  const mentions = useChatMentions({ field, text, setText, members: wanted, me: ctx.session.pubkey, follows: ctx.account?.follows ?? [], blocked, hint: ref?.relay ?? "" })
+  const mentions = useChatMentions({ field, text, setText, members: wanted, me: ctx.session.pubkey, follows: ctx.account?.follows ?? [], blocked, hint: ref?.relay ?? "", tokens: draft.tokens, setTokens: draft.setTokens })
   useEffect(() => {
     if (!wanted.length || !ctx.vault) return
     fetchProfiles(ctx.vault, wanted, uniq([...(ctx.account?.relays?.read ?? []), ...DEFAULT_RELAYS, ...PROFILE_RELAYS])).catch(() => {})
   }, [key, wanted.join()])
-  const inGroup = !!ref && g.entries.some(e => groupKey(e.ref) === groupKey(ref))
-  // Not in it: the group's details are read while this page is open (previewGroup signs and publishes nothing).
-  useEffect(() => (ref && !inGroup && g.me ? previewGroup(ref) : undefined), [key, inGroup, g.me])
-  // In it: the chat's history and reactions are read while this page is open (a group off screen reads only what's new).
-  useEffect(() => (ref && inGroup && g.me ? readGroupChat(ref) : undefined), [key, inGroup, g.me])
-  if (!ref) return <main class="screen"><p class="status-line error">That isn't a group address.</p></main>
+  // The chat's history and reactions are read while this page is open (a group off screen reads only what's new).
+  useEffect(() => (g.me ? readGroupChat(ref) : undefined), [key, g.me])
 
-  const admin = inGroup && g.canSign && isGroupAdmin(st, ctx.session.pubkey)
+  const admin = g.canSign && isGroupAdmin(st, ctx.session.pubkey)
   const name = st?.info?.name ?? g.entries.find(e => groupKey(e.ref) === groupKey(ref))?.name ?? ref.id
   const follows = new Set(ctx.account?.follows ?? [])
   const line = rowLine(g, { ref })
@@ -167,41 +183,49 @@ export function GroupChatScreen({ ctx, groupKey: key }) {
       // Every item goes up first (Blossom; a group isn't encrypted, net/group-photo.js), then ONE message with each
       // link and an imeta per item. The box keeps the words, the tray and the reply until it's sent, so a failed upload
       // can go again; if any upload fails nothing is sent.
-      setUploading("Uploading…")
+      const stopper = new AbortController(), stop = () => stopper.abort()
+      draft.put({ uploading: { stage: "Uploading…", stop } })
       let why
-      try { why = await sendGroupMedia(ctx, ref, t, media, { mentions: pubkeys, replyTo, onStage: s => s && setUploading(s) }) } catch (err) { why = err?.message || "Couldn't upload that." } finally { setUploading("") }
-      if (why) return setStatus(why)
+      try { why = await sendGroupMedia(ctx, ref, t, media, { mentions: pubkeys, replyTo, signal: stopper.signal, onStage: s => draft.put({ uploading: s ? { stage: s, stop } : { stage: "Sending…" } }) }) }
+      catch (err) { why = err?.message || "Couldn't upload that." }
+      if (why) { draft.put({ uploading: null }); return refused(why) }
       // Words typed while it went up (a 100 MB video takes a while) stay in the box; only what was sent is cleared.
-      let kept = false // set by the updater, which Preact runs at once (hooks setState reduces eagerly)
-      setText(cur => { const next = boxAfterSend(cur, typed); kept = !!next; return next })
-      tray.clear(); setReplying(null)
-      if (!kept) mentions.clear()
+      draft.put(d => { const left = boxAfterSend(d.text, typed); return { uploading: null, text: left, tokens: tokensIn(d.tokens, left), items: d.items.filter(i => !media.includes(i)), replying: d.replying === replyTo ? null : d.replying } })
+      freePreviews(media)
       return
     }
-    // A refusal gives the words and the reply back.
+    // The next message can be typed while the signer is asked. A refusal gives the words and the reply back, ahead of it.
     const parent = replyTo
-    setText(""); setReplying(null)
-    const why = await sendGroupMessage(t, ref, { mentions: pubkeys, replyTo: parent })
-    if (why) { setStatus(why); setText(typed); setReplying(r => r ?? parent) } else mentions.clear()
+    draft.put(d => ({ text: "", replying: null, waiting: d.waiting + 1 }))
+    let why
+    try { why = await sendGroupMessage(t, ref, { mentions: pubkeys, replyTo: parent }) } catch (err) { why = err?.message || "Not sent." }
+    draft.put(d => ({ waiting: d.waiting - 1, ...(why ? givenBack(d, { text: typed, replying: parent }) : { tokens: tokensIn(d.tokens, d.text) }) }))
+    if (why) refused(why)
+  }
+  // Why a send ended with nothing sent: under the box, and as a pill too when this chat isn't on screen any more.
+  const refused = why => {
+    setStatus(why)
+    if (!here.current && why !== STOPPED) showToast({ key: `group-send:${key}`, icon: "warn", tone: "error", seconds: 6, message: `Not sent to ${name}. Your message is still in the chat.` })
   }
 
+  const about = e => { e.preventDefault(); openPageFromChat(ref) }
   return (
     <main class="screen dm-screen group-screen">
       <header class="screen-head">
         <button class="small group-back" onClick={() => backToMessages()}>Back</button>
-        <h2 class="dm-title"><GroupFace name={name} picture={st?.info?.picture} size={24} /><span class="group-name">{name}</span></h2>
-        {inGroup && <span class="group-head-actions">
-          {!info && !voice && <GroupVoiceJoin st={st} groupRef={ref} canSign={g.canSign} onOpen={openVoice} />}
-          <button type="button" class="small" aria-pressed={info} onClick={() => setInfo(!info)}>{info ? "Chat" : "Info"}</button>
-        </span>}
+        <h2 class="dm-title"><a class="group-title-link" href={groupAboutHash(ref)} onClick={about} aria-label={`About ${name}`}><GroupFace name={name} picture={st?.info?.picture} size={24} /><span class="group-name">{name}</span></a></h2>
+        <span class="group-head-actions">
+          {!voice && <GroupVoiceJoin st={st} groupRef={ref} canSign={g.canSign} onOpen={openVoice} />}
+          <button type="button" class="small" onClick={about}>Info</button>
+        </span>
       </header>
       {line.trouble && <div class="status-line error" role="alert">{line.text}</div>}
-      {!inGroup ? <GroupPreview ctx={ctx} groupRef={ref} st={st} g={g} code={inviteCodeOf(location.hash)} /> : <>
-      {!info && !voice && <GroupPresenceStrip st={st} groupRef={ref} active={active} onOpen={peekVoice} trust={{ me: ctx.session.pubkey, follows: ctx.account?.follows ?? [], trusted, blocked, blocksLoaded }} name={name} nameOf={nameOf} />}
-      {voice && !info ? <GroupVoiceRoom ctx={ctx} groupRef={ref} name={name} autoJoin={voiceJoin} canSign={g.canSign} onClose={() => setVoice(false)} /> : info ? <GroupInfo ctx={ctx} groupRef={ref} st={st} inGroup={inGroup} canSign={g.canSign} onLeft={() => { leaveVoiceRoomOf(ref); backToMessages() }} /> : <>
+      {!voice && <GroupPresenceStrip st={st} groupRef={ref} active={active} onOpen={peekVoice} trust={{ me: ctx.session.pubkey, follows: ctx.account?.follows ?? [], trusted, blocked, blocksLoaded }} name={name} nameOf={nameOf} />}
+      {voice ? <GroupVoiceRoom ctx={ctx} groupRef={ref} name={name} autoJoin={voiceJoin} canSign={g.canSign} onClose={() => setVoice(false)} /> : <>
         <div class="dm-thread" ref={thread}>
           {!rows.length && <p class="empty">{st?.loaded ? "No messages yet" : `Loading ${groupHost(ref)}…`}</p>}
-          {rows.map(m => {
+          {rows.length > 0 && <ChatOlder atTop={pages.atTop} older={older} load={loadOlder} />}
+          {pages.shown.map(m => {
             const fold = folds.get(m.id)
             if (fold !== FOLDS.shown) return <GroupFoldedRow key={m.id} m={m} fold={fold} onReveal={() => setRevealed(r => new Set(r).add(m.id))} />
             // Revealed: text and media open together (Reveal was the tap); the picture of their face still waits.
@@ -211,10 +235,10 @@ export function GroupChatScreen({ ctx, groupKey: key }) {
             const bubble = (
               <ReactBubble key={m.mine ? m.id : undefined} dataId={m.id} class={`dm-bubble${m.mine ? " mine" : ""}${m.state === "sending" ? " pending" : ""}${m.state === "failed" ? " failed" : ""}`}
                 ctx={ctx} chips={chipsOf(m.id)} mine={m.mine} load={from => from.every(pk => pk === ctx.session.pubkey || follows.has(pk))}
-                react={!m.state && m.from && inGroup && g.canSign ? a => reactTo(m, a) : null}
-                onReply={!m.state && m.from && inGroup && g.canSign ? () => startReply(m) : null} copyText={m.text}>
+                react={!m.state && m.from && g.canSign ? a => reactTo(m, a) : null}
+                onReply={!m.state && m.from && g.canSign ? () => startReply(m) : null} copyText={m.text}>
                 {!m.mine && <span class="group-sender small"><MessageName pubkey={m.from} /></span>}
-                {parentId && <GroupReplyQuote parent={parent} hidden={!!parent && folds.get(parent.id) !== FOLDS.shown} me={ctx.session.pubkey} />}
+                {parentId && <GroupReplyQuote parent={parent} hidden={!!parent && folds.get(parent.id) !== FOLDS.shown} me={ctx.session.pubkey} show={pages.show} />}
                 {/* depth={1} and dm: no quote cards that query other relays, and a stranger's images wait for a tap. */}
                 <GroupMessageMedia text={withoutReplyCode(m.text, parentId)} open={open} tags={m.tags} />
                 {m.state === "failed"
@@ -228,10 +252,12 @@ export function GroupChatScreen({ ctx, groupKey: key }) {
           })}
           <div ref={end} class="dm-end" />
         </div>
-        {inGroup && g.canSign && (
-          <form class="dm-compose" onSubmit={send}>
+        {g.canSign && (
+          <form class={`dm-compose${lift != null ? " kb" : ""}`} style={lift != null ? `--kb-lift: ${lift}px` : undefined} onSubmit={send}>
+            <ChatNewest pages={pages} />
             {status && <div class="status-line error" role="status">{status}</div>}
             <GroupAttachTray items={tray.items} busy={!!uploading} onRemove={tray.remove} />
+            {uploading?.stop && <div class="status-line" role="status">{uploading.stage} <button type="button" class="link" onClick={uploading.stop}>Cancel</button></div>}
             {replyTo && <GroupReplyBar parent={replyTo} me={ctx.session.pubkey} onCancel={() => { setReplying(null); field.current?.focus() }} />}
             {mentions.strip}
             <div class="dm-compose-row">
@@ -243,17 +269,17 @@ export function GroupChatScreen({ ctx, groupKey: key }) {
                 attach(files)
               }} onInput={e => { setText(e.currentTarget.value); mentions.track(e.currentTarget) }} placeholder={`Message ${name}…`} aria-label="Message"
                 aria-autocomplete="list" aria-expanded={mentions.open} aria-controls={mentions.open ? "chat-mentions" : undefined} onClick={e => mentions.track(e.currentTarget)}
-                onKeyDown={e => { if (mentions.keyDown(e)) return; if (e.key === "Escape" && replyTo) { e.preventDefault(); return setReplying(null) } if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); e.currentTarget.form?.requestSubmit() } }} />
-              <button type="submit" class="primary small" disabled={!!busy || (!text.trim() && !tray.items.length)}>{uploading || (busy === "reading" ? "Reading…" : "Send")}</button>
+                onKeyDown={e => { if (mentions.keyDown(e)) return; if (e.key === "Escape" && replyTo) { e.preventDefault(); return setReplying(null) } if (sendsOnEnter(e, coarse())) { e.preventDefault(); e.currentTarget.form?.requestSubmit() } }} />
+              <button type="submit" class="primary small" disabled={!!busy || (!text.trim() && !tray.items.length)}>{uploading?.stage || (busy === "reading" ? "Reading…" : "Send")}</button>
             </div>
           </form>
         )}
-        {vaultPick && <GroupVaultPicker ctx={ctx} room={tray.room} onPick={b => { setVaultPick(false); tray.addHosted(b) }}
+        {!g.canSign && <ChatNewest pages={pages} bare />}
+        {vaultPick && <GroupVaultPicker ctx={ctx} room={tray.room} onFailed={setStatus} onPick={b => { setVaultPick(false); tray.addHosted(b) }}
           onDevice={() => { setVaultPick(false); picker.current?.click() }} onClose={() => setVaultPick(false)} />}
         {reactorsOf && <GroupReactorsSheet ctx={ctx} chips={chipsOf(reactorsOf)} me={ctx.session.pubkey} follows={follows}
           load={from => from.every(pk => pk === ctx.session.pubkey || follows.has(pk))} onClose={() => setReactorsOf("")} />}
-        {inGroup && !g.canSign && <p class="status-line muted small">This account can only read groups.</p>}
-      </>}
+        {!g.canSign && <p class="status-line muted small">This account can only read groups.</p>}
       </>}
     </main>
   )

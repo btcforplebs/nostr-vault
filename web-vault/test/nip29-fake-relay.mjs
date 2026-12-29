@@ -52,7 +52,10 @@ export function nip29Relays({ log, down = new Set(), relaySk }) {
         // relay29/khatru: the voice kind mixed with 39000-39002 in one filter is refused.
         if (rest.some(f => f.kinds?.includes(39004) && f.kinds.some(k => k >= 39000 && k <= 39002))) return this.reply(["CLOSED", a, "blocked: it's not allowed to mix metadata kinds with others"])
         this.subs.set(a, rest)
-        for (const ev of this.st.events) if (rest.some(f => matches(f, ev)) && !(readsLocked && (ev.kind === 39001 || ev.kind === 39002))) this.reply(["EVENT", a, ev])
+        // `limits`: each filter's `limit` newest only, as a real relay answers.
+        const newest = f => new Set(this.st.events.filter(ev => matches(f, ev) && !(ev.created_at > (f.until ?? Infinity))).sort((x, y) => y.created_at - x.created_at).slice(0, f.limit))
+        const some = g?.limits ? rest.map(newest) : null
+        for (const ev of this.st.events) if ((some ? some.some(set => set.has(ev)) : rest.some(f => matches(f, ev))) && !(readsLocked && (ev.kind === 39001 || ev.kind === 39002))) this.reply(["EVENT", a, ev])
         return this.reply(["EOSE", a])
       }
       if (type !== "EVENT") return
@@ -92,7 +95,7 @@ export function nip29Relays({ log, down = new Set(), relaySk }) {
     Sock, stateOf,
     group(url, id, opts = {}) {
       stateOf(url).groups.set(id, opts)
-      sign(url, { kind: 39000, tags: [["d", id], ["name", `Group ${id}`], ...(opts.closed ? [["closed"]] : [])] })
+      sign(url, { kind: 39000, tags: [["d", id], ["name", `Group ${id}`], ...(opts.closed ? [["closed"]] : []), ...(opts.private ? [["private"]] : [])] })
       if (opts.members) {
         stateOf(url).members.set(id, new Set(opts.members))
         sign(url, { kind: 39002, tags: [["d", id], ...opts.members.map(pk => ["p", pk])] })

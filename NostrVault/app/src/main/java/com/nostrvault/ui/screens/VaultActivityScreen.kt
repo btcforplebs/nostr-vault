@@ -107,7 +107,7 @@ import com.nostrvault.ui.screens.dashboard.relayFocusOutline
 import com.nostrvault.ui.components.RevealNewestEffect
 import com.nostrvault.ui.components.ScrollTopOnChange
 
-/** The "Vault" list, with the tab's pill and Vault button (as the other lists). */
+/** The "Recent" list, with the tab's pill and Vault button (as the other lists). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun VaultActivityScreen(
@@ -283,7 +283,6 @@ internal fun VaultActivityScreen(
                         zapsOnly = zapsOnly,
                         newModes = newModes,
                         onSelect = onSelect,
-                        onOpenDashboard = onOpenDashboard,
                         modifier = Modifier.tutorialAnchor(TutorialContent.VAULT_MODES),
                     )
                     Spacer(Modifier.weight(1f))

@@ -52,6 +52,15 @@ enum ListVersionWording {
         return parts.joined(separator: ", ")
     }
 
+    /// What a restore of `old` replaces, said before the tap: "This replaces
+    /// your newer follows, from 4 Nov: 412 follows." `date` writes a
+    /// created_at. Nil when there is no list now.
+    static func replaces(_ now: ListVersion?, restoring old: ListVersion, date: (Int64) -> String) -> String? {
+        guard let now else { return nil }
+        let newer = now.createdAt > old.createdAt ? "newer " : ""
+        return "This replaces your \(newer)\(ListShrinkRule.name(old.kind)), from \(date(now.createdAt)): \(count(now))."
+    }
+
     /// The flag on a version the shrink rule calls a wipe of the one before it.
     static let wipedFlag = "This one wiped your list"
 

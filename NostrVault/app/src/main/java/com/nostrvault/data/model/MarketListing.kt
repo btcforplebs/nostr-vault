@@ -8,6 +8,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import com.nostrvault.relay.HavenBridge
+import com.nostrvault.util.TypedAmount
 import java.net.URLEncoder
 import java.text.NumberFormat
 import java.util.Locale
@@ -325,13 +326,28 @@ data class ListingDraft(
     val imageUrls: List<String> = emptyList(),
     /** Reused when editing, so the listing keeps its address. */
     val dTag: String? = null,
+    /** How this phone's region writes decimals ('.' or ','). */
+    val decimalMark: Char = java.text.DecimalFormatSymbols.getInstance().decimalSeparator,
 ) {
-    /** Digits and at most one decimal point, with grouping commas dropped. */
+    /**
+     * The price as the listing carries it: digits and at most one decimal point. Sats are whole. Null when it can't be
+     * read for sure ([TypedAmount]).
+     */
     val normalizedPrice: String?
+        get() = if (currency == "SATS") {
+            if (TypedAmount.normalized(price) == "0") "0" else TypedAmount.sats(price, MAX_SATS)?.toString()
+        } else {
+            TypedAmount.price(price, decimalMark)
+        }
+
+    /** The line under the price: what buyers will see, or why "List it" is off. Null when it is listed as typed. */
+    val priceNote: String?
         get() {
-            val cleaned = price.trim().replace(",", "")
-            if (cleaned.isEmpty() || cleaned.startsWith("-") || cleaned.toDoubleOrNull() == null) return null
-            return cleaned
+            if (price.isBlank()) return null
+            val listed = normalizedPrice
+                ?: return if (currency == "SATS") "Type a whole number of sats, like 21000."
+                else "Can't tell what price this is. Type it like 1250 or 45.50."
+            return if (listed == price.trim()) null else "Listed as $listed ${if (currency == "SATS") "sats" else currency}."
         }
 
     /** Title, price and a photo: the grid hides a listing without them. */
@@ -356,6 +372,8 @@ data class ListingDraft(
 
     companion object {
         const val KIND = MarketListing.CLASSIFIED_KIND
+        /** Every sat there will be. */
+        private const val MAX_SATS = 2_100_000_000_000_000L
         /** "SATS" is what Shopstr and Plebeian write; the rest are ISO 4217. */
         val CURRENCIES = listOf("SATS", "USD", "EUR", "CAD", "GBP")
     }

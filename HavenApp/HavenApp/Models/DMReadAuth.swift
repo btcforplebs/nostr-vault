@@ -111,6 +111,9 @@ struct DMReadAuth {
     /// Remember a REQ so it can be sent again after the AUTH.
     mutating func sent(subId: String, req: String) { reqs[subId] = req }
 
+    /// This REQ was answered and closed: nothing to send again.
+    mutating func ended(subId: String) { reqs[subId] = nil }
+
     /// Feed every non-EVENT frame from the relay through here.
     mutating func receive(type: String, json: [Any]) -> Step {
         switch type {
@@ -121,7 +124,8 @@ struct DMReadAuth {
         case "CLOSED":
             guard let subId = json.count > 1 ? json[1] as? String : nil, reqs[subId] != nil else { return .none }
             let reason = (json.count > 2 ? json[2] as? String : nil) ?? ""
-            guard reason.hasPrefix("auth-required") else { return .none }
+            // Only your own relays get this far with a sign-in (`mayAuth`).
+            guard AuthRequired.asks(reason) else { return .none }
             switch phase {
             case .accepted:
                 // Closed again after the relay let us in: AUTH can't help here.

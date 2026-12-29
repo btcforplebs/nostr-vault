@@ -110,7 +110,7 @@ fun GroupCreateScreen(
             )
             GroupDetailsForm(
                 details = details,
-                onChange = { details = it; failure = null },
+                onEdit = { edit -> details = edit(details); failure = null },
                 enabled = !busy,
                 blossom = viewModel.blossomService,
                 uploading = uploading,

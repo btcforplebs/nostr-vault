@@ -110,6 +110,8 @@ extension VaultView {
         .onChange(of: nostrService.isFetching) { _, fetching in
             if !fetching { vaultFetchSettled = true }
             listSwapReadChanged()
+            // The bottom row came on screen during the fetch: page now.
+            if !fetching, bottomPaging.fetchEnded(), viewMode == .activity { loadMoreActivity() }
             if viewMode == .likes { updateLikesSettleState() }
             if viewMode == .zaps { updateZapsSettleState() }
         }

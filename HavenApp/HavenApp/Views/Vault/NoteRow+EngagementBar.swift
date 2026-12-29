@@ -149,11 +149,13 @@ extension NoteRow {
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Zapped \(Self.formatSats(totalSats)) by \(uniqueZapperPubkeys.count) \(uniqueZapperPubkeys.count == 1 ? "person" : "people")")
+                ZapNotCheckedLabel(receipts: zapReceipts, recipients: zapRecipients)
             }
 
             Spacer()
         }
         .padding(.top, 6)
+        .checksZapReceipts(zapReceipts, recipients: zapRecipients)
         .sheet(isPresented: $showingReactors) {
             ReactorsListView(reactors: uniqueReactors, onDismiss: { showingReactors = false })
                 .environmentObject(nostrService)
@@ -174,6 +176,8 @@ extension NoteRow {
             }
         }
     }
+
+    private var zapRecipients: Set<String> { ZapReceiptCheck.recipients(author: event.pubkey, tags: event.tags) }
 
     private static func formatSats(_ sats: Int64) -> String {
         if sats >= 1_000_000 {

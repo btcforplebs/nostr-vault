@@ -29,7 +29,7 @@ const sleep = ms => new Promise(ok => setTimeout(ok, ms))
 export async function sendDmBatch(steps, { send, lockFile, replyTo = null, clock = () => Date.now(), wait = sleep } = {}) {
   const failed = [], mark = cancelMark()
   let halted = false
-  let last = -1 // the second the previous message was stamped in
+  let last = -1 // the second the previous message was stamped in, or a later one
   for (const [n, step] of steps.entries()) {
     // A timer can wake a little before the second it was set for (by the wall clock, which created_at reads), so the
     // clock is read again and the wait goes on until a new second has really begun: never two in one second.
@@ -43,6 +43,8 @@ export async function sendDmBatch(steps, { send, lockFile, replyTo = null, clock
         await send("", { ...re, preview: `(${word})`, prepare: () => lockFile(step.item) })
       } else await send(step.kind === "link" ? step.url : step.text, re)
     } catch (err) { failed.push(err); halted ||= !!err?.cancelled }
+    // A file is stamped once its upload is done (dms.js), so the next message waits for a second after that.
+    if (step.kind === "file") last = Math.max(last, Math.floor(clock() / 1000))
   }
   return failed
 }

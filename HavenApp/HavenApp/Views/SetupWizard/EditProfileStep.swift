@@ -9,11 +9,11 @@ import UniformTypeIdentifiers
 /// photo circle that is itself the photo picker, one name field, one line
 /// and Next, drawn like the other setup steps. Nothing is published or
 /// uploaded here: Next hands the name and photo back to the wizard, and the
-/// photo stays a local JPEG until setup completes and the key can sign
+/// photo stays on the device until setup completes and the key can sign
 /// (`SetupWizardView.publishNewAccount`). Android's twin is ProfileStep.kt.
 struct EditProfileStep: View {
     @Binding var name: String
-    @Binding var photoJPEG: Data?
+    @Binding var photo: Data?
     let onNext: () -> Void
 
     @State private var appeared = false
@@ -85,8 +85,10 @@ struct EditProfileStep: View {
             Task {
                 let data = try? await item.loadTransferable(type: Data.self)
                 await MainActor.run {
-                    if let jpeg = data.flatMap({ Self.profileJPEG(from: $0) }) {
-                        photoJPEG = jpeg
+                    // Another photo was picked while this one was loading.
+                    guard item == photoItem else { return }
+                    if let ready = data.flatMap({ ProfilePicture.keptAsPicked($0) ?? Self.profileJPEG(from: $0) }) {
+                        photo = ready
                         photoError = nil
                     } else {
                         photoError = "Couldn't read that photo. Try another."
@@ -102,7 +104,7 @@ struct EditProfileStep: View {
             ZStack(alignment: .bottomTrailing) {
                 ZStack {
                     Circle().fill(WizardColors.bgElevated)
-                    if let preview = photoJPEG.flatMap(Self.previewImage) {
+                    if let preview = photo.flatMap(Self.previewImage) {
                         Image(decorative: preview, scale: 1)
                             .resizable()
                             .scaledToFill()
@@ -120,7 +122,7 @@ struct EditProfileStep: View {
                 .clipShape(Circle())
                 .overlay(Circle().stroke(WizardColors.borderActive, lineWidth: 2))
 
-                Image(systemName: photoJPEG == nil ? "plus" : "pencil")
+                Image(systemName: photo == nil ? "plus" : "pencil")
                     .font(.appSystem(size: 20, weight: .bold))
                     .foregroundColor(.white)
                     .frame(width: 48, height: 48)
@@ -131,7 +133,7 @@ struct EditProfileStep: View {
             .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(photoJPEG == nil ? "Add profile photo" : "Change profile photo")
+        .accessibilityLabel(photo == nil ? "Add profile photo" : "Change profile photo")
     }
 
     /// A square-friendly JPEG no larger than 512 px on its longest side.

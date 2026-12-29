@@ -46,3 +46,8 @@
 .relays-empty > svg { color: var(--muted, currentColor); opacity: .7; }
 .relays-empty p { margin: 0; max-width: 34ch; }
 .relays-empty-actions { display: flex; gap: 12px; margin-top: 8px; }
+
+/* Over the Relays feed while it shows a relay's special feed (RelaysBar.jsx). */
+.feed-visit { display: flex; align-items: center; gap: 10px; margin: 6px var(--gutter, 16px) 0; padding: 11px 14px; border-radius: 14px; background: var(--s1); font: 600 14px/1.3 var(--font); }
+.feed-visit span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.feed-visit button { min-height: 0; padding: 4px 0; border: 0; background: none; color: var(--accent-text); font: inherit; }

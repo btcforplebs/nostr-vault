@@ -81,8 +81,11 @@ class EmojiListRepository @Inject constructor(
     @Volatile
     private var lastWide = false
 
+    /** Reads the saved library, which a refresh falls back on for a set no relay sends. */
+    private val cacheRead: Job
+
     init {
-        scope.launch {
+        cacheRead = scope.launch {
             runCatching { json.decodeFromString(Library.serializer(), cacheFile.readText()) }
                 .getOrNull()
                 ?.let { if (_library.value.owner.isEmpty()) _library.value = it }
@@ -112,8 +115,9 @@ class EmojiListRepository @Inject constructor(
         refreshingOwner = owner
         lastWide = wide
         val maxSets = if (wide) MAX_SETS_PAGE else MAX_SETS_PICKER
-        val kept = _library.value.takeIf { it.owner == owner }?.sets.orEmpty()
         refreshing = scope.launch {
+            cacheRead.join()
+            val kept = _library.value.takeIf { it.owner == owner }?.sets.orEmpty()
             runCatching { load(owner, maxSets, kept) }
                 .onFailure { Log.w(TAG, "emoji list not loaded: ${it.message}") }
                 .getOrNull()
@@ -133,7 +137,7 @@ class EmojiListRepository @Inject constructor(
         kotlinx.coroutines.currentCoroutineContext().ensureActive()
         listEvent = list
         val parsed = EmojiListParse.list(list.tags)
-        val sets = kotlinx.coroutines.coroutineScope {
+        val found = kotlinx.coroutines.coroutineScope {
             parsed.setAddresses.take(maxSets).map { address ->
                 async {
                     val ref = EmojiListParse.setRef(address) ?: return@async null
@@ -145,7 +149,7 @@ class EmojiListRepository @Inject constructor(
                 }
             }.awaitAll().filterNotNull()
         }
-        return Library(owner, parsed.single, sets + keptBeyond(parsed.setAddresses, maxSets, kept))
+        return Library(owner, parsed.single, setsNow(parsed.setAddresses, maxSets, found, kept))
     }
 
     private fun askRelays(pubkey: String): List<String> =
@@ -172,6 +176,15 @@ class EmojiListRepository @Inject constructor(
         /** Sets fetched per refresh; each is a lookup across the relays. 100 for the Emoji page (plan §4.3), 20 for the picker. */
         const val MAX_SETS_PAGE = 100
         const val MAX_SETS_PICKER = 20
+
+        /**
+         * The sets a refresh shows, in list order. One no relay sent keeps what was shown before ([kept]) rather than
+         * drop out of the picker (iOS `EmojiListParse.sets`).
+         */
+        internal fun setsNow(addresses: List<String>, maxSets: Int, found: List<EmojiSet>, kept: List<EmojiSet>): List<EmojiSet> {
+            val byAddress = kept.associateBy { it.address } + found.associateBy { it.address }
+            return addresses.take(maxSets).mapNotNull { byAddress[it] } + keptBeyond(addresses, maxSets, kept)
+        }
 
         /** A narrow refresh keeps the sets past [maxSets] (up to the page's 100) as the last wide one fetched them, in list order. */
         internal fun keptBeyond(addresses: List<String>, maxSets: Int, kept: List<EmojiSet>): List<EmojiSet> {

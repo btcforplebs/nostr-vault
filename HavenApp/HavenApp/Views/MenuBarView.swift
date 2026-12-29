@@ -20,7 +20,8 @@ struct MenuBarView: View {
     /// panel button, or the tab kept when it last closed), which onAppear
     /// then consumes. Starting on Relay and switching in onAppear built the
     /// whole Vault Dashboard first on every open: ~2 s of an open on Feed.
-    @State var selectedTab: Tab = MacWindow.pendingTab ?? .relay
+    /// A filled-in form on the page asks before the tab changes (MacPageHold).
+    @HeldPage var selectedTab: Tab = MacWindow.pendingTab ?? .relay
     #else
     @State var selectedTab: Tab = .feed
     #endif
@@ -221,7 +222,6 @@ struct MenuBarView: View {
             showingCompose = true
         }
         .onAppear {
-            FloatingArrowController.shared.dismiss()
             DMService.shared.startListening()
             GroupService.shared.start()
             #if os(macOS)

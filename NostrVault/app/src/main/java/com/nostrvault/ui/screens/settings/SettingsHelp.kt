@@ -35,8 +35,8 @@ enum class SettingsHelp(val key: String, val title: String, val text: String) {
     ),
     ACCOUNT_FOLLOWING_BACKUP(
         "account.followingBackup",
-        "Following Backup",
-        "Saves snapshots of your follow list as it changes, and can restore an older one.",
+        "Follow list copies",
+        "Saves a copy of your follow list on this device each time it changes. Tap one to restore it.",
     ),
     WALLET_NWC(
         "wallet.nwc",
@@ -247,7 +247,7 @@ enum class SettingsHelp(val key: String, val title: String, val text: String) {
     ADV_POW(
         "adv.pow",
         "Proof of Work",
-        "Adds extra computation to your posts to discourage spam. Slower to send, harder to spam.",
+        "Adds extra computation to your posts to discourage spam. Slower to send, harder to spam. Reactions and private messages never use it.",
     ),
     ADV_DATABASE(
         "adv.database",

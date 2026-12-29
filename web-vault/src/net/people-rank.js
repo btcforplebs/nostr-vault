@@ -61,6 +61,13 @@ export const nameMatch = (query, p) => matchFolded(foldQuery(query), p)
 /** `nameMatch` for one query over many people: the query is folded once. -> (p) -> 0..4 */
 export const nameMatcher = query => { const q = foldQuery(query); return p => matchFolded(q, p) }
 
+/** Whether `query` is in someone's names (name, display name, NIP-05) rather than only their bio: as nameMatch, or every
+ *  word of it somewhere in a name, in any order ("brook alma" names Alma Brook). -> (p) -> boolean */
+export function namedBy(query) {
+  const q = foldQuery(query), words = q.split(/\s+/).filter(Boolean)
+  return p => matchFolded(q, p) <= 3 || (words.length > 1 && words.every(w => folded(p).names.some(n => n.includes(w))))
+}
+
 /** The closeness tier for `pk`. `c`: { me, own: Set (your other accounts), follows: Set, web: Set (hop 2), hopOf(pk)
  *  -> number|null (the rank copy), thread: Set }. */
 export function tierOf(pk, c = {}) {

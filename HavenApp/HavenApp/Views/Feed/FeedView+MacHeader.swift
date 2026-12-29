@@ -75,7 +75,7 @@ extension FeedView {
             } else if feedService.feedMode == .media {
                 Button(action: {
                     feedService.mediaFeedMode = .following
-                    feedService.refresh()
+                    feedService.refreshAfterContactLoad()
                 }) {
                     Image(systemName: feedService.mediaFeedMode == .following ? "person.2.fill" : "person.2")
                         .font(.appSystem(size: 15, weight: .semibold))

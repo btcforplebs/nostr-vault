@@ -143,7 +143,7 @@ final class FeedLifecycleTrimTests: XCTestCase {
         let mute = try src("HavenApp/Services/Nostr/NostrService+MuteList.swift")
         let fn = try body(of: "func applyOwnMuteList", in: mute, length: 1200)
         let guardMain = try XCTUnwrap(fn.range(of: "guard Thread.isMainThread else"))
-        let hop = try XCTUnwrap(fn.range(of: "DispatchQueue.main.async { self.applyOwnMuteList(event) }"))
+        let hop = try XCTUnwrap(fn.range(of: "DispatchQueue.main.async { self.applyOwnMuteList(event, signedHere: signedHere) }"))
         let read = try XCTUnwrap(fn.range(of: "ConfigService.shared.allAccountNpubs"))
         XCTAssertLessThan(guardMain.lowerBound, hop.lowerBound)
         XCTAssertLessThan(hop.lowerBound, read.lowerBound)

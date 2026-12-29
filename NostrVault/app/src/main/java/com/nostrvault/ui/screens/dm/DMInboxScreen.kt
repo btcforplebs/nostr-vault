@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import com.nostrvault.ui.screens.groups.groupInboxSection
+import com.nostrvault.ui.screens.groups.groupRelaysSection
 import com.nostrvault.ui.screens.groups.groupsEmptyRow
 import com.nostrvault.ui.screens.groups.createGroupRow
 import com.nostrvault.ui.screens.groups.joinGroupRow
@@ -41,8 +42,12 @@ import androidx.lifecycle.viewModelScope
 import com.nostrvault.data.local.ConfigStore
 import com.nostrvault.data.model.FeedProfile
 import com.nostrvault.service.DMConversation
+import com.nostrvault.ui.components.ChatOpenAt
 import com.nostrvault.service.DMService
 import com.nostrvault.service.NostrService
+import com.nostrvault.service.RelayAuthResponder
+import com.nostrvault.service.isAmberMode
+import com.nostrvault.service.messageRelaysToSignIn
 import com.nostrvault.service.signInToChat
 import com.nostrvault.ui.components.AvatarImage
 import com.nostrvault.ui.components.GlassPill
@@ -86,10 +91,18 @@ class DMInboxViewModel @Inject constructor(
     /** True when the signer can't silently decrypt — user must enable Amber's
      *  background/auto signing for this app. */
     val decryptBlocked: StateFlow<Boolean> = dmService.decryptBlocked
+    val tooBigForSigner: StateFlow<Int> = dmService.tooBigForSigner
+    val setAsideForSigner: StateFlow<Int> = dmService.setAsideForSigner
 
     /** The phone's /chat relay waits for a login Amber must ask about. */
     val chatSignInWaiting: StateFlow<Boolean> = dmService.chatSignInWaiting
     fun signInToChat() = dmService.signInToChat()
+
+    /** Message relays that hold DMs back until a tap lets the signer sign in. */
+    val relaysToSignIn: StateFlow<List<String>> = dmService.messageRelaysToSignIn
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    fun signInToRelays(urls: List<String>) = urls.forEach { RelayAuthResponder.signInNow(it) }
+    fun usesAmber(): Boolean = dmService.isAmberMode()
 
     /** Why this account can't use DMs, or null when it can. See DMService.dmUnavailable. */
     val dmUnavailable: StateFlow<String?> = dmService.dmUnavailable
@@ -180,6 +193,10 @@ fun DMInboxScreen(
     onCreateGroup: () -> Unit = {},
     /** A group request waiting for an admin opens its preview (Cancel lives there). */
     onGroupPreview: (com.nostrvault.data.model.groups.GroupRef) -> Unit = {},
+    /** A tap on a group's picture opens its page. */
+    onGroupPage: (com.nostrvault.data.model.groups.GroupRef) -> Unit = {},
+    /** "Your group relays": a relay's page. */
+    onGroupRelay: (String) -> Unit = {},
     viewModel: DMInboxViewModel = hiltViewModel(),
 ) {
     // Both collected so a pick or an account switch recomposes; the value is read live.
@@ -196,6 +213,8 @@ fun DMInboxScreen(
                     onJoinGroup = onJoinGroup,
                     onCreateGroup = onCreateGroup,
                     onGroupPreview = onGroupPreview,
+                    onGroupPage = onGroupPage,
+                    onGroupRelay = onGroupRelay,
                     viewModel = viewModel,
                     selected = selected,
                     modifier = listModifier,
@@ -209,6 +228,8 @@ fun DMInboxScreen(
                 onJoinGroup = onJoinGroup,
                 onCreateGroup = onCreateGroup,
                 onGroupPreview = onGroupPreview,
+                onGroupPage = onGroupPage,
+                onGroupRelay = onGroupRelay,
                 viewModel = viewModel,
                 showChevrons = true,
             )
@@ -225,6 +246,8 @@ private fun DMInboxList(
     onJoinGroup: () -> Unit,
     onCreateGroup: () -> Unit,
     onGroupPreview: (com.nostrvault.data.model.groups.GroupRef) -> Unit,
+    onGroupPage: (com.nostrvault.data.model.groups.GroupRef) -> Unit,
+    onGroupRelay: (String) -> Unit,
     viewModel: DMInboxViewModel,
     selected: String? = null,
     /** iOS list rows push a thread and show a chevron; the two-pane sidebar doesn't. */
@@ -250,8 +273,11 @@ private fun DMInboxList(
     val isRefreshing by viewModel.isRefreshing.collectAsState()
     val pendingDecrypt by viewModel.pendingDecryptCount.collectAsState()
     val decryptBlocked by viewModel.decryptBlocked.collectAsState()
+    val tooBig by viewModel.tooBigForSigner.collectAsState()
+    val setAside by viewModel.setAsideForSigner.collectAsState()
     val chatSignInWaiting by viewModel.chatSignInWaiting.collectAsState()
     val retrying by viewModel.retrying.collectAsState()
+    val relaysToSignIn by viewModel.relaysToSignIn.collectAsState()
     val dmUnavailable by viewModel.dmUnavailable.collectAsState()
     val colors = LocalNostrVaultColors.current
     val groups: com.nostrvault.ui.screens.groups.GroupsViewModel = hiltViewModel()
@@ -265,6 +291,7 @@ private fun DMInboxList(
     val groupRelays by groups.relayStates.collectAsState()
     val profiles by groups.profiles.collectAsState()
     val groupRequests by groups.requests.collectAsState()
+    val relayPages by groups.groups.relayPages.entries.collectAsState()
     LaunchedEffect(Unit) { groups.start() }
     // Direct | Groups (Logen 0ae266b3): the last tab picked comes back, and a tab with unread shows a dot.
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -297,9 +324,33 @@ private fun DMInboxList(
     }
     com.nostrvault.ui.navigation.MessagesDockRequestEffect(land)
     val onGroups = tab == MessagesTab.GROUPS && !inRequests
-    val shownGroups = if (searchingNow) {
-        groupEntries.filter { com.nostrvault.ui.screens.groups.GroupsViewModel.displayName(it, groupStates[it.ref]).contains(query.trim(), ignoreCase = true) }
-    } else groupEntries
+    // Both tabs' search finds joined groups, by name and by the messages already here (GroupSearch).
+    val typed = if (searching) query.trim() else ""
+    val found = com.nostrvault.ui.screens.groups.groupsFound(typed)
+    // Only groups still listed: another account's never show after a switch.
+    val groupHits = found.hits.filter { it.entry in groupEntries }.associateBy { it.entry.ref }
+    val shownGroups = if (searchingNow) groupHits.values.map { it.entry } else groupEntries
+    val groupRows: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {
+        groupInboxSection(
+            entries = shownGroups,
+            states = groupStates,
+            relayStates = groupRelays,
+            profiles = profiles,
+            memberName = groups::memberName,
+            onFetchProfiles = groups::fetchProfiles,
+            onGroupClick = { ref ->
+                ChatOpenAt.set(ref.toString(), groupHits[ref]?.message?.id?.takeIf { searchingNow })
+                openGroup(ref)
+            },
+            onGroupPicture = onGroupPage,
+            unread = unreadGroups,
+            muted = mutedGroups,
+            muteSettings = muteSettings,
+            onSetMute = groups.mute::set,
+            foldOf = { m -> com.nostrvault.data.model.groups.GroupWebFold.fold(m, foldTrusted, foldBlocked, foldOwn, emptySet()) },
+            hits = groupHits,
+        )
+    }
     // The last request answered or blocked: Requests closes, so a new one
     // arriving later doesn't throw you back into it (B7).
     LaunchedEffect(showingRequests, requests.isEmpty()) {
@@ -358,9 +409,12 @@ private fun DMInboxList(
             when (DMSignerWaiting.banner(chatSignInWaiting, decryptBlocked || retrying, pendingDecrypt)) {
                 DMSignerWaiting.Banner.SIGN_IN -> DMChatSignInBanner(onSignIn = viewModel::signInToChat)
                 DMSignerWaiting.Banner.MESSAGES ->
-                    DMSignerWaitingBanner(count = pendingDecrypt, onRetry = viewModel::retryWaitingForSigner)
-                DMSignerWaiting.Banner.NONE -> Unit
+                    DMSignerWaitingBanner(count = pendingDecrypt, amber = viewModel.usesAmber(), onRetry = viewModel::retryWaitingForSigner)
+                DMSignerWaiting.Banner.NONE ->
+                    if (relaysToSignIn.isNotEmpty()) DMRelaySignInBanner(relaysToSignIn) { viewModel.signInToRelays(relaysToSignIn) }
             }
+            if (tooBig > 0) DMTooBigLine(tooBig)
+            if (setAside > 0) DMSetAsideLine(setAside, viewModel::retryWaitingForSigner)
             // iOS has no loading state: the list, or its empty state, straight away.
             PullToRefreshBox(
                 isRefreshing = isRefreshing,
@@ -379,40 +433,28 @@ private fun DMInboxList(
                         createGroupRow(onCreateGroup)
                         if (!searchingNow) groupRequestsSection(groupRequests, groupStates, groups.allowLoopback, onGroupPreview)
                         when {
-                            searchingNow && shownGroups.isEmpty() -> groupsEmptyRow("No groups match \u201C${query.trim()}\u201D.")
+                            searchingNow && shownGroups.isEmpty() -> if (found.query == typed) groupsEmptyRow("No group names or messages on this phone match \u201C$typed\u201D.")
                             shownGroups.isEmpty() && groupRequests.isNotEmpty() -> Unit
                             shownGroups.isEmpty() -> groupsEmptyRow("No groups yet. Join one with its link, or create one.")
-                            else -> groupInboxSection(
-                                entries = shownGroups,
-                                states = groupStates,
-                                relayStates = groupRelays,
-                                profiles = profiles,
-                                memberName = groups::memberName,
-                                onFetchProfiles = groups::fetchProfiles,
-                                onGroupClick = openGroup,
-                                unread = unreadGroups,
-                                muted = mutedGroups,
-                                muteSettings = muteSettings,
-                                onSetMute = groups.mute::set,
-                                foldOf = { m -> com.nostrvault.data.model.groups.GroupWebFold.fold(m, foldTrusted, foldBlocked, foldOwn, emptySet()) },
-                            )
+                            else -> groupRows()
                         }
+                        if (!searchingNow) groupRelaysSection(groupEntries, relayPages, onGroupRelay)
                     }
-                } else if (blocked != null && conversations.isEmpty() && requests.isEmpty()) {
+                } else if (blocked != null && conversations.isEmpty() && requests.isEmpty() && groupHits.isEmpty()) {
                     // A watch-only account has no key here, so the inbox can
                     // only ever be empty: say that instead of "no messages yet".
                     DMUnavailableNotice(blocked)
-                } else if (searchingNow && conversations.isEmpty()) {
-                    Text(
+                } else if (searchingNow && conversations.isEmpty() && groupHits.isEmpty()) {
+                    if (found.query == typed) Text(
                         "No names or messages match \u201C${query.trim()}\u201D.",
                         color = SecondaryText,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.fillMaxWidth().padding(24.dp),
                     )
-                } else if (conversations.isEmpty() && requests.isEmpty() && muted.isEmpty()) {
+                } else if (!searchingNow && conversations.isEmpty() && requests.isEmpty() && muted.isEmpty()) {
                     DMInboxEmptyState()
                 } else if (dmInboxOnlyRequests(conversations.isEmpty(), requests.size, inRequests, searchingNow)) {
-                    DMRequestsOnlyNotice(requests.size) { viewModel.showRequests(true) }
+                    DMRequestsOnlyNotice { viewModel.showRequests(true) }
                 } else {
                     // iOS: one grouped surface, no separators between rows.
                     LazyColumn(
@@ -426,6 +468,9 @@ private fun DMInboxList(
                         if (inRequests && !searchingNow) {
                             item(key = "requests-header") { DMRequestsHeader { viewModel.showRequests(false) } }
                         }
+                        if (requests.isNotEmpty() && !inRequests && !searchingNow) {
+                            item(key = "requests-line") { DMRequestsLine { viewModel.showRequests(true) } }
+                        }
                         items(
                             items = conversations,
                             key = { it.id },
@@ -434,11 +479,16 @@ private fun DMInboxList(
                                 conversation = conversation,
                                 profile = viewModel.profileFor(conversation.id),
                                 roomTitle = viewModel.roomTitle(conversation.id),
+                                profiles = profiles,
                                 isSelected = conversation.id == selected,
                                 showChevron = showChevrons,
-                                onClick = { onConversationClick(conversation.id) },
+                                onClick = {
+                                    ChatOpenAt.set(conversation.id, if (searchingNow) DMInboxSearch.messageFound(conversation, query) else null)
+                                    onConversationClick(conversation.id)
+                                },
                             )
                         }
+                        if (searchingNow) groupRows()
                         if (muted.isNotEmpty() && !inRequests && !searchingNow) {
                             item(key = "muted-row") { DMMutedRow(muted.size, showingMuted, viewModel::toggleMuted) }
                         }
@@ -508,10 +558,9 @@ private fun DMInboxEmptyState() {
 }
 
 /** The row's last-message line: iOS cuts it at 60 characters and names an empty one. */
-internal fun dmPreviewText(content: String?): String {
-    val message = content.orEmpty()
+internal fun dmPreviewText(content: String?, profiles: Map<String, FeedProfile> = emptyMap()): String {
+    val message = com.nostrvault.data.model.MessageLine.of(content.orEmpty(), profiles)
     if (message.isEmpty()) return "No message content"
-    com.nostrvault.service.DMFile.previewOf(message)?.let { return it }
     return com.nostrvault.util.CleanMode.shown(message).take(60).trim() + if (message.length > 60) "\u2026" else ""
 }
 
@@ -522,6 +571,8 @@ private fun ConversationRow(
     onClick: () -> Unit,
     /** A room's members by name (DMRoomNames); null for one person. */
     roomTitle: String? = null,
+    /** The names already known, for the people the last message mentions. */
+    profiles: Map<String, FeedProfile> = emptyMap(),
     /** The conversation open beside the list on a wide screen. */
     isSelected: Boolean = false,
     showChevron: Boolean = false,
@@ -588,7 +639,9 @@ private fun ConversationRow(
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = dmPreviewText(conversation.lastMessage?.content),
+                    text = remember(conversation.lastMessage?.content, profiles, com.nostrvault.util.CleanMode.enabled) {
+                        dmPreviewText(conversation.lastMessage?.content, profiles)
+                    },
                     color = if (hasUnread) PrimaryText.copy(alpha = 0.8f) else SecondaryText,
                     fontSize = 13.sp,
                     fontWeight = if (hasUnread) FontWeight.Medium else FontWeight.Normal,

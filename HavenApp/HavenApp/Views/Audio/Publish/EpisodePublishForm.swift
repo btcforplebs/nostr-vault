@@ -14,6 +14,9 @@ struct EpisodePublishForm: View {
     /// Bumped for a fresh episode form after one goes out.
     @State private var episodeID = UUID()
     @State private var started = false
+    /// The episode form below holds something typed or uploaded.
+    @State private var hasWork = false
+    @State private var leaving: DiscardQuestion?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -36,6 +39,10 @@ struct EpisodePublishForm: View {
                 }
             }
         }
+        .onPreferenceChange(UnsentAudioWork.self) { new in
+            MainActor.assumeIsolated { hasWork = new }
+        }
+        .asksToDiscard($leaving, title: "Discard this episode?")
         .task {
             if !started {
                 started = true
@@ -57,7 +64,7 @@ struct EpisodePublishForm: View {
                     }
                 }
                 if !own.keys.isEmpty { Divider() }
-                Button { makingShow = true } label: { Label("New show…", systemImage: "plus") }
+                Button { $leaving.leave(changed: hasWork) { makingShow = true } } label: { Label("New show…", systemImage: "plus") }
             } label: {
                 HStack {
                     Image(systemName: "mic")

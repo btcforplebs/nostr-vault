@@ -94,6 +94,7 @@ fun MediaGalleryScreen(
     val mediaItems by viewModel.mediaItems.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
     val isUploading by viewModel.isUploading.collectAsState()
+    val serversNotAnswering by viewModel.serversNotAnswering.collectAsState()
     val context = LocalContext.current
     // Type filter and layout survive relaunches, like iOS's @AppStorage.
     val galleryPrefs = remember { context.getSharedPreferences(MEDIA_GALLERY_PREFS, android.content.Context.MODE_PRIVATE) }
@@ -355,6 +356,7 @@ fun MediaGalleryScreen(
                         }
                     }
                 }
+                ServersNotAnsweringNotice(serversNotAnswering)
             }
         },
         floatingActionButton = {

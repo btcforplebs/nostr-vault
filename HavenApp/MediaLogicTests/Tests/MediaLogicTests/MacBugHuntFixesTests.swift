@@ -17,8 +17,8 @@ final class MacBugHuntFixesTests: XCTestCase {
     func testTheMacRowSaysWhatHappenedForThisMac() {
         let rel: (Date) -> String = { _ in "2 min ago" }
         let url = "https://mac.example"
-        XCTAssertEqual(RelayConfiguration.macSyncRowDetail(status("done"), macURL: url, relative: rel), "Copied from your Mac 2 min ago.")
-        XCTAssertTrue(RelayConfiguration.macSyncRowDetail(status("failed"), macURL: url, relative: rel).hasPrefix("Couldn't reach your Mac"))
+        XCTAssertEqual(RelayConfiguration.macSyncRowDetail(status("done"), macURL: url, relative: rel), "Copied from your desktop vault 2 min ago.")
+        XCTAssertTrue(RelayConfiguration.macSyncRowDetail(status("failed"), macURL: url, relative: rel).hasPrefix("Couldn't reach your desktop vault"))
         XCTAssertTrue(RelayConfiguration.macSyncRowDetail(status("incomplete"), macURL: url, relative: rel).hasPrefix("Last copy didn't finish"))
         XCTAssertEqual(RelayConfiguration.macSyncRowDetail(status("done", url: "https://other-mac.example"), macURL: url, relative: rel),
                        "Set up. Not synced yet.")

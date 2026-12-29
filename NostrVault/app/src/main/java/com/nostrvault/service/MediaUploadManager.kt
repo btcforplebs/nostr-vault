@@ -59,6 +59,7 @@ class MediaUploadManager @Inject constructor(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val uploadMutex = Mutex()
     private val pending = AtomicInteger(0)
+    private val unfinished = UnfinishedUploads(File(context.filesDir, "upload-unfinished"))
 
     private val _isUploading = MutableStateFlow(false)
     val isUploading: StateFlow<Boolean> = _isUploading.asStateFlow()
@@ -66,6 +67,11 @@ class MediaUploadManager @Inject constructor(
     private val _uploadCompleted = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     /** Emits after each successful upload so observers (e.g. the gallery) can refresh. */
     val uploadCompleted: SharedFlow<Unit> = _uploadCompleted.asSharedFlow()
+
+    /** Says so, once, when the app was closed during an upload last time. */
+    fun reportUnfinished() {
+        if (unfinished.takeLeftOver()) notificationManager.showError(UnfinishedUploads.MESSAGE)
+    }
 
     /**
      * Upload one media item from a content URI. Fire-and-forget — progress and the
@@ -81,10 +87,12 @@ class MediaUploadManager @Inject constructor(
         }
         pending.incrementAndGet()
         _isUploading.value = true
+        unfinished.started()
         scope.launch {
             try {
                 uploadMutex.withLock { runUpload(uri, contentResolver) }
             } finally {
+                unfinished.ended()
                 if (pending.decrementAndGet() == 0) _isUploading.value = false
             }
         }

@@ -218,10 +218,15 @@ fun ArticleReaderScreen(
         HighlightDialog(
             initialPassage = passageContext,
             onDismiss = { highlightContext = null },
-            onPublish = { passage, comment ->
-                viewModel.publishHighlight(target, passage, passageContext, comment)
-                highlightContext = null
-                highlighting = false
+            onPublish = { passage, comment, onResult ->
+                viewModel.publishHighlight(target, passage, passageContext, comment) { signed ->
+                    onResult(signed)
+                    // Still this passage's dialog: closed only now, so a refused signature keeps the words.
+                    if (signed && highlightContext === passageContext) {
+                        highlightContext = null
+                        highlighting = false
+                    }
+                }
             },
         )
     }

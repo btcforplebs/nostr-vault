@@ -1,5 +1,6 @@
 package com.nostrvault.data.model
 
+import com.nostrvault.util.SearchFold
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -27,15 +28,14 @@ import kotlinx.serialization.json.longOrNull
  * answer notes and profiles; vertexlab and nostrver.se answer profiles only
  * (and CLOSE a notes REQ, which is why every relay gets separate REQs per kind).
  * relay.nostr.band (handshake timeout) and relay.noswhere.com (0 results for
- * everything) were dropped.
+ * everything) were dropped. index.hzrd149.com went on 2026-12-25: it still
+ * serves profiles by key, but every search ends in its own i/o timeout.
  */
 val DEFAULT_SEARCH_RELAYS: List<String> = listOf(
     "wss://nostr.wine",
     "wss://search.nos.today",
     "wss://relay.vertexlab.io",
     "wss://profiles.nostrver.se",
-    // Vertex WoT index run by hzrd149 (NIP-50 people search, no notes; 2026-11-16).
-    "wss://index.hzrd149.com",
 )
 
 object SearchRelayUrls {
@@ -84,7 +84,7 @@ object SearchRelayUrls {
 // ---------------------------------------------------------------------------
 
 /**
- * Case-insensitive, all-terms matching for events read out of our own stores
+ * Case- and accent-insensitive ([SearchFold]), all-terms matching for events read out of our own stores
  * (the phone relay and the Mac relay). A store that is paged rather than
  * searched hands back everything, and a Mac relay that claims NIP-50 is still
  * checked, so nothing reaches the results unless every query term is in it.
@@ -100,7 +100,7 @@ class SearchTermMatcher private constructor(val terms: List<String>) {
         fun create(query: String): SearchTermMatcher? {
             val trimmed = query.trim()
             if (trimmed.length < 2) return null
-            val terms = trimmed.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }.distinct()
+            val terms = SearchFold.fold(trimmed).split(Regex("\\s+")).filter { it.isNotEmpty() }.distinct()
             if (terms.isEmpty()) return null
             return SearchTermMatcher(terms)
         }
@@ -108,7 +108,7 @@ class SearchTermMatcher private constructor(val terms: List<String>) {
 
     /** Every term occurs in [text]. */
     fun matches(text: String): Boolean {
-        val hay = text.lowercase()
+        val hay = SearchFold.fold(text)
         return terms.all { hay.contains(it) }
     }
 
@@ -131,7 +131,7 @@ class SearchTermMatcher private constructor(val terms: List<String>) {
      */
     fun matchesProfileContent(content: String, pubkey: String): Boolean {
         val fields = profileSearchFields(content) ?: return false
-        val lowered = (fields + pubkey).map { it.lowercase() }
+        val lowered = (fields + pubkey).map(SearchFold::fold)
         return terms.all { term -> lowered.any { it.contains(term) } }
     }
 
@@ -143,7 +143,7 @@ class SearchTermMatcher private constructor(val terms: List<String>) {
         nip05: String?,
         pubkey: String,
     ): Boolean {
-        val fields = listOfNotNull(displayName, name, about, nip05, pubkey).map { it.lowercase() }
+        val fields = listOfNotNull(displayName, name, about, nip05, pubkey).map(SearchFold::fold)
         return terms.all { term -> fields.any { it.contains(term) } }
     }
 

@@ -110,8 +110,10 @@ enum RelayCheck {
 
     /// What setup imports from: the fixed list, then their own servers on
     /// top, without duplicates. Nothing here is saved or published.
-    static func importSeeds(fixed: [String], own: [String]) -> [String] {
-        var seen = Set<String>()
+    /// `skipping`: relays switched off in the relay check. The vault reads the
+    /// owner's own relays anyway, so leaving one out has to be said here.
+    static func importSeeds(fixed: [String], own: [String], skipping: [String] = []) -> [String] {
+        var seen = Set(skipping.map { normalize($0) ?? $0 })
         var out: [String] = []
         for raw in fixed + own {
             let url = normalize(raw) ?? raw
@@ -172,7 +174,7 @@ enum RelayCheck {
     /// A CLOSED reply: NIP-01 machine-readable prefix "auth-required:" means
     /// it wants sign-in; anything else, it won't serve this request.
     static func closedResult(reason: String?) -> Result {
-        (reason ?? "").hasPrefix("auth-required") ? .needsSignIn : .refused
+        AuthRequired.asks(reason) ? .needsSignIn : .refused
     }
 
     /// The picks split for saving: `fixed` (default and added relays, the
@@ -183,6 +185,24 @@ enum RelayCheck {
         let on = rows.filter(\.isOn)
         let isOwn = { (row: Row) in row.isYours && !defaultSet.contains(row.url) }
         return (on.filter { !isOwn($0) }.map(\.url), on.filter(isOwn).map(\.url))
+    }
+
+    /// The relays switched off, for `importSeeds(skipping:)`.
+    static func switchedOff(_ rows: [Row]) -> [String] {
+        rows.filter { !$0.isOn }.map(\.url)
+    }
+
+    /// Whose notes setup's import read, and from where.
+    struct SetupRead: Equatable {
+        let owner: String
+        let relays: [String]
+    }
+
+    /// Whether setup has to import when its page opens. A finished import
+    /// counts only for the same account and relays: after Back and another
+    /// choice, "Done" was about the choice before.
+    static func setupNeedsImport(finished: Bool, last: SetupRead?, now: SetupRead) -> Bool {
+        !finished || last != now
     }
 
     /// What the import reads, in order.

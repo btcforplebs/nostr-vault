@@ -161,7 +161,8 @@ func lockedResponse(key []byte, pubkey, password string) response {
 }
 
 // importKey takes an nsec and a new password, or an ncryptsec and its own.
-// It doesn't open the account either.
+// It doesn't open the account either. Check is the window opening what it
+// just saved: the same key, not one brought in.
 func (s *signer) importKey(req request) response {
 	if req.Password == "" {
 		return response{Error: fail("no_password", "Type a password first.")}
@@ -179,6 +180,9 @@ func (s *signer) importKey(req request) response {
 		if err != nil {
 			return response{Error: keyFailure(err)}
 		}
+		if no := s.notMadeHere(req, pubkey, key); no != nil {
+			return response{Error: no}
+		}
 		return lockedResponse(key, pubkey, req.Password)
 	}
 	payload, err := readNcryptsec(req.Ncryptsec)
@@ -190,10 +194,20 @@ func (s *signer) importKey(req request) response {
 		return response{Error: keyFailure(err)}
 	}
 	defer clear(key)
+	if no := s.notMadeHere(req, pubkey, key); no != nil {
+		return response{Error: no}
+	}
 	if len(payload) == nip49.LegacyLen {
 		return lockedResponse(key, pubkey, req.Password) // now in the standard form
 	}
 	return response{Pubkey: pubkey, Ncryptsec: strings.TrimSpace(req.Ncryptsec)}
+}
+
+func (s *signer) notMadeHere(req request, pubkey string, key []byte) *failure {
+	if !req.Check && s.broughtIn(pubkey, key) != nil {
+		return fail("not_saved", "The key couldn't be saved. Is the disk full?")
+	}
+	return nil
 }
 
 func readNsec(s string) ([]byte, error) {
@@ -216,11 +230,9 @@ func (s *signer) open(req request) response {
 	}
 	a := &account{payload: payload, ncryptsec: strings.TrimSpace(req.Ncryptsec)}
 	if req.BoxNpub != "" {
-		prefix, v, err := nip19.Decode(req.BoxNpub)
-		if err != nil || prefix != "npub" {
-			return response{Error: fail("bad_request", "The box's npub isn't valid.")}
+		if no := a.setBox(req.BoxNpub); no != nil {
+			return response{Error: no}
 		}
-		a.boxNpub, a.boxHex = strings.ToLower(req.BoxNpub), v.(string)
 	}
 	key, pubkey, err := unlock(payload, req.Password)
 	if err != nil {
@@ -235,6 +247,24 @@ func (s *signer) open(req request) response {
 	a.copies = loadCopies(s.dir, pubkey, key)
 	s.account = a
 	return response{Pubkey: pubkey}
+}
+
+func (a *account) setBox(npub string) *failure {
+	prefix, v, err := nip19.Decode(npub)
+	if err != nil || prefix != "npub" {
+		return fail("bad_request", "The box's npub isn't valid.")
+	}
+	a.boxNpub, a.boxHex = strings.ToLower(npub), v.(string)
+	return nil
+}
+
+// box names this box's mesh key for the account open now: a key made during
+// setup is open before the box has one.
+func (s *signer) box(req request) response {
+	if no := s.account.setBox(req.BoxNpub); no != nil {
+		return response{Error: no}
+	}
+	return response{OK: true}
 }
 
 // close forgets the open key and every open question.

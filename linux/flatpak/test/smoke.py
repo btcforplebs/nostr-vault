@@ -1,8 +1,12 @@
 """Runs inside the installed Flatpak (flatpak run --command=python3 app.nostrvault.Desktop -I - < smoke.py NPUB):
 the window's own Flatpak code sets the vault up for a throwaway npub, starts havend, waits for it to answer on its
-port, then stops it. Also checks that the libraries the window and tray load are in the sandbox."""
+port, then stops it. An app that is killed takes its havend with it. Also checks that the libraries the window and tray load are in the sandbox."""
+import json
 import os
+import socket
+import subprocess
 import sys
+import time
 import urllib.error
 import urllib.request
 
@@ -64,3 +68,36 @@ if not result["up"]:
     sys.exit(f"havend never answered on {port} (state {state})")
 assert sup.proc is None, "havend didn't stop"
 print(f"smoke: havend answered on port {port} after {result['tries']} s, stopped cleanly")
+
+# The app is killed (a quick log-out and in): its havend goes too, and the port is free for the next one.
+WINDOW = ("import json, sys; sys.path.insert(0, '/app/share/nostr-vault/desktop'); import nv_flatpak as fp; from gi.repository import GLib; "
+          "sup = fp.Supervisor(); sup.start(json.loads(sys.argv[1])); GLib.MainLoop().run()")
+
+
+def until(want, seconds):
+    """Whether something answers on the port, or nothing does, within that time."""
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        with socket.socket() as c:
+            c.settimeout(2)
+            try:
+                c.connect(("127.0.0.1", port))
+                c.sendall(b"GET / HTTP/1.0\r\n\r\n")
+                up = bool(c.recv(1))
+            except OSError:
+                up = False
+        if up is want:
+            return True
+        time.sleep(0.3)
+    return False
+
+
+sup.port.close()  # ours, kept until the app ends
+app = subprocess.Popen(["/usr/bin/python3", "-I", "-c", WINDOW, json.dumps(env)])
+up = until(True, 60)
+app.kill()
+app.wait()
+assert up, "havend didn't come up a second time"
+assert until(False, 15), "havend outlived the app"
+fp.open_port(port).close()
+print("smoke: an app that is killed takes its havend with it")

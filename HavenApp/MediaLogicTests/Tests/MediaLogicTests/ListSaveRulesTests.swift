@@ -95,8 +95,10 @@ final class ListSaveRulesTests: XCTestCase {
         let walk = try XCTUnwrap(FileManager.default.enumerator(at: app, includingPropertiesForKeys: nil))
         // InterestList.saveBase passes its own `own` through; its one caller
         // must name the own relays (checked below).
-        for case let url as URL in walk where url.pathExtension == "swift"
-            && url.lastPathComponent != "ListMerge.swift" && url.lastPathComponent != "InterestList.swift" {
+        // A podcast show with its own key is read from its own relay list, not
+        // the account's: PodcastShowDetails names it (checked below).
+        let passOn = ["ListMerge.swift", "InterestList.swift", "PodcastShowReading.swift", "PodcastShowDetails.swift"]
+        for case let url as URL in walk where url.pathExtension == "swift" && !passOn.contains(url.lastPathComponent) {
             let src = try String(contentsOf: url, encoding: .utf8)
             var rest = src[...]
             // followEditBase is the follow list's (FeedService+Follow.swift).
@@ -114,9 +116,19 @@ final class ListSaveRulesTests: XCTestCase {
         // NostrService+ListVersionSave.swift: the emoji list and emoji sets (undo copy in the vault first).
         // DesktopVaultListEdit.swift: a desktop Vault's media server switch (10063).
         // NostrService+MuteListBase.swift: the kind 10000 base for blocks and muted words.
+        // NostrService+UnsentLists.swift: whether a list no relay took may be sent again.
+        // PodcastPublisher.swift: the account's shows (10064, 10164) and whether it is a show (10154).
         XCTAssertEqual(sites.sorted(), ["DesktopVaultListEdit.swift", "FeedService+Follow.swift", "NostrService+ListPublishing.swift",
                                         "NostrService+ListPublishing.swift", "NostrService+ListRestore.swift",
-                                        "NostrService+ListVersionSave.swift", "NostrService+MuteListBase.swift"])
+                                        "NostrService+ListVersionSave.swift", "NostrService+MuteListBase.swift", "NostrService+UnsentLists.swift",
+                                        "PodcastPublisher.swift"])
+        let show = try AppSource.read("Services/Podcast/PodcastShowDetails.swift")
+        XCTAssertEqual(show.components(separatedBy: "await relays(of: key, nostr: nostr) else { return nil }").count - 1, 1,
+                       "a save names the show's relays")
+        XCTAssertTrue(try AppSource.read("Services/Podcast/PodcastPublisher.swift").contains("await PodcastShowDetails.relays(of: showKey, nostr: nostr)"))
+        let own = try AppSource.part(of: "Services/Podcast/PodcastShowDetails.swift", from: "static func relays(of show: String", to: "\n    }\n")
+        XCTAssertTrue(own.contains("let known = NostrService.ownListRelays(for: key)\n        if !known.isEmpty { return .init(own: known, listed: true, sent: sent) }"))
+        XCTAssertTrue(own.contains("kind: 10002, for: key"), "looked up before falling back to where this app sends shows")
         let interests = try String(contentsOf: app.appendingPathComponent("Services/InterestListService.swift"), encoding: .utf8)
         XCTAssertTrue(interests.contains("InterestList.saveBase(") && interests.contains("own: NostrService.ownListRelays(for: hex)"),
                       "the interest list's save base names the own relays")
@@ -184,7 +196,7 @@ final class ListSaveRulesTests: XCTestCase {
         XCTAssertTrue(filler.contains("for (pk, l) in lists where !own.contains(pk) {"), "the directory filer skips own accounts")
 
         let save = try src("Services/Nostr/NostrService+RelayListSave.swift")
-        XCTAssertTrue(save.contains("noteOwnRelayList(event)\n            postEvent(event)"), "Save in Settings › Relays takes its own 10002")
+        XCTAssertTrue(save.contains("noteOwnRelayList(event)\n        postEvent(event)"), "Save in Settings › Relays takes its own 10002")
         let wizard = try src("Views/SetupWizard/SetupWizardView.swift")
         XCTAssertTrue(wizard.contains("nostr.noteOwnRelayList(relayList)\n                nostr.postEvent(relayList)"), "a new account takes its starter 10002")
 

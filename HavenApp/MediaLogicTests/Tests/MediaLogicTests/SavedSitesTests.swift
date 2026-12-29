@@ -297,4 +297,16 @@ final class SavedSitesTests: XCTestCase {
             }
         }
     }
+
+    /// The Mac's Go menu opens the browser with no page: no main window, no shortcut, no site.
+    func testTheGoMenuOpensTheListAndNoSite() throws {
+        let menus = try String(contentsOf: app.appendingPathComponent("HavenApp/Views/MenuBarStatusView.swift"), encoding: .utf8)
+        let go = try XCTUnwrap(menus.range(of: "CommandMenu(\"Go\")").map { String(menus[$0.upperBound...]) })
+        let item = try XCTUnwrap(go.range(of: "Button(\"Saved Sites\") { InAppBrowser.openMeshBrowser() }"))
+        XCTAssertFalse(go[item.upperBound...].contains(".keyboardShortcut("))
+        let browser = try source("InAppBrowser")
+        let blank = try XCTUnwrap(browser.range(of: "static func openMeshBrowser() {"))
+        XCTAssertTrue(browser[blank.upperBound...].prefix(30).contains("open(nil)"))
+        XCTAssertFalse(browser.contains("MacWindow."), "its own window, with the main one closed too")
+    }
 }

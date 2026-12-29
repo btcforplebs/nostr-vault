@@ -36,9 +36,9 @@ import com.nostrvault.service.DMService.Companion.TAG
         // nothing reprocessed it when the key arrived in the same session.
         when (dmCryptoMode()) {
             DMCrypto.NONE -> { warnNoDmKeyOnce(); return }
-            // Amber: queue instead of decrypting now (see pendingDecryptQueue).
-            DMCrypto.AMBER -> { enqueuePendingDecrypt(eventObj, eventId); return }
-            DMCrypto.BUNKER, DMCrypto.LOCAL -> Unit
+            // A signer: queue instead of decrypting now (see pendingDecryptQueue).
+            DMCrypto.AMBER, DMCrypto.BUNKER -> { enqueuePendingDecrypt(eventObj, eventId, generation); return }
+            DMCrypto.LOCAL -> Unit
         }
 
         if (!seenGiftWrapIds.add(eventId)) return
@@ -51,12 +51,14 @@ import com.nostrvault.service.DMService.Companion.TAG
      * Decrypts a kind-1059 gift wrap and folds it into the conversation list.
      * Caller has already claimed [eventId] in seenGiftWrapIds.
      * @return true if processed (decrypted, or definitively undecryptable data);
-     *   false ONLY if the signer was unavailable for a silent decrypt (retryable).
+     *   false if the signer was unavailable for a silent decrypt (retryable), or
+     *   the account changed: then nothing was recorded.
      */
     internal suspend fun DMService.decryptGiftWrap(eventObj: JsonObject, eventId: String, generation: Int): Boolean {
-        if (switchGeneration != generation) return true
+        if (!isInboxOf(generation)) return false
         return withContext(Dispatchers.IO) {
             try {
+                val me = nostrService.activeHexPubkey
                 val giftWrapContent = eventObj["content"]?.jsonPrimitive?.contentOrNull ?: return@withContext true
                 val giftWrapPubkey = eventObj["pubkey"]?.jsonPrimitive?.contentOrNull ?: return@withContext true
                 if (BuildConfig.DEBUG) Log.w(TAG, "DBG: giftwrap ${eventId.take(8)} decrypting (amber=${isAmberMode()})")
@@ -96,10 +98,13 @@ import com.nostrvault.service.DMService.Companion.TAG
                         val recipientPrivkey = resolvePrivateKey()
                             ?: return@withContext false // key went away mid-flight → retryable
                         NIP17Service.unwrapGiftWrappedDM(giftWrapContent, giftWrapPubkey, recipientPrivkey)
-                            ?: run { if (BuildConfig.DEBUG) Log.w(TAG, "DBG: giftwrap ${eventId.take(8)} decrypt returned NULL"); return@withContext true }
+                            ?: run { if (BuildConfig.DEBUG) Log.w(TAG, "DBG: giftwrap ${eventId.take(8)} decrypt returned NULL"); return@withContext isInboxOf(generation) }
                     }
                     DMCrypto.NONE -> return@withContext false // no key here yet → retryable
                 }
+
+                // Opened, but for an account that isn't on screen any more.
+                if (!isInboxOf(generation)) return@withContext false
 
                 // Parse the rumor JSON to extract sender, content, timestamp, tags
                 val rumorObj = json.parseToJsonElement(rumorJson).jsonObject
@@ -108,8 +113,7 @@ import com.nostrvault.service.DMService.Companion.TAG
                 // kind is not a message, so it must not show as one.
                 val rumorKind = DMRumorKind.of(rumorObj["kind"]?.jsonPrimitive?.intOrNull)
                 if (rumorKind == DMRumorKind.REACTION || rumorKind == DMRumorKind.DELETION) {
-                    receiveDMReaction(rumorObj, senderPubkey)
-                    return@withContext true
+                    return@withContext receiveDMReaction(rumorObj, senderPubkey, me, generation)
                 }
                 if (!rumorKind.isBubble) return@withContext true
                 // A kind 15 file message is kept as its link with what opens it (DMFile); one
@@ -123,14 +127,14 @@ import com.nostrvault.service.DMService.Companion.TAG
                 val rumorTags = rumorObj["tags"]?.jsonArray?.map { t ->
                     t.jsonArray.map { it.jsonPrimitive.contentOrNull ?: "" }
                 } ?: emptyList()
-                val isFromMe = senderPubkey == nostrService.activeHexPubkey
+                val isFromMe = senderPubkey == me
 
                 // The conversation is everyone in it but you (DMRoom): the sender and every p. With one
                 // other person that is still their pubkey; a message to several people is one room, so a
                 // reply reaches all of them (groups plan §4). Yours names no one: not a message.
                 val pTags = rumorTags.filter { it.size >= 2 && it[0] == "p" }.map { it[1] }
                 if (isFromMe && pTags.isEmpty()) return@withContext true
-                val counterparty = com.nostrvault.data.model.DMRoom.id(senderPubkey, pTags, nostrService.activeHexPubkey)
+                val counterparty = com.nostrvault.data.model.DMRoom.id(senderPubkey, pTags, me)
 
                 val message = DMMessage(
                     id = eventId,
@@ -141,10 +145,10 @@ import com.nostrvault.service.DMService.Companion.TAG
                     isNIP04 = false,
                     rumorId = com.nostrvault.util.NostrEventId.of(rumorObj),
                     replyTo = DMReply.parentId(rumorObj["kind"]?.jsonPrimitive?.intOrNull, rumorTags),
+                    emoji = com.nostrvault.data.model.MessageEmoji.of(content, rumorTags),
                 )
 
-                recordOpened(counterparty, message)
-                mergeMessage(counterparty, message)
+                if (!mergeMessage(counterparty, message, generation)) return@withContext false
                 onGiftWrapOpened?.invoke(eventId)
                 true
             } catch (e: Exception) {

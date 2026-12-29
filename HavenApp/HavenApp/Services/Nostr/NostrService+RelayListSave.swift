@@ -30,14 +30,19 @@ extension NostrService {
                                                    endOnceFoundAndAnswered: settling, endAfterFound: grace)
         let rl = await relayList
         let dl = await dmList
-        let lists = rl.event.map { ProfileRepository.parseRelayListTags($0.tags) }
+        // A list signed here that the relays don't send back yet is the
+        // newest: a Vault switch just before counts, as its own edits do.
+        // Whether the list is known stays the relays' answer alone.
+        let relayNow = DesktopVaultListEdit.newest(rl.event, kind: 10002, author: owner)
+        let dmNow = DesktopVaultListEdit.newest(dl.event, kind: 10050, author: owner)
+        let lists = relayNow.event.map { ProfileRepository.parseRelayListTags($0.tags) }
         let read = lists?.inbox ?? relayLists[owner] ?? []
         let write = lists?.write ?? outboxRelays[owner] ?? []
         // No 10050 found: the last signed copy seen this session (M1), like
         // the 10002 above. Never an empty list standing in for "unknown" when
         // one is held (A2): that took DMs off every Yours row and the next
         // Save wrote it to this device.
-        let dms = dl.event.map { ProfileRepository.parseDMRelayListTags($0.tags) }
+        let dms = dmNow.event.map { ProfileRepository.parseDMRelayListTags($0.tags) }
             ?? RelayDraft.cachedDMs(dmRelayLists[owner], signedAt: dmRelayListCreatedAt[owner])
         #if DEBUG
         print("NostrService: relay lists looked up: 10002 \(rl.answered)/\(rl.asked) found=\(rl.event != nil), 10050 \(dl.answered)/\(dl.asked) found=\(dl.event != nil)")
@@ -45,9 +50,9 @@ extension NostrService {
         // Entries the screen can't edit (ws://, home network) stay as
         // published; loopback ones are dropped, they never worked for anyone.
         // A desktop Vault's `fipsmesh` tags stay too, last (Desktop Vaults P3).
-        let kept = (rl.event?.tags.filter {
+        let kept = (relayNow.event?.tags.filter {
             $0.count >= 2 && $0[0] == "r" && !RelayDraft.listable($0[1]) && !Self.isLoopbackRelay($0[1])
-        } ?? []) + DesktopVaultsLists.meshRelayTags(rl.event?.tags ?? [])
+        } ?? []) + DesktopVaultsLists.meshRelayTags(relayNow.event?.tags ?? [])
         // Desktop Vault entries are their switches' (P4): carried through
         // as published, never rows.
         #if os(iOS)
@@ -58,9 +63,9 @@ extension NostrService {
         // address stays a normal entry (`ownRelays` in the plan).
         let vaults = RelayDraft.otherVaults(config.desktopVaultsInEffect, ownRelays: config.ownPublicRelays)
         #endif
-        let vaultRelays = DesktopVaultsEditing.splitting(rl.event?.tags ?? [], in: .relays, vaults: vaults).vault
+        let vaultRelays = DesktopVaultsEditing.splitting(relayNow.event?.tags ?? [], in: .relays, vaults: vaults).vault
             .filter { $0[0] == "r" }
-        let vaultInboxes = DesktopVaultsEditing.splitting(dl.event?.tags ?? [], in: .inbox, vaults: vaults).vault.map { $0[1] }
+        let vaultInboxes = DesktopVaultsEditing.splitting(dmNow.event?.tags ?? [], in: .inbox, vaults: vaults).vault.map { $0[1] }
         let vaultKeys = Set((vaultRelays.map { $0[1] } + vaultInboxes).map(RelayMatrix.key))
         let notVault: (String) -> Bool = { !vaultKeys.contains(RelayMatrix.key($0)) }
         return RelayDraft.Published(
@@ -69,43 +74,45 @@ extension NostrService {
             dms: dms.filter { !Self.isLoopbackRelay($0) }.filter(notVault),
             relayListKnown: RelayDraft.known(foundAt: rl.event?.created_at, heldSignedAt: relayListCreatedAt[owner], answeredBy: rl.answeredBy),
             dmListKnown: RelayDraft.known(foundAt: dl.event?.created_at, heldSignedAt: dmRelayListCreatedAt[owner], answeredBy: dl.answeredBy),
-            relayListNoneFound: RelayDraft.noneFound(found: rl.event != nil, heldSignedAt: relayListCreatedAt[owner],
+            relayListNoneFound: RelayDraft.noneFound(found: relayNow.event != nil, heldSignedAt: relayListCreatedAt[owner],
                                                    answeredBy: rl.answeredBy),
-            dmListNoneFound: RelayDraft.noneFound(found: dl.event != nil, heldSignedAt: dmRelayListCreatedAt[owner],
+            dmListNoneFound: RelayDraft.noneFound(found: dmNow.event != nil, heldSignedAt: dmRelayListCreatedAt[owner],
                                                 answeredBy: dl.answeredBy),
             kept: kept,
             vaultRelays: vaultRelays,
             vaultInboxes: vaultInboxes,
-            relayListAt: rl.event?.created_at,
-            dmListAt: dl.event?.created_at)
+            relayListAt: relayNow.event?.created_at,
+            dmListAt: dmNow.event?.created_at,
+            relayListSignedHere: relayNow.signedHere,
+            dmListSignedHere: dmNow.signedHere)
     }
 
-    /// Publishes `tags` as kind 10002 for `npub` (the owner by default).
-    /// `onSigned` hears the signed event's created_at, nil when it wasn't signed: a signer that refuses (another
-    /// account's bunker, a closed signer app) used to fail silently (#3939).
+    /// Publishes `tags` as kind 10002 for `npub` (the owner by default), signed after `over`, the date of the
+    /// list it replaces. Returns the signed event's created_at, nil when it wasn't signed: a signer that refuses
+    /// (another account's bunker, a closed signer app) used to fail silently (#3939).
+    /// Called in the lists' line (`DesktopVaultListEdit.inTurn`), so a Vault switch never overlaps it.
     @MainActor
     func publishRelayListTags(_ tags: [[String]], signAsNpub npub: String? = nil, fromDeviceLists: Bool = false,
-                              onSigned: ((Int64?) -> Void)? = nil) {
+                              over: Int64?) async -> Int64? {
         let signer = HavenConfig.relayAccountNpub(npub ?? ConfigService.shared.config.ownerNpub)
-        guard let hex = Bech32.decode(signer)?.hexString else { onSigned?(nil); return }
-        Task {
-            guard let event = await signEventAsync(kind: 10002, content: "", tags: tags, signAsNpub: signer),
-                  event.pubkey.lowercased() == hex.lowercased() else {
-                #if DEBUG
-                print("NostrService: Failed to sign Kind 10002 relay list")
-                #endif
-                onSigned?(nil)
-                return
-            }
-            // A Save's list (`fromDeviceLists`) is stamped before it is noted:
-            // this device's lists already hold what went out, App default rows
-            // too, so adopting it must not replace them. Save used to stamp
-            // before signing, which a refused sign then kept (#3939).
-            if fromDeviceLists { stampOwnRelayListPost(event) }
-            noteOwnRelayList(event)
-            postEvent(event)
-            onSigned?(event.created_at)
+        guard let hex = Bech32.decode(signer)?.hexString else { return nil }
+        guard let event = await signEventAsync(kind: 10002, content: "", tags: tags, signAsNpub: signer,
+                                               notBefore: over.map { ListMerge.signedAt(now: Int64(Date().timeIntervalSince1970), base: $0) }),
+              event.pubkey.lowercased() == hex.lowercased() else {
+            #if DEBUG
+            print("NostrService: Failed to sign Kind 10002 relay list")
+            #endif
+            return nil
         }
+        DesktopVaultListEdit.noteSigned(event)
+        // A Save's list (`fromDeviceLists`) is stamped before it is noted:
+        // this device's lists already hold what went out, App default rows
+        // too, so adopting it must not replace them. Save used to stamp
+        // before signing, which a refused sign then kept (#3939).
+        if fromDeviceLists { stampOwnRelayListPost(event) }
+        noteOwnRelayList(event)
+        postEvent(event)
+        return event.created_at
     }
 
     /// Takes a kind 10002 this app just signed as the author's newest list.
@@ -209,31 +216,29 @@ extension NostrService {
     /// Publishes exactly `relays` as `account`'s (npub or hex) kind 10050 (#3939: it was
     /// always the owner's). Once signed, the event's created_at becomes that
     /// account's newest DM change; a refused sign leaves the stamp alone and
-    /// `onSigned` hears nil. An emptied list goes out empty rather than as
-    /// the app's defaults. Loopback entries never go out.
+    /// returns nil. An emptied list goes out empty rather than as the app's
+    /// defaults. Loopback entries never go out. `over` and the line it is
+    /// called in: as `publishRelayListTags`.
     @MainActor
-    func publishDMRelays(_ relays: [String], for account: String, onSigned: ((Int64?) -> Void)? = nil) {
+    func publishDMRelays(_ relays: [String], for account: String, over: Int64?) async -> Int64? {
         let hex = HavenConfig.relayAccountKey(account)
-        guard hex.count == 64 else { onSigned?(nil); return }
+        guard hex.count == 64 else { return nil }
         // Signing takes an npub; a hex key never signs (Tron M1 #3942).
         let signer = HavenConfig.relayAccountNpub(account)
         let tags = relays.filter { !Self.isLoopbackRelay($0) }.map { ["relay", $0] }
-        Task {
-            guard let event = await signEventAsync(kind: 10050, content: "", tags: tags, signAsNpub: signer),
-                  event.pubkey.lowercased() == hex else {
-                onSigned?(nil)
-                return
-            }
-            let configService = ConfigService.shared
-            var lists = configService.config.relayLists(for: hex)
-            if event.created_at > (lists.dmRelaysUpdatedAt ?? 0) {
-                lists.dmRelaysUpdatedAt = event.created_at
-                configService.config.setRelayLists(lists, for: hex)
-                configService.save()
-            }
-            postEvent(event)
-            onSigned?(event.created_at)
+        guard let event = await signEventAsync(kind: 10050, content: "", tags: tags, signAsNpub: signer,
+                                               notBefore: over.map { ListMerge.signedAt(now: Int64(Date().timeIntervalSince1970), base: $0) }),
+              event.pubkey.lowercased() == hex else { return nil }
+        DesktopVaultListEdit.noteSigned(event)
+        let configService = ConfigService.shared
+        var lists = configService.config.relayLists(for: hex)
+        if event.created_at > (lists.dmRelaysUpdatedAt ?? 0) {
+            lists.dmRelaysUpdatedAt = event.created_at
+            configService.config.setRelayLists(lists, for: hex)
+            configService.save()
         }
+        postEvent(event)
+        return event.created_at
     }
 
     /// `account`'s relay list as last seen, without asking any relay: what

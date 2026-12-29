@@ -1,10 +1,11 @@
 import SwiftUI
 
-/// The layer picker's Hop 3, 4 and 5 (`TrustMap.Layer.hop`): always in the
-/// list, greyed out until a desktop Vault's ranking with that ring is on
-/// this device (`TrustMapOuter.unlocks`), as the reason to run one. A
-/// greyed hop says so in one line; an unlocked one zooms the globe out to
-/// its ring (`GlobeRingZoom`). Android twin: `TrustWebHopLayers.kt`.
+/// The layer picker's Hop 3, 4 and 5 (`TrustMap.Layer.hop`). With no desktop
+/// Vault's ranking here, Hop 3 and 4 are greyed out, as the reason to run
+/// one, and say so in one line; Hop 5 isn't listed. With a ranking, only the
+/// hops it has people in are listed (`TrustMap.layers(hasVouches:outer:)`),
+/// and picking one zooms the globe out to its ring (`GlobeRingZoom`).
+/// Android twin: `TrustWebHopLayers.kt`.
 extension TrustWebView {
     /// The hop layer is greyed out: no ranked ring for it here yet.
     func isLocked(_ item: TrustMap.Layer) -> Bool {
@@ -12,9 +13,11 @@ extension TrustWebView {
         return !outerWatch.outer.unlocks(hop: hop)
     }
 
-    /// Picks a layer, or says what unlocks a greyed hop.
+    /// Picks a layer, or says what unlocks a greyed hop. A hop that isn't
+    /// listed (its ring emptied under an open menu) does nothing.
     func pickLayer(_ item: TrustMap.Layer) {
         guard !isLocked(item) else {
+            guard TrustMap.layers(hasVouches: true, outer: outerWatch.outer).contains(item) else { return }
             filterNote.show(FilterNote(icon: "lock.fill", text: TrustMapOuter.lockedLine))
             return
         }

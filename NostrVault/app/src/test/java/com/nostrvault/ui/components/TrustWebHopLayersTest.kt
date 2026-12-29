@@ -27,6 +27,26 @@ class TrustWebHopLayersTest {
         assertFalse(hop4 in counts)
     }
 
+    private val hops = TrustMap.Layer.entries.filter { it.hop != null }
+    private fun listed(outer: TrustMapOuter) = TrustMap.layers(true, outer).filter { it.hop != null }
+
+    @Test fun `with a ranking only the hops it has people in are listed, and none is locked`() {
+        val outer = TrustMapOuter(TrustMapOuter.Source.RANKED, listOf(TrustMapOuter.Ring(3, listOf(pk(1)))))
+        assertEquals(listOf(TrustMap.Layer.HOP3), listed(outer))
+        assertTrue(listed(outer).none { it in TrustWebHopLayers.locked(outer) })
+        assertEquals(emptyList<TrustMap.Layer>(), listed(TrustMapOuter(TrustMapOuter.Source.RANKED, emptyList())))
+        val all = TrustMapOuter(TrustMapOuter.Source.RANKED, listOf(3, 4, 5).map { TrustMapOuter.Ring(it, listOf(pk(it))) })
+        assertEquals(hops, listed(all))
+    }
+
+    @Test fun `with no ranking Hop 3 and 4 are locked and Hop 5 isn't listed`() {
+        for (paired in listOf(false, true)) {
+            val outer = TrustMapOuter.make(null, desktopPaired = paired)
+            assertEquals(listOf(TrustMap.Layer.HOP3, TrustMap.Layer.HOP4), listed(outer))
+            assertTrue(TrustWebHopLayers.locked(outer).containsAll(hops))
+        }
+    }
+
     @Test fun `a sphere person's spot is where the sphere draws them, on their own hop only`() {
         val ring = TrustMapOuter.Ring(3, listOf(pk(1), pk(2)), haze = listOf(pk(3)))
         val identity = doubleArrayOf(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0)

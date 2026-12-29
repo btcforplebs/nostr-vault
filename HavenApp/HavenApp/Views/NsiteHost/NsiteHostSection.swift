@@ -27,7 +27,7 @@ struct NsiteHostSection: View {
         } footer: {
             Text("A site is a folder with index.html at the top, or a .zip of one. You preview it first. Hosting saves it to your Vault, publishes its file list to your relays, and opens it to anyone on the FIPS mesh who has the link, while Nostr Vault is open.")
         }
-        .onAppear { host.findRoot() }
+        .onAppear { host.appeared() }
         .sheet(isPresented: Binding(get: { if case .previewing = host.draft { return true }; return false },
                                     set: { if !$0, case .previewing = host.draft { host.cancel() } })) {
             if case let .previewing(preview) = host.draft {
@@ -43,11 +43,13 @@ struct NsiteHostSection: View {
         } message: { _ in
             Text("The link stays the same. Visitors' apps see the new name after your next update.")
         }
-        .confirmationDialog("Remove this site from hosting?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+        .confirmationDialog("Remove this site?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
                             presenting: removing) { site in
             Button("Remove \(site.name)", role: .destructive) { host.remove(site.key) }
-        } message: { _ in
-            Text("Its link stops working. Its files stay in your Vault, and its file list stays on your relays.")
+        } message: { site in
+            Text(host.deletesEverywhere(site)
+                 ? "It stops on all your devices once they sync, and your remote signer asks you to sign the delete. Its files stay in your Vault."
+                 : "Its link on this Mac stops working. Only its own account, with its remote signer, can remove it from your other devices.")
         }
     }
 
@@ -90,6 +92,7 @@ private struct NsiteHostRow: View {
                 Text(NsiteHostLogic.detailLine(site)).font(.appCaption).foregroundStyle(.secondary)
             }
             NsiteStateLine(state: host.states[site.key])
+            if host.deleting.contains(site.key) { ProgressView("Waiting for your remote signer…").controlSize(.small) }
             if let missing = host.missing[site.key] { Text(missing).font(.appCaption).foregroundStyle(.orange) }
             HStack {
                 Button("Update…") { host.pick(updating: site.key) }
@@ -103,10 +106,10 @@ private struct NsiteHostRow: View {
                 }
                 Menu("More") {
                     Button("Rename…", action: onRename)
-                    Button("Remove from hosting…", role: .destructive, action: onRemove)
+                    Button("Remove…", role: .destructive, action: onRemove)
                 }
                 .fixedSize()
-                .disabled(busy)
+                .disabled(busy || host.deleting.contains(site.key))
             }
             if !host.isYours(site) {
                 Text("From another account. Switch to it to update this site.").font(.appCaption).foregroundStyle(.secondary)

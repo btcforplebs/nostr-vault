@@ -94,6 +94,7 @@ internal fun ThreadCondensedLine(
         note = shown,
         profile = viewModel.profileFor(shown.pubkey),
         profiles = profiles,
+        reposterProfile = shown.repostedBy?.let(viewModel::profileFor),
         depth = depth,
         replyCount = replyCount,
         mediaURLs = shown.mediaURLs,

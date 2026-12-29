@@ -33,10 +33,11 @@ struct AudioZapItem: Hashable, Sendable {
     }
 
     /// The key that keeps a second tap from paying twice for the same thing
-    /// (`ZapPendingGuard`): the comment, else the item.
-    var pendingItem: String? {
+    /// (`ZapPendingGuard`): the comment, else the item and who is paid, so the people a song's
+    /// zap is split between don't count as repeats of each other.
+    func pendingItem(paying pubkey: String) -> String? {
         if commentId != nil { return nil }
-        return target.map { "\($0.tagName):\($0.value)" }
+        return target.map { "\($0.tagName):\($0.value)|\(pubkey.lowercased())" }
     }
 }
 

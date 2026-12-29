@@ -77,11 +77,10 @@ extension WalletLightningTab {
     }
 
     func createInvoice() {
-        guard let sats = Int(receiveAmountSats), sats > 0 else {
+        guard let msats = WalletRules.invoiceMsats(fromText: receiveAmountSats) else {
             receiveError = "Enter a valid amount in sats."
             return
         }
-        let msats = sats * 1000
         let desc = receiveDescription.isEmpty ? nil : receiveDescription
         isCreatingInvoice = true
         receiveError = nil

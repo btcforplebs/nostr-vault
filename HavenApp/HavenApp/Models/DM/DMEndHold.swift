@@ -42,6 +42,9 @@ struct DMEndHold {
     /// The chat is on its way to its end.
     mutating func headsToEnd() { isAtEnd = true }
 
+    /// The reader scrolled up, or jumped to another message.
+    mutating func left() { isAtEnd = false }
+
     /// The end of the list is too far away to be drawn. When the box getting
     /// shorter did that, the reader hasn't gone anywhere.
     mutating func leftEnd(height: CGFloat) {

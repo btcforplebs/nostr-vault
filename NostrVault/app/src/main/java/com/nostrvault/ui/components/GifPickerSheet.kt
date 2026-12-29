@@ -27,10 +27,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.nostrvault.data.gif.NostrBuildGif
-import com.nostrvault.data.gif.NostrBuildGifs
 import com.nostrvault.ui.theme.Ink
 import com.nostrvault.ui.theme.SecondaryText
-import kotlinx.coroutines.launch
 import com.nostrvault.ui.theme.Surface1
 import com.nostrvault.ui.theme.lightOr
 
@@ -52,31 +50,7 @@ fun GifPickerSheet(
     val scope = rememberCoroutineScope()
     val ctx = LocalContext.current
     var query by remember { mutableStateOf("") }
-    var searched by remember { mutableStateOf("") }
-    var gifs by remember { mutableStateOf<List<NostrBuildGif>>(emptyList()) }
-    var page by remember { mutableStateOf(0) }
-    var loading by remember { mutableStateOf(false) }
-    var reachedEnd by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-
-    fun run(next: Boolean) {
-        val term = query.trim()
-        if (term.isEmpty() || loading) return
-        val p = if (next) page + 1 else 0
-        loading = true; error = null
-        scope.launch {
-            try {
-                val found = NostrBuildGifs.search(term, p)
-                gifs = if (next) (gifs + found).distinctBy { it.id } else found
-                page = p; searched = term
-                reachedEnd = found.size < NostrBuildGifs.PAGE_SIZE
-            } catch (e: Exception) {
-                error = e.message ?: "Couldn't reach nostr.build"
-            } finally {
-                loading = false
-            }
-        }
-    }
+    val search = remember { GifSearch(scope) }
 
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = lightOr(Surface1, Color(0xFF151518))) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(0.85f).padding(horizontal = 12.dp)) {
@@ -87,7 +61,7 @@ fun GifPickerSheet(
                 leadingIcon = { Icon(Icons.Filled.Search, null) },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { run(next = false) }),
+                keyboardActions = KeyboardActions(onSearch = { search.search(query) }),
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -106,9 +80,9 @@ fun GifPickerSheet(
                 Switch(checked = saveToBlossom, onCheckedChange = onSaveToBlossomChange)
             }
             when {
-                error != null -> Text(error!!, color = SecondaryText, fontSize = 14.sp, modifier = Modifier.padding(16.dp))
-                !loading && searched.isNotEmpty() && gifs.isEmpty() ->
-                    Text("No GIFs found for “$searched”", color = SecondaryText, fontSize = 14.sp, modifier = Modifier.padding(16.dp))
+                search.error != null -> Text(search.error!!, color = SecondaryText, fontSize = 14.sp, modifier = Modifier.padding(16.dp))
+                !search.loading && search.searched.isNotEmpty() && search.gifs.isEmpty() ->
+                    Text("No GIFs found for “${search.searched}”", color = SecondaryText, fontSize = 14.sp, modifier = Modifier.padding(16.dp))
             }
             LazyVerticalStaggeredGrid(
                 columns = StaggeredGridCells.Adaptive(140.dp),
@@ -116,7 +90,7 @@ fun GifPickerSheet(
                 verticalItemSpacing = 6.dp,
                 modifier = Modifier.weight(1f),
             ) {
-                items(gifs, key = { it.id }) { gif ->
+                items(search.gifs, key = { it.id }) { gif ->
                     AsyncImage(
                         model = gif.previewUrl,
                         contentDescription = null,
@@ -130,13 +104,13 @@ fun GifPickerSheet(
                             .semantics { contentDescription = gif.title.ifBlank { "GIF from nostr.build" } },
                     )
                 }
-                if (gifs.isNotEmpty() && !reachedEnd && page < 4) {
+                if (search.gifs.isNotEmpty() && search.canShowMore) {
                     item {
-                        TextButton(onClick = { run(next = true) }, enabled = !loading) { Text("Show more GIFs") }
+                        TextButton(onClick = search::showMore, enabled = !search.loading) { Text("Show more GIFs") }
                     }
                 }
             }
-            if (loading) Box(Modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) {
+            if (search.loading) Box(Modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(Modifier.size(24.dp))
             }
         }

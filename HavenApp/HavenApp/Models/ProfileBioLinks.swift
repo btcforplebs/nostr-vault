@@ -71,19 +71,17 @@ enum ProfileBioLinks {
     /// link did not open (`(https://a.b)` but `…/Foo_(bar)` keeps its own).
     private static func trimmed(_ nsRange: NSRange, in bio: String) -> Range<String.Index>? {
         guard let range = Range(nsRange, in: bio) else { return nil }
+        // Counted once, then kept as the end moves.
+        var count: [Character: Int] = [:]
+        for c in bio[range] where "()[]".contains(c) { count[c, default: 0] += 1 }
         var end = range.upperBound
         while end > range.lowerBound {
             let last = bio[bio.index(before: end)]
-            let text = bio[range.lowerBound..<end]
-            if ".,;:!?'\"".contains(last) {
-                end = bio.index(before: end)
-            } else if last == ")", text.filter({ $0 == ")" }).count > text.filter({ $0 == "(" }).count {
-                end = bio.index(before: end)
-            } else if last == "]", text.filter({ $0 == "]" }).count > text.filter({ $0 == "[" }).count {
-                end = bio.index(before: end)
-            } else {
-                break
-            }
+            let isUnopened = (last == ")" && count[")", default: 0] > count["(", default: 0])
+                || (last == "]" && count["]", default: 0] > count["[", default: 0])
+            guard isUnopened || ".,;:!?'\"".contains(last) else { break }
+            if isUnopened { count[last, default: 0] -= 1 }
+            end = bio.index(before: end)
         }
         // A scheme and nothing else is not a link.
         guard end > range.lowerBound, !bio[range.lowerBound..<end].lowercased().hasSuffix("://") else { return nil }

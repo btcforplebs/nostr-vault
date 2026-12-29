@@ -262,6 +262,7 @@ import kotlinx.coroutines.withTimeoutOrNull
             updateNotification(RelayStatus.RUNNING)
             Log.i(TAG, "Go relay started successfully and health check passed")
             restoreMesh()
+            restoreSites()
             restoreDmListening()
             // Up over wss: dial the mesh desktop Vaults now and move to the first that answers (P6, Tron M1 on #2506).
             MeshVaultDial.afterStart(config, latest = { loadSavedConfig() })

@@ -386,15 +386,6 @@ object HomeVaultRules {
         return FipsMediaRouter.meshNpubIn(text)
     }
 
-    /**
-     * The server a note's URL names when only the home vault has the blob
-     * yet: the first public `https` one. Mesh readers fetch the hash from
-     * the home vault meanwhile (NIP-F1), everyone else once the public copy
-     * lands. Null when there is none, so the post waits as before.
-     */
-    fun publicServerFor(mirrors: List<String>, isPrivate: (String) -> Boolean): String? =
-        mirrors.firstOrNull { it.startsWith("https://") && !isPrivate(it) }?.trimEnd('/')
-
     fun candidates(ownerServerList: List<String>, ownMeshNpub: String?): List<String> =
         ownerServerList.mapNotNull { FipsMediaRouter.meshNpubIn(it) }
             .filter { it != ownMeshNpub }

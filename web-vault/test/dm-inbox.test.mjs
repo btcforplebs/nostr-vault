@@ -1,5 +1,4 @@
-// The Messages inbox against the iPhone's DMInboxView: one Requests row (below the conversations, with its glyph and
-// count), the empty state only when there is nothing at all, and the row polish. Source-level checks: the screen's
+// The Messages inbox against the iPhone's DMInboxView: one tray for Requests and a plain line about it, the empty state only when there is nothing at all, and the row polish. Source-level checks: the screen's
 // hooks need a signed-in app around them.
 import test from "node:test"
 import assert from "node:assert/strict"
@@ -7,9 +6,11 @@ import { readFileSync } from "node:fs"
 
 const src = readFileSync(new URL("../src/screens/MessagesScreen.jsx", import.meta.url), "utf8")
 
-test("one way to Requests: the tray button at the top right (Logen, 2026-11-03), no row under the list", () => {
+test("Requests: the tray button at the top right (Logen, 2026-11-03) and one plain line, no count (Logen, 2026-12-27)", () => {
   assert.equal(src.match(/<RequestsButton /g).length, 1)
-  assert.doesNotMatch(src, /href="#\/messages\/requests"/, "the tray (MessagesTools.jsx) is the only link")
+  assert.equal(src.match(/href="#\/messages\/requests"/g).length, 1)
+  assert.match(src, /Messages from people outside your Web of Trust are in Requests/)
+  assert.doesNotMatch(src, /\{requests\.length\}/, "never a count")
   assert.doesNotMatch(src, /Requests \(\{requests\.length\}\)/)
 })
 

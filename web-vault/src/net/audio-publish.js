@@ -6,7 +6,8 @@
 // owner's 10063 that takes it, then ask every other server to `PUT /mirror` it (BUD-04) from that link, falling back to
 // `PUT /upload` from the file where a server doesn't mirror. One 24242 authorisation, signed by the owner (servers bill
 // and whitelist by owner; Blossom links are content-addressed, so a show's events can point at them). The event may go
-// out once one public server has the file. upload.js stops at the first server; this goes to all of them.
+// out once one public server has the file: each link is asked for after the 200, as a photo's is (upload-loads.js), and a
+// server that hasn't got it is a failed row. upload.js stops at the first server; this goes to all of them.
 //
 // Signing on the web: the web can sign "Publish as me" shows only (owner-signed 10154/54, Apple #3132). A show with its
 // own key keeps that key on the phone, backed up to the owner's Vault /private, and the web has no route to another
@@ -15,6 +16,8 @@
 // (SHOW_KEY_ELSEWHERE), and the web holds no show keys (Tron S5: K-W skipped).
 import { uniq } from "./pool.js"
 import { checkSigned } from "./sync.js"
+import { withLimit } from "./time-limit.js"
+import { fileMissing } from "./upload-loads.js"
 import { authHeader, precheck, refusal, serverUrl, sha256Hex, uploadAuthTemplate } from "./upload.js"
 import { KIND } from "../readers/podcasts/podcast-discovery-index.js"
 import { OWNER_LIST_KINDS } from "../readers/podcasts/podcast-host-claims.js"
@@ -81,9 +84,16 @@ export const canPublish = rows => Object.values(rows ?? {}).some(r => r?.state =
 /** The finished links in server order: the event's `audio` / `fallback` list. */
 export const hostedUrls = (order, rows) => (order ?? []).map(s => rows?.[s]).filter(r => r?.state === "done").map(r => r.url)
 
+// How long one server gets, so a stalled one becomes a failed row and the servers that have the file are enough. An
+// upload is from here (counted at 50 kB/s), a mirror from server to server (at 1 MB/s).
+export const uploadLimit = size => 120_000 + size / 50
+export const mirrorLimit = size => 60_000 + size / 1000
+const PRECHECK_MS = 15_000
+
 // A `PUT /mirror` answer that means "this server doesn't mirror": the file goes up again from here instead.
 const NO_MIRROR = new Set([404, 405, 501])
 
+const LATE = "No answer in time"
 const hostOf = url => { try { return new URL(url).host } catch { return url } }
 
 /** A BUD-02 blob descriptor's link when it names our hash and is a public https link, else the reason it isn't. */
@@ -114,9 +124,9 @@ export function audioDuration(file, { timeoutMs = 10_000 } = {}) {
  * Sends one audio file to every public server in `servers` (the owner's 10063, upload.js mediaServers).
  * `onRows({ order, rows })` follows each server's row. -> { urls, mime, sha256, size, duration, order, rows, vaultNote };
  * throws when the file isn't audio, no server is public, or none took it (with every server's reason).
- * `fetch` / `duration` are for the tests.
+ * `fetch` / `duration` / `wait` are for the tests.
  */
-export async function publishAudio(file, { ctx, servers, fetch = (u, o) => globalThis.fetch(u, o), duration = audioDuration, onRows, signal } = {}) {
+export async function publishAudio(file, { ctx, servers, fetch = (u, o) => globalThis.fetch(u, o), duration = audioDuration, wait = ms => new Promise(r => setTimeout(r, ms)), onRows, signal, limits = { precheck: PRECHECK_MS, upload: uploadLimit, mirror: mirrorLimit } } = {}) {
   const mime = (file?.type?.startsWith("audio/") ? file.type : null) ?? audioMime(file?.name)
   if (!mime) throw new Error("That isn't an audio file we can publish (mp3, m4a, ogg, opus, wav or flac).")
   const order = publicServers(servers)
@@ -132,14 +142,15 @@ export async function publishAudio(file, { ctx, servers, fetch = (u, o) => globa
   const template = uploadAuthTemplate(sha256, undefined, [], order)
   const auth = authHeader(checkSigned(await ctx.signer.signEvent(template), template, ctx.session.pubkey))
   const upload = async server => {
-    const no = await precheck(server, { sha256, size, mime, auth, fetch, signal })
+    const no = await withLimit(limits.precheck, s => precheck(server, { sha256, size, mime, auth, fetch, signal: s }), { signal })
     if (no) return { reason: no }
-    return hosted(await fetch(`${server}/upload`, { method: "PUT", signal, headers: { Authorization: auth, "Content-Type": mime }, body: bytes }), sha256, size)
+    return withLimit(limits.upload(size), async s => hosted(await fetch(`${server}/upload`, { method: "PUT", signal: s, headers: { Authorization: auth, "Content-Type": mime }, body: bytes }), sha256, size), { signal })
   }
   const tryOne = async (server, step) => {
     set(server, { state: "sending" })
     try {
-      const r = await step(server)
+      let r = await step(server)
+      if (r.url && await fileMissing(r.url, { fetch, signal, wait })) r = { reason: "said it took the file, but the link doesn't load" }
       set(server, r.url ? { state: "done", url: r.url } : { state: "failed", reason: r.reason })
       return r.url ?? null
     } catch (e) {
@@ -160,15 +171,16 @@ export async function publishAudio(file, { ctx, servers, fetch = (u, o) => globa
 
   // Everyone else fetches it from there; the file goes up again only where mirroring isn't offered.
   const mirror = async server => {
-    let res
     try {
-      res = await fetch(`${server}/mirror`, { method: "PUT", signal, headers: { Authorization: auth, "Content-Type": "application/json" }, body: JSON.stringify({ url: first }) })
+      const got = await withLimit(limits.mirror(size), async s => {
+        const r = await fetch(`${server}/mirror`, { method: "PUT", signal: s, headers: { Authorization: auth, "Content-Type": "application/json" }, body: JSON.stringify({ url: first }) })
+        return NO_MIRROR.has(r?.status) ? {} : { answer: await hosted(r, sha256, size) }
+      }, { signal, why: LATE })
+      if (got.answer) return got.answer
     } catch (e) {
-      if (e?.name === "AbortError") throw e
-      return upload(server)
+      if (e?.name === "AbortError" || e?.message === LATE) throw e
     }
-    if (NO_MIRROR.has(res?.status)) return upload(server)
-    return hosted(res, sha256, size)
+    return upload(server) // it doesn't mirror, or the page can't reach its /mirror
   }
   await Promise.all(order.filter(s => rows[s].state === "waiting").map(s => tryOne(s, mirror)))
 

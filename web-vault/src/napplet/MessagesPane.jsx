@@ -10,7 +10,7 @@ import { useDmTrust } from "../components/useDmTrust.js"
 import { unreadCounts } from "../net/dm-read.js"
 import { fetchProfiles, onProfiles } from "../net/profiles.js"
 import { DEFAULT_RELAYS, PROFILE_RELAYS, uniq } from "../net/pool.js"
-import { useMessages, SignerTrouble, AuthTrouble, OpenMore, BunkerNote } from "../screens/MessagesScreen.jsx"
+import { useMessages, SignerTrouble, AuthTrouble, OpenMore, TooBig, BunkerNote } from "../screens/MessagesScreen.jsx"
 import { MESSAGES_DTAG } from "./first-party.js"
 import { usePaneNapplet } from "./usePaneNapplet.js"
 import { searchName } from "../screens/MessagesTools.jsx"
@@ -26,7 +26,7 @@ import "./napplet.css"
 
 export function MessagesPane({ ctx, open = null }) {
   const me = ctx.session.pubkey
-  const { trouble, retry, refresh, more, messages } = useMessages(ctx)
+  const { trouble, retry, refresh, more, tooBig, messages } = useMessages(ctx)
   const { blocked } = useBlocks(ctx)
   const trusted = useDmTrust(ctx)
   const blockedRef = useRef(blocked), trustedRef = useRef(trusted)
@@ -111,6 +111,7 @@ export function MessagesPane({ ctx, open = null }) {
       <SignerTrouble trouble={trouble} retry={retry} />
       <AuthTrouble refresh={refresh} />
       <OpenMore ctx={ctx} more={more} />
+      <TooBig n={tooBig} />
       <MessagesTabs tab={tab} onPick={pickTab} unread={{ direct: total > 0, groups: unreadGroups.size > 0 }} />
       {tab === "groups" && <div class="messages-groups"><GroupsSection ctx={ctx} /></div>}
       {note && tab === "direct" && <p class="muted small napplet-note" role="status">{note}</p>}

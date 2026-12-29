@@ -90,7 +90,7 @@ test("a photo goes to the first server that takes it, signed by the account, the
   assert.ok(verifyEvent(auth))
   assert.deepEqual(auth.tags.find(t => t[0] === "x"), ["x", sha])
   // One signature for every server tried.
-  assert.equal(new Set(calls.map(c => c.init.headers.Authorization)).size, 1)
+  assert.equal(new Set(calls.filter(c => c.init.method !== "GET").map(c => c.init.headers.Authorization)).size, 1)
 })
 
 test("BUD-06: a server that refuses at the pre-check is never sent the file, and its reason is shown", async () => {
@@ -100,6 +100,7 @@ test("BUD-06: a server that refuses at the pre-check is never sent the file, and
     calls.push({ url, method: init.method, headers: init.headers })
     if (url.startsWith("https://strict.example") && init.method === "HEAD") return fail(413, "max 1 KB here")
     if (url.startsWith("https://old.example") && init.method === "HEAD") return fail(404, "")
+    if (init.method === "GET") { calls.pop(); return ok({}) } // the look at the uploaded link (upload-loads.test.mjs)
     return ok({ url: `https://old.example/${sha}.png`, sha256: sha, type: "image/png" })
   }
   const up = await uploadPhoto(photo(), { ctx: ctxFor(), servers: ["https://strict.example", "https://old.example"], fetch })

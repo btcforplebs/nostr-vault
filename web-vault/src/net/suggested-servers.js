@@ -1,12 +1,12 @@
 // Settings › Media Servers › Suggested: known-good Blossom servers offered with an Add button. Checked live on
 // 2026-10-28: each answers, keeps files, and the free ones take uploads from any npub. Left out on purpose:
-// nostr.download and 24242.io delete files nobody opens, which is wrong for a vault. Prices and limits drift, so
+// nostr.download and 24242.io delete files nobody opens, which is wrong for a vault; nostr.media said it took a photo and
+// then had no file (2026-12-25). Prices and limits drift, so
 // re-check before a release (Azzamo turned an unpaid upload away on 2026-12-24). Same servers as iOS
 // SuggestedMediaServers.swift and Android SuggestedMediaServers.kt.
 export const SUGGESTED_MEDIA_SERVERS = [
   { url: "https://blossom.primal.net", note: "Free" },
   { url: "https://blossom.nostr.build", note: "Free up to 20 MB a file · paid plans from $18 a year" },
-  { url: "https://nostr.media", note: "Free" },
   { url: "https://blossom.azzamo.media", note: "Paid only · from $3 a month" },
   { url: "https://blossom.jumble.social", note: "Free up to 20 MB a file" },
   { url: "https://nostrmedia.com", note: "Paid only · from $2.99 a month" },

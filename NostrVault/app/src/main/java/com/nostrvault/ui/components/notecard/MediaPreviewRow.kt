@@ -92,7 +92,8 @@ private fun VisualMediaPreview(
     val origin = remember { MediaZoomSources.newOrigin() }
     // During the guide, on a slow link and in Low data: thumbnails only (LiteMedia).
     val lite = rememberLiteMedia()
-    if (urls.size == 1) {
+    // Each link gets its own view: a row that switches link on screen drops the old picture at once.
+    if (urls.size == 1) key(urls.first()) {
         SingleMediaPreview(
             url = urls.first(),
             tags = tags,
@@ -147,8 +148,10 @@ private fun SingleMediaPreview(
     var errored by remember(url) { mutableStateOf(false) }
     val retry = rememberMediaRetry(url, errored)
 
-    // Size to the media's natural aspect ratio — capped at 400dp landscape /
-    // 600dp portrait. Matches iOS FeedMediaView (Fit, no crop).
+    // The row's height, settled before anything loads and kept while it is on
+    // screen — capped at 400dp landscape / 600dp portrait (iOS FeedMediaView).
+    val box = rememberHeldMediaBox(url, tags)
+
     // Opened from a feed line: its thumbnail stands in while the photo loads,
     // so what fades in under the words is the picture, not a grey box.
     val side = LocalLineSide.current
@@ -167,25 +170,17 @@ private fun SingleMediaPreview(
     val overCap = lowDataPhoto && (painter.state as? AsyncImagePainter.State.Error)?.result?.throwable.isOverReadCap()
     val tapBox = lowDataPhoto && (photo.isTap || overCap)
     val decodedRatio = (painter.state as? AsyncImagePainter.State.Success)?.let {
-        val size = painter.intrinsicSize
-        if (size.width > 0f && size.height > 0f) size.width / size.height else null
+        val d = it.result.drawable
+        if (d.intrinsicWidth > 0 && d.intrinsicHeight > 0) d.intrinsicWidth.toFloat() / d.intrinsicHeight else null
+    }
+    // A video's poster may be cut, and the clip plays over it: that one keeps the whole box.
+    val pictureRatio = decodedRatio.takeIf { !isVideo || model == url }
+
+    // Remembered for the next time the row is made; this one keeps its box.
+    LaunchedEffect(decodedRatio) {
+        decodedRatio?.let { learnMediaShape(imetaAspectRatio(tags, url), url, shown = model, it) }
     }
 
-    // What the author told us, or what an earlier decode taught us. With either,
-    // the box is right before the bytes arrive and nothing below this note moves.
-    val hintedRatio = remember(url, tags) { knownAspectRatio(tags, url) }
-
-    // Remember what we decode so this URL never shifts the feed again, however
-    // many times the LazyColumn recycles the row.
-    LaunchedEffect(url, decodedRatio) {
-        decodedRatio?.let { MediaAspectCache.put(url, it) }
-    }
-
-    // The hint wins while it exists, so the height does not change *again* when
-    // the decode lands and reports a ratio a rounded `dim` disagrees with by a
-    // pixel. A video's hint is overruled when it has the frame the wrong way
-    // round (a phone's rotated portrait video, see videoBoxRatio).
-    val ratio = if (isVideo) videoBoxRatio(hintedRatio, decodedRatio) else hintedRatio ?: decodedRatio
     val screenHeightDp = LocalConfiguration.current.screenHeightDp
 
     val loaded = painter.state is AsyncImagePainter.State.Success
@@ -198,19 +193,18 @@ private fun SingleMediaPreview(
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
         val cap = when {
             // A portrait video stands at its own shape, but never fills the screen.
-            ratio != null && ratio < 1f && isVideo -> feedVideoMaxHeightDp(screenHeightDp).dp
-            ratio != null && ratio < 1f -> 600.dp
+            box.ratio < 1f && isVideo -> feedVideoMaxHeightDp(screenHeightDp).dp
+            box.ratio < 1f -> 600.dp
             else -> 400.dp
         }
-        val displayHeight = when {
-            ratio != null -> minOf(maxWidth / ratio, cap)
-            failed -> maxWidth * 9f / 16f
-            else -> 200.dp
-        }
-        // A tall photo under its cap is narrower than the card. The tap sits
-        // on the picture only: the space beside it is the post, and a tap
-        // there opens the thread like the text does (Logen 12-08).
-        val displayWidth = if (ratio != null && !failed) minOf(maxWidth, displayHeight * ratio) else maxWidth
+        val displayHeight = minOf(maxWidth / box.ratio, cap)
+        // A tall photo under its cap, or one fitted in a box of another shape,
+        // is narrower than the card. The tap sits on the picture only: the
+        // space beside it is the post, and a tap there opens the thread like
+        // the text does (Logen 12-08).
+        val (pictureWidth, pictureHeight) =
+            if (failed) maxWidth.value to displayHeight.value
+            else box.pictureSize(minOf(maxWidth, displayHeight * box.ratio).value, displayHeight.value, pictureRatio)
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier.fillMaxWidth().height(displayHeight),
@@ -220,8 +214,7 @@ private fun SingleMediaPreview(
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .width(displayWidth)
-                    .height(displayHeight)
+                    .size(pictureWidth.dp, pictureHeight.dp)
                     .mediaZoomSource(sourceKey)
                     .clipToBounds()
                     .then(if (loaded) Modifier else Modifier.background(TertiaryGroupedBg))
@@ -231,13 +224,14 @@ private fun SingleMediaPreview(
                 BlurHashPreview(
                     url = url,
                     tags = tags,
-                    ratio = ratio,
+                    ratio = pictureRatio ?: box.ratio,
                     loaded = loaded,
                 )
                 Image(
                     painter = painter,
                     contentDescription = null,
-                    contentScale = ContentScale.Fit,
+                    // Its box is the picture's own shape, give or take a pixel of rounding.
+                    contentScale = if (pictureRatio != null) ContentScale.Crop else ContentScale.Fit,
                     modifier = Modifier.fillMaxSize(),
                 )
                 if (!loaded) {
@@ -256,6 +250,7 @@ private fun SingleMediaPreview(
                         key = sourceKey, url = url, preload = rememberVideoPreload(tags, url, lite),
                         onOpen = { onMediaClick(url) }, modifier = Modifier.matchParentSize(),
                         onPiP = { onMediaClick(url) },
+                        onShape = { MediaAspectCache.put(url, it) },
                     )
                 } else if (isVideo && !failed) {
                     Icon(

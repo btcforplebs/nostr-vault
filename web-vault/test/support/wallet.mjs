@@ -7,11 +7,17 @@ import { invoiceWithHash, sha256Hex } from "./paid-invoice.mjs"
 
 const walletKey = generateSecretKey(), appKey = generateSecretKey()
 const hex = bytes => Buffer.from(bytes).toString("hex")
-export const walletUri = `nostr+walletconnect://${getPublicKey(walletKey)}?relay=wss://wallet.example&secret=${hex(appKey)}`
+const uriOf = key => `nostr+walletconnect://${getPublicKey(key)}?relay=wss://wallet.example&secret=${hex(appKey)}`
+export const walletUri = uriOf(walletKey), walletPubkey = getPublicKey(walletKey)
+/** A second wallet, linked while the first one pays. */
+const otherKey = generateSecretKey()
+export const otherWalletUri = uriOf(otherKey)
 
 /** Who was asked to be paid, in order: [name, sats]. */
 export const paid = []
-/** name -> "paid" (default), "fails" (the wallet says no), "odd" (an error that doesn't say whether it paid), "unclear" (it hasn't finished paying) or "silent" (no answer yet). */
+/** The wallet asked each time, by its pubkey. */
+export const paidBy = []
+/** name -> "paid" (default), "fails" (the wallet says no), "odd" (an error that doesn't say whether it paid), "unclear" (it hasn't finished paying), "slow" (paid, after a moment) or "silent" (no answer yet). */
 export const outcome = new Map()
 const invoices = new Map() // bolt11 -> { name, sats, preimage }
 
@@ -26,12 +32,14 @@ globalThis.WebSocket = class FakeSocket {
     if (type !== "EVENT") return
     this.say("OK", a.id, true, "")
     if (a.kind !== 23194) return
-    const { params } = JSON.parse(decrypt(walletKey, a.pubkey, a.content))
+    const key = a.tags.find(t => t[0] === "p")[1] === walletPubkey ? walletKey : otherKey
+    const { params } = JSON.parse(decrypt(key, a.pubkey, a.content))
     const inv = invoices.get(params.invoice), how = outcome.get(inv.name) ?? "paid"
-    paid.push([inv.name, inv.sats])
+    paid.push([inv.name, inv.sats]); paidBy.push(getPublicKey(key))
     if (how === "silent") return
     const answer = how === "fails" || how === "odd" ? { error: { code: how === "odd" ? "OTHER" : "PAYMENT_FAILED", message: "no route" } } : { result: { preimage: how === "unclear" ? "" : inv.preimage } }
-    this.say("EVENT", this.sub, finalizeEvent({ kind: 23195, created_at: Math.floor(Date.now() / 1000), tags: [["p", a.pubkey], ["e", a.id]], content: encrypt(walletKey, a.pubkey, JSON.stringify(answer)) }, walletKey))
+    const reply = finalizeEvent({ kind: 23195, created_at: Math.floor(Date.now() / 1000), tags: [["p", a.pubkey], ["e", a.id]], content: encrypt(key, a.pubkey, JSON.stringify(answer)) }, key)
+    setTimeout(() => this.say("EVENT", this.sub, reply), how === "slow" ? 40 : 0)
   }
 }
 

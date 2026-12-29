@@ -12,7 +12,7 @@ struct RelayCheckStep: View {
     let npub: String
     /// Their own picked relays, for setup only. Older list versions are a
     /// Vault tab item now ("Still to bring in"), not a switch here.
-    let onStart: (_ ownRelays: [String]) -> Void
+    let onStart: (_ ownRelays: [String], _ switchedOff: [String]) -> Void
     /// Skip: in now, no import. Always there, checking or not, so this
     /// screen never blocks (Logen, 2026-11-06 15:28Z).
     let onSkip: () -> Void
@@ -187,6 +187,6 @@ struct RelayCheckStep: View {
         let picks = RelayCheck.splitPicks(rows, defaults: HavenConfig.starterRelays)
         if !picks.fixed.isEmpty { configService.config.importSeedRelays = picks.fixed }
         configService.save()
-        onStart(picks.own)
+        onStart(picks.own, RelayCheck.switchedOff(rows))
     }
 }

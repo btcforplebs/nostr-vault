@@ -48,6 +48,7 @@ import com.nostrvault.ui.screens.dashboard.DashRow
 import com.nostrvault.ui.screens.dashboard.DashSection
 import com.nostrvault.ui.screens.dashboard.RowButton
 import com.nostrvault.ui.screens.dashboard.RowState
+import com.nostrvault.ui.theme.SecondaryText
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -115,7 +116,8 @@ class MyWebDesktopVaultViewModel @Inject constructor(
  * My Web › Desktop Vault: what the globe's outer rings are, off the globe (Logen 11/24: the status sat bottom-left
  * over the web). With a rank, "Found by your desktop Vault" and one chip per ring, each opening that ring
  * ([OuterRingSheet]). A paired desktop Vault that has not ranked yet says so. Pull asks the desktop Vault for its
- * ranking now. With no desktop Vault, the invite ([HavenInviteCard]) until "Not now". iOS
+ * ranking now, and Save puts the ranking in a file for the web app ([SaveRankingRow]). With no desktop Vault, the
+ * invite ([HavenInviteCard]) until "Not now". iOS
  * `Views/TrustWeb/MyWebDesktopVaultSection.swift`.
  */
 @Composable
@@ -124,6 +126,7 @@ internal fun MyWebDesktopVaultSection(
     profiles: Map<String, FeedProfile>,
     onNeedProfiles: (List<String>) -> Unit,
     viewModel: MyWebDesktopVaultViewModel = hiltViewModel(),
+    saveRanking: SaveRanking = rememberSaveRanking(),
 ) {
     val context = LocalContext.current
     val outer = rememberTrustMapOuter()
@@ -134,6 +137,7 @@ internal fun MyWebDesktopVaultSection(
     val sync by viewModel.sync.collectAsState()
     var open by remember { mutableStateOf<TrustMapOuter.Ring?>(null) }
     var pulled by remember { mutableStateOf(false) }
+    val saveStatus by saveRanking.model.status.collectAsState()
     val peer = desktop
     val pulling = peer != null && (sync.running == peer || peer in sync.queued)
     LaunchedEffect(pulling) {
@@ -173,11 +177,16 @@ internal fun MyWebDesktopVaultSection(
                         }
                     }
                 }
+                if (outer.source == TrustMapOuter.Source.RANKED) SaveRankingRow(saveRanking)
             }
         outer.source == TrustMapOuter.Source.INVITE && inviteHidden == false ->
             DashSection(title = MyWebDesktopVaultWords.TITLE, framed = false) {
                 HavenInviteCard(accent, onNotNow = { HavenInviteSetting.setHidden(context, true) })
             }
+    }
+    // A save that ended after a switch to an account with no ranking still says so.
+    if (outer.source != TrustMapOuter.Source.RANKED) saveStatus?.let {
+        Text(it, color = SecondaryText, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 4.dp))
     }
     open?.let { ring ->
         OuterRingSheet(ring, copy, accent, profiles, onNeedProfiles, onDismiss = { open = null })

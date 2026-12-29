@@ -76,6 +76,7 @@ internal fun HeroNoteCard(
     val heroContext = LocalContext.current
     val heroClipboard = LocalClipboardManager.current
     val heroLane = LocalNotificationManager.current
+    val bookmarkActions = com.nostrvault.ui.components.rememberBookmarkActions(note)
     val cardShape = RoundedCornerShape(12.dp)
 
     // iOS mainNoteLayout: the same card as a focused feed row — 14pt padding,
@@ -229,6 +230,7 @@ internal fun HeroNoteCard(
                                     },
                                 )
                             }
+                            addAll(bookmarkActions)
                             // Broadcast is the action bar's last button, as on iOS.
                             if (isOwnNote) {
                                 add(NoteAction(NostrVaultIcons.Delete, "Delete Post", destructive = true, onClick = onDelete))

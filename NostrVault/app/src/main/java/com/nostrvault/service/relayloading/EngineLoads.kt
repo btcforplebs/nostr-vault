@@ -10,6 +10,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -18,6 +19,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 
 /**
  * The engine's load calls (haven-go relay_loads.go, lane E3), for lane D-L:
@@ -99,7 +101,17 @@ object EngineLoads {
             relays = o["relays"]?.jsonPrimitive?.intOrNull ?: 0,
             unreached = o["unreached"].strings(),
             events = (o["events"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty(),
+            floor = (o["floor"] as? JsonPrimitive)?.longOrNull?.takeIf { it > 0 },
+            cursors = (o["cursors"] as? JsonArray)?.mapNotNull(::parseCursor).orEmpty(),
         )
+    }
+
+    /** One relay of a profile scroll. Neither done nor a place to go on from says nothing, so it counts as not done from the top. */
+    private fun parseCursor(e: JsonElement): EngineCursor? {
+        val c = e as? JsonObject ?: return null
+        val relay = (c["relay"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotEmpty() } ?: return null
+        val done = (c["done"] as? JsonPrimitive)?.booleanOrNull ?: false
+        return EngineCursor(relay, until = (c["until"] as? JsonPrimitive)?.longOrNull?.takeIf { it > 0 } ?: Long.MAX_VALUE, done = done)
     }
 
     /** RelayListsForC's {pubkey: {write, read, dm}}; null for an error answer. */
@@ -115,11 +127,11 @@ object EngineLoads {
         }.toMap()
     }
 
-    private fun kotlinx.serialization.json.JsonElement?.strings(): List<String> =
+    private fun JsonElement?.strings(): List<String> =
         (this as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
 
     /** null (no event of that kind) stays null; an empty list is a published empty list. */
-    private fun kotlinx.serialization.json.JsonElement?.listOrNull(): List<String>? =
+    private fun JsonElement?.listOrNull(): List<String>? =
         if (this == null || this is JsonNull) null else strings()
 }
 
@@ -133,9 +145,19 @@ data class LoadResult(
     val relays: Int,
     /** Authors no usable relay could be asked for. */
     val unreached: List<String>,
-    /** loadThread only: every event found, checked. */
+    /** Found and checked, but not in /feed: a thread's, or a stranger's posts. */
     val events: List<JsonObject>,
-)
+    /** loadProfile: posts older than this may have a gap above them. Null is not "all clear"; only [done] is. */
+    val floor: Long? = null,
+    /** loadProfile: where each relay of this scroll is. */
+    val cursors: List<EngineCursor> = emptyList(),
+) {
+    /** loadProfile: it tells how far it got. One that can't gives no ground to call a list complete. */
+    val saysHowFar: Boolean get() = done || floor != null || cursors.isNotEmpty()
+}
+
+/** One relay of an engine scroll (haven-go relayCursor): where it still has to page from, or [done]. */
+data class EngineCursor(val relay: String, val until: Long, val done: Boolean)
 
 /** One person's lists from the engine's directory; null = they published no event of that kind. */
 data class RelayLists(val write: List<String>?, val read: List<String>?, val dm: List<String>?)

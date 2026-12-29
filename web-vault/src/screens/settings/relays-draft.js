@@ -51,6 +51,17 @@ export const RELAYS_WORDS = {
   reload: "Reload to use the new lists here.",
 }
 
+/** A draft moved onto a newer copy of the list it was made from: what was changed on screen (against `was`, what the
+ *  draft started from) stays changed, everything else is the newer copy's. Works for rows and for plain addresses. */
+export function rebased(draft, was, now) {
+  const urlOf = x => x?.url ?? x, find = (list, x) => list.find(y => sameRelay(urlOf(y), urlOf(x)))
+  const same = (a, b) => a === b || (!!a && !!b && !!a.read === !!b.read && !!a.write === !!b.write)
+  const edited = draft.filter(x => !same(x, find(was, x)))
+  const dropped = was.filter(x => !find(draft, x))
+  const kept = now.filter(x => !find(dropped, x)).map(x => find(edited, x) ?? x)
+  return [...kept, ...edited.filter(x => !find(now, x))]
+}
+
 /** The health line (§3): `tone` is the dot, `fix` what its button adds to. */
 export const HEALTH_WORDS = {
   fine: "Everything's working",

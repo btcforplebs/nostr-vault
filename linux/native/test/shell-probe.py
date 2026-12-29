@@ -47,6 +47,8 @@ srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Page)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 PORT = srv.server_address[1]
 m.vault_port = lambda _env: PORT
+m.nv_port.held = lambda *_a: True  # and the one who should hold the port (nv_port.py)
+m.service_state = lambda: "active"
 m.read_env = lambda: {"NV_OWNER": "npub1probe", "NV_PORT": str(PORT)}
 if control:
     m.nv_shell.allow_alerts = lambda *_a: None

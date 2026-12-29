@@ -17,6 +17,20 @@ extension FeedService {
         #endif
     }
 
+    /// Marks `noteId` as zapped by `account`: `loadedSnapshotNpub` at the
+    /// tap. A zap can take a while, and after a switch the mark belongs in
+    /// that account's file, not on the account shown now.
+    func recordZap(noteId: String, sats: Int, account: String) {
+        guard account == loadedSnapshotNpub else {
+            EngagementTracker.saveInteractionState(
+                EngagementTracker.adding(zap: sats, on: noteId, to: EngagementTracker.loadInteractionState(forKey: account)),
+                forKey: account)
+            return
+        }
+        zappedEventIds[noteId] = sats
+        saveInteractionState()
+    }
+
     func saveInteractionState() {
         // Throttle saves to at most once per 2 seconds. A save inside the
         // window runs at its end instead of being dropped: dropping one lost

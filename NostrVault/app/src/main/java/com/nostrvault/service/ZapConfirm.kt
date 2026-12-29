@@ -7,7 +7,6 @@ import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.put
-import java.util.concurrent.ConcurrentHashMap
 
 /**
  * A zap the wallet hasn't confirmed is not a failed zap
@@ -68,55 +67,64 @@ object ZapConfirm {
  * same zap tapped again within [CONFIRM_MS] goes through.
  */
 class PendingZaps(private val now: () -> Long = { System.currentTimeMillis() }) {
-    private val pending = ConcurrentHashMap<String, Long>()
-    private val asked = ConcurrentHashMap<String, Long>()
-    /**
-     * Zaps whose wallet hasn't answered yet. They stay pending however long
-     * that takes: a slow NWC wallet can outlast
-     * [PENDING_MS], and a second tap then must still be asked first.
-     */
-    private val paying = ConcurrentHashMap<String, Int>()
+    /** Every zap still open on a key, each on its own: one ending says nothing about another. */
+    private val open = HashMap<String, MutableSet<Claim>>()
+    private val asked = HashMap<String, Long>()
 
-    private fun live(key: String, t: Long): Boolean =
-        (paying[key] ?: 0) > 0 || pending[key]?.let { t - it <= PENDING_MS } == true
+    private fun live(key: String): Boolean {
+        val claims = open[key] ?: return false
+        claims.removeAll { c -> c.answeredAt?.let { now() - it > PENDING_MS } == true }
+        if (claims.isEmpty()) open.remove(key)
+        return claims.isNotEmpty()
+    }
 
     /** True when the zap should go ahead; false means "ask first" (the caller says so and stops). */
-    fun mayZap(key: String): Boolean {
+    private fun mayZap(key: String): Boolean {
+        if (!live(key)) return true
         val t = now()
-        if (!live(key, t)) {
-            pending.remove(key)
-            return true
-        }
-        val askedAt = asked[key]
-        if (askedAt != null && t - askedAt <= CONFIRM_MS) {
-            asked.remove(key)
-            return true
-        }
+        if (asked[key]?.let { t - it <= CONFIRM_MS } == true) return true
         asked[key] = t
         return false
     }
 
-    fun begin(key: String) {
-        pending[key] = now()
-        paying.merge(key, 1, Int::plus)
+    /**
+     * Takes [key] for one zap from the first tap, before any lookup, signing or invoice, so a second
+     * tap meanwhile is asked first. Null means "ask first". The caller calls [Claim.answered] once
+     * the wallet was asked, then [Claim.end] when this zap is settled, or [Claim.release] either way.
+     */
+    @Synchronized
+    fun claim(key: String): Claim? {
+        if (!mayZap(key)) return null
+        // An answer given to an earlier zap's question doesn't count for this one.
         asked.remove(key)
+        return Claim(key).also { open.getOrPut(key) { mutableSetOf() }.add(it) }
     }
 
-    /** The wallet answered (or gave up): the pending window runs from now. */
-    fun answered(key: String) {
-        // Counted per zap: a second confirmed tap on the same note stays
-        // pending when the first one's wallet answers.
-        if (paying[key] == null) return
-        paying.computeIfPresent(key) { _, n -> (n - 1).takeIf { it > 0 } }
-        pending[key] = now()
+    /** One zap's hold on its key. It never touches another zap's. */
+    inner class Claim internal constructor(private val key: String) {
+        /**
+         * When the wallet answered or gave up; the pending window runs from here. Null while it
+         * hasn't: the zap stays pending however long that takes, as a slow NWC wallet can outlast
+         * [PENDING_MS].
+         */
+        internal var answeredAt: Long? = null
+            private set
+
+        fun answered() = synchronized(this@PendingZaps) { answeredAt = now() }
+
+        /** The wallet was never asked: this zap no longer counts. Does nothing once [answered]. */
+        fun release() = synchronized(this@PendingZaps) { if (answeredAt == null) end() }
+
+        /** Paid, refused or given up on: this zap no longer counts. */
+        fun end(): Unit = synchronized(this@PendingZaps) {
+            val claims = open[key] ?: return
+            claims.remove(this)
+            if (claims.isEmpty()) open.remove(key)
+        }
     }
 
-    /** The zap is settled. Call after [answered]; another zap still paying on the key stays pending. */
-    fun end(key: String) {
-        pending.remove(key)
-    }
-
-    fun isPending(key: String): Boolean = live(key, now())
+    @Synchronized
+    fun isPending(key: String): Boolean = live(key)
 
     companion object {
         /** A zap counts as pending for the wallet wait plus the receipt watch. */

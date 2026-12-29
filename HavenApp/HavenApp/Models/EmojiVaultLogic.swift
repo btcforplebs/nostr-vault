@@ -130,6 +130,8 @@ enum EmojiVaultLogic {
         var tooBig = 0
         var notImage = 0
         var overCap = 0
+        /// Not tried to the end: this device was offline.
+        var notTried = 0
 
         var summary: String {
             var parts = ["Saved \(saved)"]
@@ -138,11 +140,26 @@ enum EmojiVaultLogic {
             if tooBig > 0 { parts.append("\(tooBig) too big") }
             if notImage > 0 { parts.append("\(notImage) not an image") }
             if overCap > 0 { parts.append("\(overCap) over the limit") }
+            if notTried > 0 { parts.append("\(notTried) not checked, no connection") }
             return parts.joined(separator: " · ")
         }
     }
 
     // MARK: Dead links
+
+    /// Whether a failed download says something about the link. Stop, or this
+    /// device having no connection, says nothing: the link is not dead.
+    static func saysLinkIsDead(_ error: Error) -> Bool {
+        if error is CancellationError { return false }
+        guard let code = (error as? URLError)?.code else { return true }
+        switch code {
+        case .cancelled, .notConnectedToInternet, .networkConnectionLost, .dataNotAllowed,
+             .internationalRoamingOff, .callIsActive:
+            return false
+        default:
+            return true
+        }
+    }
 
     /// The 64-hex hash a Blossom-style link carries in its last path part
     /// (`…/<sha256>` or `…/<sha256>.png`), or nil.

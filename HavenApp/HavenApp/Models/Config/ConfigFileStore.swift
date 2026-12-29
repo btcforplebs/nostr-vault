@@ -106,13 +106,13 @@ struct ConfigFileStore {
     /// as text, so it works on a file that will not decode too. Only values
     /// that now live somewhere safer belong in `secrets`: anything else in a
     /// copy (another key, say) is left alone. Each is replaced by
-    /// `replacement`. Returns the files rewritten.
+    /// `replacement`. `files`: only these. Returns the files rewritten.
     @discardableResult
-    func scrub(_ secrets: [String], replacingWith replacement: String = "") -> [URL] {
+    func scrub(_ secrets: [String], replacingWith replacement: String = "", in files: [URL]? = nil) -> [URL] {
         let needles = secrets.filter { !$0.isEmpty }
         guard !needles.isEmpty else { return [] }
         var rewritten: [URL] = []
-        for file in copyURLs {
+        for file in files ?? copyURLs {
             guard let data = try? Data(contentsOf: file),
                   var text = String(data: data, encoding: .utf8) else { continue }
             let before = text
@@ -121,6 +121,26 @@ struct ConfigFileStore {
             rewritten.append(file)
         }
         return rewritten
+    }
+
+    /// Delete Account: rewrites the backup, and any other copy that decodes, as
+    /// `change` leaves it. In one step, so it holds everyone else's keys at any
+    /// moment. `change` returns the secrets it took out: those, and `secrets`,
+    /// are blanked as text in the copies that won't decode, and only there. In
+    /// a good file a secret like "secret" would take the field's name with it.
+    /// False when the backup is there and could not be rewritten.
+    func cleanCopies<Value: Codable>(_ type: Value.Type, secrets: [String], replacingWith replacement: String,
+                                     needles: ([String]) -> [String], _ change: (inout Value) -> [String]) -> Bool {
+        var gone = secrets, damaged: [URL] = [], done = true
+        for file in copyURLs where fileManager.fileExists(atPath: file.path) {
+            guard let data = try? Data(contentsOf: file) else { done = done && file != backupURL; continue }
+            guard var value = try? JSONDecoder().decode(type, from: data) else { damaged.append(file); continue }
+            gone += change(&value)
+            let written = (try? JSONEncoder().encode(value)).flatMap { try? PrivateFile.write($0, to: file) } != nil
+            if !written, file == backupURL { done = false }
+        }
+        scrub(needles(gone), replacingWith: replacement, in: damaged)
+        return done
     }
 
     /// Factory reset: config.json, its backup and the unreadable copies all

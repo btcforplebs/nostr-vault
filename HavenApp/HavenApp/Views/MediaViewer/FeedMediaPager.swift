@@ -80,6 +80,12 @@ struct FeedMediaPager: View {
                     preloadNeighbors(of: page)
                 }
                 .onAppear { preloadNeighbors(of: selection) }
+                // The tapped clip goes on, muted, in its post. One slid to has
+                // no card playing it, so closing on it stops it.
+                .onDisappear {
+                    guard selection != selected, !PiPManager.shared.isShowing(selection) else { return }
+                    VideoPlayerCache.shared.storedPlayer(for: selection)?.pause()
+                }
             }
         }
         #else

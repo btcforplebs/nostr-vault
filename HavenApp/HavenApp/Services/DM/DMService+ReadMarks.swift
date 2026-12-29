@@ -8,14 +8,10 @@ extension DMService {
         saveMarks(readProgress.opened(ids))
     }
 
-    /// The DM did not open. `usedKey`: the key in the app that tried, nil for
-    /// a remote signer. Anything that may still work out keeps the read open.
-    func dmNotOpened(_ id: String, _ error: Error, usedKey: String?) {
-        if Self.openFailure(error, usedKey: usedKey).isUnreadable(account: loadedAccountPubkey) {
-            dmsOpened([id])
-        } else if Self.signerRefused(error) {
-            saveMarks(readProgress.signerRefused(id))
-        }
+    /// The signer refused it: it is on disk (`keepRefused`), so the relay
+    /// need not be asked for it again.
+    func dmRefused(_ id: String) {
+        saveMarks(readProgress.signerRefused(id))
     }
 
     /// EOSE and CLOSED for a DM read's REQ.
@@ -23,7 +19,7 @@ extension DMService {
         guard let subId = json[safe: 1] as? String else { return }
         if type == "EOSE" {
             saveMarks(readProgress.answered(subId: subId))
-        } else if type == "CLOSED", (json[safe: 2] as? String)?.hasPrefix("auth-required") == true,
+        } else if type == "CLOSED", AuthRequired.asks(json[safe: 2] as? String),
                   let read = readProgress.closedForAuth(subId: subId) {
             DMRelayMark.undo(read.startedAt, to: read.previous, read.kind, account: read.account, relay: read.relay)
         }
@@ -36,9 +32,12 @@ extension DMService {
         cacheWriter.flushThen { [weak self] in
             Task { @MainActor [weak self] in
                 guard let self else { return }
-                for read in reads where self.readProgress.isStillDone(read) {
+                // A deleted account gets no mark back: added again, it must read its relays in full.
+                let here = ConfigService.shared.allAccountHexes
+                for read in reads where self.readProgress.isStillDone(read) && here.contains(read.account.lowercased()) {
                     DMRelayMark.save(read.startedAt, read.kind, account: read.account, relay: read.relay)
                 }
+                self.updateOlderReads()
             }
         }
     }

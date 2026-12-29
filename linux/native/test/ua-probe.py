@@ -17,6 +17,7 @@ from gi.repository import GLib, Gtk, WebKit2  # noqa: E402
 if not Gtk.init_check()[0]:
     print("ua-probe: no display", file=sys.stderr)
     sys.exit(1)
+m.nv_port.held = lambda *_a: True  # this page stands in for the vault's: no one holds its port (nv_port.py)
 app = m.App()
 app.register(None)  # runs its start-up (tray, actions) as a real launch does
 app.make_window()

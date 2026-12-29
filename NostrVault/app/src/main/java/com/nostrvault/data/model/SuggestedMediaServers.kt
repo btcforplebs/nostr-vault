@@ -18,15 +18,15 @@ object SuggestedMediaServers {
     /**
      * Checked live on 2026-10-28: each answers, keeps files, and the free
      * ones take uploads from any npub. Left out on purpose: nostr.download and
-     * 24242.io delete files nobody opens, which is wrong for a vault. Prices
+     * 24242.io delete files nobody opens, which is wrong for a vault. So is
+     * nostr.media, which says "stored" and keeps nothing (2026-12-25). Prices
      * and limits drift, so re-check this list before a release.
      * Same list as iOS `SuggestedMediaServers.swift` and web `suggested-servers.js`.
      */
     val all: List<SuggestedMediaServer> = listOf(
         SuggestedMediaServer("https://blossom.primal.net", "Free"),
         SuggestedMediaServer("https://blossom.nostr.build", "Free up to 20 MB a file · paid plans from \$18 a year"),
-        SuggestedMediaServer("https://nostr.media", "Free"),
-        SuggestedMediaServer("https://blossom.azzamo.media", "Free tier · paid from \$3 a month"),
+        SuggestedMediaServer("https://blossom.azzamo.media", "Paid only · from \$3 a month"),
         SuggestedMediaServer("https://blossom.jumble.social", "Free up to 20 MB a file"),
         SuggestedMediaServer("https://nostrmedia.com", "Paid only · from \$2.99 a month"),
     )

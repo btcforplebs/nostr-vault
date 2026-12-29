@@ -104,8 +104,16 @@ fun FeedThreadCard(
     val themeColor = LocalNostrVaultColors.current.primary
 
     val replies = thread.replies
+    // Lines the fold leaves out that were open in it, kept until the reader
+    // folds the card or it is built anew. Noted while the card is drawn, so a
+    // plain set: writing it redraws nothing.
+    val keptIds = remember { HashSet<String>() }
     val visibleReplies = if (!isExpanded && replies.size > COLLAPSED_REPLY_LIMIT) {
-        thread.latestReplies(COLLAPSED_REPLY_LIMIT)
+        // A reply or a new root can fold the open post away under its reader.
+        // It stays, and once closed its line does: dropped at the tap that
+        // closes it, the posts under it jumped. iOS #4167.
+        if (openNoteId != null && thread.openAfterFold(openNoteId, COLLAPSED_REPLY_LIMIT) == null) keptIds += openNoteId
+        thread.latestReplies(COLLAPSED_REPLY_LIMIT, keeping = keptIds)
     } else {
         replies
     }
@@ -220,7 +228,13 @@ fun FeedThreadCard(
                 icon = Icons.Filled.KeyboardArrowUp, // iOS chevron.up
                 title = "Show fewer replies",
                 themeColor = themeColor,
-                onClick = { onExpandedChange(false) },
+                onClick = {
+                    keptIds.clear()
+                    // Closed here for every list: left open, the fold would keep it.
+                    val open = thread.openAfterFold(openNoteId, COLLAPSED_REPLY_LIMIT)
+                    if (open != openNoteId) onOpenNoteChange(open)
+                    onExpandedChange(false)
+                },
             )
         }
 
@@ -310,6 +324,7 @@ private fun ThreadCardLine(
             note = shown,
             profile = profileFor(shown.pubkey),
             profiles = profiles,
+            reposterProfile = shown.repostedBy?.let(profileFor),
             depth = entry.depth,
             isFocused = note.id == focusedNoteId,
             replyCount = replyCount,

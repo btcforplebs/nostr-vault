@@ -45,4 +45,23 @@ class GroupReplyTest {
         assertEquals("Photo", GroupReply.preview("https://example.com/a.jpg"))
         assertEquals("", GroupReply.preview(""))
     }
+
+    @Test fun previewNamesLinksAndFiles() {
+        val naddr = com.nostrvault.relay.HavenBridge.encodeNaddr("a-post", them, 30023)!!
+        assertEquals("Article", GroupReply.preview("nostr:$naddr"))
+        assertEquals("read Article", GroupReply.preview("read $naddr"))
+        assertEquals("Audio", GroupReply.preview(com.nostrvault.service.DMFile.fileLink("https://a.example/f", "1".repeat(64), "2".repeat(24), null, "audio/mpeg")))
+    }
+
+    @Test fun aReplyFromAnotherAppDoesNotShowTheCodeOfItsParent() {
+        val ref = GroupRef(relay, "g1")
+        val code = com.nostrvault.relay.HavenBridge.encodeNevent(parent, them, 9)!!
+        fun message(text: String) = GroupMessage.from(
+            GroupWireEvent.of("1".repeat(64), them, 5, GroupKinds.CHAT, listOf(listOf("h", "g1"), listOf("q", parent, relay, me)), text), ref, me)!!
+        assertEquals("yes", message("nostr:$code\nyes").content)
+        // Nothing but the code, or another post's code: the words stay as sent.
+        assertEquals("nostr:$code", message("nostr:$code").content)
+        val other = com.nostrvault.relay.HavenBridge.encodeNevent("d".repeat(64), them, 1)!!
+        assertEquals("nostr:$other\nyes", message("nostr:$other\nyes").content)
+    }
 }

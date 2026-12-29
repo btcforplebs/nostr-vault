@@ -1,4 +1,5 @@
-/* Groups (groups rebuild W2): the Groups section under the conversations in Messages, a group's chat and its info.
+@import "./group-page.css";
+/* Groups (groups rebuild W2): the Groups section under the conversations in Messages, a group's chat. A group's page: group-page.css.
    Rows and bubbles are the DM ones (dms.css); only what groups add is here. */
 .groups-section { margin-top: 16px; }
 .groups-head { display: flex; align-items: center; gap: 8px; margin: 0 var(--gutter) 8px; }
@@ -10,11 +11,6 @@
 .group-trouble { color: var(--danger, #e5484d); }
 .group-sender { display: block; margin-bottom: 2px; color: var(--accent-text); font-weight: 600; }
 .group-screen .dm-title .group-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.group-info { display: grid; gap: 12px; margin: 0 var(--gutter); padding: 16px; border-radius: var(--radius); background: var(--s1); border: 1px solid var(--hair); }
-.group-info-head { display: flex; align-items: center; gap: 12px; }
-.group-info-head h3 { margin: 0; }
-.group-info h4 { margin: 4px 0 0; font: var(--t-sub); font-weight: 700; color: var(--text-2); }
-.group-about { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .group-members { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .group-members li { display: flex; align-items: center; gap: 8px; }
 .group-members a { display: inline-flex; align-items: center; gap: 8px; color: inherit; text-decoration: none; min-width: 0; flex: 1; }
@@ -41,17 +37,9 @@
 .messages-groups { flex: 1; min-height: 0; overflow-y: auto; padding-top: 10px; }
 .messages-host[hidden] { display: none; }
 
-/* A group you're not in (one-tap Join part 1): its details and one way in, in the info card's shape. */
-.group-preview { margin-top: 12px; }
-.group-preview > button { min-height: 44px; font-weight: 600; }
+/* How many of a group's members are outside your web (GroupMemberWebWarning.jsx), on its page before you join. */
 .group-preview-members { margin: 0; color: var(--text-2); }
 .group-preview-web-warning { margin: 0; color: var(--warn, #e67326); }
-.group-preview-follows { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--text-2); }
-.group-preview-faces { display: inline-flex; }
-.group-preview-faces > * + * { margin-left: -8px; }
-.group-preview-faces img, .group-preview-faces span { border: 2px solid var(--s1); border-radius: 50%; }
-.group-preview-waiting { align-items: center; }
-.group-preview-waiting > span { flex: 1; }
 .group-join textarea { min-height: 56px; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--hair); background: var(--s1); color: var(--text); font: var(--t-body); resize: vertical; }
 .group-join textarea:focus { outline: none; border-color: var(--accent-line); }
 .group-share { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }

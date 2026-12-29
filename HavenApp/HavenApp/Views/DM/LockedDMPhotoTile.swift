@@ -107,6 +107,8 @@ struct LockedDMPhotoTile: View {
     private func load() async {
         do {
             phase = .ready(try await DMFileTransfer.open(sealed))
+        } catch where error.isCancelledLoad {
+            // Scrolled off while it loaded: stay loading, so it starts again when the tile comes back.
         } catch let refusal as DMFile.Refusal {
             let what = sealed.isImage ? "photo" : "file"
             phase = .failed(refusal == .x || refusal == .ox ? "This \(what) was changed on the server." : "This \(what) couldn't be unlocked.")

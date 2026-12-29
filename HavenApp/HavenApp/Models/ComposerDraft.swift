@@ -26,6 +26,9 @@ struct ComposerDraft: Codable, Identifiable, Equatable {
     var summary = ""
     /// The article body, or a recipe's chef's notes.
     var body = ""
+    /// The post's `d`, set when it is first sent. A try no relay confirmed may
+    /// still have gone out, so the next one replaces it instead of adding a second.
+    var identifier: String?
     /// True when a cover photo is saved beside the draft (see `ComposerDraftStore.cover`).
     var hasCover = false
 
@@ -96,6 +99,13 @@ struct ComposerDraft: Codable, Identifiable, Equatable {
         let flat = text.split(whereSeparator: \.isNewline).joined(separator: " ")
             .trimmingCharacters(in: .whitespacesAndNewlines)
         return flat.count <= 100 ? flat : String(flat.prefix(100)) + "…"
+    }
+
+    /// This draft put back after Discard, still tied to the post `latest` may have sent.
+    func putBack(after latest: ComposerDraft?) -> ComposerDraft {
+        var d = self
+        d.identifier = latest?.identifier ?? identifier
+        return d
     }
 
     /// Same content, ignoring when it was saved; used to skip no-op saves.

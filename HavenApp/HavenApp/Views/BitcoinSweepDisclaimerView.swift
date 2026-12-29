@@ -5,9 +5,7 @@ struct BitcoinSweepDisclaimerView: View {
     var onDismiss: (() -> Void)? = nil
     @EnvironmentObject var configService: ConfigService
     @State private var showSweepFlow = false
-    @State private var balance: Int = 0
-    @State private var utxoCount: Int = 1
-    @State private var isLoadingBalance = true
+    @State private var balanceCheck = BitcoinSweepEstimate.BalanceCheck.loading
     @State private var currentStep: Int = 0
 
     var body: some View {
@@ -16,8 +14,8 @@ struct BitcoinSweepDisclaimerView: View {
             Color.platformWindowBackground
                 .ignoresSafeArea()
 
-            if showSweepFlow {
-                BitcoinSweepView(balanceSats: balance, utxoCount: utxoCount, onDismiss: onDismiss)
+            if showSweepFlow, case .ready(let funds) = balanceCheck {
+                BitcoinSweepView(balanceSats: funds.balanceSats, utxoCount: max(1, funds.utxoCount), onDismiss: onDismiss)
                     .transition(.move(edge: .trailing))
             } else {
                 switch currentStep {
@@ -275,21 +273,29 @@ struct BitcoinSweepDisclaimerView: View {
                     }
                     .buttonStyle(.plain)
 
+                    if balanceCheck == .failed {
+                        Text("Couldn't check the balance.")
+                            .font(.appSystem(size: 13))
+                            .foregroundColor(.red)
+                    }
+
                     // Proceed Button
-                    Button(action: { showSweepFlow = true }) {
+                    Button(action: {
+                        if balanceCheck == .failed { loadBalance() } else { showSweepFlow = true }
+                    }) {
                         HStack(spacing: 8) {
-                            Image(systemName: "bitcoinsign.circle.fill")
-                            Text(isLoadingBalance ? "Loading Balance..." : "I Understand - Proceed to Sweep")
+                            Image(systemName: balanceCheck == .failed ? "arrow.clockwise" : "bitcoinsign.circle.fill")
+                            Text(balanceCheck.buttonTitle)
                                 .font(.appSystem(size: 16, weight: .semibold))
                         }
                         .foregroundColor(.white)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 14)
-                        .background(isLoadingBalance ? Color.gray : Color.orange)
+                        .background(balanceCheck == .loading ? Color.gray : Color.orange)
                         .cornerRadius(12)
                     }
                     .buttonStyle(.plain)
-                    .disabled(isLoadingBalance)
+                    .disabled(balanceCheck == .loading)
                 }
                 .padding(20)
             }
@@ -342,51 +348,23 @@ struct BitcoinSweepDisclaimerView: View {
     }
 
     private func loadBalance() {
+        balanceCheck = .loading
         Task {
-            let npub = configService.config.ownerNpub.trimmingCharacters(in: .whitespacesAndNewlines)
-            // Each early return clears the loading state, or Proceed stays
-            // disabled on "Loading Balance..." for good.
-            guard !npub.isEmpty,
-                  let decoded = Bech32.decode(npub),
-                  decoded.hrp == "npub" else {
-                await MainActor.run { isLoadingBalance = false }
-                return
-            }
-
-            let hexPubKey = decoded.hexString
-            guard let cAddr = hexPubKey.withCString({ DeriveTaprootAddressC(UnsafeMutablePointer(mutating: $0)) }) else {
-                await MainActor.run { isLoadingBalance = false }
-                return
-            }
-            let address = String(cString: cAddr)
-            free(cAddr)
-
-            fetchBitcoinBalance(address: address)
+            balanceCheck = .init(reply: await Self.fetchFunds(npub: configService.config.ownerNpub))
         }
     }
 
-    private func fetchBitcoinBalance(address: String) {
-        Task {
-            guard let url = URL(string: "https://mempool.space/api/address/\(address)") else {
-                await MainActor.run { isLoadingBalance = false }
-                return
-            }
-
-            guard let (data, _) = try? await URLSession.shared.data(from: url) else {
-                await MainActor.run { isLoadingBalance = false }
-                return
-            }
-
-            guard let funds = BitcoinSweepEstimate.AddressFunds(mempoolJSON: data) else {
-                await MainActor.run { isLoadingBalance = false }
-                return
-            }
-            await MainActor.run {
-                self.balance = funds.balanceSats
-                self.utxoCount = max(1, funds.utxoCount)
-                self.isLoadingBalance = false
-            }
-        }
+    /// Nil when the balance couldn't be checked.
+    private static func fetchFunds(npub: String) async -> BitcoinSweepEstimate.AddressFunds? {
+        guard let decoded = Bech32.decode(npub.trimmingCharacters(in: .whitespacesAndNewlines)),
+              decoded.hrp == "npub",
+              let cAddr = decoded.hexString.withCString({ DeriveTaprootAddressC(UnsafeMutablePointer(mutating: $0)) })
+        else { return nil }
+        let address = String(cString: cAddr)
+        free(cAddr)
+        guard let url = URL(string: "https://mempool.space/api/address/\(address)"),
+              let (data, _) = try? await URLSession.shared.data(from: url) else { return nil }
+        return BitcoinSweepEstimate.AddressFunds(mempoolJSON: data)
     }
 
     private func performDismiss() {

@@ -28,6 +28,8 @@ final class InAppLinkWiringTests: XCTestCase {
         "Views/Components/FipsSignerPill.swift", // opens FIPS Node / Meshign / the FIPS Node page
         "Views/FipsNode/FipsNodeLinkSection.swift", // Mac: "Open FIPS Node" (fipsnode://)
         "Views/Dashboard/MacVaultAdvancedRows.swift", // Mac: opens this Mac's own relay web UI
+        "Views/QRScannerView.swift", // "Open Settings" when the camera isn't allowed
+        "Views/PushNotificationSettingsView.swift", // "Open Settings" when notifications are off there
     ]
 
     /// Every Swift file under Views/ that opens a URL with the system directly.
@@ -72,9 +74,15 @@ final class InAppLinkWiringTests: XCTestCase {
     }
 
     func testDMLinksAreTappableAndRouted() throws {
-        let src = try source("Views/DMThreadView.swift")
-        XCTAssertTrue(src.contains("ProfileBioLinks.attributed("), "a DM's links are marked")
-        XCTAssertTrue(src.contains("OpenURLAction { InAppBrowser.route($0) }"), "a DM link tap goes to the browser")
+        // `MessageLinks.attributed` marks the links (MessageLinksTests).
+        for (path, marks) in [("Views/DM/MessageBubbleView.swift", "MessageLinks.attributed("),
+                              ("Views/Groups/GroupBubble.swift", "MessageBubbleView.linked(")] {
+            let src = try source(path)
+            XCTAssertTrue(src.contains(marks), "\(path): a message's links are marked")
+            let tap = try XCTUnwrap(src.range(of: "OpenURLAction { url in"), path)
+            XCTAssertTrue(src[tap.upperBound...].prefix(400).contains("return InAppBrowser.route(url)"),
+                          "\(path): a link tap goes to the browser")
+        }
     }
 
     func testOpenLinkUsesTheBrowserRules() throws {

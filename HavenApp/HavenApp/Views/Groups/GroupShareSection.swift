@@ -14,8 +14,11 @@ struct GroupShareSection: View {
     @ObservedObject private var groups = GroupService.shared
     @State private var copied = false
 
-    private var text: String {
-        GroupLink.shareText(name: groups.displayName(ref), ref: ref, relayKey: groups.relayKeyHex(ref))
+    private var text: String { Self.text(ref) }
+
+    static func text(_ ref: GroupRef) -> String {
+        let groups = GroupService.shared
+        return GroupLink.shareText(name: groups.displayName(ref), ref: ref, relayKey: groups.relayKeyHex(ref))
     }
 
     var body: some View {
@@ -26,18 +29,42 @@ struct GroupShareSection: View {
             }
         } footer: {
             if groups.states[ref]?.info?.isClosed == true {
-                Text("It's a closed group: people who open the link can ask to join, but Nostr Vault can't approve requests yet. Share an invite to let them in.")
+                Text("It's invite only: people who open the link can ask to join, but Nostr Vault can't approve requests yet. Share an invite to let them in.")
             }
         }
     }
 
     private func copy() {
+        Self.copy(ref)
+        copied = true
+    }
+
+    static func copy(_ ref: GroupRef) { copy(text(ref)) }
+
+    /// `host'id`, the short address.
+    static func copyAddress(_ ref: GroupRef) { copy(ref.canonicalId) }
+
+    private static func copy(_ text: String) {
         #if os(iOS)
         UIPasteboard.general.string = text
         #else
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
         #endif
-        copied = true
+    }
+}
+
+/// ⋯ on the page of a group you haven't joined: share it, or copy its link.
+struct GroupShareMenu: View {
+    let ref: GroupRef
+
+    var body: some View {
+        Menu {
+            ShareLink(item: GroupShareSection.text(ref)) { Label("Share group", systemImage: "square.and.arrow.up") }
+            Button { GroupShareSection.copy(ref) } label: { Label("Copy group link", systemImage: "doc.on.doc") }
+        } label: {
+            Image(systemName: "ellipsis")
+        }
+        .accessibilityLabel("More")
     }
 }

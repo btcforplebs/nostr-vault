@@ -9,7 +9,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.ZoneOffset
 
-/** The Vault tab's "Vault" list: what others did that reached you. Mirrors iOS VaultActivityTests (#506). */
+/** The Vault tab's "Recent" list: what others did that reached you. Mirrors iOS VaultActivityTests (#506). */
 class VaultActivityTest {
     private val me = "a".repeat(64)
     private val ann = "b".repeat(64)

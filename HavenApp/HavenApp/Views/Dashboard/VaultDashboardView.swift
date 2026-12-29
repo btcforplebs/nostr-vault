@@ -87,7 +87,7 @@ struct VaultDashboardView: View {
         #if os(iOS)
         .sheet(isPresented: $showingShareSheet, onDismiss: { exporter.shareClosed() }) {
             if let url = exporter.shareURL {
-                ShareSheet(activityItems: [url])
+                BackupShareSheet(file: url) { exporter.shareEnded(completed: $0, error: $1) }
             }
         }
         #endif
@@ -393,7 +393,7 @@ struct VaultDashboardView: View {
                 detail: followingBackup.snapshots.last.map { "Last saved \(relative($0.capturedAt))." } ?? "Not saved yet. If a client wipes it, you can't get it back.",
                 state: followingBackup.snapshots.isEmpty ? .todo : .done
             ) {
-                FollowingBackupSettingsView().settingsPage("Following Backup")
+                ListVersionsView(key: FollowListCopies.key)
             }
             DashboardDivider()
             DashboardRowLink(

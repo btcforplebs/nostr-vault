@@ -19,7 +19,11 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.nostrvault.data.model.LongFormDraft
 import com.nostrvault.ui.theme.*
+import com.nostrvault.ui.components.DiscardGuard
+import com.nostrvault.ui.components.DiscardOnBack
+import com.nostrvault.ui.components.DiscardPrompt
 import com.nostrvault.ui.components.ProseKeyboardOptions
+import com.nostrvault.ui.components.rememberDiscardGuard
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -110,9 +114,16 @@ fun ModeComposeScreen(
         viewModel.draftStore.drafts(keeper.kind, keeper.account).firstOrNull { it.id == openDraftId }?.let(::openDraft)
     }
 
+    // A diVine can't be saved, so closing one with a video in it asks first. While busy, closing is off.
+    val guard = rememberDiscardGuard()
+    val changed = drafts == null && !busy && (clip != null || DiscardGuard.filledIn(title, body))
+    SideEffect { guard.changed = changed }
+    DiscardOnBack(guard, onDone)
+    DiscardPrompt(guard, "diVine")
+
     // Cancel asks to keep anything typed; an untouched form just closes.
     fun cancelTapped() {
-        val keeper = drafts ?: return onDone()
+        val keeper = drafts ?: return guard.leave(onDone)
         if (currentDraft.hasContent || cover != null) {
             confirmingCancel = true
         } else {

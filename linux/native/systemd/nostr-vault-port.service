@@ -1,0 +1,12 @@
+# What a connection to the held port starts (nostr-vault-port.socket): nothing, once. While this is "running" systemd
+# leaves the port alone, open.
+[Unit]
+Description=Nostr Vault: the held port was used
+BindsTo=nostr-vault-port.socket
+After=nostr-vault-port.socket
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/true

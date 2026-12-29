@@ -24,22 +24,37 @@ extension NostrService {
         )
     }
 
+    /// The new event each un-delete signed, by the deleted post's id, until a
+    /// relay accepts it.
+    @MainActor private static var undeletesSent: [String: NostrEvent] = [:]
+
     /// Posts the saved copy again as a new event, stamped now. The copy is
     /// dropped only once an outside relay accepts the new event. Returns false
     /// if it was not posted (signing failed, the account changed so it would
     /// go out under another name, or no relay took it); the copy is kept.
+    /// No answer doesn't mean no relay has it, so the next tap sends the same
+    /// signed event again (`undeletesSent`) instead of a second post.
+    @MainActor
     func undelete(_ post: DeletedPost) async -> Bool {
         guard post.pubkey == activeHexPubkey else { return false }
-        let draft = post.republishDraft()
-        let pow = PowPreferences.snapshot()
-        guard let event = await mineAndSignEventAsync(
-            kind: draft.kind, content: draft.content, tags: draft.tags,
-            difficulty: pow.noteEnabled ? pow.noteDifficulty : 0
-        ), event.pubkey == post.pubkey else { return false }
+        let event: NostrEvent
+        if let sent = Self.undeletesSent[post.id] {
+            event = sent
+        } else {
+            let draft = post.republishDraft()
+            let pow = PowPreferences.snapshot()
+            guard let signed = await mineAndSignEventAsync(
+                kind: draft.kind, content: draft.content, tags: draft.tags,
+                difficulty: pow.noteEnabled ? pow.noteDifficulty : 0
+            ), signed.pubkey == post.pubkey else { return false }
+            Self.undeletesSent[post.id] = signed
+            event = signed
+        }
         let outcome = await withCheckedContinuation { (continuation: CheckedContinuation<BroadcastTally.Outcome, Never>) in
             postEvent(event) { continuation.resume(returning: $0) }
         }
         guard outcome == .accepted else { return false }
+        Self.undeletesSent[post.id] = nil
         FeedService.shared.addNote(FeedNote(
             id: event.id,
             pubkey: event.pubkey,

@@ -66,4 +66,14 @@ class BoostPlanTest {
         assertEquals(BoostSender.Result.MayStillSettle, BoostSender.outcome(NWCTimeoutException()))
         assertEquals(BoostSender.Result.MayStillSettle, BoostSender.outcome(IllegalStateException("socket closed")))
     }
+
+    /** 0 sent the preset, 5,000,000 was cut to a million and "1.5" became 15. */
+    @Test
+    fun aTypedAmountIsSentAsTypedOrNotAtAll() {
+        assertEquals(500L, BoostPlan.amount("", 500))
+        assertEquals(2_100L, BoostPlan.amount("2100", 500))
+        assertEquals(2_100L, BoostPlan.amount("2,100", 500))
+        assertEquals("Arabic digits", 21L, BoostPlan.amount("\u0662\u0661", 500))
+        for (typed in listOf("0", "5000000", "1.5", "1\u066B000", "abc", "9".repeat(20))) assertEquals(typed, 0L, BoostPlan.amount(typed, 500))
+    }
 }

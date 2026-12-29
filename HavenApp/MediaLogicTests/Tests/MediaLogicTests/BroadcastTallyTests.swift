@@ -33,4 +33,13 @@ final class BroadcastTallyTests: XCTestCase {
     func testNoRelaysIsRefused() {
         XCTAssertEqual(BroadcastTally(relayCount: 0).outcome, .refused)
     }
+
+    /// A line that drops after the send isn't "never reached": the relay may have the event.
+    func testADropAfterTheSendIsNoAnswer() throws {
+        let app = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        let text = try String(contentsOf: app.appendingPathComponent("HavenApp/Services/Nostr/NostrService+Broadcast.swift"), encoding: .utf8)
+        XCTAssertTrue(text.contains("client.send(text: str)\n                        sent = true"))
+        XCTAssertTrue(text.contains("onRelayResult?(urlStr, false, sent ? \"timeout\" : \"connection failed\")"))
+    }
 }

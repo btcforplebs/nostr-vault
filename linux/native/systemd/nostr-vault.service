@@ -8,9 +8,15 @@ Wants=network-online.target nostr-vault-mesh.service
 After=network-online.target nostr-vault-prepare.service
 Requires=nostr-vault-prepare.service
 ConditionPathExists=/etc/nostr-vault/vault.env
+# It keeps trying, however often it fails. (Reaching a limit would also close the port systemd holds for it.)
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
+# The port comes from systemd, already open (nostr-vault-port.socket). Without it havend stops and is started again, and
+# that asks for the port again.
+Sockets=nostr-vault-port.socket
+Environment=NV_PORT_HANDED=systemd
 User=nvvault
 Group=nvvault
 Environment=NV_DATA_DIR=/var/lib/nostr-vault NV_PORT=8080 NV_MESH_DOOR_PORT=8081 HAVEN_MESH_PLAIN_PORT=8081
@@ -24,7 +30,12 @@ RuntimeDirectory=nv-news
 RuntimeDirectoryPreserve=restart
 EnvironmentFile=/etc/nostr-vault/vault.env
 EnvironmentFile=-/etc/nostr-vault/secrets.env
+# Again here, as root: a vault stopped and started again, or that crashed, doesn't go through prepare. (Restart= below
+# tries until the drive is back.)
+ExecStartPre=+/usr/lib/nostr-vault/drive check
 ExecStart=/usr/lib/nostr-vault/havend
+# A vault moved to another drive since it started: remember that drive, so a start without it is noticed.
+ExecStopPost=-+/usr/lib/nostr-vault/drive stopped
 Restart=always
 RestartSec=2
 # A small board has other jobs (as the container's limits).

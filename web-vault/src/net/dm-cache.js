@@ -12,6 +12,7 @@ import { loadSession } from "../session.js"
 import { dmTime } from "./dm-time.js"
 import { isPeerId } from "./dm-room.js"
 import { emojiMap } from "./custom-emoji.js"
+import { savedCopies } from "./dm-repeats.js"
 
 const KEY = "nv-dm-cache"
 const HEX64 = /^[0-9a-f]{64}$/
@@ -61,9 +62,12 @@ const fromRow = r => {
   }
   return m
 }
+// Among the ids that aren't messages: "<wrap id>:<id>", a wrap that repeats the message kept under that id (dm-repeats.js).
+const PAIR = /^([0-9a-f]{64}):([0-9a-f]{64})$/
 const chunkText = (me, c) => JSON.stringify({ v: 1, me, m: c.m, j: c.j })
 const timeout = ms => new Promise((_, no) => setTimeout(() => no(new Error("timed out")), ms))
 
+const rawStored = (storage, me) => { try { return storage?.getItem(cacheKey(me)) ?? null } catch { return null } }
 function readStored(storage, me) {
   try {
     const s = JSON.parse(storage?.getItem(cacheKey(me)) ?? "null")
@@ -73,7 +77,8 @@ function readStored(storage, me) {
 
 /**
  * One account's kept inbox. `crypto` is the session's (dms.js cryptoFor): encrypt / decrypt with NIP-44.
- * restore() -> { messages, junk } from what was kept; add(message) and junk(id) keep more, written shortly after.
+ * restore() -> { messages, junk } from what was kept (a message's `also`: the wraps that repeat it); add(message), junk(id)
+ * and repeat(id, of) keep more, written shortly after.
  */
 export function dmCache(me, crypto, { chunkBytes = CHUNK_BYTES.other, storage = globalThis.localStorage, wait = OPEN_WAIT, writeAfter = WRITE_AFTER, signedIn = () => !!storage && loadSession(storage)?.pubkey === me } = {}) {
   let sealed = [] // full chunks, as stored
@@ -82,13 +87,18 @@ export function dmCache(me, crypto, { chunkBytes = CHUNK_BYTES.other, storage = 
   let timer = null
   let writing = Promise.resolve()
   let dirty = false
+  // Copies of one message saved as messages of their own (savedCopies) go once, after a load: a stored chunk -> what it
+  // holds without them. `seen` is the store as this cache last read or wrote it.
+  const redo = new Map()
+  let seen = null
   // The signer is on another account (signer audit 2026-11-05 #2): this cache stops. Nothing is opened, saved, or
   // dropped as unreadable, so the stored inbox is still there, untouched, when the right account is back.
   let frozen = false
-  const freeze = () => { frozen = true; dirty = false; clearTimeout(timer); timer = null }
+  const freeze = () => { frozen = true; dirty = false; redo.clear(); clearTimeout(timer); timer = null }
 
   const restore = async () => {
     const stored = readStored(storage, me)
+    seen = rawStored(storage, me)
     let wrong = false
     const opened = await Promise.all(stored.map(ct => Promise.race([crypto.decrypt(me, ct), timeout(wait)]).catch(e => {
       if (e?.wrongAccount) wrong = true
@@ -96,7 +106,7 @@ export function dmCache(me, crypto, { chunkBytes = CHUNK_BYTES.other, storage = 
     }).then(text => {
       const c = JSON.parse(text)
       if (c?.v !== 1 || c.me !== me || !Array.isArray(c.m) || !Array.isArray(c.j)) return null
-      return { ct, m: c.m.map(fromRow).filter(Boolean), j: c.j.filter(id => HEX64.test(id ?? "")) }
+      return { ct, rows: c.m, m: c.m.map(fromRow).filter(Boolean), j: c.j.filter(id => HEX64.test(id ?? "") || PAIR.test(id ?? "")) }
     }).catch(() => null)))
     if (wrong) { freeze(); return { messages: [], junk: [] } }
     const good = opened.filter(Boolean)
@@ -106,16 +116,44 @@ export function dmCache(me, crypto, { chunkBytes = CHUNK_BYTES.other, storage = 
     const messages = [], junk = []
     for (const c of good) {
       for (const m of c.m) if (!known.has(m.id)) { known.add(m.id); messages.push(m) }
-      for (const id of c.j) if (!known.has(id)) { known.add(id); junk.push(id) }
+      for (const id of c.j) if (HEX64.test(id) && !known.has(id)) { known.add(id); junk.push(id) }
+    }
+    // Every chunk without its copies: each one's id becomes a repeat of the copy that stays, beside where it was.
+    const gone = savedCopies(messages)
+    for (const c of good) {
+      const pairs = c.m.filter(m => gone.has(m.id)).map(m => `${m.id}:${gone.get(m.id)}`)
+      if (!pairs.length) continue
+      c.m = c.m.filter(m => !gone.has(m.id))
+      c.j = [...c.j, ...pairs]
+      redo.set(c.ct, { m: c.rows.filter(r => !gone.has(r?.[0])), j: c.j })
+    }
+    // A repeat counts only while the message it repeats is here: without it, that wrap may be all there is, and opens again.
+    const byId = new Map(messages.filter(m => !gone.has(m.id)).map(m => [m.id, m]))
+    const pairs = new Map(good.flatMap(c => c.j).map(p => PAIR.exec(p)).filter(Boolean).map(([, id, of]) => [id, of]))
+    for (const [id, of] of pairs) {
+      // What it repeated may be a copy that went since: on to the one that stayed.
+      let to = of
+      for (const past = new Set(); !byId.has(to) && pairs.has(to) && !past.has(to); to = pairs.get(to)) past.add(to)
+      const m = byId.get(to)
+      if (m && !byId.has(id) && (gone.has(id) || !known.has(id))) { known.add(id); m.also = [...(m.also ?? []), id] }
     }
     // The last chunk keeps filling; the others stay as they were stored. A chunk that didn't open is dropped.
     const last = good.at(-1)
     if (last && last === opened.at(-1) && bytes(chunkText(me, { m: last.m.map(row), j: last.j })) < chunkBytes) {
       sealed = good.slice(0, -1).map(c => c.ct)
       tail = { m: [...last.m.map(row), ...early.m], j: [...last.j, ...early.j] }
+      if (redo.delete(last.ct)) { dirty = true; schedule() }
     } else { sealed = good.map(c => c.ct); tail = early }
     if (good.length !== stored.length || early.m.length || early.j.length) { dirty = true; schedule() }
-    return { messages, junk }
+    if (redo.size) schedule()
+    return { messages: messages.filter(m => !gone.has(m.id)), junk }
+  }
+
+  // An empty answer is no chunk: stored as one, it would take the place of what it was made from.
+  const seal = async c => {
+    const ct = await crypto.encrypt(me, chunkText(me, c))
+    if (typeof ct !== "string" || !ct) throw new Error("not sealed")
+    return ct
   }
 
   // Seal what's in `tail`: full chunks become sealed ones, the rest is the new last chunk. One signer request per chunk.
@@ -136,8 +174,8 @@ export function dmCache(me, crypto, { chunkBytes = CHUNK_BYTES.other, storage = 
       cur.j.push(id)
     }
     try {
-      const done = await Promise.all(full.map(c => crypto.encrypt(me, chunkText(me, c))))
-      const last = cur.m.length || cur.j.length ? await crypto.encrypt(me, chunkText(me, cur)) : null
+      const done = await Promise.all(full.map(seal))
+      const last = cur.m.length || cur.j.length ? await seal(cur) : null
       if (!signedIn()) return
       sealed = [...sealed, ...done].slice(-(MAX_CHUNKS - 1))
       tail = { m: [...cur.m, ...tail.m.slice(taken.m)], j: [...cur.j, ...tail.j.slice(taken.j)] }
@@ -145,13 +183,31 @@ export function dmCache(me, crypto, { chunkBytes = CHUNK_BYTES.other, storage = 
       if (!chunks.length) { storage.removeItem(cacheKey(me)); return }
       for (let n = chunks.length; n >= 1; n--) {
         const keep = chunks.slice(-n)
-        try { storage.setItem(cacheKey(me), JSON.stringify({ v: 1, chunks: keep })); sealed = last ? keep.slice(0, -1) : keep; return } catch {} // full: drop the oldest
+        try { const all = JSON.stringify({ v: 1, chunks: keep }); storage.setItem(cacheKey(me), all); seen = all; sealed = last ? keep.slice(0, -1) : keep; return } catch {} // full: drop the oldest
       }
     } catch (e) { if (e?.wrongAccount) freeze(); else dirty = true } // the signer didn't encrypt: try with the next change
   }
+  // Seal the chunks that held copies again, without them, and put all of them in the store in one go. Until then the
+  // store is as it was: a signer that doesn't seal one, a full store or another tab's write leaves every copy there, and
+  // the next load does this again. The messages on screen are already without them.
+  const tidy = async () => {
+    if (frozen || dirty || !redo.size) return
+    const todo = [...redo]
+    redo.clear()
+    if (!signedIn() || rawStored(storage, me) !== seen) return
+    try {
+      const swap = new Map(await Promise.all(todo.map(async ([ct, c]) => [ct, await seal(c)])))
+      if (frozen || !signedIn() || rawStored(storage, me) !== seen) return
+      const all = JSON.stringify({ v: 1, chunks: readStored(storage, me).map(ct => swap.get(ct) ?? ct) })
+      storage.setItem(cacheKey(me), all)
+      seen = all
+      sealed = sealed.map(ct => swap.get(ct) ?? ct)
+    } catch (e) { if (e?.wrongAccount) freeze() }
+  }
+  const save = () => { writing = writing.then(write, write).then(tidy); return writing }
   const schedule = () => {
     clearTimeout(timer)
-    timer = setTimeout(() => { timer = null; writing = writing.then(write, write) }, writeAfter)
+    timer = setTimeout(() => { timer = null; save() }, writeAfter)
   }
 
   return {
@@ -171,9 +227,14 @@ export function dmCache(me, crypto, { chunkBytes = CHUNK_BYTES.other, storage = 
       if (frozen || !HEX64.test(id ?? "") || known.has(id)) return
       known.add(id); tail.j.push(id); dirty = true; schedule()
     },
+    /** Keep the id of a wrap that repeats the message kept under `of`: not asked about again while that one is here. */
+    repeat(id, of) {
+      if (frozen || !HEX64.test(id ?? "") || !HEX64.test(of ?? "") || known.has(id) || !known.has(of)) return
+      known.add(id); tail.j.push(`${id}:${of}`); dirty = true; schedule()
+    },
     /** For tests: write now. */
-    flush() { clearTimeout(timer); timer = null; writing = writing.then(write, write); return writing },
+    flush() { clearTimeout(timer); timer = null; return save() },
     /** Stop writing (another account, or signed out). */
-    close() { clearTimeout(timer); timer = null; dirty = false },
+    close() { clearTimeout(timer); timer = null; dirty = false; redo.clear() },
   }
 }

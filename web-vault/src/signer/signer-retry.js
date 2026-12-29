@@ -15,7 +15,7 @@ export const PLAN = {
 
 /** Kinds you sign by doing something, as on the iPhone (NIP46Service+Bridge.swift userActionKinds; 13 seals a private
  *  message). The rest is signed on the app's own account or with its own short life (logins, uploads, lists): one try. */
-const USER_KINDS = new Set([0, 1, 3, 5, 6, 7, 9, 13, 16, 20, 21, 22, 1111, 1984, 9734, 10015, 30023])
+const USER_KINDS = new Set([0, 1, 3, 5, 6, 7, 9, 13, 16, 20, 21, 22, 1111, 1311, 1984, 9734, 10015, 30023, 34236])
 /** Whether a request may be repeated: something you did, dated already. A signer dates an undated one itself, so asked
  *  twice it would sign two different events. */
 export const mayAskAgain = t => USER_KINDS.has(t?.kind) && Number.isInteger(t.created_at)

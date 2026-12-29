@@ -64,7 +64,6 @@ extension FeedService {
                     // after every reconcile; the flush timer covers them.
                     let finishing = isPrimaryFeed || self.isLoadingFeed || self.isSyncing
                     if finishing {
-                        self.feedLoadingTimeout?.invalidate()
                         self.finishFeedLoad(totalRelays: totalRelays)
                     } else {
                         self.publishFeedLoaded()
@@ -141,17 +140,13 @@ extension FeedService {
         if kind == 9735 || kind == 9734 {
             if let evData = try? JSONSerialization.data(withJSONObject: ev),
                let event = try? JSONDecoder().decode(NostrEvent.self, from: evData) {
-                DispatchQueue.main.async {
-                    if kind == 9735 {
-                        guard let recipientPubkey = tags.first(where: { $0.count >= 2 && $0[0] == "p" })?[1] else { return }
-                        Task {
-                            guard await ZapValidationService.isValidReceipt(pubkey: pubkey, recipientPubkey: recipientPubkey) else { return }
-                            NostrService.shared.injectEvent(event)
-                        }
-                    } else {
-                        NostrService.shared.injectEvent(event)
-                    }
-                }
+                // A receipt that can't be checked is not left out: where zaps
+                // are listed it says so (ZapNotCheckedLabel). One whose own
+                // signature fails was made up by the relay: your Vault never
+                // stores those, and here it would keep the real one, with the
+                // same id, out.
+                if kind == 9735, !ZapReceiptChecks.ownSignatureHolds(event) { return }
+                DispatchQueue.main.async { NostrService.shared.injectEvent(event) }
             }
             return
         }
@@ -271,6 +266,7 @@ extension FeedService {
     /// drain and forced flush (Logen's 118 video, 12-13).
     private func finishFeedLoad(totalRelays: Int) {
         publishFeedLoaded()
+        let load = feedLoadingTimeout?.fireDate
         let acc = bgAccumulator
         processingQueue.async { [weak self] in
             let snap = acc.drain()
@@ -279,6 +275,9 @@ extension FeedService {
                 guard let self else { return }
                 self.applySnapshot(snap)
                 self.flushNoteBuffer(asLoad: true)
+                // Merged: only now is the load over (`unfinishedSince`),
+                // unless a newer one has begun or this was an older page.
+                if self.feedLoadingTimeout?.fireDate == load, self.pageLoadTimeout?.isValid != true { self.feedLoadingTimeout?.invalidate() }
             }
         }
     }
@@ -299,14 +298,17 @@ extension FeedService {
         var parentIdsToFetch: [String] = []
         var referencedAuthors = Set<String>()
         for note in snap.notes {
+            let ts = FeedEventTime.seconds(note.createdAt)
+            // Posts already here count too: a full load of a restored feed may
+            // bring nothing new, and would leave the time at 0. A batch landing
+            // after pauseFeed does not: that load was cut off.
+            if ts > lastEventTimestamp, !isPaused {
+                lastEventTimestamp = ts
+            }
             guard !seenIds.contains(note.id), !hidesDeleted(note) else { continue }
             seenIds.insert(note.id)
             noteBuffer.append(note)
             added = true
-            let ts = FeedEventTime.seconds(note.createdAt)
-            if ts > lastEventTimestamp {
-                lastEventTimestamp = ts
-            }
             // Prefetch parents proactively so they're cached before the row scrolls
             // into view — otherwise the child renders before the parent arrives.
             if let parentId = note.parentEventId {

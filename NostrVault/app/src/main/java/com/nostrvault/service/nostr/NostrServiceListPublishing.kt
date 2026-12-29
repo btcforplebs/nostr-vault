@@ -1,12 +1,14 @@
 package com.nostrvault.service
 
 import com.nostrvault.relay.blastrRelaysForAccount
+import com.nostrvault.relay.desktopVaultMeshNpubs
 import com.nostrvault.relay.desktopVaultsInEffect
 import com.nostrvault.relay.vaultMediaServers
 import android.util.Log
 import com.nostrvault.BuildConfig
 import com.nostrvault.data.model.MuteList
 import com.nostrvault.data.model.PostingAccount
+import com.nostrvault.data.model.UnpublishedBlocks
 import com.nostrvault.relay.DMInbox
 import com.nostrvault.relay.HavenConfig
 import kotlinx.coroutines.*
@@ -292,6 +294,7 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
      * [privately]: [add] goes in the encrypted part only, and out of the
      * public "p" tags. Nothing is kept on this device first, so when it can't
      * be published the person is told it wasn't saved.
+     * [onRefused] gets what to tell the person when it went out and no relay took it.
      */
     internal suspend fun NostrService.publishMuteListChangeImpl(
         accountNpub: String,
@@ -300,6 +303,7 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
         localBlocks: List<String>,
         privateBefore: Collection<String> = emptyList(),
         privately: Boolean = false,
+        onRefused: (String) -> Unit = {},
     ): String? {
         val forceOwner = forceOwnerFor(accountNpub) ?: run {
             Log.w(TAG, "publishMuteList: ${accountNpub.take(12)} is not the owner or active account; not published")
@@ -318,6 +322,14 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
             return switched
         }
         val cfg = configStore.config.value
+        val account = accountNpub.ifEmpty { cfg.ownerNpub }
+        // Asked for in private: a public block of them still waiting must never go out, whatever happens to this one.
+        val wasWaiting = privately && cfg.unpublishedBlocksPerAccount[account].orEmpty().any { it in add }
+        // That public block was all that held them, so say what a failure means.
+        fun failed(why: String) = if (wasWaiting) "${why.removeSuffix(".")}. ${UnpublishedBlocks.UNBLOCKED_SOON}" else why
+        if (privately) configStore.update {
+            it.copy(unpublishedBlocksPerAccount = UnpublishedBlocks.without(it, account, add.toSet()))
+        }
         // The relays the mute list is read from at sign-in, so a block builds
         // on the list another app last wrote, not an older copy, and the
         // write relays editBase needs to hear from.
@@ -330,22 +342,21 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
         val editBase = ListMerge.editBase(lookup, heldMuteList(author), own)
         val (baseTags, baseContent) = when (val base = editBase) {
             is ListMerge.EditBase.Found -> base.event.tags to base.event.content
-            ListMerge.EditBase.None -> localBlocks.filter { it !in private }.mapNotNull { npubToHex(it) }.map { listOf("p", it) } to ""
+            ListMerge.EditBase.None -> localBlocks.filter { it !in private && it !in unblockedSince(cfg, account) }.mapNotNull { npubToHex(it) }.map { listOf("p", it) } to ""
             is ListMerge.EditBase.Unknown -> {
                 Log.w(TAG, "kind 10000: list not known (${lookup.answered}/${lookup.asked} relays answered, ${own.size} own); not published")
-                if (base.why == ListMerge.NO_RELAY_LIST) return "$notSaved. ${ListMerge.NO_RELAY_LIST}"
-                return "$notSaved: your relays didn't send your mute list, " +
-                    "and publishing without it would erase blocks set in other apps. Try again later."
+                if (base.why == ListMerge.NO_RELAY_LIST) return failed("$notSaved. ${ListMerge.NO_RELAY_LIST}")
+                return failed("$notSaved: your relays didn't send your mute list, " +
+                    "and publishing without it would erase blocks set in other apps. Try again later.")
             }
         }
         val removeHex = remove.mapNotNull { npubToHex(it) }
-        val addHex = add.mapNotNull { npubToHex(it) }
         // A private block goes in the encrypted part. An unblock takes the
         // person out of it too, or reading the published list back blocks
         // them again.
         val privateEdit = if (privately) {
             ListMerge.addingPrivate(
-                baseContent, addHex,
+                baseContent, add.mapNotNull { npubToHex(it) },
                 decrypt = { text, nip04 -> decryptOwnList(author, text, nip04) },
                 encrypt = { text, nip04 -> encryptOwnList(author, text, nip04) },
             )
@@ -358,9 +369,16 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
             )
         }
         val content = when (privateEdit) {
-            ListMerge.PrivateEdit.Failed -> return "$notSaved: your private blocks couldn't be updated"
+            ListMerge.PrivateEdit.Failed -> return failed("$notSaved: your private blocks couldn't be updated")
             is ListMerge.PrivateEdit.Done -> privateEdit.content
         }
+        // Blocks that never went out go with this one (UnpublishedBlocks). Read now, after the lookup and the signer:
+        // anyone unblocked or blocked privately meanwhile is off it.
+        val unpublished = if (privately) emptyList() else configStore.config.value.let { now ->
+            val privateNow = now.privateBlockedNpubsPerAccount[account].orEmpty()
+            now.unpublishedBlocksPerAccount[account].orEmpty().filter { it !in private && it !in privateNow && it !in remove }
+        }
+        val addHex = (add + unpublished).distinct().mapNotNull { npubToHex(it) }
         // A private block also comes out of the public tags.
         val tags = if (privately) ListMerge.edit("p", baseTags, emptyList(), addHex)
         else ListMerge.edit("p", baseTags, addHex, removeHex)
@@ -372,22 +390,32 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
         } catch (e: CancellationException) {
             throw e
         } catch (e: com.nostrvault.data.model.PostingAccount.AccountChangedException) {
-            return switched
+            return failed(switched)
         } catch (e: Exception) {
             Log.e(TAG, "kind 10000 not signed: ${e.message}")
             null
-        } ?: return "$notSaved: your signer didn't answer"
+        } ?: return failed("$notSaved: your signer didn't answer")
         // Only the list of the account it was fetched for, whatever the signer did.
         if (!event.pubkey.equals(author, ignoreCase = true)) {
             Log.w(TAG, "kind 10000 signed as ${event.pubkey.take(8)}, list is ${author.take(8)}'s; not published")
-            return switched
+            return failed(switched)
         }
-        postEvent(event)
+        postEvent(event) { outcome ->
+            val out = (add + unpublished).toSet()
+            if (outcome != BroadcastTally.Outcome.ACCEPTED) onRefused(failed("$notSaved: no relay accepted it. Try again later."))
+            else if (out.isNotEmpty()) configStore.update {
+                it.copy(unpublishedBlocksPerAccount = UnpublishedBlocks.without(it, account, out))
+            }
+        }
         // This device's blocks become the published list, so people another
         // app blocked show as blocked here too.
         applyMuteList(author, event.id, event.tags, event.content, event.createdAt)
         return null
     }
+
+    /** Who was publicly blocked in [before] and no longer is. */
+    private fun NostrService.unblockedSince(before: com.nostrvault.relay.HavenConfig, account: String): Set<String> =
+        before.publicBlockedFor(account).toSet() - configStore.config.value.publicBlockedFor(account).toSet()
 
     /**
      * Publishes [kind] for [author] built by [build] from the newest
@@ -469,33 +497,6 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
     }
 
     /**
-     * Adds ([on]) or removes one bookmark on [author]'s kind 10003, built on the newest list the account's own
-     * relays agree on ([publishMergedList]): every other tag and the encrypted private part go back as they were.
-     * Nothing is signed when the list already says so. Twin of iOS NostrService.publishBookmark.
-     */
-    internal suspend fun NostrService.publishBookmarkImpl(
-        entry: BookmarkList.Entry,
-        on: Boolean,
-        author: String,
-        forceOwner: Boolean,
-    ): BookmarkList.Publish {
-        val done = CompletableDeferred<BookmarkList.Publish>()
-        if (author.isBlank()) return BookmarkList.Publish.Failed(null)
-        publishMergedList(
-            BookmarkList.KIND, author, forceOwner,
-            onRefused = { done.complete(BookmarkList.Publish.Failed(it)) },
-            onSigned = { done.complete(BookmarkList.Publish.Saved(it)) },
-            onUnchanged = { done.complete(BookmarkList.Publish.Unchanged(it)) },
-            onNotSigned = { done.complete(BookmarkList.Publish.Failed(null)) },
-        ) { published ->
-            val tags = published?.tags.orEmpty()
-            val next = BookmarkList.toggled(tags, entry, on)
-            if (next == tags) null else next to (published?.content ?: "")
-        }
-        return withTimeoutOrNull(60_000) { done.await() } ?: BookmarkList.Publish.Failed(null)
-    }
-
-    /**
      * Publishes [kind] for the owner: [local] as [name] tags, plus the
      * entries other clients added. An entry counts as added elsewhere when
      * it is published but was not in what this device last published (the
@@ -509,22 +510,25 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
         publishedFirst: Boolean = false,
         onPosted: () -> Unit = {},
         onRefused: (String) -> Unit = {},
+        onUnchanged: () -> Unit = {},
         keepAlso: (String) -> Boolean = { false },
-        adjust: (List<List<String>>) -> List<List<String>>? = { it },
+        dropAlso: (String) -> Boolean = { false },
+        adjust: (tags: List<List<String>>, published: List<List<String>>) -> List<List<String>>? = { tags, _ -> tags },
     ) {
         val owner = ownerHexPubkey
         val bases = configStore.config.value.appSupportDir?.let { ListMerge.Bases(java.io.File(it, ListMerge.BASES_FILE)) }
         val baseKey = "$kind:$owner"
-        publishMergedList(kind, owner, forceOwner = true, extraRelays = extraRelays, onPosted = onPosted, onRefused = onRefused) { published ->
+        publishMergedList(kind, owner, forceOwner = true, extraRelays = extraRelays, onPosted = onPosted, onRefused = onRefused,
+            onUnchanged = { onUnchanged() }, onNotSigned = { onRefused("It wasn't signed. Try again.") }) { published ->
             val base = bases?.get(baseKey)?.map(ListMerge::key)?.toSet()
-            val keep = { value: String -> base == null || ListMerge.key(value) !in base || keepAlso(value) }
+            val keep = { value: String -> keepAlso(value) || (!dropAlso(value) && (base == null || ListMerge.key(value) !in base)) }
             val tags = if (publishedFirst) {
                 ListMerge.tagsPublishedFirst(name, local, published?.tags.orEmpty(), keep)
             } else {
                 ListMerge.tags(name, local, published?.tags.orEmpty(), keep)
             }
             // Null: [adjust] refused the list. Nothing goes out, so the base stays what was last published.
-            val adjusted = adjust(tags) ?: return@publishMergedList null
+            val adjusted = adjust(tags, published?.tags.orEmpty()) ?: return@publishMergedList null
             bases?.put(baseKey, local)
             adjusted to published?.content.orEmpty()
         }
@@ -599,13 +603,26 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
         publishOwnerEntryList(10006, "relay", relays)
     }
 
-    internal fun NostrService.publishServerListImpl(dropMesh: Collection<String> = emptyList(), onRefused: (String) -> Unit = {}) {
+    /**
+     * [removed]: the typed servers this Save took off, dropped even when this device never published them itself.
+     * [clearing]: that Save removed the last one, so an empty list may go out ([ServerListTags]).
+     */
+    internal fun NostrService.publishServerListImpl(
+        dropMesh: Collection<String> = emptyList(),
+        onRefused: (String) -> Unit = {},
+        onPosted: () -> Unit = {},
+        removed: Collection<String> = emptyList(),
+        clearing: Boolean = false,
+    ) {
         val config = configStore.config.value
         val mirrors = config.activeBlossomMirrors
         // Only what the owner chose on Media Servers changes the mesh entries (Logen 2026-11-08).
         val add = config.serverListAddMesh
         val drop = (dropMesh + config.serverListDropMesh).distinct()
-        if (mirrors.isEmpty() && add.isEmpty() && drop.isEmpty()) return
+        if (mirrors.isEmpty() && add.isEmpty() && drop.isEmpty() && !clearing) {
+            onRefused(ServerListRelays.NOTHING_TO_LIST)
+            return
+        }
         // Every write relay the owner's 10002 names, and purplepag.es, not only this phone's broadcast
         // list: readers look a 10063 up on the author's write relays (Logen 2026-10-22: each list landed
         // on one relay). The owner's list, never an added account's while it is active (#3939).
@@ -615,24 +632,32 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
         // Their published order stays first (BUD-03: the first server is their default); a server
         // only this device has goes after it.
         // Cleared only once the list went out, so a Save that published nothing keeps them for the next one.
+        // The vaults an empty list had to leave out wait here for the next public server.
+        var waiting = emptyList<String>()
         val cleared = {
-            configStore.update { it.copy(serverListAddMesh = it.serverListAddMesh - add.toSet(), serverListDropMesh = it.serverListDropMesh - drop.toSet()) }
+            configStore.update { it.copy(serverListAddMesh = it.serverListAddMesh - add.toSet() + waiting, serverListDropMesh = it.serverListDropMesh - drop.toSet()) }
             fetchServerList(ownerHexPubkey)
+            onPosted()
         }
         // A desktop Vault's entry is its media switch's (Desktop Vaults P7, §2.4): a Save neither adds nor drops it.
         val vaultHosts = config.desktopVaultsInEffect.mapNotNull { it.hostKey }.toSet()
         val isVault = { url: String -> com.nostrvault.relay.DesktopVaultsLists.hostKey(url) in vaultHosts }
-        publishOwnerEntryList(10063, "server", mirrors.filterNot(isVault), extraRelays, publishedFirst = true, onPosted = cleared, onRefused = onRefused, keepAlso = isVault) { tags ->
-            val servers = tags.filter { it.size >= 2 && it[0] == "server" }.map { it[1] }
-            val merged = com.nostrvault.fips.HomeVaultRules.mergeServerList(servers, servers, add, drop)
-                ?: return@publishOwnerEntryList null
-            merged.map { listOf("server", it) } + tags.filter { it.isNotEmpty() && it[0] != "server" }
+        val removedKeys = removed.map(ListMerge::key).toSet()
+        publishOwnerEntryList(10063, "server", mirrors.filterNot(isVault), extraRelays, publishedFirst = true, onPosted = cleared, onRefused = onRefused, onUnchanged = { onRefused(if (clearing) ServerListRelays.NOTHING_TO_CLEAR else ServerListRelays.NOTHING_TO_LIST) }, keepAlso = isVault,
+            dropAlso = { ListMerge.key(it) in removedKeys }) { tags, published ->
+            val next = ServerListTags.next(tags, published, add, drop, clearing) ?: return@publishOwnerEntryList null
+            waiting = next.waitingMesh - config.desktopVaultMeshNpubs.toSet()
+            next.tags
         }
     }
 
 /** Where a 10063 goes besides the broadcast relays. Pure for the tests. */
 internal object ServerListRelays {
     const val INDEX_RELAY = "wss://purplepag.es"
+
+    /** An empty list goes out only when the owner removes the last server ([ServerListTags]); else the old one stays up. */
+    const val NOTHING_TO_LIST = "Your public list needs at least one public media server, so it stays as it was."
+    const val NOTHING_TO_CLEAR = "Your public list has no media servers on it already."
 
     /**
      * The owner's published 10002 write relays and purplepag.es, minus what the broadcast already

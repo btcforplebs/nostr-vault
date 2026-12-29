@@ -39,7 +39,9 @@ import { networkBootError, bootRetryWait } from "./src/net/boot-retry.js"
 import { everyoneLocked } from "./src/net/global-trust.js"
 import { runAndWait, resumeImportJobs } from "./src/net/import-jobs.js"
 import { FeedScreen } from "./src/screens/FeedScreen.jsx"
+import "./src/net/leave-guard.js" // its hashchange listener goes in before the router's, or a form is gone before it can ask
 import { startNavDepth } from "./src/components/nav-depth.js"
+import { startDropGuard } from "./src/components/drop-guard.js"
 import { startAppearance } from "./src/net/appearance.js"
 import { startAccent } from "./src/net/accent.js"
 import { startAccentIcon } from "./src/net/accent-icon.js"
@@ -109,6 +111,7 @@ const routeOf = () => {
 const bootHash = location.hash
 // Compose closes back to the page it came from, or shows Done when it was the first page (src/components/nav-depth.js).
 startNavDepth()
+startDropGuard()
 startAppearance()
 startAccent()
 startAccentIcon()

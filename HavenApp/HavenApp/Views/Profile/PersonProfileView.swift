@@ -44,6 +44,8 @@ struct PersonProfileView: View, Equatable {
     @State private var showingShare = false
     @State private var showingReport = false
     @State private var showingRelays = false
+    /// Bumped when a private block opens or goes, which the config doesn't publish.
+    @State private var blocksRevision = 0
 
     init(pubkey: String, embeddedInNavigation: Bool = false, onDismiss: (() -> Void)? = nil) {
         self.pubkey = pubkey
@@ -89,6 +91,9 @@ struct PersonProfileView: View, Equatable {
         // Blocking shuts their shop as you block, and unblocking fetches it
         // again, rather than waiting for the next visit. ProfileContent
         // reveals the shop section as its listings change.
+        .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("BlockedAccountsUpdated"))) { _ in
+            blocksRevision += 1
+        }
         .onChange(of: isBlocked) { _, _ in shop.load(pubkey: pubkey, force: true) }
         #if os(iOS)
         .toolbar {
@@ -322,7 +327,7 @@ struct PersonProfileView: View, Equatable {
             Button(role: .destructive) { showingNuclearUnfollow = true } label: {
                 Label("Nuclear unfollow", systemImage: "person.2.slash")
             }
-            if !isBlockedAnyway {
+            if !isBlocked {
                 Button(role: .destructive) { confirmingPrivateBlock = true } label: {
                     Label("Private block", systemImage: "eye.slash")
                 }
@@ -341,17 +346,10 @@ struct PersonProfileView: View, Equatable {
         .accessibilityLabel("More")
     }
 
-    /// Blocked in public or in private: no Private block entry then.
-    private var isBlockedAnyway: Bool {
-        BlockedPeople.isBlocked(pubkey, in: configService.activeAccountBlockedHexPubkeys)
-    }
-
+    /// Blocked in public or in private: Unblock takes out either.
     private var isBlocked: Bool {
-        guard let npub = ProfileFormat.npub(pubkey) else { return false }
-        let active = configService.config.activeAccountNpub.trimmingCharacters(in: .whitespacesAndNewlines)
-        let targetNpub = active.isEmpty ? configService.config.ownerNpub : active
-        let blockedList = configService.config.blockedNpubsPerAccount[targetNpub] ?? []
-        return blockedList.contains(npub)
+        _ = blocksRevision
+        return BlockedPeople.isBlocked(pubkey, in: configService.activeAccountBlockedHexPubkeys)
     }
 
     private func toggleFollow() {

@@ -64,10 +64,8 @@ extension ProfileShareHandler {
 
     @MainActor
     static func isBlocked(_ hex: String) -> Bool {
-        guard let data = Bech32.hexToData(hex), let npub = Bech32.encode(hrp: "npub", data: data) else { return false }
-        let config = ConfigService.shared.config
-        let active = PostingAccount.resolve(active: config.activeAccountNpub, owner: config.ownerNpub)
-        return (config.blockedNpubsPerAccount[active] ?? []).contains(npub)
+        // Private blocks too: "Block" on one would make it public.
+        BlockedPeople.isBlocked(hex, in: ConfigService.shared.activeAccountBlockedHexPubkeys)
     }
 
     @MainActor

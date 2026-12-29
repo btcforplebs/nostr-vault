@@ -3,13 +3,13 @@ import Foundation
 /// What someone pasted or scanned into the "I use Nostr" identity field.
 /// One field takes everything, and what it holds decides the mode: a public
 /// key or name@domain means read-only, a private key or a signer app means
-/// you can post. That's what used to be the Browse / Full Setup choice.
+/// you can post.
 ///
 /// Recognises the shape only. The caller still checks a key's checksum
 /// (`Bech32.hasValidChecksum`) and resolves name@domain over the network.
 enum IdentityInput: Equatable {
     case empty
-    /// `npub1…`: read-only.
+    /// `npub1…`, or the npub inside an `nprofile1…`: read-only.
     case publicKey(String)
     /// `name@domain` or a bare `domain.tld`: resolves to a public key, read-only.
     case nip05(String)
@@ -40,6 +40,9 @@ enum IdentityInput: Equatable {
             self = .encryptedSecretKey(lower)
         } else if lower.hasPrefix("npub1") {
             self = .publicKey(lower)
+        } else if lower.hasPrefix("nprofile1") {
+            // A profile link carries the key and relay hints; only the key is used.
+            self = Self.npub(fromProfile: lower).map(IdentityInput.publicKey) ?? .unrecognised
         } else if lower.count == 64, lower.allSatisfy(\.isHexDigit) {
             self = .hexKey
         } else if Self.looksLikeNIP05(lower) {
@@ -78,6 +81,13 @@ enum IdentityInput: Equatable {
         case .hexKey: return "Paste the npub or nsec version of this key."
         case .unrecognised: return "Paste an npub, name@domain, nsec, or a bunker:// link."
         }
+    }
+
+    private static func npub(fromProfile profile: String) -> String? {
+        guard Bech32.hasValidChecksum(profile),
+              let hex = QuoteReference.profilePubkey(fromBech32: profile),
+              let data = Bech32.hexToData(hex) else { return nil }
+        return Bech32.encode(hrp: "npub", data: data)
     }
 
     /// user@domain.tld, or a bare domain.tld (NIP-05 `_@domain`).

@@ -64,6 +64,7 @@ final class AudioPublishService: ObservableObject {
             guard ok else { rows[server] = .failed("Refused before upload"); continue }
             if let url = await blossom.uploadToServer(source: .file(file), url: server, sha256: sha, contentType: mime,
                                                       useLocalhostSession: false, authBase64: auth) {
+                guard PublicMediaLink.opensForEveryone(url) else { rows[server] = .failed(Self.homeLink); continue }
                 rows[server] = .done(url.absoluteString)
                 first = url
             } else {
@@ -80,12 +81,12 @@ final class AudioPublishService: ObservableObject {
                 rows[server] = .sending
                 group.addTask { [blossom] in
                     switch await blossom.mirrorRequest(server: server, from: source, sha256: sha, authBase64: auth) {
-                    case .hosted(let url): return (server, .done(url.absoluteString))
+                    case .hosted(let url): return (server, Self.row(url))
                     case .refused(let code): return (server, .failed("Refused (\(code))"))
                     case .unsupported, .failed:
                         if let url = await blossom.uploadToServer(source: .file(file), url: server, sha256: sha, contentType: mime,
                                                                   useLocalhostSession: false, authBase64: auth) {
-                            return (server, .done(url.absoluteString))
+                            return (server, Self.row(url))
                         }
                         return (server, .failed("Didn't take it"))
                     }
@@ -96,6 +97,13 @@ final class AudioPublishService: ObservableObject {
 
         return PublishedAudio(urls: AudioPublishPlan.hostedURLs(order: order, rows: rows), mime: mime,
                               sha256: sha, size: size, duration: duration)
+    }
+
+    private nonisolated static let homeLink = "Its link only works on your home network"
+
+    /// A server's answer: its link goes in the event only when everyone can open it.
+    private nonisolated static func row(_ link: URL) -> AudioPublishPlan.Status {
+        PublicMediaLink.opensForEveryone(link) ? .done(link.absoluteString) : .failed(homeLink)
     }
 
     /// sha256 and size, streamed so a long episode isn't read into memory.

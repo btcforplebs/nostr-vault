@@ -177,27 +177,6 @@ class BlossomService @Inject constructor(
         }
     }
 
-    /**
-     * No public server took [sha256], but the owner's home vault has it:
-     * publish under the first public server's https URL now, and keep
-     * pushing the copy there. NIP-F1 readers find it on the vault by hash
-     * through the owner's 10063; other apps once the public copy lands.
-     * Never mesh-only (NIP-F1): with no public server there is no URL to
-     * publish, so this is null, as when there is no home vault or the vault
-     * doesn't have it.
-     */
-    internal suspend fun hostedViaHomeVault(sha256: String, contentType: String, mirrors: List<String>): PostUploadOutcome? {
-        homeVault.homeVaultNpub ?: return null
-        val server = com.nostrvault.fips.HomeVaultRules.publicServerFor(mirrors) {
-            com.nostrvault.relay.isPrivateNetworkURL(it)
-        } ?: return null
-        if (!homeVault.ensureOnVault(sha256)) return null
-        // No queued copy (queue full), no URL: the post waits instead.
-        if (!homeVault.needsPublicCopy(sha256, contentType, server)) return null
-        Log.i(TAG, "${sha256.take(8)}: only on the home vault; publishing under $server, public copy pending")
-        return PostUploadOutcome.Hosted("$server/$sha256")
-    }
-
     // Idle limits (no bytes moving), not totals: a big video keeps uploading
     // as long as bytes flow. 10-15 minutes of silence from a dead server used
     // to hold the post.
@@ -289,10 +268,15 @@ class BlossomService @Inject constructor(
         data class Hosted(val url: String) : PostUploadOutcome()
 
         /**
-         * In this device's relay, but no outside server took it. The post can
-         * wait for one (`MediaPostQueue`). [unreachable] is what was tried.
+         * In this device's relay (and maybe on the home vault), but no outside
+         * server has it, so there is no link others can open. The post can
+         * wait for one (`MediaPostQueue`). [unreachable] is what was tried;
+         * [refusals] is what the ones that answered said.
          */
-        data class SavedOnDevice(val unreachable: List<String>) : PostUploadOutcome()
+        data class SavedOnDevice(
+            val unreachable: List<String>,
+            val refusals: List<com.nostrvault.data.model.ServerRefusal> = emptyList(),
+        ) : PostUploadOutcome()
 
         /** In this device's relay, and there is no outside server to try. */
         data object NoOutsideServer : PostUploadOutcome()
@@ -315,8 +299,10 @@ class BlossomService @Inject constructor(
         onProgress: ((Float) -> Unit)? = null,
         /** The account the note posts as; it signs the upload (null: the owner). */
         signAs: com.nostrvault.data.model.PostingAccount.Lock? = null,
+        /** Servers that refused or lost this file a moment ago: not sent it again. */
+        justRefused: List<com.nostrvault.data.model.ServerRefusal> = emptyList(),
     ): PostUploadOutcome =
-        upload(UploadSource.FileSource(fileURL), sha256, contentType, skipOutsideServers, signAs = signAs).outcome
+        upload(UploadSource.FileSource(fileURL), sha256, contentType, skipOutsideServers, signAs = signAs, justRefused = justRefused).outcome
             .also { homeVault.drainSoon() }
 
     /** What one upload did, plus the local URL when the local save succeeded. */

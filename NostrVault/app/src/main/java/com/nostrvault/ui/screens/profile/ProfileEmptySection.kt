@@ -30,10 +30,16 @@ fun ProfileEmptySection(
     opening: Boolean,
     pagingNow: Boolean,
     canPageOlder: Boolean,
+    /** No relay answered the last page: that says nothing about what they posted. */
+    noAnswer: Boolean,
+    /** Moves with every page. */
+    turn: Int,
     onAutoPage: () -> Unit,
     onLookFurther: () -> Unit,
+    onRetry: () -> Unit,
 ) {
     val colors = LocalNostrVaultColors.current
+    val unanswered = noAnswer && !opening && !pagingNow
     val status = ProfileEmptyTabPaging.status(opening, pagingNow, canPageOlder)
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -49,7 +55,7 @@ fun ProfileEmptySection(
             modifier = Modifier.size(24.dp),
         )
         Text(
-            text = when (status) {
+            text = if (unanswered) "No relay answered" else when (status) {
                 ProfileEmptyTabPaging.Status.LOADING -> "Loading…"
                 ProfileEmptyTabPaging.Status.OLDER_LEFT -> "None in the latest posts"
                 ProfileEmptyTabPaging.Status.NONE -> "No ${section.displayName.lowercase()} yet"
@@ -57,7 +63,9 @@ fun ProfileEmptySection(
             color = SecondaryText,
             fontSize = 12.sp,
         )
-        when (status) {
+        if (unanswered) TextButton(onClick = onRetry) {
+            Text("Try again", color = colors.primaryText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        } else when (status) {
             ProfileEmptyTabPaging.Status.LOADING ->
                 CircularProgressIndicator(color = colors.primary, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
             ProfileEmptyTabPaging.Status.OLDER_LEFT ->
@@ -68,7 +76,7 @@ fun ProfileEmptySection(
         }
     }
     // Again whenever a page finishes: it may have been another tab's.
-    LaunchedEffect(section, opening, pagingNow) {
+    LaunchedEffect(section, opening, pagingNow, turn) {
         if (!opening && !pagingNow) onAutoPage()
     }
 }

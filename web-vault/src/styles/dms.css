@@ -1,7 +1,8 @@
 /* Messages (iPhone DMInboxView / DMThreadView): conversation rows, then a thread of bubbles with a field at the bottom. */
 .dm-head-actions { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; }
-/* The Requests tray at the top right (MessagesTools.jsx), its count on a badge. */
-.dm-requests-btn { position: relative; display: inline-grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 999px;
+/* The Requests tray at the top right (MessagesTools.jsx), its count on a badge. The search beside it is a <button>, so
+   app.css's side padding and 44px floor are put back to none: they left its icon 2px of width. */
+.dm-requests-btn { position: relative; display: inline-grid; place-items: center; flex: none; width: 40px; height: 40px; min-height: 0; padding: 0; border-radius: 999px;
   color: var(--text); background: var(--glass); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); border: 1px solid var(--hair); }
 .dm-requests-btn:hover { color: var(--accent-light); }
 /* The search: on this device only (net/dm-search.js). */
@@ -52,10 +53,13 @@
 .dm-bubble .mention-stub, .dm-bubble.mine .mention-stub { color: inherit; opacity: .75; text-decoration: underline; }
 .dm-meta { display: block; margin-top: 2px; font: var(--t-cap); color: var(--text-3); text-align: right; }
 .dm-bubble.mine .dm-meta { color: rgb(255 255 255 / .7); }
-.dm-compose { position: sticky; bottom: calc(var(--tabbar-h) + var(--tabbar-gap) + 8px + var(--float-bars, 0px) + env(safe-area-inset-bottom)); display: grid; gap: 6px;
+.dm-compose { --box-lift: calc(var(--tabbar-h) + var(--tabbar-gap) + 8px + var(--float-bars, 0px) + env(safe-area-inset-bottom)); position: sticky; bottom: var(--box-lift); display: grid; gap: 6px;
   margin: 0 var(--gutter); padding: 8px 0; background: var(--bg); }
 /* A phone keyboard up (ConversationScreen keyboardLift): just above it, not under it; the tab bar is behind the keyboard. */
-.dm-compose.kb { bottom: calc(var(--kb-lift) + 8px); }
+.dm-compose.kb { --box-lift: calc(var(--kb-lift) + 8px); }
+/* From the box to the bottom of the screen: no message shows between it and the tab bar or the keyboard, nor beside the
+   folded bar. Fixed, not hung under the box, so it never makes the page longer; the bars float over it. */
+.dm-compose::after { content: ""; position: fixed; left: 0; right: 0; bottom: 0; height: calc(var(--box-lift) + 1px); background: var(--bg); pointer-events: none; }
 .dm-compose.dragging { outline: 2px dashed var(--accent-line); outline-offset: 2px; border-radius: var(--radius); }
 .dm-compose-row { display: flex; gap: 8px; align-items: flex-end; }
 /* One line to start, growing to five (the height is set from the text); rounder than a pill once it has lines. */
@@ -79,6 +83,7 @@
    floating bar up (--float-bars, group-voice.css) its glass reaches under the bar and the box sits above it. */
 .desk-pane .dm-screen { display: flex; flex-direction: column; min-height: 100%; padding-bottom: 0; }
 .desk-pane .dm-thread { flex: 1; }
+.desk-pane .dm-compose::after { content: none; }
 .desk-pane .dm-compose { bottom: 0; margin: 0; padding: 10px var(--gutter) calc(14px + var(--float-bars, 0px)); background: rgb(0 0 0 / .86);
   -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); border-top: 1px solid var(--hair); }
 
@@ -86,8 +91,8 @@
 .dm-requests-icon { display: grid; place-items: center; width: 44px; height: 44px; flex: none; border-radius: 999px; background: var(--s2); color: var(--text-2); }
 
 /* The thread's end scrolls to just above the message box (and the phone's tab bar), never under it. */
-.dm-end { scroll-margin-bottom: calc(var(--tabbar-h) + var(--tabbar-gap) + 96px + var(--float-bars, 0px) + env(safe-area-inset-bottom)); }
-.desk-pane .dm-end { scroll-margin-bottom: calc(96px + var(--float-bars, 0px)); }
+.dm-end { scroll-margin-bottom: calc(var(--tabbar-h) + var(--tabbar-gap) + max(96px, var(--box-h, 0px)) + var(--float-bars, 0px) + env(safe-area-inset-bottom)); }
+.desk-pane .dm-end { scroll-margin-bottom: calc(max(96px, var(--box-h, 0px)) + var(--float-bars, 0px)); }
 .dm-compose > .status-line { margin: 0; }
 /* A locked DM video: plays silently in the bubble, a tap opens it full screen; while it arrives, its size and a bar. */
 .dm-video { cursor: zoom-in; background: #000; }
@@ -157,3 +162,14 @@
 .dm-legacy-note > span { flex: 1; min-width: 0; }
 .dm-legacy-close { flex: none; display: grid; place-items: center; width: 28px; height: 28px; min-height: 0; padding: 0; border: 0;
   border-radius: 50%; background: none; color: var(--text-3); font: 13px/1 var(--font); cursor: pointer; }
+/* The way down while you read older messages (ChatNewest.jsx): over the message box, in the middle. `bare`: no box. */
+.chat-newest { position: absolute; bottom: calc(100% + 8px); left: 50%; translate: -50% 0; z-index: 5; display: inline-flex; align-items: center; gap: 6px;
+  min-height: 40px; padding: 0 16px 0 12px; border-radius: 999px; border: 1px solid var(--hair); background: var(--s2); color: var(--text); font: 600 14px/1 var(--font); white-space: nowrap; box-shadow: 0 6px 20px rgb(0 0 0 / .4); }
+.chat-newest.new { border-color: transparent; background: var(--accent-grad); color: var(--on-accent); }
+.chat-newest-bare { position: sticky; bottom: calc(var(--tabbar-h) + var(--tabbar-gap) + 8px + var(--float-bars, 0px) + env(safe-area-inset-bottom)); height: 0; }
+.desk-pane .chat-newest-bare { bottom: 14px; }
+/* Over the first message: older ones are coming, or a relay didn't answer. */
+.chat-older { display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; min-height: 64px; font: var(--t-sub); color: var(--text-2); text-align: center; }
+/* The inbox's line about Requests: the whole line opens them. */
+.dm-requests-line { display: block; color: var(--text-2); text-decoration: none; }
+.dm-requests-line:hover { color: var(--text); }

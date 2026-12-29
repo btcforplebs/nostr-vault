@@ -16,9 +16,11 @@ final class EmojiListService: ObservableObject {
     private(set) var setEvents: [String: NostrEvent] = [:]
     /// The 10030 the library was read from, for the Emoji page's edits.
     private(set) var listEvent: NostrEvent?
-    /// The account whose 10030 read has answered this run (found or not):
-    /// until then "not in your list" can't be told (Your old sets waits).
+    /// The account whose 10030 read a relay has answered this run (found or
+    /// not): until then "not in your list" can't be told (Your old sets waits).
     @Published private(set) var answeredFor = ""
+    /// The list is being asked for right now.
+    @Published private(set) var isReading = false
 
     /// Set by `FeedActions.make`, the one place every screen's actions come from.
     weak var nostrService: NostrService?
@@ -74,22 +76,29 @@ final class EmojiListService: ObservableObject {
         }
         guard slot.isDue(reuseFor: maxAge, force: force) else { return }
         slot.start()
+        isReading = true
         generation &+= 1
         let ticket = generation
         // Public relays at most once a day (PublicListAsk); after this
         // device changed the list (`refreshNow`), every time.
         let askPublic = maxAge == 0 || PublicListAsk.isDue("emojiList", account: owner)
         refreshing = Task { [weak self] in
-            let loaded = await Self.load(owner: owner, nostrService: nostrService, askPublic: askPublic)
+            let (answered, loaded) = await Self.load(owner: owner, nostrService: nostrService, askPublic: askPublic)
             guard let self, self.generation == ticket else { return }
             self.refreshing = nil
+            self.isReading = false
             guard self.slot.finish(for: owner), nostrService.activeHexPubkey == owner else { return }
-            self.answeredFor = owner
+            if answered { self.answeredFor = owner }
             guard let loaded else { return }
-            self.setEvents = loaded.events
+            // A set whose relay didn't answer keeps what it had.
+            let shown = self.library.owner == owner ? self.library.sets : []
+            let library = EmojiLibrary(owner: owner, single: loaded.single, sets: EmojiListParse.sets(
+                addresses: loaded.addresses, found: loaded.sets, shown: shown))
+            self.setEvents = loaded.events.merging(
+                self.setEvents.filter { loaded.addresses.contains($0.key) }) { new, _ in new }
             self.listEvent = loaded.list
-            self.library = loaded.library
-            if let url = self.cacheURL, let data = try? JSONEncoder().encode(loaded.library) {
+            self.library = library
+            if let url = self.cacheURL, let data = try? JSONEncoder().encode(library) {
                 try? data.write(to: url, options: .atomic)
             }
         }
@@ -104,26 +113,31 @@ final class EmojiListService: ObservableObject {
     }
 
     private struct Loaded {
-        let library: EmojiLibrary
+        let single: [CustomEmoji]
+        /// Every set the list names, in its order.
+        let addresses: [String]
+        /// The ones a relay answered with.
+        let sets: [String: EmojiLibrary.EmojiSet]
         let list: NostrEvent
         let events: [String: NostrEvent]
     }
 
-    private static func load(owner: String, nostrService: NostrService, askPublic: Bool) async -> Loaded? {
+    private static func load(owner: String, nostrService: NostrService,
+                             askPublic: Bool) async -> (answered: Bool, loaded: Loaded?) {
         let ask = Array(Set(ConfigService.shared.config.readRelays + (askPublic ? MuteListStore.extraRelays : [])))
         let lookup = await nostrService.lookupNewestReplaceable(kind: 10030, for: owner, alsoAsk: ask)
         if askPublic {
             PublicListAsk.noteAnswered("emojiList", account: owner, answeredBy: lookup.answeredBy,
                                        publicRelays: MuteListStore.extraRelays)
         }
-        guard let list = lookup.event else { return nil }
+        guard let list = lookup.event else { return (!lookup.answeredBy.isEmpty, nil) }
         let parsed = EmojiListParse.list(list.tags)
         let addresses = Array(parsed.setAddresses.prefix(maxSets))
         let events = await fetchSets(addresses, ask: ask, nostrService: nostrService)
-        let sets = addresses.compactMap { address in
-            events[address].map { EmojiListParse.set(address: address, tags: $0.tags) }
-        }
-        return Loaded(library: EmojiLibrary(owner: owner, single: parsed.single, sets: sets), list: list, events: events)
+        let sets = Dictionary(uniqueKeysWithValues: events.map { address, event in
+            (address, EmojiListParse.set(address: address, tags: event.tags))
+        })
+        return (true, Loaded(single: parsed.single, addresses: addresses, sets: sets, list: list, events: events))
     }
 
     /// The newest signed 30030 for each address, asked of the account's

@@ -27,10 +27,12 @@ import com.nostrvault.data.model.SearchTermMatcher
     fun NostrService.mergeSearchProfiles(found: List<FeedProfile>) {
         if (found.isEmpty()) return
         val now = System.currentTimeMillis()
-        val current = _profiles.value
-        val additions = found.filter { !current.containsKey(it.pubkey) }
-            .associate { it.pubkey to it.copy(fetchedAt = now) }
-        if (additions.isNotEmpty()) _profiles.value = current + additions
+        // update, not read-then-write: profile batches land from Default meanwhile.
+        _profiles.update { current ->
+            val additions = found.filter { !current.containsKey(it.pubkey) }
+                .associate { it.pubkey to it.copy(fetchedAt = now) }
+            if (additions.isEmpty()) current else current + additions
+        }
     }
 
     internal fun NostrService.deliverCallbackSearch(
@@ -49,6 +51,19 @@ import com.nostrvault.data.model.SearchTermMatcher
         }
     }
 
+    private fun NostrService.searchPlan(includeGlobal: Boolean): GlobalSearchSession.Plan {
+        val config = configStore.config.value
+        return GlobalSearchSession.Plan(
+            phoneRelayUrl = config.nostrURL,
+            macRelayUrl = if (includeGlobal) config.macRelayWssURL.ifEmpty { null } else null,
+            searchRelays = if (includeGlobal) config.activeSearchRelays else emptyList(),
+        )
+    }
+
+    /** The sources the next global search will ask, for the row above the results before it starts. */
+    internal fun NostrService.plannedSearchSources(): List<com.nostrvault.data.model.SearchSourceState> =
+        GlobalSearchSession.sourcesOf(searchPlan(includeGlobal = true))
+
     /**
      * Starts a search session and returns it; the caller collects
      * [GlobalSearchSession.state] and cancels the session when the query
@@ -61,12 +76,7 @@ import com.nostrvault.data.model.SearchTermMatcher
      */
     internal fun NostrService.startSearchImpl(query: String, includeGlobal: Boolean, follows: Set<String>, wot: Set<String> = emptySet()): GlobalSearchSession? {
         val matcher = SearchTermMatcher.create(query) ?: return null
-        val config = configStore.config.value
-        val plan = GlobalSearchSession.Plan(
-            phoneRelayUrl = config.nostrURL,
-            macRelayUrl = if (includeGlobal) config.macRelayWssURL.ifEmpty { null } else null,
-            searchRelays = if (includeGlobal) config.activeSearchRelays else emptyList(),
-        )
+        val plan = searchPlan(includeGlobal)
         val session = GlobalSearchSession(
             query = query.trim(),
             matcher = matcher,

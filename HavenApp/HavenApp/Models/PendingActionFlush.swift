@@ -21,4 +21,13 @@ enum PendingActionFlush: Equatable {
         guard hasPending else { return .nothing }
         return queuedAccount == activeAccount ? .sendNow : .drop
     }
+
+    /// Why an action that was counting down was not sent.
+    enum NotSentReason { case undone, switchedAccounts }
+
+    /// The words for it. `draftKept`: the post is back in Drafts.
+    static func notSentLabel(_ reason: NotSentReason, draftKept: Bool) -> String {
+        let start = reason == .undone ? "Not sent" : "Not sent: you switched accounts"
+        return draftKept ? start + ". Kept in Drafts" : start
+    }
 }

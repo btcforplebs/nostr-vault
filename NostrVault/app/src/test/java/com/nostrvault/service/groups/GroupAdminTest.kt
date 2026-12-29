@@ -106,6 +106,41 @@ class GroupAdminTest {
         assertTrue(relay().forgotten.isEmpty())
     }
 
+    @Test fun aGroupMadeInviteOnlyIsNeverListedPublicly() = runTest(scheduler) {
+        val lists = mutableListOf<Pair<List<List<String>>, String>>()
+        g.list.lookup = { GroupList.Base.None }
+        g.list.openPrivate = { _, c -> c.removePrefix("sealed:") }
+        g.list.sealPrivate = { _, text -> "sealed:$text" }
+        g.list.signer = { tags, content, _ -> lists += tags to content; null }
+        g.start(); runCurrent()
+        val result = async { g.admin.create(relayUrl, details.copy(closed = true)) }
+        runCurrent(); ok(1); advanceTimeBy(1_000); runCurrent(); ok(2); runCurrent()
+        val made = result.await() as GroupAdmin.Created.Ok
+        assertEquals("nothing in the public tags", listOf(emptyList<List<String>>()), lists.map { it.first }.distinct())
+        assertTrue(lists.first().second.contains(made.ref.groupId))
+    }
+
+    @Test fun aJoinedPrivateGroupIsListedOnlyOnceItsDetailsCameInAndOnlyEncrypted() = runTest(scheduler) {
+        val lists = mutableListOf<Pair<List<List<String>>, String>>()
+        g.list.lookup = { GroupList.Base.None }
+        g.list.openPrivate = { _, c -> c.removePrefix("sealed:") }
+        g.list.sealPrivate = { _, text -> "sealed:$text" }
+        g.list.signer = { tags, content, _ -> lists += tags to content; null }
+        startWithGroup()
+        val ref = GroupRef(relayUrl, "secret1")
+        g.save(g.store().joined(com.nostrvault.data.model.groups.GroupList10009.Entry(ref, "Secret Name"), false))
+        g.apply(g.store().shown(false))
+        g.listChanged(); runCurrent()
+        assertTrue("written before its details: $lists", lists.isEmpty())
+        val meta = relay().sent.last { it.startsWith("[\"REQ\"") && it.contains("\"#d\"") && it.contains("secret1") }
+            .substringAfter("[\"REQ\",\"").substringBefore('"')
+        event(meta, "9".repeat(64), relayKeyHex, 39000, """[["d","secret1"],["name","S"],["private"],["closed"]]""")
+        runCurrent()
+        assertEquals(1, lists.size)
+        assertTrue("no public tag names it", lists.single().first.none { "secret1" in it })
+        assertTrue(lists.single().second.contains("secret1"))
+    }
+
     @Test fun createRefusedShowsTheRelaysWordsAndSavesNothing() = runTest(scheduler) {
         g.start(); runCurrent()
         val result = async { g.admin.create(relayUrl, details) }

@@ -7,12 +7,12 @@ import SwiftUI
 /// (NewKeyPair); the secret stays hidden until Show, and Copy puts it on the
 /// clipboard for 60 s. Backing it up is the next step (KeyBackupStep), the password the one after (KeyPasswordStep).
 struct KeyIsYouStep: View {
-    @Binding var npub: String
-    @Binding var nsec: String
+    let nsec: String
     let name: String
-    let photoJPEG: Data?
-    /// Make My Key's key, so the wizard keeps it for the rest of the run.
-    let onMade: ((npub: String, nsec: String)) -> Void
+    let photo: Data?
+    /// Makes the key and keeps it (SetupNewKey); false when it could not be
+    /// made.
+    let onMake: () throws -> Bool
     let onNext: () -> Void
 
     @State private var shown = false
@@ -61,7 +61,7 @@ struct KeyIsYouStep: View {
             VStack(spacing: 8) {
                 ZStack {
                     Circle().fill(WizardColors.bgElevated)
-                    if let preview = photoJPEG.flatMap(EditProfileStep.previewImage) {
+                    if let preview = photo.flatMap(EditProfileStep.previewImage) {
                         Image(decorative: preview, scale: 1).resizable().scaledToFill()
                     } else {
                         Image(systemName: "person.fill")
@@ -136,13 +136,6 @@ struct KeyIsYouStep: View {
     }
 
     private func generate() {
-        guard let pair = NewKeyPair.generate() else {
-            error = "Key generation failed"
-            return
-        }
-        error = nil
-        npub = pair.npub
-        nsec = pair.nsec
-        onMade(pair)
+        do { error = try onMake() ? nil : "Key generation failed" } catch { self.error = error.localizedDescription }
     }
 }

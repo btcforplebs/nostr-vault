@@ -82,6 +82,7 @@ enum LeaveNostrService {
             }
             NIP46Service.dropSession(signerKey: NIP46Service.activeSignerKey())
             NIP46Service.shared.disconnect()
+            DMService.shared.forgetMessages(of: configService.allAccountHexes, keeping: [])
             configService.resetApp()
             forgetCachesInMemory()
             AppDataWipe.clearRest(appSupport: appSupport)

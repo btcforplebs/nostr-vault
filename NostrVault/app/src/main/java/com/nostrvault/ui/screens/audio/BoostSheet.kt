@@ -37,6 +37,7 @@ import com.nostrvault.data.audio.AudioCommentTarget
 import com.nostrvault.data.audio.AudioZapItem
 import com.nostrvault.data.audio.BoostPlan
 import com.nostrvault.service.audio.BoostSender
+import com.nostrvault.service.audio.ValueRecipients
 import com.nostrvault.service.audio.ValueStreamLedger
 import com.nostrvault.service.audio.ValueStreamService
 import com.nostrvault.service.music.PlayerTrack
@@ -66,17 +67,19 @@ fun BoostSheet(
     var custom by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
+    var asksAgain by remember { mutableStateOf(false) }
     var results by remember { mutableStateOf<Map<String, BoostSender.Result>?>(null) }
-    val amount = custom.trim().toLongOrNull()?.takeIf { it > 0 }?.coerceAtMost(BoostPlan.MAX_SATS) ?: sats
+    val amount = BoostPlan.amount(custom, sats)
     val payments = BoostPlan.payments(amount, recipients)
     val locked = sending || results != null
 
     fun name(r: ValueStreamLedger.Recipient): String =
         r.pubkey?.let { profiles[it]?.bestName?.takeIf { n -> n.isNotBlank() } }
-            ?: if (r.isFee) r.name?.let { "$it (app)" } ?: "App" else r.name ?: r.address
+            ?: if (r.isFee) r.name?.let { "$it (app)" } ?: "App" else r.name ?: if (r.lacksAddress) r.address.take(8) else r.address
 
     ModalBottomSheet(
-        onDismissRequest = { if (!sending) onDismiss() },
+        // Closing never stops a boost that is being sent: it runs in [BoostSender].
+        onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
         Column(
@@ -85,22 +88,23 @@ fun BoostSheet(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Boost $show", color = PrimaryText, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 2, modifier = Modifier.weight(1f))
-                TextButton(onClick = onDismiss, enabled = !sending) { Text(if (results == null) "Cancel" else "Done") }
+                TextButton(onClick = onDismiss) { Text(if (sending) "Close" else if (results == null) "Cancel" else "Done") }
             }
             Text("Amount", color = SecondaryText, fontSize = 13.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 BoostPlan.presets.forEach { p ->
                     FilterChip(
-                        selected = custom.isEmpty() && sats == p, enabled = !locked && custom.isEmpty(),
+                        selected = custom.isBlank() && sats == p, enabled = !locked && custom.isBlank(),
                         onClick = { sats = p }, label = { Text("$p") },
                     )
                 }
             }
             OutlinedTextField(
-                value = custom, onValueChange = { t -> custom = t.filter(Char::isDigit).take(7) }, enabled = !locked,
+                value = custom, onValueChange = { custom = it }, enabled = !locked,
                 label = { Text("Other amount (sats)") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             )
+            if (amount == 0L) Text("Type a whole number of sats, up to ${"%,d".format(BoostPlan.MAX_SATS)}.", color = SecondaryText, fontSize = 12.sp)
             OutlinedTextField(
                 value = message, onValueChange = { message = it }, enabled = !locked, label = { Text("Message") },
                 minLines = 1, maxLines = 4, modifier = Modifier.fillMaxWidth(),
@@ -127,22 +131,32 @@ fun BoostSheet(
             BoostPlan.skipped(recipients, payments).forEach { r ->
                 Row {
                     Text(name(r), color = SecondaryText, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                    Text(if (r.payable) "share under 1 sat" else "needs keysend", color = SecondaryText, fontSize = 14.sp)
+                    Text(ValueRecipients.skippedReason(r), color = SecondaryText, fontSize = 14.sp)
                 }
             }
             Text(BoostPlan.FEE_LINE, color = SecondaryText, fontSize = 12.sp)
+            if (sending) {
+                Text("Your boost is being sent and can't be cancelled. If you close this, it carries on.", color = SecondaryText, fontSize = 13.sp)
+            } else if (asksAgain) {
+                Text(BoostSender.ASK_AGAIN, color = Color(0xFFFF9500), fontSize = 13.sp)
+            }
             if (results == null) {
                 Button(
                     enabled = payments.isNotEmpty() && !sending,
                     onClick = {
                         val toPay = payments
-                        val context = BoostSender.Context(track.title, seconds, message, item(track))
-                        sending = true
-                        scope.launch {
-                            try {
-                                results = model.sender.send(toPay, context)
-                            } finally {
-                                sending = false
+                        val context = BoostSender.Context(track.title, seconds, message, item(track), model.nostr.lockPostingAccount())
+                        // One key per song or episode, so closing this and opening Boost again still asks.
+                        val boost = model.sender.start("boost:${track.id}", toPay, context)
+                        asksAgain = boost == null
+                        if (boost != null) {
+                            sending = true
+                            scope.launch {
+                                try {
+                                    results = boost.await()
+                                } finally {
+                                    sending = false
+                                }
                             }
                         }
                     },

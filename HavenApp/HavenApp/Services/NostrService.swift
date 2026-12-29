@@ -154,6 +154,7 @@ class NostrService: ObservableObject {
         installRelayAuth()
         // The whole mute list, private part included, after this init returns.
         DispatchQueue.main.async { MuteListStore.shared.start() }
+        DispatchQueue.main.async { FeedService.resumeUnsentContactLists() }
 
         // React to active account switches — tear down old connections and event state.
         // Stored in configCancellable (not cancellables) so resetConnections() won't destroy it.

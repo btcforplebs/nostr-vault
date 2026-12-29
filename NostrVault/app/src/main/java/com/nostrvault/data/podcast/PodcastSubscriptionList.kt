@@ -1,10 +1,8 @@
 package com.nostrvault.data.podcast
 
-import kotlinx.serialization.json.Json
+import com.nostrvault.service.PrivateListPart
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonArray
 import java.net.URI
 
 /**
@@ -160,19 +158,10 @@ data class PodcastSubscriptionList(
         }
 
         /**
-         * NIP-51's private part: a JSON array of tags. Empty text is no tags;
-         * anything else that isn't a tag array is null, so a write never
-         * replaces a private part it couldn't read.
+         * NIP-51's private part: a JSON array of tags. Anything else is null, so a write never replaces a private
+         * part it couldn't read. Blank is null too: a signer that didn't answer ([PrivateListPart.tags]).
          */
-        fun privateTags(plaintext: String): List<List<String>>? {
-            val t = plaintext.trim()
-            if (t.isEmpty()) return emptyList()
-            return runCatching {
-                Json.parseToJsonElement(t).jsonArray.map { tag ->
-                    tag.jsonArray.map { (it as JsonPrimitive).also { p -> require(p.isString) }.contentOrNull!! }
-                }
-            }.getOrNull()
-        }
+        fun privateTags(plaintext: String): List<List<String>>? = PrivateListPart.tags(plaintext)
 
         fun edit(
             tags: List<List<String>>,
@@ -193,5 +182,32 @@ data class PodcastSubscriptionList(
             }
             return Edit(list, shared, keepContent = list.privateTagList == before)
         }
+
+        /** [change] made to the newest list's [tags] and encrypted [content]. [decrypt] and [encrypt] take the text
+         *  and whether it is NIP-04. */
+        internal suspend fun rewritten(
+            tags: List<List<String>>,
+            content: String,
+            change: Change,
+            shareWhenEmpty: Boolean,
+            decrypt: suspend (String, Boolean) -> String?,
+            encrypt: suspend (String, Boolean) -> String?,
+        ): Rewrite {
+            val held = PrivateListPart.open(content, decrypt) ?: return Rewrite.CannotOpen
+            val edit = edit(tags, held, change, shareWhenEmpty)
+            if (edit.keepContent) return Rewrite.ToPublish(edit.list.publicTags, content)
+            val plain = edit.list.privatePlaintext ?: return Rewrite.ToPublish(edit.list.publicTags, "")
+            val sealed = PrivateListPart.sealed(plain, nip04 = false, decrypt, encrypt) ?: return Rewrite.CannotSeal
+            return Rewrite.ToPublish(edit.list.publicTags, sealed)
+        }
+    }
+
+    sealed interface Rewrite {
+        /** What to publish: the public tags and the encrypted content. */
+        data class ToPublish(val tags: List<List<String>>, val content: String) : Rewrite
+        /** The private part couldn't be opened: nothing may be published. */
+        data object CannotOpen : Rewrite
+        /** The new private part couldn't be encrypted and opened again: nothing may be published. */
+        data object CannotSeal : Rewrite
     }
 }

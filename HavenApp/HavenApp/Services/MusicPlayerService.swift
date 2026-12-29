@@ -120,7 +120,8 @@ final class MusicPlayerService: ObservableObject {
     /// Stream windows and PiP windows showing this player's live video.
     private var liveVideoViewers = 0
     var hasNext: Bool {
-        index + 1 < queue.count || (repeatMode == .all && !queue.isEmpty && current?.playsOnce != true)
+        index + 1 < queue.count || (repeatMode == .all && !queue.isEmpty && current?.playsOnce != true
+                                         && AudioPlaybackRules.repeats(current?.source))
     }
     /// The songs after this one, in play order, as the full player's Up Next lists them.
     var upNext: ArraySlice<PlayerTrack> { queue.indices.contains(index + 1) ? queue[(index + 1)...] : [] }

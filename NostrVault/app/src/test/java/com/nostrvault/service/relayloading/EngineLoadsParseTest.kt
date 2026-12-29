@@ -66,4 +66,32 @@ class EngineLoadsParseTest {
         assertSame(held, EngineRelayLists.merge(held, lists, { false }) { it.read })
         assertSame(out, EngineRelayLists.merge(out, lists, { it == dated }) { it.write })
     }
+
+    @Test
+    fun `a profile answer says where each relay is`() {
+        val res = EngineLoads.parseLoad("""{"stored":3,"done":false,"relays":3,"floor":1700000000,"cursors":[{"relay":"wss://a","until":1700000000,"done":false},{"relay":"wss://b","done":true},{"relay":"wss://c"},{"until":5},7]}""")!!
+        assertEquals(1_700_000_000L, res.floor)
+        assertEquals(listOf(
+            EngineCursor("wss://a", 1_700_000_000, false), EngineCursor("wss://b", Long.MAX_VALUE, true), EngineCursor("wss://c", Long.MAX_VALUE, false),
+        ), res.cursors)
+    }
+
+    @Test
+    fun `an older engine names no floor and no relays`() {
+        val res = EngineLoads.parseLoad("""{"stored":3,"done":false,"relays":3}""")!!
+        assertNull(res.floor)
+        assertTrue(res.cursors.isEmpty())
+        assertNull(EngineLoads.parseLoad("""{"stored":0,"done":false,"relays":1,"floor":0}""")!!.floor)
+    }
+
+    @Test
+    fun `one page at a time owns a person's scroll`() {
+        val (one, two) = Any() to Any()
+        val who = "e".repeat(64)
+        val first = EngineProfileTurns.until(who, one, null, 100)
+        assertEquals(first, EngineProfileTurns.until(who, one, first, 200))
+        val other = EngineProfileTurns.until(who, two, null, 100)
+        assertTrue(other > first) // the engine starts over only for a newer one
+        assertTrue(EngineProfileTurns.until(who, one, first, 100) > other)
+    }
 }

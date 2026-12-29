@@ -55,7 +55,14 @@ enum WotLiveSessions {
             if let have = newest[address], have.createdAt >= event.createdAt { continue }
             newest[address] = event
         }
-        return newest.values.sorted { $0.createdAt > $1.createdAt }.compactMap { event in
+        // Last started first. Hosts announce again every minute, so the event's
+        // own time would keep swapping the rows.
+        func started(_ event: LiveStatusBook.Event) -> Int64 {
+            value("starts", event.tags).flatMap { Int64($0) } ?? 0
+        }
+        return newest.values.sorted {
+            (started($0), $0.address ?? "") > (started($1), $1.address ?? "")
+        }.compactMap { event in
             guard value("status", event.tags) == "live",
                   LiveChat.isOnAir(status: "live", createdAt: event.createdAt,
                                    ends: value("ends", event.tags).flatMap { Int64($0) }, now: now),
@@ -160,12 +167,12 @@ enum WotLiveSessions {
 
     /// A room with at least one person on `wot`. A prefix counts only when
     /// exactly one person on your web has it.
-    static func room(_ name: String, people: [String], announce: RoomAnnounce?, wot: Set<String>,
+    static func room(_ name: String, people: [String], announce: RoomAnnounce?, wot: PrefixIndex,
                      blocked: Set<String>) -> WotLiveSession? {
         var members: [String] = []
         var unconfirmed = Set<String>()
         for id in people {
-            guard let key = resolve(id, in: wot), !blocked.contains(key), !members.contains(key) else { continue }
+            guard let key = wot.resolve(id), !blocked.contains(key), !members.contains(key) else { continue }
             members.append(key)
             if id.count < 64 { unconfirmed.insert(key) }
         }
@@ -177,16 +184,19 @@ enum WotLiveSessions {
 
     // MARK: Helpers
 
-    /// The full key `id` stands for on `wot`: itself, or the one key with
-    /// that prefix. Nil when none or several match.
-    static func resolve(_ id: String, in wot: Set<String>) -> String? {
-        if id.count == 64 { return wot.contains(id) ? id : nil }
-        var found: String?
-        for key in wot where key.hasPrefix(id) {
-            if found != nil { return nil }
-            found = key
+    /// Your web by the first 8 characters of each key, built once per web: a
+    /// room's prefixes would else each walk tens of thousands of keys.
+    struct PrefixIndex {
+        private let keys: [Substring: [String]]
+
+        init(_ wot: Set<String>) { keys = Dictionary(grouping: wot) { $0.prefix(8) } }
+
+        /// The full key `id` stands for: itself, or the one key with that
+        /// prefix. Nil when none or several match.
+        func resolve(_ id: String) -> String? {
+            let found = (keys[id.prefix(8)] ?? []).filter { $0.hasPrefix(id) }
+            return found.count == 1 ? found[0] : nil
         }
-        return found
     }
 
     /// An 8-to-63 character lowercase hex pubkey prefix.

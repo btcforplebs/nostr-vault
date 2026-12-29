@@ -2,10 +2,12 @@ package box
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -189,4 +191,60 @@ func TestMoveOneAtATime(t *testing.T) {
 	}
 	close(block)
 	waitMove(t, m)
+}
+
+// Every refusal is a sentence for the page, and nothing has stopped for it.
+func TestMoveSaysWhyInPlainWords(t *testing.T) {
+	m, eng, _, root := newMover(t)
+	m.Headroom = 2_000_000_000
+	usb := filepath.Join(root, "usb")
+	says := func(path, want string) {
+		t.Helper()
+		_, err := m.Begin(path)
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v, want %q", path, err, want)
+		}
+	}
+	says("/media/me/SSD/vault", "Mount the drive there first, for example at "+root+"/ssd")
+	says("vault", "starting with /")
+	says(filepath.Join(root, "gone", "vault"), "There is no folder "+filepath.Join(root, "gone"))
+	says(filepath.Join(usb, "v"), "your vault needs 2.0 GB, and "+usb+" has 1.1 GB free")
+	m.Headroom = 0
+	os.Chmod(usb, 0o555)
+	defer os.Chmod(usb, 0o755)
+	if os.Getuid() != 0 {
+		says(filepath.Join(usb, "my vault"), "sudo mkdir -p '"+usb+"/my vault' && sudo chown ")
+		says(usb, "can't write to "+usb)
+	}
+	if len(eng.log) != 0 || m.State() != nil {
+		t.Fatalf("a refused move touched the engine: %v", eng.log)
+	}
+	os.Chmod(usb, 0o755)
+	if _, err := m.Begin(usb); err != nil {
+		t.Fatal(err)
+	}
+	if s := waitMove(t, m); s.Phase != "done" {
+		t.Fatalf("the try left something behind: %+v", s)
+	}
+}
+
+func TestMoveFailureWords(t *testing.T) {
+	for err, want := range map[error]string{
+		&os.PathError{Op: "write", Err: syscall.ENOSPC}: "filled up",
+		&os.PathError{Op: "mkdir", Err: syscall.EROFS}:  "read-only",
+		&os.PathError{Op: "read", Err: syscall.EIO}:     "stopped answering",
+		errors.New("copy is missing x"):                 "didn't work: copy is missing x.",
+	} {
+		if got := plainMoveError(err, "/mnt/ssd/v").Error(); !strings.Contains(got, want) {
+			t.Errorf("%v: %q", err, got)
+		}
+	}
+	m, _, vault, root := newMover(t)
+	os.Symlink("/etc/passwd", filepath.Join(vault, "zz-link"))
+	if _, err := m.Begin(filepath.Join(root, "usb")); err != nil {
+		t.Fatal(err)
+	}
+	if s := waitMove(t, m); !strings.HasSuffix(s.Error, "Your vault is still in "+vault+".") {
+		t.Fatalf("%q", s.Error)
+	}
 }

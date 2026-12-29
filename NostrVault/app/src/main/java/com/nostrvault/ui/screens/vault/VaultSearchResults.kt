@@ -46,6 +46,7 @@ import com.nostrvault.data.model.FeedProfile
 import com.nostrvault.data.model.VaultSearchLogic
 import com.nostrvault.data.model.VaultSearchLogic.Section
 import com.nostrvault.data.model.VaultSearchLogic.Status
+import com.nostrvault.ui.components.AvatarImage
 import com.nostrvault.ui.components.VaultNoteCard
 import com.nostrvault.ui.navigation.LocalOpenHashtag
 import com.nostrvault.ui.theme.Ink
@@ -162,6 +163,7 @@ private fun LazyListScope.sectionItems(
     }
     when (s) {
         Section.NOTES, Section.ARTICLES, Section.MEDIA -> items(results.notes(s).take(limit), key = { "n-${it.id}" }) { note ->
+            results.accounts[note.id]?.takeIf { it.isNotEmpty() }?.let { FromAccounts(it, profiles) }
             VaultNoteCard(
                 note = note,
                 profile = profiles[note.pubkey],
@@ -178,6 +180,23 @@ private fun LazyListScope.sectionItems(
     if (whole && total > limit) item(key = "cap-$s") {
         Text("Showing the newest %,d of %,d".format(limit, total), color = SecondaryText, fontSize = 12.sp,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+    }
+}
+
+/** Which of your accounts a result is from, over its card; only with more than one signed in. */
+@Composable
+private fun FromAccounts(accounts: List<String>, profiles: Map<String, FeedProfile>) {
+    val names = accounts.map { profiles[it]?.bestName ?: ("npub…" + it.takeLast(6)) }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier.padding(start = 20.dp, end = 16.dp, top = 6.dp).semantics(mergeDescendants = true) { },
+    ) {
+        accounts.take(3).forEachIndexed { i, hex ->
+            AvatarImage(url = profiles[hex]?.pictureURL, pubkey = hex, size = 16.dp, displayName = names[i])
+        }
+        Text("From " + names.joinToString(", "), color = SecondaryText, fontSize = 12.sp, fontWeight = FontWeight.Medium,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

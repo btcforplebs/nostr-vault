@@ -141,7 +141,7 @@ final class DockHoldMenu: ObservableObject {
     private func move(open: Bool) {
         guard open != isOpen else { return }
         turnedMidMove = turns.starts(at: CACurrentMediaTime(), length: Self.moveLength)
-        withAnimation(ShellMotion.open) { isOpen = open }
+        withAnimation(MenuMotion.menu(open: open)) { isOpen = open }
     }
 
     private static let tutorialCoverKey = "dockHoldMenu"
@@ -204,9 +204,7 @@ struct DockHoldButton<Label: View>: View {
         label()
             .contentShape(Rectangle())
             .scaleEffect(size)
-            // One animation for its one size: a press is quick, the rest
-            // goes with the menu.
-            .animation(size < 1 ? Motion.control : ShellMotion.open, value: size)
+            .animation(MenuMotion.press(), value: size)
             .onReceive(menu.$isOpen.removeDuplicates()) { open in
                 let follow = DockHoldFollow.mirror(open: open, openedHere: openedHere)
                 if follow != menuOpen { menuOpen = follow }

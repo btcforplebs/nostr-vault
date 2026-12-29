@@ -15,7 +15,7 @@ class SettingsGroupsTest {
         )
         assertEquals(
             listOf(
-                "Accounts & Keys", "Blocked", "Muted words", "Recently Deleted", "Following Backup", "List backups", "Wallet & Zaps", "Privacy",
+                "Accounts & Keys", "Blocked", "Muted words", "Recently Deleted", "List backups", "Wallet & Zaps", "Privacy",
                 "Feed", "Appearance", "Media & Cache",
                 "Notifications",
                 "Relays", "Media Servers",
@@ -34,6 +34,15 @@ class SettingsGroupsTest {
             listOf("Account"),
             SETTINGS_GROUPS.filter { g -> g.rows.any { it.screen == Screen.ListBackup } }.map { it.title },
         )
+    }
+
+    /** The dashboard's "Follow list saved" row opens the follow list there, a real route of its own. */
+    @Test
+    fun `following backup has no page or row of its own`() {
+        val main = java.io.File("src/main/java/com/nostrvault/ui")
+        assertEquals(emptyList<String>(), main.walkTopDown().filter { it.extension == "kt" && "FollowingBackupScreen" in it.readText() }.map { it.name }.toList())
+        assertEquals(true, "onOpenScreen(Screen.FollowListBackup)" in java.io.File(main, "screens/dashboard/VaultDashboardContent.kt").readText())
+        assertEquals(true, "composable(Screen.FollowListBackup.route)" in java.io.File(main, "navigation/SettingsRoutes.kt").readText())
     }
 
     /** The on-chain wallet (address and sweep) is opened only from Advanced (Logen, 2026-10-20). */

@@ -54,8 +54,10 @@ struct AddHashtagsField: View {
         guard !fresh.isEmpty else { return }
         saving = true
         Task {
-            _ = await follow(fresh)
+            let saved = await follow(fresh)
             saving = false
+            // Not saved: the tags go back in the field, before anything typed since.
+            if !saved { text = (fresh.map { "#" + $0 } + [text]).filter { !$0.isEmpty }.joined(separator: " ") }
         }
     }
 }

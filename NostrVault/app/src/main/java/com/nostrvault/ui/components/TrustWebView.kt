@@ -54,6 +54,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.nostrvault.data.model.TrustMapOuter
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.SettingsInputAntenna
 import androidx.compose.material.icons.Icons
 
 @Composable
@@ -587,13 +588,15 @@ internal fun TrustWebContent(
         // floating tab bar, and the bar's glass pills sit over it (iOS WOT bar).
         val outerRings = rememberTrustMapOuter()
         val lockedHops = remember(outerRings) { TrustWebHopLayers.locked(outerRings) }
+        val layers = remember(outerRings, vouches != null) { TrustMap.layers(vouches != null, outerRings) }
         val counts = remember(myFollows, web, vouches, outerRings) {
             TrustWebHopLayers.withHops(TrustMap.layerCounts(me, myFollows, web, vouches), outerRings)
         }
         // A greyed hop says what unlocks it; a ranking that goes away takes a picked hop back to Everyone.
         val pickLayer = { item: TrustMap.Layer ->
-            if (item in lockedHops) wotFilters.note.show(FilterNote(Icons.Filled.Lock, TrustMapOuter.LOCKED_LINE))
-            else layer = item
+            if (item !in lockedHops) layer = item
+            // Not listed (its ring emptied under an open menu): nothing.
+            else if (item in TrustMap.layers(true, outerRings)) wotFilters.note.show(FilterNote(Icons.Filled.Lock, TrustMapOuter.LOCKED_LINE))
         }
         LaunchedEffect(lockedHops) { if (layer in lockedHops) layer = TrustMap.Layer.EVERYONE }
         // The WoT tab's swipe-up menu (iOS #3024): a level or Search picked there, and what shows.
@@ -628,7 +631,7 @@ internal fun TrustWebContent(
             else Box(Modifier.fillMaxSize().padding(end = if (sidePanel) SIDE_PANEL_WIDTH else 0.dp)) {
             TrustWebViewWOTTabBar(
                 layer = layer,
-                vouches = vouches,
+                layers = layers,
                 counts = counts,
                 lockedHops = lockedHops,
                 onLayer = pickLayer,
@@ -655,6 +658,11 @@ internal fun TrustWebContent(
                 onClick = { closeCard(); myWebOpen = true },
                 modifier = Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = FloatingButtonRow.rowBottom),
             )
+            // Who is live, at the other end of that row; beside a side-panel card it stays.
+            if ((card == null || sidePanel) && !searchOpen && !showingList) WotLiveButton(
+                onNobody = { wotFilters.note.show(FilterNote(Icons.Filled.SettingsInputAntenna, it, dimmed = true)) },
+                modifier = Modifier.align(Alignment.BottomStart).wotLiveSlot(),
+            )
             // A profile's ··· › Nuclear unfollow: the card lights them and your follows who follow them.
             NuclearUnfollowOverlay(
                 card = card, litCount = cardPath?.all?.size, accent = accent, name = ::name,
@@ -664,7 +672,7 @@ internal fun TrustWebContent(
                 val rebuilding = refreshState != null
                 val rebuiltAgo = remember(rebuilding) { wotRebuiltAgo(feedService) }
                 MyWebSheet(
-                    numbers = MyWebNumbers(counts, vouches != null, layer, (myFollows - me).size, rebuilding, rebuiltAgo, lockedHops),
+                    numbers = MyWebNumbers(counts, vouches != null, layers, layer, (myFollows - me).size, rebuilding, rebuiltAgo, lockedHops),
                     filters = wotFilters,
                     liveArcs = liveArcs,
                     newcomers = {

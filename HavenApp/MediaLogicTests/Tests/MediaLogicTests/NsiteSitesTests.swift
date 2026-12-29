@@ -485,6 +485,8 @@ final class NsiteHostWiringTests: XCTestCase {
         XCTAssertEqual(mac.components(separatedBy: "try await publish(").count, 2, "and one tap leads there")
         XCTAssertTrue(try body(mac, from: "func publish(name: String) {").contains("try await publish("))
         XCTAssertFalse(try body(mac, from: "private func look() {").contains("publish"))
+        XCTAssertEqual(mac.components(separatedBy: "NsiteManifestPublisher.delete(").count, 2, "a delete is signed in one place")
+        XCTAssertTrue(try body(mac, from: "func remove(_ key: String) {").contains("NsiteManifestPublisher.delete("), "on Remove")
         XCTAssertTrue(try source("HavenApp/App/AppDelegate.swift").contains("        NsiteHost.appOpened()\n"))
         XCTAssertTrue(try source("HavenApp-iOS/AppDelegate.swift").contains("        NsitePhoneHost.appOpened()\n"))
     }

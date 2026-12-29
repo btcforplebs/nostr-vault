@@ -63,6 +63,7 @@ extension VaultActivity.Event {
         let media = pointer ? VaultActivity.Media()
             : VaultActivity.media(content: note.content, mediaURLs: note.mediaURLs, linkURLs: note.linkURLs)
         self.init(id: note.id, pubkey: note.pubkey, kind: note.kind, createdAt: note.created_at,
-                  content: note.content, tags: note.tags, images: media.items, link: media.link)
+                  content: note.content, tags: note.tags, images: media.items, link: media.link,
+                  receipt: note.kind == VaultActivity.zapKind ? note : nil)
     }
 }

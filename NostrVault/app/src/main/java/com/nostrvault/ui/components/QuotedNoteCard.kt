@@ -177,37 +177,48 @@ fun QuotedNoteCard(
 
                 // First media thumbnail
                 if (note.mediaURLs.isNotEmpty()) {
-                    val context = LocalContext.current
-                    val url = note.mediaURLs.first()
-                    // The photo's own width/height once it loads. Like iOS, the
-                    // whole photo shows at that shape instead of being cropped.
-                    var ratio by remember(url) { mutableStateOf<Float?>(null) }
                     Spacer(Modifier.height(6.dp))
-                    AsyncImage(
-                        model = ImageRequest.Builder(context)
-                            .data(url)
-                            .size(720) // a 220dp portrait at ~3x density
-                            .crossfade(100)
-                            .build(),
-                        contentDescription = null,
-                        contentScale = ContentScale.Fit,
-                        onSuccess = { state ->
-                            val size = state.painter.intrinsicSize
-                            if (size.width > 0f && size.height > 0f) ratio = size.width / size.height
-                        },
-                        modifier = (ratio?.let { r ->
-                            Modifier
-                                .heightIn(max = quoteImageMaxHeight(r))
-                                .aspectRatio(r)
-                        } ?: Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = quoteImageMaxHeight(null))
-                            .background(TertiaryGroupedBg))
-                            .clip(RoundedCornerShape(6.dp)),
-                    )
+                    val url = note.mediaURLs.first()
+                    key(url) { QuotedPicture(url, note.tags) }
                 }
             }
         }
+    }
+}
+
+/**
+ * A quote's first picture, whole and at its own shape (iOS). Its box is settled
+ * before it loads ([HeldMediaBox]), so the card never changes height for it.
+ */
+@Composable
+private fun QuotedPicture(url: String, tags: List<List<String>>) {
+    val box = rememberHeldMediaBox(url, tags)
+    var shown by remember { mutableStateOf<Float?>(null) }
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier.heightIn(max = quoteImageMaxHeight(box.ratio)).aspectRatio(box.ratio),
+    ) {
+        AsyncImage(
+            model = ImageRequest.Builder(LocalContext.current)
+                .data(url)
+                .size(720) // a 220dp portrait at ~3x density
+                .crossfade(100)
+                .build(),
+            contentDescription = null,
+            contentScale = ContentScale.Fit,
+            onSuccess = { state ->
+                val size = state.painter.intrinsicSize
+                if (size.width > 0f && size.height > 0f) {
+                    shown = size.width / size.height
+                    learnMediaShape(imetaAspectRatio(tags, url), url, shown = url, size.width / size.height)
+                }
+            },
+            // Only the picture has the round corners, also when it is fitted in a box of another shape.
+            modifier = (shown?.takeIf { isMediaShape(it) && !isSameShape(it, box.ratio) }
+                ?.let { Modifier.aspectRatio(it) } ?: Modifier.fillMaxSize())
+                .clip(RoundedCornerShape(6.dp))
+                .then(if (shown == null) Modifier.background(TertiaryGroupedBg) else Modifier),
+        )
     }
 }
 

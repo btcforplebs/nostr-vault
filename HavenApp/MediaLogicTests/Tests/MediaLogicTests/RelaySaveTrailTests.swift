@@ -33,6 +33,49 @@ final class RelaySaveTrailTests: XCTestCase {
                              relayListAt: at, dmListAt: at)
     }
 
+    /// A Vault switch signed while the page was open: Save would drop it.
+    func testAVaultSwitchOnThisDeviceStopsTheSave() {
+        let opened = list("wss://nostr.wine", at: 100)
+        let lists = RelayMatrix.Lists(read: [], write: [], dms: [], search: [], importing: [])
+        let s = RelayDraft.add(RelayDraft.start(lists, published: opened), url: "wss://relay.damus.io", jobs: jobs)
+        let plan = RelayDraft.plan(s, ownRelays: [], ownInbox: "")
+        var fresh = opened
+        fresh.vaultRelays = [["r", "wss://vault.example"]]
+        fresh.relayListAt = 200
+        fresh.relayListSignedHere = true
+        let c = RelaySaveTrail().checks(opened: s.published, fresh: fresh, plan: plan)
+        XCTAssertEqual(c.relayList, .changedHere)
+        XCTAssertEqual(c.dmInbox, .ok)
+        XCTAssertFalse(RelaySaveTrail.worthAnotherLook(c))
+        let words = L.refusal(relayList: c.relayList, dmInbox: c.dmInbox) ?? ""
+        XCTAssertTrue(words.contains("not saved: it was changed on this device"), words)
+        XCTAssertTrue(words.contains("Your edits are still on this page"), words)
+        XCTAssertFalse(words.contains("another app"), words)
+    }
+
+    /// Our own last Save counts as published before the relays send it back.
+    func testASaveOnTopOfOurOwnUnsentOneGoesOut() {
+        var (trail, page, plan, save) = secondSave(opened: none)
+        sign(&trail, save, at: 200)
+        var fresh = page
+        fresh.relayListAt = 200; fresh.dmListAt = 200
+        fresh.relayListSignedHere = true; fresh.dmListSignedHere = true
+        let c = trail.checks(opened: page, fresh: fresh, plan: plan)
+        XCTAssertEqual(c.relayList, .ok)
+        XCTAssertEqual(c.dmInbox, .ok)
+    }
+
+    func testASaveWhileTheLastIsAtTheSignerSaysSoAtOnce() {
+        var (trail, _, plan, save) = secondSave(opened: none)
+        XCTAssertEqual(trail.atSigner(plan)?.relayList, .signing)
+        trail.settled(.dmInbox, signedAt: 200, of: save)
+        XCTAssertEqual(trail.atSigner(plan)?.relayList, .signing)
+        XCTAssertEqual(trail.atSigner(plan)?.dmInbox, .ok)
+        trail.settled(.relayList, signedAt: 200, of: save)
+        XCTAssertNil(trail.atSigner(plan))
+        XCTAssertNil(RelaySaveTrail().atSigner(plan))
+    }
+
     /// The false alarm itself: nobody published anything, the relays answer
     /// exactly as before, and `saveCheck` alone says "changed".
     func testASaveStillAtTheSignerIsNotAnotherAppsChange() {

@@ -93,6 +93,7 @@ class MeshSiteFetcher(
             val port = FipsUrl.portOf(target)
             val viaNode = port != FipsUrl.MESH_PORT
             var call = client
+            val once = if (viaNode) SentOnce() else null
             val url = if (viaNode) {
                 // Another port: FIPS Node's tunnel, to the site's fd address. Without a tunnel route the address
                 // has nowhere to go.
@@ -100,7 +101,7 @@ class MeshSiteFetcher(
                 val address = portRoute.address(npub) ?: return page(isMain, MeshPage.Refused, site)
                 // Asked again: telling the node about the npub can take a while, and the tunnel may have gone since.
                 val tunnel = portRoute.tunnel() ?: return page(isMain, MeshPage.OtherPort, site)
-                call = MeshPortRoute.client(client, npub, address, tunnel)
+                call = SentOnce.watched(MeshPortRoute.client(client, npub, address, tunnel), once!!)
                 target
             } else {
                 val base = when (val d = doorFor(npub)) {
@@ -120,7 +121,8 @@ class MeshSiteFetcher(
                 // No byte came back: no route, a reset, a timeout. The door may be stale (the tree moved).
                 if (viaNode) portRoute.forget(npub) else bases.remove(npub)
                 val failed = if (viaNode) MeshPage.OtherPort else MeshPage.Unreachable
-                if (System.currentTimeMillis() - firstAsk + retryPauseMs < retryWindowMs) {
+                // On another port a GET may do something: once it may have reached the site it is never sent again.
+                if (once?.sent != true && System.currentTimeMillis() - firstAsk + retryPauseMs < retryWindowMs) {
                     if (isMain) onStatus("Still reaching this site…")
                     try { Thread.sleep(retryPauseMs) } catch (_: InterruptedException) { return page(isMain, failed, site) }
                     continue
@@ -132,9 +134,9 @@ class MeshSiteFetcher(
                 response.close()
                 val next = location?.let { FipsUrl.redirectTarget(it, target) } ?: return page(isMain, MeshPage.Refused, site)
                 if (isMain) {
-                    // The page itself moves: the WebView navigates, so the bar and history follow, and an off-mesh
-                    // target is said, not followed.
-                    return Reply.Page(if (FipsUrl.meshNpub(next) == npub) MeshPage.redirectHtml(next) else MeshPage.leaveHtml(next))
+                    // The page itself moves: the WebView navigates, so the bar and history follow. A target off the
+                    // mesh, or on another port (another site), is said, not followed.
+                    return Reply.Page(if (FipsUrl.sameSite(next, site)) MeshPage.redirectHtml(next) else MeshPage.leaveHtml(next))
                 }
                 // The answer reaches the page as its own ([site]), so another port on the same node is refused
                 // like another npub.

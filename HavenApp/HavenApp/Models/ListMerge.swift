@@ -76,6 +76,12 @@ enum ListMerge {
         case failed
     }
 
+    /// A decrypt that gave back nothing didn't open the part: an empty part
+    /// reads "[]". Never taken for an empty list.
+    static func isBlank(_ plaintext: String) -> Bool {
+        plaintext.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     /// `content` with `remove` (hex) taken out of its encrypted `p` entries,
     /// encrypted again with the scheme it came in: NIP-04 when it has "?iv=",
     /// else NIP-44. `decrypt` and `encrypt` take the text and whether it is
@@ -90,7 +96,7 @@ enum ListMerge {
         let ciphertext = content.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !remove.isEmpty, !ciphertext.isEmpty else { return .content(content) }
         let nip04 = MuteList.isNip04(ciphertext)
-        guard let plaintext = try? await decrypt(ciphertext, nip04) else {
+        guard let plaintext = try? await decrypt(ciphertext, nip04), !isBlank(plaintext) else {
             return knownPrivate ? .failed : .content(content)
         }
         guard let edited = privateRemoved(plaintext: plaintext, remove: remove) else {

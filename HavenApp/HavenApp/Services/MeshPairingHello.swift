@@ -22,6 +22,8 @@ final class MeshPairingHello: @unchecked Sendable {
     }
 
     static let resendInterval: TimeInterval = 8
+    /// How long the last message is still resent once its screen has closed.
+    static let closingTime: TimeInterval = 30
 
     private let ownHex: String
     private let relays: [URL]
@@ -34,6 +36,8 @@ final class MeshPairingHello: @unchecked Sendable {
     private var outbox: [String] = []
     private var resendTimer: Timer?
     private var stopped = false
+    /// The screen closed: still sending, no longer listening.
+    private var closing = false
     private let subId = "nvpair-" + String(UUID().uuidString.prefix(8)).lowercased()
     private let since = Int(Date().timeIntervalSince1970) - 30
 
@@ -111,6 +115,15 @@ final class MeshPairingHello: @unchecked Sendable {
         for client in all { client.disconnect() }
     }
 
+    /// Keeps resending what was sent for `closingTime`, deaf to anything new,
+    /// then stops. Holds itself until then.
+    func stopAfterResends() {
+        lock.lock()
+        closing = true
+        lock.unlock()
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.closingTime) { self.stop() }
+    }
+
     /// Encrypts `content` to `toHex`, signs it with the mesh key and sends it
     /// to every finder relay, then again every few seconds, the same event,
     /// until `stop`. False when the key can't be read or the event can't be made.
@@ -175,7 +188,7 @@ final class MeshPairingHello: @unchecked Sendable {
         // real event (Tron, PR 1704).
         guard NostrEventVerifier.isValid(event) else { return }
         lock.lock()
-        let fresh = seen.insert(id).inserted
+        let fresh = seen.insert(id).inserted && !closing
         lock.unlock()
         guard fresh, let plain = Self.decrypt(ciphertext, from: sender) else { return }
         let incoming = Incoming(senderHex: sender.lowercased(), content: plain)

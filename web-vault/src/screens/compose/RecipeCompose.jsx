@@ -10,6 +10,8 @@ import { PostResult } from "./PostResult.jsx"
 import { ComposeKinds } from "./ComposeKinds.jsx"
 import { CoverPicker, useCover } from "./CoverPicker.jsx"
 import { forgetIfSent, idbDrafts } from "./drafts.js"
+import { stoppable } from "./stoppable-signer.js"
+import { goBack } from "../../components/nav-depth.js"
 import { EMPTY_RECIPE, LONG_FORM_KIND, buildRecipe, canPublishRecipe, hasRecipe, recipeContent, recipeDraftOf, recipeFromDraft, recipeHint } from "./recipe.js"
 
 if (import.meta.env) import("../../readers/readers.css")
@@ -24,6 +26,7 @@ export function RecipeCompose({ ctx }) {
   const [result, setResult] = useState(null)
   const [err, setErr] = useState("")
   const [leaving, setLeaving] = useState(false)
+  const run = useRef(null) // the send under way: Cancel's Discard or Save Draft stops it while the signer still has it
 
   // The draft: loaded once, then saved on every change, one write after another.
   const drafts = useRef(null)
@@ -54,24 +57,27 @@ export function RecipeCompose({ ctx }) {
   const publish = async e => {
     e?.preventDefault()
     if (!canPost) return
+    if (r.cover?.status === "failed") return setErr("The cover photo didn't upload. Retry it or remove it, then publish.")
     setErr(""); setResult(null); setBusy(true)
+    const signer = run.current = stoppable(ctx.signer)
     try {
       const { content, tags } = buildRecipe({ ...r, cover: r.cover?.status === "done" ? r.cover : null })
-      const sent = await publishKind(ctx.vault, ctx.signer, ctx.session.pubkey, LONG_FORM_KIND, content, ctx.account.relays.write, tags)
+      const sent = await publishKind(ctx.vault, signer, ctx.session.pubkey, LONG_FORM_KIND, content, ctx.account.relays.write, tags)
       setResult(sent)
       // Sent: the form and its draft are cleared first (drafts.js forgetIfSent). No relay took it: the recipe stays.
       const clear = () => { if (r.cover?.preview?.startsWith("blob:")) URL.revokeObjectURL(r.cover.preview); setR(EMPTY_RECIPE); setPreviewing(false) }
       if (await forgetIfSent(sent, { stopSaving: () => setLoaded(false), clear, saving, drafts: drafts.current, key: DRAFT_KEY })) setLoaded(true)
       else setErr("Not sent to any relay. Your recipe is still here: try again.")
-    } catch (e) { setErr(String(e?.message ?? e)) } finally { setBusy(false) }
+    } catch (e) { if (!signer.stopped()) setErr(String(e?.message ?? e)) } finally { setBusy(false); run.current = null }
   }
-  const cancel = () => (hasRecipe(r) ? setLeaving(true) : history.back())
+  const cancel = () => (hasRecipe(r) ? setLeaving(true) : goBack())
   const discard = async () => {
+    run.current?.stop()
     await saving.current
     await drafts.current.delete(DRAFT_KEY).catch(() => {})
     setLoaded(false) // so the cleared form isn't saved back over it
     setR(EMPTY_RECIPE); setLeaving(false)
-    history.back()
+    goBack()
   }
 
   const field = (key, props) => ({ value: r[key], readOnly: busy, onInput: e => set({ [key]: e.currentTarget.value }), ...props })
@@ -134,7 +140,7 @@ export function RecipeCompose({ ctx }) {
           <h3>Save this recipe as a draft?</h3>
           <p class="muted small">Drafts stay in this browser.</p>
           <div class="mod-row compose-leave">
-            <button type="button" class="primary" onClick={() => { setLeaving(false); history.back() }}>Save Draft</button>
+            <button type="button" class="primary" onClick={() => { run.current?.stop(); setLeaving(false); goBack() }}>Save Draft</button>
             <button type="button" class="danger" onClick={discard}>Discard</button>
             <button type="button" onClick={() => setLeaving(false)}>Keep Editing</button>
           </div>

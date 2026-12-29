@@ -63,6 +63,13 @@ enum CredentialStore {
 
     // MARK: - Per-account credentials
 
+    /// The keychain wouldn't keep a password.
+    struct Refused: LocalizedError {
+        var errorDescription: String? {
+            "This device's keychain couldn't save it, so the key wasn't imported. Unlock the device and try again."
+        }
+    }
+
     @discardableResult
     static func storePassword(_ password: String, forNpub npub: String) -> Bool {
         store(password, account: accountId(forNpub: npub))

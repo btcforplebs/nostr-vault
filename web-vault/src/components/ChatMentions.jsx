@@ -24,12 +24,12 @@ export function chatMentionText(text, tokens, hint = "") {
 
 /**
  * The @ state of one chat box. `field`: the textarea's ref; `text` / `setText`: its value. `members`: who may be named.
+ * `tokens` / `setTokens`: the names picked so far, kept with the text (useChatDraft.js).
  * -> { strip (the suggestions, or null), keyDown(e) (true when it took the key: ↑/↓ move, Enter or Tab picks,
  *    Escape closes, so Return doesn't also send), track(el) (after input / click), resolve(text), clear() }
  */
-export function useChatMentions({ field, text, setText, members, me, follows = [], blocked, hint = "" }) {
+export function useChatMentions({ field, text, setText, members, me, follows = [], blocked, hint = "", tokens, setTokens }) {
   const [at, setAt] = useState(null)
-  const [tokens, setTokens] = useState({})
   const [active, setActive] = useState(0)
   const [, bump] = useState(0)
   useEffect(() => onProfiles(() => bump(n => n + 1)), [])

@@ -1,9 +1,9 @@
 package com.nostrvault.ui.screens.profile
 
+import com.nostrvault.service.media.uprightForJpeg
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.Matrix
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -110,16 +110,10 @@ class ProfilePhotoUploader @Inject constructor(
         val rotation = runCatching {
             resolver.openInputStream(uri)?.use { ExifInterface(it).rotationDegrees }
         }.getOrNull() ?: 0
-        val (width, height) = ProfilePhotoSizing.scaled(decoded.width, decoded.height, longEdge)
-        val matrix = Matrix().apply {
-            postScale(width.toFloat() / decoded.width, height.toFloat() / decoded.height)
-            if (rotation != 0) postRotate(rotation.toFloat())
-        }
-        val upright = Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
+        val upright = uprightForJpeg(decoded, rotation, longEdge)
         return ByteArrayOutputStream().use { out ->
             upright.compress(Bitmap.CompressFormat.JPEG, QUALITY, out)
-            if (upright !== decoded) upright.recycle()
-            decoded.recycle()
+            upright.recycle()
             out.toByteArray()
         }
     }

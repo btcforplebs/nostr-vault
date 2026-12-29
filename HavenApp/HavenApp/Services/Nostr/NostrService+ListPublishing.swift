@@ -14,6 +14,9 @@ extension NostrService {
     /// `privately`: `add` goes in the encrypted part only, and out of the
     /// public `p` tags. Nothing is kept on this device first, so when it
     /// can't be published the person is told it wasn't saved.
+    /// A public change also sends the ones before it that never went out
+    /// (`UnpublishedBlocks`), and never puts someone blocked privately in the
+    /// public tags (`PublicBlockEdit`).
     @MainActor
     func publishMuteListChange(for accountNpub: String, add: [String] = [], remove: [String] = [], localBlocks: [String],
                                privately: Bool = false) {
@@ -23,12 +26,38 @@ extension NostrService {
         guard let author = Bech32.decode(accountNpub.trimmingCharacters(in: .whitespacesAndNewlines))?.hexString else { return }
         let action = add.isEmpty ? "Unblock" : "Block"
         let notSaved = privately ? "Private block not saved" : "\(action) saved on this device only"
+        let adding = Set(hexKeys(add).map { $0.lowercased() }), removing = Set(hexKeys(remove).map { $0.lowercased() })
 
         // One kind 10000 edit at a time, each on the list the last one published.
         MuteListEdits.run { [self] in
             guard let start = await muteListEditBase(author: author, localBlocks: hexKeys(localBlocks),
                                                      notSaved: notSaved) else { return }
             let base = start.base, baseAt = start.baseAt
+            let config = ConfigService.shared
+            var edit = PublicBlockEdit(add: [], remove: adding, alreadyPrivate: [])
+            if !privately {
+                let waiting = config.config.unpublishedBlocksPerAccount[accountNpub] ?? UnpublishedBlocks()
+                // Only a public add can expose a private block; a plain
+                // unblock doesn't need the private part opened for this.
+                let plain = adding.isEmpty && waiting.blocked.isEmpty && waiting.unblocked.isSubset(of: removing)
+                let sealed = plain ? [] : await MuteListStore.shared.privatePubkeys(in: base.content, forHex: author)
+                guard let plan = PublicBlockEdit.plan(add: adding, remove: removing, waiting: waiting, sealed: sealed) else {
+                    ActionToastManager.shared.show(icon: "exclamationmark.triangle.fill",
+                                                   message: "\(notSaved): your private blocks couldn't be opened to check. Is your signer connected?",
+                                                   tone: .error)
+                    return
+                }
+                edit = plan
+                // Blocked privately already: they stay so, and only so.
+                if !edit.alreadyPrivate.isEmpty {
+                    let known = MuteListStore.shared.privatePubkeys(forAccount: accountNpub)
+                    config.config.didBlockPrivately(edit.alreadyPrivate.intersection(known), for: accountNpub)
+                    // Not opened on this device yet: blocked here until it is.
+                    config.config.willBlockPrivately(edit.alreadyPrivate.subtracting(known), for: accountNpub)
+                    config.save()
+                }
+                if !adding.isEmpty, edit.add.isEmpty, edit.remove.isEmpty { return }
+            }
             // A private block goes in the encrypted part. An unblock takes the
             // person out of it too, or reading the published list back blocks
             // them again.
@@ -54,9 +83,7 @@ extension NostrService {
                 return
             }
             // A private block also comes out of the public tags.
-            let tags = privately
-                ? ListMerge.edit(name: "p", base: base.tags, add: [], remove: hexKeys(add))
-                : ListMerge.edit(name: "p", base: base.tags, add: hexKeys(add), remove: hexKeys(remove))
+            let tags = ListMerge.edit(name: "p", base: base.tags, add: edit.add.sorted(), remove: edit.remove.sorted())
             guard let event = await signEventAsync(kind: 10000, content: content, tags: tags, signAsNpub: accountNpub,
                                                    notBefore: baseAt.map { ListMerge.signedAt(now: Int64(Date().timeIntervalSince1970), base: $0) }) else {
                 ActionToastManager.shared.show(icon: "exclamationmark.triangle.fill",
@@ -64,12 +91,23 @@ extension NostrService {
                                                tone: .error)
                 return
             }
-            postEvent(event)
-            ConfigService.shared.config.blockedNpubsLastSyncTimestamp[accountNpub] = event.created_at
-            ConfigService.shared.save()
+            postEvent(event, onBroadcastOutcome: { [self, edit] outcome in
+                guard outcome == .refused else { return ownMuteListAccepted(event, for: accountNpub) }
+                if privately {
+                    ActionToastManager.shared.show(icon: "exclamationmark.triangle.fill",
+                                                   message: "Private block saved on this device only: no relay accepted your list",
+                                                   tone: .error)
+                    return
+                }
+                config.config.blocksRefused(added: edit.add, removed: edit.remove, for: accountNpub)
+                config.save()
+            })
+            if privately { config.config.didBlockPrivately(adding, for: accountNpub) }
+            config.config.blockedNpubsLastSyncTimestamp[accountNpub] = event.created_at
+            config.save()
             // This device's blocks become the published list, so people
             // another app blocked show as blocked here too.
-            applyOwnMuteList(event)
+            applyOwnMuteList(event, signedHere: true)
             #if DEBUG
             print("NostrService: Published Kind 10000 with \(tags.count) tags for \(author.prefix(8))")
             #endif
@@ -240,13 +278,14 @@ extension NostrService {
         ownMesh = FipsMeshService.shared.ownMeshNpub
         #endif
         let managedKey = "serverListManaged.\(owner)"
-        let previouslyManaged = Set(Self.serverListManaged(owner: owner).filter(notVault))
         let ownMeshNpub = ownMesh, current = servers
         let removed = Set(meshRemove)
         // What this phone manages: its https servers only (mergeServerList).
         let managed = servers.filter { !$0.hasPrefix("fipsmesh://") }
 
-        Task {
+        DesktopVaultListEdit.inTurn { [self] in
+            // Read in turn: a Save before this one may have just added to it.
+            let previouslyManaged = Set(Self.serverListManaged(owner: owner).filter(notVault))
             // Start from the newest list on the relays, never this phone's
             // cache: when the relays can't say (none answered, or only one said
             // "none"), nothing is published (Logen 2026-10-31).
@@ -304,6 +343,7 @@ extension NostrService {
             if let event = await signEventAsync(kind: 10063, content: "", tags: tags,
                                                 notBefore: baseAt.map { ListMerge.signedAt(now: Int64(Date().timeIntervalSince1970), base: $0) }),
                event.pubkey.lowercased() == owner.lowercased() {
+                DesktopVaultListEdit.noteSigned(event)
                 // Ours is now the newest: merge from it next time, even before it echoes back.
                 // Signed here, by this account.
                 if acceptServerListStamp(pubkey: event.pubkey, createdAt: event.created_at, id: event.id, signedByAuthor: true) {

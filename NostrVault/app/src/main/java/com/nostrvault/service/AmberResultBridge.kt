@@ -51,6 +51,8 @@ object AmberResultBridge {
                         event = data?.getStringExtra("event"),
                         pubkey = data?.getStringExtra("result"),
                         packageName = data?.getStringExtra("package"),
+                        // Amber answers a decline with RESULT_OK and this flag (IntentUtils.sendRejection).
+                        rejected = data?.getBooleanExtra("rejected", false) == true,
                     )
                 )
             } else {

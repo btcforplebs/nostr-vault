@@ -164,20 +164,29 @@ internal fun ParentNotePreview(
             // First media thumbnail (matching iOS 150pt max height)
             if (parentNote.mediaURLs.isNotEmpty()) {
                 Spacer(Modifier.height(6.dp))
-                AsyncImage(
+                val url = parentNote.mediaURLs.first()
+                val box = rememberHeldMediaBox(url, parentNote.tags)
+                key(url) { AsyncImage(
                     model = ImageRequest.Builder(context)
-                        .data(parentNote.mediaURLs.first())
+                        .data(url)
                         .size(360)
                         .crossfade(100)
                         .build(),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
+                    onSuccess = {
+                        val d = it.result.drawable
+                        if (d.intrinsicWidth > 0 && d.intrinsicHeight > 0) {
+                            learnMediaShape(imetaAspectRatio(parentNote.tags, url), url, shown = url, d.intrinsicWidth.toFloat() / d.intrinsicHeight)
+                        }
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 150.dp)
+                        // The height is settled before it loads (HeldMediaBox).
+                        .cappedMediaHeight(box.ratio, maxHeight = 150.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .background(TertiaryGroupedBg),
-                )
+                ) }
             }
         }
     }

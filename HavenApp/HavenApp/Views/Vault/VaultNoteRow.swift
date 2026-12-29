@@ -12,6 +12,7 @@ struct NoteRow: View {
     var reactionEmojis: [String: CustomEmoji]? = nil
     var latestReactionDate: Date? = nil
     var zappers: [(pubkey: String, amount: Int64)]? = nil
+    var zapReceipts: [NostrEvent] = []
     var reposterPubkeys: [String]? = nil
     var quoterPubkeys: [String]? = nil
     /// Listed for another account on this device (the Vault chips): its menu

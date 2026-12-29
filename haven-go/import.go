@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"log"
 	"log/slog"
 	"maps"
@@ -17,7 +16,6 @@ import (
 	"github.com/fiatjaf/eventstore"
 	"github.com/nbd-wtf/go-nostr"
 
-	"github.com/barrydeen/haven/internal/negsync"
 	"github.com/barrydeen/haven/internal/tombstones"
 	"github.com/barrydeen/haven/pkg/runsafe"
 	"github.com/barrydeen/haven/pkg/wot"
@@ -290,9 +288,8 @@ func subscribeInboxAndChat(ctx context.Context) {
 	// ownerCatchup re-fetches the owner's own events (notes, profile, follow
 	// list, reactions, reposts) published since the owner watermark — e.g. posts
 	// made from another client under the same key — into the outbox DB.
-	// Same answer and deep rules as inboxCatchup.
-	ownerCatchup := func(relayList []string, deep bool) bool {
-		since := fallbackInboxSince(lastSeenOwner.Load(), false, deep, time.Now())
+	// Same answer rule as inboxCatchup.
+	ownerCatchup := func(relayList []string, since nostr.Timestamp) bool {
 		filter := nostr.Filter{
 			Authors: pTags,
 			Since:   &since,
@@ -320,104 +317,32 @@ func subscribeInboxAndChat(ctx context.Context) {
 		// skipped: the fallback queries below re-query from lastSeen-60.
 		roundStart := nostr.Timestamp(time.Now().Unix())
 		relays := inbox.get()
-		// Re-check cached transient rejects against the live WoT/blacklist: an
-		// author admitted since their event was rejected (the WoT is recomputed
-		// on a 24h ticker) gets that event re-offered and imported this round,
-		// instead of staying hidden behind a stub until process restart.
-		rejects.reevaluate(func(pk string, accounts []string) bool {
-			return mayNowReach(ctx, pk, accounts)
-		})
-		var fallback []string
+		deep := dailyDue(state, "fallback_deep", time.Now())
+		// Taken once: the round's own syncs move the watermark.
+		ownerSince := fallbackInboxSince(lastSeenOwner.Load(), false, deep, time.Now())
+		round := catchupSync{inbox: inboxStore, outbox: outboxStore, pTags: pTags, since: syncSince(), isSeed: isSeedRelay}
+		pulls := catchupPulls{
+			inboxNeg: func(rs []string) []string { return round.inboxEvents(ctx, rs) },
+			owner:    func(rs []string) bool { return ownerCatchup(rs, ownerSince) },
+			inbox:    func(rs []string) bool { return inboxCatchup(rs, deep) },
+			// An author admitted since their event was rejected (the WoT is
+			// recomputed on a 24h ticker, or you wrote to them) gets that event
+			// re-offered and imported this round, instead of staying hidden
+			// behind a stub.
+			recheck: func() { rejects.reevaluate(rejectRecheck(ctx)) },
+		}
 		if config.NegentropySyncEnabled {
-			since := syncSince()
-			inboxFilter := inboxTaggedFilter(pTags, &since)
-			ownerFilter := nostr.Filter{Authors: pTags, Since: &since}
-			// One vector per store per round, reused across relays: the build
-			// materializes and JSON-decodes the whole windowed local set, which
-			// dwarfs the per-relay reconciliation cost. Events downloaded from
-			// an earlier relay this round aren't in the reused vector for later
-			// ones — they get re-offered and deduped by the store, far cheaper
-			// than a fresh full-store query per relay.
-			inboxVec, ivErr := negsync.BuildVector(ctx, inboxStore, inboxFilter)
-			var ownerVec *negsync.LocalVector
-			if ivErr != nil {
-				slog.Warn("negentropy inbox vector build failed, plain catch-up this round", "err", ivErr)
-				fallback = relays
-			} else {
-				for _, url := range relays {
-					if ctx.Err() != nil {
-						return
-					}
-					if relayHeld(url) {
-						continue
-					}
-					if !relaySupportsNegentropy(ctx, url) {
-						fallback = append(fallback, url)
-						continue
-					}
-					rctx, cancel := context.WithTimeout(ctx, 90*time.Second)
-					stats, err := negsync.SyncWithVector(rctx, inboxStore, inboxVec, url, inboxFilter, negsync.Down)
-					if err == nil {
-						markNegentropySupported(url)
-						log.Printf("📥 negentropy inbox sync %s: %d new (local set %d)", url, stats.Downloaded, stats.LocalHave)
-						// Owner sync (Both: heal gaps in both directions) only
-						// against seed relays — DM relays reject public kinds.
-						if isSeedRelay(url) {
-							if ownerVec == nil {
-								var ovErr error
-								ownerVec, ovErr = negsync.BuildVector(rctx, outboxStore, ownerFilter)
-								if ovErr != nil {
-									slog.Warn("negentropy owner vector build failed, skipping owner sync this round", "err", ovErr)
-								}
-							}
-							if ownerVec != nil {
-								ostats, oerr := negsync.SyncWithVector(rctx, outboxStore.uploadingTo(url), ownerVec, ownDeviceWriteURL(url), ownerFilter, negsync.Both, uploadMemoFor(url))
-								if oerr == nil {
-									log.Printf("📤 negentropy owner sync %s: %d down / %d up", url, ostats.Downloaded, ostats.Uploaded)
-								} else {
-									slog.Warn("negentropy owner sync failed", "relay", url, "err", oerr)
-								}
-							}
-						}
-					}
-					cancel()
-					switch {
-					case err == nil:
-					case errors.Is(err, negsync.ErrUnsupported):
-						log.Println("ℹ️ no NIP-77 support, using plain catch-up for", url)
-						markNegentropyUnsupported(url)
-						fallback = append(fallback, url)
-					case errors.Is(err, negsync.ErrRefused):
-						// The refusal (e.g. "blocked: too many query results")
-						// is deterministic for this filter — re-probing every
-						// round hammers the relay into rate-limiting us (damus
-						// 503s). Cache like unsupported for the retry TTL.
-						slog.Warn("negentropy sync refused, plain catch-up until retry TTL", "relay", url, "err", err)
-						markNegentropyUnsupported(url)
-						noteRelayAnswer(url, err)
-						fallback = append(fallback, url)
-					default:
-						noteRelayAnswer(url, err)
-						slog.Warn("negentropy sync failed, plain catch-up this round", "relay", url, "err", err)
-						fallback = append(fallback, url)
-					}
-				}
-			}
-		} else {
-			fallback = relays
+			pulls.ownerNeg = func(rs []string) ([]string, []string) { return round.ownerEvents(ctx, rs) }
 		}
 		// The watermarks only move to roundStart when the plain pulls were
 		// answered: an offline phone's rounds reach no relay, and moving them
 		// anyway would skip that gap once it is back online.
-		fallbackAnswered := true
-		deep := dailyDue(state, "fallback_deep", time.Now())
-		if len(fallback) > 0 && ctx.Err() == nil {
-			inboxOK := inboxCatchup(fallback, deep)
-			ownerOK := ownerCatchup(fallback, deep)
-			fallbackAnswered = inboxOK && ownerOK
-			if fallbackAnswered && deep {
-				state.setMark("fallback_deep", int64(roundStart))
-			}
+		fallbackAnswered, pulled := catchupOrder(ctx, relays, pulls)
+		if ctx.Err() != nil {
+			return // cut short: its watermarks could cover what it never read
+		}
+		if pulled && fallbackAnswered && deep {
+			state.setMark("fallback_deep", int64(roundStart))
 		}
 		// Receipts for zaps you sent tag you with `P`, which neither the
 		// negentropy filter nor the catch-up above asks for.
@@ -565,11 +490,15 @@ func subscribeInboxAndChat(ctx context.Context) {
 		}
 	})
 
-	// Gift wraps get their own live subscription: relays apply `since` to live
-	// events too, and a wrap's created_at is randomized up to 2 days into the
-	// past, so a DM sent right now is usually older than lastSeen and the
-	// filter below drops it until the next catch-up round.
-	runsafe.Go("inbox.liveGiftWraps", func() { subscribeLiveGiftWraps(ctx, inbox, pTags, wdbInbox, wdbChat, rejects) })
+	// DMs, kind 4 and gift wraps, get their own live subscription: relays apply
+	// `since` to live events too, and a DM sent or delivered right now is often
+	// dated before lastSeen (a wrap by up to 2 days), so the filter below would
+	// drop it until the next catch-up round.
+	dmsFrom := nostr.Timestamp(lastSeen.Load())
+	runsafe.Go("inbox.liveGiftWraps", func() { subscribeLiveGiftWraps(ctx, inbox, pTags, dmsFrom, wdbInbox, wdbChat, rejects) })
+
+	// Messages on relays the inbox doesn't read, when the app opens (extra_relays.go).
+	runsafe.Go("inbox.extraRelays", func() { newExtraRelays(fs, inbox.get, wdbInbox, wdbChat, rejects).loop(ctx) })
 
 	// Live subscription with reconnect. SubscribeMany's channel closes when the
 	// context is cancelled or all relays send CLOSED; the previous code treated
@@ -603,7 +532,7 @@ func subscribeInboxAndChat(ctx context.Context) {
 		// +1: lastSeen's own second is already stored; replaying it on every
 		// reconnect is what made a flapping relay look healthy.
 		since := nostr.Timestamp(lastSeen.Load() + 1)
-		filter := inboxTaggedFilter(pTags, &since)
+		filter := inboxLiveFilter(pTags, &since)
 		opened := time.Now()
 		relays, sub, end := inbox.session(ctx)
 		eventsUntilDone(sub, pool.SubscribeMany(sub, relays, filter), func(ev nostr.RelayEvent) {
@@ -722,7 +651,7 @@ func classifyInboxEvent(ctx context.Context, ev *nostr.Event) inboxClassificatio
 		// Skip notifying when the author is tagging themselves (e.g.
 		// replying to their own note) — still imported, just not notified.
 		// Decided on the first tagged account, as before.
-		notify:     trustKey != recipients[0],
+		notify:     trustKey != recipients[0] && !alreadyAnswered(ctx, ev, recipients),
 		recipient:  recipients[0],
 		recipients: recipients,
 	}

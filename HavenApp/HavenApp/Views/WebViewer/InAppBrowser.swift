@@ -91,7 +91,8 @@ enum InAppBrowser {
 
     static func openInSystemBrowser(_ url: URL) {
         // Never a .fips address: there it would resolve the npub through DNS.
-        guard !FipsURL.isFipsHost(url.host), url.scheme?.lowercased() != FipsURL.scheme else { return }
+        // Nor one with no host here, which could turn out to be one.
+        guard let host = url.host, !host.isEmpty, !FipsURL.isFipsHost(host), url.scheme?.lowercased() != FipsURL.scheme else { return }
         #if os(iOS)
         UIApplication.shared.open(url)
         #else

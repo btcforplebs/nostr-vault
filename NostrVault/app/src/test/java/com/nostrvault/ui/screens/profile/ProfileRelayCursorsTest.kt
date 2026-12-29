@@ -1,181 +1,153 @@
 package com.nostrvault.ui.screens.profile
 
-import com.nostrvault.data.model.FeedNote
+import com.nostrvault.service.relayloading.EngineCursor
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.time.LocalDate
-import java.time.ZoneOffset
 
-/**
- * jb55's profile skipped Dec 3 → Nov 5 (nv-parity check, 2026-12-10): a dense
- * relay's first 50 notes reached back to Dec 3, a sparse relay's to Oct 28,
- * and the next page asked both from Oct 28, the oldest of the merged list.
- * These relays page as the real ones do (newest first, `until` inclusive,
- * `limit` 50) and are driven the way ProfileViewModel drives the cursors.
- */
+/** Each relay's place in one list, and the floor under which posts wait. */
 class ProfileRelayCursorsTest {
-    private fun day(m: Int, d: Int) = LocalDate.of(2026, m, d).atStartOfDay().toEpochSecond(ZoneOffset.UTC)
+    private val a = "wss://a"
+    private val b = "wss://b"
+    private val limit = ProfileRelayCursors.PAGE_LIMIT
+    private fun page(from: Long, step: Long, n: Int = limit) = (0 until n).map { from - it * step }
 
-    private class Relay(val url: String, val times: List<Long>) {
-        /** NIP-01: newest first, created_at <= until, at most limit. */
-        fun page(until: Long, limit: Int = ProfileRelayCursors.PAGE_LIMIT) =
-            times.filter { it <= until }.sortedDescending().take(limit)
-    }
+    private fun ProfileRelayCursors.opening(key: String, times: List<Long>) { opens(key, false); times.forEach { seen(key, it) }; openingAnswered(key) }
+    private fun ProfileRelayCursors.older(key: String, times: List<Long>, finished: Boolean = true): Long? =
+        ask(key, TOP)?.also { times.forEach { seen(key, it) }; if (finished) answered(key) else missed(key) }
 
-    /** ProfileViewModel's side: dedupe, admit or hold, release, and the list on screen. */
-    private class Screen(val relays: List<Relay>) {
-        val cursors = ProfileRelayCursors()
-        val shown = sortedSetOf<Long>(compareByDescending { it })
-        private val seenIds = mutableSetOf<Long>()
-
-        private fun deliver(relay: Relay, events: List<Long>) {
-            for (at in events) {
-                cursors.seen(relay.url, at)
-                if (seenIds.add(at) && cursors.admit(note(at))) shown.add(at)
-                cursors.release().forEach { shown.add(it.createdAt.time / 1000) }
-            }
-            cursors.answered(relay.url)
-            // An answer only releases; a shown note is never held again (iOS #3520).
-            val before = shown.size
-            cursors.release().forEach { shown.add(it.createdAt.time / 1000) }
-            assertTrue("the list shrank on an answer", shown.size >= before)
-        }
-
-        fun open(silent: Set<Relay> = emptySet()) = relays.forEach {
-            // A silent relay dropped on the opening page: as in ProfileViewModel, only onRelayFailed runs, so the
-            // cursors never hear of it (no seen, no answered, no missed).
-            if (it !in silent) deliver(it, it.page(Long.MAX_VALUE))
-        }
-
-        /** One older page, each relay from the cursor [untilFor] gives (null skips it); the fallback is ProfileViewModel's. */
-        fun pageOlder(untilFor: (Relay, Long) -> Long?) {
-            val fallback = shown.first()
-            for (r in relays) untilFor(r, fallback)?.let { deliver(r, r.page(it)) }
-        }
-    }
-
-    // A dense relay: a note every 3 h for 150 days back from Dec 10, so its
-    // first 50 reach Dec 3. A sparse one: every 7th of those, so its first 50
-    // reach back to Oct 28.
-    private val dense = Relay("wss://dense", (0 until 1200).map { day(12, 10) - it * 3 * 3600L })
-    private val sparse = Relay("wss://sparse", dense.times.filterIndexed { i, _ -> i % 7 == 0 })
-    private val everything = (dense.times + sparse.times).toSet()
-
-    @Test fun theFixtureIsJb55sShape() {
-        assertTrue(dense.page(Long.MAX_VALUE).last() in day(12, 3)..day(12, 4))
-        assertTrue(sparse.page(Long.MAX_VALUE).last() in day(10, 28)..day(10, 29))
-    }
-
-    @Test fun pagingByEachRelaysOwnCursorLeavesNoGapDec3ToNov5() {
-        val screen = Screen(listOf(dense, sparse))
-        screen.open()
-        while (screen.shown.last() > day(11, 5)) {
-            val before = screen.shown.size
-            screen.pageOlder { r, fallback -> screen.cursors.untilFor(r.url, fallback) }
-            assertTrue("paging stalled", screen.shown.size > before)
-            assertNoHole(screen.shown)
-        }
-        val window = everything.filter { it in day(11, 5)..day(12, 3) }
-        assertEquals(window.toSet(), screen.shown.filter { it in day(11, 5)..day(12, 3) }.toSet())
-    }
-
-    // On the emulator (2026-12-11) the sparse relay answered first: its notes back to
-    // July were admitted before the dense relay had sent anything, so nothing held them.
-    // Since iOS #3520 the sparse notes stay on screen (a late answer never pulls shown
-    // notes back), so the hole under Dec 3 is there until paging fills it from the dense
-    // relay's own cursor; it is filled without a skip.
-    @Test fun aSparseRelayAnsweringFirstKeepsItsNotesAndPagingFillsTheGap() {
-        val screen = Screen(listOf(sparse, dense))
-        screen.open()
-        val opened = screen.shown.toSet()
-        var pages = 0
-        while (dense.times.filter { it >= day(11, 5) }.any { it !in screen.shown } && pages++ < 20) {
-            screen.pageOlder { r, fallback -> screen.cursors.untilFor(r.url, fallback) }
-        }
-        assertTrue(screen.shown.containsAll(opened))
-        val window = everything.filter { it in day(11, 5)..day(12, 10) }
-        assertEquals(window.toSet(), screen.shown.filter { it in day(11, 5)..day(12, 10) }.toSet())
-    }
-
-    // iOS #3497: a relay that sent nothing on the first page is asked from the newest note
-    // on screen. From the oldest, it skipped everything it held in between.
-    @Test fun aSilentRelayIsAskedFromTheNewestNoteNotTheOldest() {
-        val silent = Relay("wss://silent", (0 until 40).map { day(12, 8) - it * 86_400L / 2 })
-        val screen = Screen(listOf(dense, sparse, silent))
-        screen.open(silent = setOf(silent))
-        var pages = 0
-        while (screen.shown.last() > silent.times.min() && pages++ < 20) {
-            screen.pageOlder { r, fallback -> screen.cursors.untilFor(r.url, fallback) }
-        }
-        assertTrue(screen.shown.containsAll(silent.times))
-    }
-
-    // Tron's #3881 find: a mirror that dropped on the opening page, asked from the newest note, sent a page of notes
-    // already shown and stayed unsettled near the top, so it held every older note back and paging ended at 99 of 1000.
-    @Test fun aMirrorThatDroppedOnTheOpeningPageNeverStopsPaging() {
-        val a = Relay("wss://a", (0 until 1000).map { day(12, 10) - it * 3600L })
-        val mirror = Relay("wss://mirror", a.times)
-        val screen = Screen(listOf(a, mirror))
-        screen.open(silent = setOf(mirror))
-        var pages = 0
-        while (screen.shown.size < 1000 && pages++ < 40) {
-            val before = screen.shown.size
-            screen.pageOlder { r, fallback -> screen.cursors.untilFor(r.url, fallback) }
-            assertTrue("paging stalled at ${screen.shown.size}", screen.shown.size > before)
-        }
-        assertEquals(1000, screen.shown.size)
-    }
-
-    @Test fun theSparseRelaysOlderNotesWaitUntilTheDenseRelayCatchesUp() {
-        val screen = Screen(listOf(dense, sparse))
-        screen.open()
-        // The sparse relay sent notes back past Oct 28; none show until the dense one gets there.
-        assertTrue(screen.shown.last() >= day(12, 3))
-        assertNoHole(screen.shown)
-    }
-
-    @Test fun eachRelayIsAskedFromTheOldestNoteItSentNotTheOldestOnScreen() {
-        val screen = Screen(listOf(dense, sparse))
-        screen.open()
-        val onScreen = screen.shown.last()
-        assertEquals(dense.page(Long.MAX_VALUE).last(), screen.cursors.untilFor(dense.url, onScreen))
-        // The sparse relay already sent back to Oct 28: asking it from Dec 3 again would
-        // spend the page on notes already held.
-        assertEquals(sparse.page(Long.MAX_VALUE).last(), screen.cursors.untilFor(sparse.url, onScreen))
-    }
-
-    @Test fun aRelayWithNothingOlderIsNotAskedAgainAndPagingEnds() {
-        val tiny = Relay("wss://tiny", listOf(day(12, 9), day(12, 8)))
-        val screen = Screen(listOf(tiny))
-        screen.open()
-        assertEquals(setOf(day(12, 9), day(12, 8)), screen.shown.toSet())
-        screen.pageOlder { r, fallback -> screen.cursors.untilFor(r.url, fallback) }
-        assertEquals(null, screen.cursors.untilFor(tiny.url, 0))
-    }
-
-    @Test fun aRelayThatNeverAnswersAnOlderPageStopsHoldingNotesBack() {
+    @Test fun theFloorIsTheNewestCursorAndEachRelayGoesOnFromItsOwn() {
         val c = ProfileRelayCursors()
-        for (t in 0 until 50) c.seen("wss://a", day(12, 10) - t * 3600L)
-        c.answered("wss://a")
-        for (t in 0 until 50) c.seen("wss://b", day(12, 10) - t * 86_400L)
-        c.answered("wss://b")
-        val old = note(day(11, 1))
-        assertEquals(false, c.admit(old))
-        c.untilFor("wss://a", 0)
-        c.missed("wss://a")
-        assertEquals(listOf(old), c.release())
+        c.opening(a, page(TOP, 3600)); c.opening(b, page(TOP, DAY))
+        assertEquals(TOP - 49 * 3600, c.floor)
+        assertFalse(c.shows(TOP - 3 * DAY))
+        assertEquals(TOP - 49 * 3600, c.ask(a, TOP))
+        assertEquals(TOP - 49 * DAY, c.ask(b, TOP))
     }
 
-    /** Every note of either relay between the oldest and newest shown is shown. */
-    private fun assertNoHole(shown: Set<Long>) {
-        val lo = shown.min()
-        val missing = everything.filter { it >= lo && it !in shown }
-        assertEquals("notes skipped above the oldest shown", emptyList<Long>(), missing)
+    @Test fun aRelayThatNeverAnsweredIsAskedFromNow() {
+        val c = ProfileRelayCursors()
+        c.opening(a, page(TOP, 3600)); c.opens(b, false); c.openingFailed(b)
+        assertFalse(c.isSettled)
+        assertEquals(TOP + 5, c.ask(b, TOP + 5))
+    }
+
+    @Test fun aMissedPageKeepsHoldingUntilTheRelayIsSetAside() {
+        val c = ProfileRelayCursors()
+        c.opening(a, page(TOP, 3600)); c.opening(b, page(TOP, DAY)); c.settleRound()
+        repeat(2) { n ->
+            assertEquals("page $n", TOP - 49 * 3600, c.floor)
+            c.older(a, emptyList(), finished = false)
+            c.older(b, page(c.ask(b, TOP)!!, DAY)); c.settleRound()
+        }
+        assertEquals(ProfileRelayCursors.State.ASIDE, c.state(a))
+    }
+
+    @Test fun whenNobodyAnswersNobodyIsSetAside() {
+        val c = ProfileRelayCursors()
+        c.opening(a, page(TOP, 3600)); c.opening(b, page(TOP, DAY)); c.settleRound()
+        repeat(5) {
+            c.older(a, emptyList(), finished = false); c.older(b, emptyList(), finished = false)
+            assertTrue(c.nobodyAnswered(c.settleRound()))
+        }
+        assertEquals(TOP - 49 * 3600, c.floor)
+    }
+
+    @Test fun aFullPageOfOneSecondStepsPastItAndIsNotTheEnd() {
+        val c = ProfileRelayCursors()
+        c.opening(a, page(TOP, 3600))
+        val at = c.floor!!
+        c.older(a, List(limit) { at })
+        assertEquals(ProfileRelayCursors.State.OPEN, c.state(a))
+        assertEquals(at - 1, c.floor)
+    }
+
+    @Test fun aRelayThatKeepsSendingItsLastPostIsDone() {
+        val c = ProfileRelayCursors()
+        c.opening(a, page(TOP, 3600))
+        c.older(a, listOf(c.floor!!))
+        assertEquals(ProfileRelayCursors.State.EXHAUSTED, c.state(a))
+        assertNull(c.ask(a, TOP))
+        assertFalse(c.hasMore)
+    }
+
+    @Test fun onlyARelayNeverHeardFromHoldsTheNewestPostsUp() {
+        val c = ProfileRelayCursors()
+        c.opens(a, false); c.openingFailed(a, sent = false); c.settleRound()
+        assertTrue(c.isHeldUp)
+        val heard = ProfileRelayCursors()
+        heard.opening(a, page(TOP, 3600)); heard.settleRound()
+        heard.ask(a, TOP); heard.unsent(a); heard.settleRound()
+        assertFalse("its own place holds the rest", heard.isHeldUp)
+    }
+
+    @Test fun aRelayThatIgnoresUntilCountsAsSilent() {
+        val c = ProfileRelayCursors()
+        c.opening(a, page(TOP, 3600)); c.settleRound()
+        c.older(a, page(TOP + 100 * 3600, 60))
+        assertTrue(c.nobodyAnswered(c.settleRound()))
+        assertEquals(TOP - 49 * 3600, c.floor)
+    }
+
+    @Test fun aRelayThatCapsItsPagesHoldsAgainOnceItShowsMore() {
+        val c = ProfileRelayCursors()
+        c.opening(a, page(TOP, 3600, n = 20))
+        assertNull("one short page holds nothing", c.floor)
+        assertTrue("but it is asked once more", c.hasMore)
+        c.older(a, page(TOP - 20 * 3600, 3600, n = 20))
+        assertEquals(TOP - 39 * 3600, c.floor)
+    }
+
+    @Test fun whatAnEngineThatCannotSaySentLetsNothingOn() {
+        val c = ProfileRelayCursors()
+        c.waitsFor(ProfileRelayCursors.ENGINE); c.opening(a, page(TOP, 3600, n = 2))
+        c.applyEngine(emptyList(), floor = null, done = false, asked = TOP)
+        assertFalse(c.isSettled)
+        assertTrue(c.hasMore)
+    }
+
+    @Test fun theEnginesRelaysHoldBesideTheAppsOwn() {
+        val c = ProfileRelayCursors()
+        c.waitsFor(ProfileRelayCursors.ENGINE); c.opening(a, page(TOP, DAY))
+        c.applyEngine(listOf(EngineCursor(b, TOP - DAY, false), EngineCursor(a, TOP - 2, false)), floor = TOP - 2, done = false, asked = TOP)
+        assertTrue(c.isSettled)
+        assertEquals("a's own cursor counts, not the engine's", TOP - DAY, c.floor)
+        c.applyEngine(listOf(EngineCursor(b, 0, true)), floor = null, done = true, asked = TOP)
+        assertEquals(TOP - 49 * DAY, c.floor)
+    }
+
+    @Test fun anEngineRelayThatNeverMovesIsSetAside() {
+        val c = ProfileRelayCursors()
+        c.waitsFor(ProfileRelayCursors.ENGINE)
+        val rows = { at: Long -> listOf(EngineCursor(a, at, false), EngineCursor(b, TOP, false)) }
+        c.applyEngine(rows(TOP - DAY), null, false, TOP); c.settleRound()
+        assertFalse(c.isSettled)
+        c.applyEngine(rows(TOP - 2 * DAY), null, false, TOP); c.settleRound()
+        assertTrue(c.isSettled)
+        assertEquals(TOP - 2 * DAY, c.floor)
+    }
+
+    @Test fun postsThatNameThemselvesMayFillATaggedPage() {
+        val c = ProfileRelayCursors()
+        c.opens(a, false); page(TOP, DAY, n = 10).forEach { c.seen(a, it) }
+        c.openingAnswered(a, others = 40)
+        assertEquals(TOP - 9 * DAY, c.floor)
+    }
+
+    @Test fun thisPhonesOwnRelayIsNeverSetAsideWhileTheEngineRuns() {
+        for (runs in listOf(true, false)) {
+            val c = ProfileRelayCursors()
+            c.opens("ws://own", true); c.openingFailed("ws://own"); c.opening(a, page(TOP, 3600)); c.settleRound(runs)
+            repeat(3) {
+                c.ask("ws://own", TOP); c.missed("ws://own")
+                c.older(a, page(c.ask(a, TOP)!!, 3600)); c.settleRound(runs)
+            }
+            assertEquals(!runs, c.isSettled)
+            // And it is read again on every page, set aside or not.
+            assertEquals(TOP, c.ask("ws://own", TOP)); c.answered("ws://own")
+            assertTrue(c.isSettled)
+        }
     }
 }
-
-private fun note(at: Long) = FeedNote.fromEvent(
-    id = at.toString().padStart(64, '0'), pubkey = "b".repeat(64), content = "x", tags = emptyList(),
-    createdAt = at, kind = 1, verify = { true },
-)

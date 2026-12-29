@@ -153,6 +153,8 @@ struct ImportKeySheetView: View {
                 try configService.setCredential(nsec: nsec, password: importPassword, forNpub: npub)
             }
             performDismiss()
+        } catch let refused as CredentialStore.Refused {
+            importError = refused.localizedDescription
         } catch {
             importError = "Failed to import and encrypt key"
         }

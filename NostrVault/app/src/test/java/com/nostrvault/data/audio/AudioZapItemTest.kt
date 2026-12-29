@@ -95,6 +95,17 @@ class AudioZapItemTest {
         assertEquals(com.nostrvault.service.PendingZaps.key("", artist), ZapRequestTags.pendingKey("", null, artist))
     }
 
+    /** A split song zaps everyone at once: each is claimed on its own, and the same person twice still asks. */
+    @Test
+    fun peopleASongIsSplitBetweenAreNotRepeatsOfEachOther() {
+        val song = AudioZapItem(AudioCommentTarget.track(address)).pendingItem
+        val pending = com.nostrvault.service.PendingZaps { 0L }
+        val drummer = "b".repeat(64)
+        assertTrue(pending.claim(ZapRequestTags.pendingKey("", song, artist)) != null)
+        assertTrue("the second payee was refused", pending.claim(ZapRequestTags.pendingKey("", song, drummer)) != null)
+        assertNull("a second tap still asks", pending.claim(ZapRequestTags.pendingKey("", song, artist)))
+    }
+
     @Test
     fun podcasterHexFromFeedNpub() {
         val npub = HavenBridge.encodeNpub(artist)!!

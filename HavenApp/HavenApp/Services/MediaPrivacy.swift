@@ -30,7 +30,34 @@ enum MediaPrivacy {
         if type?.conforms(to: .movie) == true || type?.conforms(to: .video) == true {
             return await removingLocation(fromVideoAt: url)
         }
+        // The name doesn't say what it is: look inside.
+        if let source = CGImageSourceCreateWithURL(url as CFURL, nil), CGImageSourceGetType(source) != nil {
+            return removingLocation(fromImageAt: url)
+        }
+        if startsLikeMovie(url) { return await removingLocation(fromUnnamedVideoAt: url) }
         return url
+    }
+
+    /// MP4 and QuickTime files name their kind right after the first length.
+    private static func startsLikeMovie(_ url: URL) -> Bool {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return false }
+        defer { try? handle.close() }
+        guard let head = try? handle.read(upToCount: 8), head.count == 8 else { return false }
+        return ["ftyp", "moov", "mdat", "wide", "free"].contains(String(decoding: head.suffix(4), as: UTF8.self))
+    }
+
+    /// AVFoundation goes by the extension too, so it gets a name it knows.
+    private static func removingLocation(fromUnnamedVideoAt url: URL) async -> URL? {
+        let named = temporaryURL(extension: "mov")
+        guard (try? FileManager.default.copyItem(at: url, to: named)) != nil else { return nil }
+        let clean = await removingLocation(fromVideoAt: named)
+        // It carried no location: the file as it is.
+        if clean == named {
+            try? FileManager.default.removeItem(at: named)
+            return url
+        }
+        try? FileManager.default.removeItem(at: named)
+        return clean
     }
 
     /// Image bytes without a location; the same bytes when there was none.

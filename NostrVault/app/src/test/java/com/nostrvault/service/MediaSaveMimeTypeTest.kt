@@ -46,4 +46,30 @@ class MediaSaveMimeTypeTest {
         assertEquals("webp", MediaSaveService.extensionForMimeType("image/webp"))
         assertEquals("jpg", MediaSaveService.extensionForMimeType("image/x-unknown"))
     }
+
+    private fun fileOf(vararg head: Int) = java.io.File.createTempFile("c".repeat(64), "").apply {
+        deleteOnExit()
+        writeBytes(ByteArray(16).also { b -> head.forEachIndexed { i, v -> b[i] = v.toByte() } })
+    }
+
+    /** A vault file is named by its hash, and the app's own lists only say "image" or "video". */
+    @Test
+    fun `a file on this phone is filed by what is in it`() {
+        val mp4 = fileOf(0, 0, 0, 24, 'f'.code, 't'.code, 'y'.code, 'p'.code, 'i'.code, 's'.code, 'o'.code, 'm'.code)
+        val heic = fileOf(0, 0, 0, 24, 'f'.code, 't'.code, 'y'.code, 'p'.code, 'h'.code, 'e'.code, 'i'.code, 'c'.code)
+        val png = fileOf(0x89, 'P'.code, 'N'.code, 'G'.code)
+        assertEquals("video/mp4", MediaSaveService.resolveFileType(mp4, "video"))
+        assertEquals("video/mp4", MediaSaveService.resolveFileType(mp4, null))
+        assertEquals("image/heic", MediaSaveService.resolveFileType(heic, "video"))
+        assertEquals("image/png", MediaSaveService.resolveFileType(png, "image"))
+        assertEquals("image/webp", MediaSaveService.resolveFileType(png, "image/webp"))
+        assertNull(MediaSaveService.resolveFileType(mp4, "audio/mp4"))
+    }
+
+    @Test
+    fun `a bare kind from the app's own list is no type, but still a hint`() {
+        assertEquals("video/webm", MediaSaveService.resolveMimeType("video", "video/webm", hashUrl))
+        assertEquals("video/mp4", MediaSaveService.resolveMimeType("video", null, hashUrl))
+        assertEquals("image/png", MediaSaveService.resolveMimeType("image", "image/png", hashUrl))
+    }
 }

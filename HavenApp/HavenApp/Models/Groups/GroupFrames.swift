@@ -45,10 +45,14 @@ struct GroupWireEvent: Equatable {
 /// 39000-39002 carry `d`, and asking for them by `#h` (Android, October)
 /// never loaded a single group name.
 enum GroupFrames {
+    /// Messages asked for at once.
+    static let pageSize = 200
+
     /// Chat history and live messages.
-    static func contentFilter(_ ref: GroupRef, limit: Int = 200, since: Int? = nil) -> [String: Any] {
+    static func contentFilter(_ ref: GroupRef, limit: Int = pageSize, since: Int? = nil, until: Int? = nil) -> [String: Any] {
         var filter: [String: Any] = ["kinds": [GroupKinds.chat], "#h": [ref.groupId], "limit": limit]
         if let since { filter["since"] = since }
+        if let until { filter["until"] = until }
         return filter
     }
 
@@ -58,6 +62,17 @@ enum GroupFrames {
     /// history's limit.
     static func reactionFilter(_ ref: GroupRef, limit: Int = 500) -> [String: Any] {
         ["kinds": [GroupKinds.reaction, GroupKinds.deletion, 9005], "#h": [ref.groupId], "limit": limit]
+    }
+
+    /// Reactions to these messages, for the ones an older page brought.
+    static func reactionsFilter(_ ref: GroupRef, on ids: [String], limit: Int = 500) -> [String: Any] {
+        ["kinds": [GroupKinds.reaction], "#h": [ref.groupId], "#e": ids, "limit": limit]
+    }
+
+    /// People taken out (9001) and the group being deleted (9008), so a voice
+    /// room you no longer belong in ends at once.
+    static func removalFilter(_ ref: GroupRef, limit: Int = 20) -> [String: Any] {
+        ["kinds": [GroupKinds.removeUser, GroupAdmin.deleteGroupKind], "#h": [ref.groupId], "limit": limit]
     }
 
     /// A reaction to group message `messageId` by `author` (NIP-25 + NIP-29).
@@ -152,7 +167,7 @@ enum GroupFrames {
     /// NIP-01 `auth-required:`: the shared responder signs in and sends the
     /// REQ or EVENT again, so this is not the final answer.
     static func isAuthRequired(_ message: String) -> Bool {
-        message.lowercased().hasPrefix("auth-required:")
+        AuthRequired.asks(message)
     }
 
     /// The relay's reason as a person reads it. The machine prefix

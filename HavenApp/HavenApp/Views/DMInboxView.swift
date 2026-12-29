@@ -176,6 +176,8 @@ struct DMInboxView: View {
             .navigationDestination(item: $openedGroup) { ref in
                 GroupChatView(ref: ref)
                     .environmentObject(nostrService)
+                    // Another chat opened over this one starts afresh, as in the two-pane view.
+                    .id(ref)
             }
             .sheet(isPresented: $showingJoinGroup) {
                 GroupJoinSheet { ref in
@@ -203,6 +205,7 @@ struct DMInboxView: View {
                 DMThreadView(counterpartyPubkey: pubkey)
                     .environmentObject(nostrService)
                     .environmentObject(configService)
+                    .id(pubkey)
             }
             // Switching account closes the open chat, Requests and the new
             // message sheet, so nothing of the old account's stays open (A5).
@@ -301,34 +304,6 @@ struct DMInboxView: View {
 
     // MARK: - DM Content
 
-    /// Messages the signer has not opened yet. Without this they were simply
-    /// missing: the notification arrived, the inbox showed nothing.
-    @ViewBuilder
-    private var signerWaitingBanner: some View {
-        let count = dmService.waitingForSignerCount
-        if count > 0 {
-            HStack(spacing: 10) {
-                Image(systemName: "key.horizontal")
-                    .font(.appSystem(size: 13, weight: .semibold))
-                    .foregroundColor(.orange)
-                Text(count == 1
-                     ? "1 message is waiting for your signer to open it."
-                     : "\(count) messages are waiting for your signer to open them.")
-                    .font(.appSystem(size: 13))
-                    .foregroundColor(.primary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 8)
-                Button("Retry") { dmService.retryWaitingForSigner() }
-                    .font(.appSystem(size: 13, weight: .semibold))
-                    .foregroundColor(.accentText)
-                    .buttonStyle(.plain)
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-            .background(Color.orange.opacity(0.12))
-        }
-    }
-
     @ViewBuilder
     private var dmContentView: some View {
         dmContentList
@@ -338,7 +313,7 @@ struct DMInboxView: View {
                     tabBar
                     Divider()
                     #endif
-                    if tab == .direct { signerWaitingBanner }
+                    if tab == .direct { DMInboxBanners(dmService: dmService) }
                 }
             }
             .onChange(of: tabRaw) { _, _ in if tab == .groups { showingRequestsInPane = false } }
@@ -359,7 +334,10 @@ struct DMInboxView: View {
                                         profiles: nostrService.profiles),
                 query: searchText,
                 selection: usesTwoPane ? $selectedConversation : nil)
-        } else if tab == .direct && dmService.isLoading && dmService.conversations.isEmpty {
+        } else if tab == .direct && dmService.savedChatsWait && dmService.conversations.isEmpty {
+            // Not "No Messages Yet": the line above says why it's empty.
+            Color.clear
+        } else if tab == .direct && dmService.isLoading && dmService.conversations.isEmpty && !isSearching {
             // Still coming in: not "No Messages Yet" on launch, a switch or
             // while the relays don't answer (B7).
             DMInboxLoadingView()
@@ -435,6 +413,13 @@ struct DMInboxView: View {
                     GroupInboxSection(groups: groups, onJoin: { showingJoinGroup = true },
                                       onCreate: { showingCreateGroup = true })
                 } else {
+                if !dmService.requestConversations.isEmpty {
+                    DMRequestsRow { showingRequests = true }
+                        .id(DMRequestsRow.rowId)
+                        .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                }
                 ForEach(dmService.visibleConversations) { conversation in
                     NavigationLink(destination: DMThreadView(counterpartyPubkey: conversation.id)
                         .environmentObject(nostrService)
@@ -459,7 +444,8 @@ struct DMInboxView: View {
             }
             // Tapping the Messages tab again scrolls the inbox to its top.
             .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("MessagesScrollToTop"))) { _ in
-                let first = tab == .groups ? GroupInboxSection.joinRowId : dmService.visibleConversations.first?.id
+                let first = tab == .groups ? GroupInboxSection.joinRowId
+                    : dmService.requestConversations.isEmpty ? dmService.visibleConversations.first?.id : DMRequestsRow.rowId
                 guard let first else { return }
                 withAnimation(Motion.scrollJump) { proxy.scrollTo(first, anchor: .top) }
             }
@@ -499,7 +485,7 @@ struct DMRequestsView: View {
                         .listRowSeparator(.hidden)
                 }
                 ForEach(shown) { hit in
-                    NavigationLink(destination: DMThreadView(counterpartyPubkey: hit.id)
+                    NavigationLink(destination: DMThreadView(counterpartyPubkey: hit.id, openAt: hit.messageID)
                         .environmentObject(nostrService)
                         .environmentObject(configService)) {
                         ConversationRow(conversation: hit.conversation, nostrService: nostrService, preview: hit.excerpt,
@@ -554,6 +540,11 @@ extension DMInboxView {
                                           onCreate: { showingCreateGroup = true })
                     } else {
                     Section {
+                        if !showingRequestsInPane, !dmService.requestConversations.isEmpty {
+                            DMRequestsRow { showingRequestsInPane = true }
+                                .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+                                .listRowSeparator(.hidden)
+                        }
                         ForEach(showingRequestsInPane ? dmService.requestConversations : dmService.visibleConversations) { conversation in
                             ConversationRow(conversation: conversation, nostrService: nostrService,
                                             loadPicture: !showingRequestsInPane)
@@ -593,11 +584,12 @@ extension DMInboxView {
             Group {
                 if let tag = selectedConversation,
                    let entry = groups.entries.first(where: { GroupInboxSection.tag($0.ref) == tag }) {
-                    GroupChatView(ref: entry.ref)
+                    GroupChatView(ref: entry.ref, openAt: DMSearchHits.openAt(tag, query: searchText, profiles: nostrService.profiles))
                         .environmentObject(nostrService)
                         .id(tag)
                 } else if let pubkey = selectedConversation, !pubkey.hasPrefix("group:") {
-                    DMThreadView(counterpartyPubkey: pubkey)
+                    DMThreadView(counterpartyPubkey: pubkey,
+                                 openAt: DMSearchHits.openAt(pubkey, query: searchText, profiles: nostrService.profiles))
                         .environmentObject(nostrService)
                         .environmentObject(configService)
                         .id(pubkey)
@@ -639,9 +631,9 @@ struct ConversationRow: View {
 
     private var lastMessagePreview: String {
         if let preview { return CleanMode.shown(preview) }
-        // A locked photo reads "Photo", never its link and key (DMFile).
-        let raw = DMFile.displayText(conversation.lastMessage?.content ?? "")
-        let message = CleanMode.shown(MessageMentions.plain(raw, names: MessageMentions.known(in: raw, profiles: nostrService.profiles)))
+        // Words only: no link's code, no locked photo's key.
+        let last = conversation.lastMessage
+        let message = CleanMode.shown(MessagePreview.text(last?.content ?? "", replyTo: last?.replyTo, profiles: nostrService.profiles))
         if message.isEmpty {
             return String(localized: "dm.inbox.noContent")
         }

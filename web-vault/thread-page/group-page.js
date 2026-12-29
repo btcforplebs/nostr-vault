@@ -107,7 +107,7 @@ export function renderGroup({ target, metadata }) {
   const f = groupFields(metadata, target)
   const name = f?.name ?? target.ref.id
   const url = groupShareUrl(target.ref, target.relayPk, target.code)
-  const flags = f ? [f.isClosed ? "Closed group" : "Open group", f.isPrivate ? "Private" : ""].filter(Boolean).join(" · ") : ""
+  const flags = f ? [f.isClosed ? "Invite only" : "Open group", f.isPrivate ? "Private" : ""].filter(Boolean).join(" · ") : ""
   const meta = {
     title: `${name} · a group on Nostr`,
     description: f?.about || `Join ${name} in Nostr Vault.`,

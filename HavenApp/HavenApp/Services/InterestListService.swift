@@ -15,6 +15,7 @@ final class InterestListService: ObservableObject {
     /// overwrite a list we never saw.
     private var confirmed = false
     private var fetch: Task<Bool, Never>?
+    private let edits = InterestListEdits()
     private var cancellables = Set<AnyCancellable>()
 
     private init() {
@@ -54,43 +55,33 @@ final class InterestListService: ObservableObject {
         guard !hex.isEmpty else { return false }
         let names = hashtags.map(InterestList.normalize).filter { !$0.isEmpty }
         guard !names.isEmpty else { return false }
-        func applied(to base: InterestList) -> InterestList {
-            names.reduce(base) { $0.setting($1, followed: followed) }
-        }
 
-        // Optimistic: the button flips now.
-        self.hashtags = applied(to: list).hashtags
-
-        // Every save starts from the newest list on the relays, fetched now,
-        // not the copy read at launch (Logen 2026-10-31). A key setup just
-        // made is asked about too (InterestList.saveBase).
-        let ok = await (fetch ?? startFetch()).value
-        guard ok, accountHex == hex else {
-            if accountHex == hex { self.hashtags = list.hashtags }
-            return false
-        }
-
-        let next = applied(to: list)
-        guard next != list else {
-            self.hashtags = list.hashtags
+        // One at a time: a second topic followed before the first was signed
+        // built on the same list and dropped it.
+        return await edits.save(names, followed: followed, changed: { [self] in
+            // The button flips now.
+            self.hashtags = edits.shown(on: list).hashtags
+        }, newest: { [self] in
+            // Every save starts from the newest list on the relays, fetched now,
+            // not the copy read at launch (Logen 2026-10-31). A key setup just
+            // made is asked about too (InterestList.saveBase).
+            guard accountHex == hex, await (fetch ?? startFetch()).value, accountHex == hex else { return nil }
+            return list
+        }, publish: { [self] next, base in
+            let notBefore = base.createdAt > 0 ? ListMerge.signedAt(now: Int64(Date().timeIntervalSince1970), base: base.createdAt) : nil
+            guard let event = await NostrService.shared.signEventAsync(kind: 10015, content: next.content, tags: next.tags,
+                                                                       notBefore: notBefore),
+                  accountHex == hex, event.pubkey == hex else { return false }
+            var published = next
+            published.createdAt = max(event.created_at, base.createdAt + 1)
+            accept(published)
+            // Once a relay took it, it has an interest list: the next save must
+            // find it. Refused everywhere, the pass stays (FreshAccountKeys.settle).
+            NostrService.shared.postEvent(event, onBroadcastOutcome: { outcome in
+                FreshAccountKeys.settle(hex, kind: 10015, accepted: outcome == .accepted)
+            })
             return true
-        }
-        let notBefore = list.createdAt > 0 ? ListMerge.signedAt(now: Int64(Date().timeIntervalSince1970), base: list.createdAt) : nil
-        guard let event = await NostrService.shared.signEventAsync(kind: 10015, content: next.content, tags: next.tags,
-                                                                   notBefore: notBefore),
-              accountHex == hex, event.pubkey == hex else {
-            if accountHex == hex { self.hashtags = list.hashtags }
-            return false
-        }
-        var published = next
-        published.createdAt = max(event.created_at, list.createdAt + 1)
-        accept(published)
-        // Once a relay took it, it has an interest list: the next save must
-        // find it. Refused everywhere, the pass stays (FreshAccountKeys.settle).
-        NostrService.shared.postEvent(event, onBroadcastOutcome: { outcome in
-            FreshAccountKeys.settle(hex, kind: 10015, accepted: outcome == .accepted)
         })
-        return true
     }
 
     // MARK: - Private
@@ -99,6 +90,7 @@ final class InterestListService: ObservableObject {
         fetch?.cancel()
         fetch = nil
         accountHex = hex
+        edits.forget()
         confirmed = false
         list = Self.loadCached(for: hex) ?? InterestList()
         hashtags = list.hashtags
@@ -136,7 +128,7 @@ final class InterestListService: ObservableObject {
 
     private func accept(_ newList: InterestList) {
         list = newList
-        hashtags = newList.hashtags
+        hashtags = edits.shown(on: newList).hashtags
         Self.saveCached(newList, for: accountHex)
     }
 

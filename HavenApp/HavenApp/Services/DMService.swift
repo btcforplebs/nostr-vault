@@ -98,16 +98,17 @@ class DMService: ObservableObject {
     /// skipped for the rest of the session: the relay's notification went out,
     /// and the message only appeared after the app was relaunched.
     var signerWaiting: [String: NostrEvent] = [:]
-    var signerRetryTask: Task<Void, Never>?
-    var signerRetryAttempt = 0
-    /// Parks the queue while a remote signer is not answering.
-    var signerGate = SignerWaitGate()
+    /// The signer's two lines, by event kind (1059 and 4).
+    var signerLines: [Int: DMSignerLine] = [:]
+    /// What the signer refused, saved per account: its relay is not asked for
+    /// it again, so without the file a relaunch would lose it.
+    var refusedEvents: [String: NostrEvent] = [:]
+    /// Own relays that want a sign-in before they hand out messages, for an
+    /// account whose signer is only asked on a tap (DMService+SignInHint).
+    @Published var relaysAskingSignIn: [String] = []
     /// Wraps the signer refused: asked about again only by Retry
     /// (DMSignerPolicy, signer audit item 5).
     var refusedWraps = DMRefusedWraps()
-    /// A NIP-04 DM was left for the foreground because a bunker can't be
-    /// asked from the background; the inbox subscription is renewed then.
-    var nip04HeldForSigner = false
     /// Signer work was held because the app was not in front. Only then does
     /// becoming active resume it: Control Center, an alert or the Face ID
     /// sheet going away must not send the waiting wraps to a bunker again.
@@ -124,9 +125,11 @@ class DMService: ObservableObject {
     /// `maxGiftWrapWorkers` at a time: the backlog used to start one Task per
     /// wrap at once, which flooded a remote signer with decrypt requests.
     var pendingGiftWraps: [NostrEvent] = []
-    /// NIP-04 DMs that arrived before this account's cache loaded. Held, like
-    /// gift wraps, because only the cache says which are already in the inbox.
+    /// NIP-04 DMs waiting to be opened, one at a time like gift wraps. Until
+    /// this account's cache has loaded they are only held: the cache says
+    /// which are already in the inbox.
     var pendingNIP04: [NostrEvent] = []
+    var nip04WorkerRuns = false
     var giftWrapWorkers = 0
     let maxGiftWrapWorkers = 1
 
@@ -155,6 +158,8 @@ class DMService: ObservableObject {
     /// switch). Saves wait — the file holds history not in memory yet — and so
     /// do gift wraps, whose cached ids say which are already open.
     var cacheLoaded = false
+    /// The saved chats are there but can't be opened yet (`loadAgainSoon`): the inbox says so.
+    @Published var savedChatsWait = false
     /// A save asked for while `cacheLoaded` was false; done once it is.
     var cacheSaveWanted = false
     /// Which `loadConversations` call may apply its result: the newest.
@@ -186,6 +191,7 @@ class DMService: ObservableObject {
         loadedAccountPubkey = NostrService.shared.activeHexPubkey
         setupThrottling()
         loadConversations()
+        deleteLeftoverMessages()
         followUnreadBadge()
 
         // React to account switches only (not every config save). Keyed on the
@@ -300,6 +306,9 @@ class DMService: ObservableObject {
     /// text, file tags and kind, signed afresh (DMService+SendStatus).
     var resends: [String: () async throws -> Void] = [:]
 
+    /// Messages a Try again is sending right now: no second try and no Remove until it ends.
+    var resending: Set<String> = []
+
     /// One-time catch-up, per account, of your own sent copies stranded on
     /// your general (kind 10002) relays. Before the DM inbox list, a sent
     /// copy could go to those relays when your 10002 was found before your
@@ -311,6 +320,8 @@ class DMService: ObservableObject {
     /// after a fresh 10002 lookup answered and every relay was given its
     /// chance, so a launch without network tries again next time.
     var backfillRunning = false
+    /// When each account's catch-up last ran in this app session.
+    var backfillTried: [String: Date] = [:]
 
     /// Shared injection clients for writing fetched DMs into the local relay.
     /// Lazily connected and reused across a batch fetch to avoid per-event connections.

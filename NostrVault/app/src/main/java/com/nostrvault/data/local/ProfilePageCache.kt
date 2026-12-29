@@ -25,6 +25,8 @@ class ProfilePageCache(
     private val dir: () -> File?,
     private val maxProfiles: Int = MAX_PROFILES,
     private val notesEach: Int = NOTES_EACH,
+    /** The folder of builds up to 3.5.3 (167): a page kept there can have years missing in its middle. Never read, deleted once. */
+    private val before: () -> File? = { null },
 ) {
     private val json = Json { ignoreUnknownKeys = true }
     private val serializer = ListSerializer(FeedNote.serializer())
@@ -49,6 +51,7 @@ class ProfilePageCache(
             .sortedByDescending { it.createdAt }
             .take(notesEach)
         if (page.isEmpty()) return
+        dropBefore()
         try {
             file.parentFile?.mkdirs()
             val tmp = File(file.parentFile, file.name + ".tmp")
@@ -68,9 +71,21 @@ class ProfilePageCache(
     /** Deletes everything [account] kept (the account was removed), and the shared files from before accounts had their own. */
     @Synchronized
     fun forget(account: String) {
+        dropBefore()
         val root = dir() ?: return
         if (HEX64.matches(account)) File(root, account).deleteRecursively()
         root.listFiles { f -> f.isFile && f.name.endsWith(".json") }?.forEach { it.delete() }
+    }
+
+    private var beforeDropped = false
+
+    /** Only that one folder, and only while it isn't the one in use. */
+    private fun dropBefore() {
+        if (beforeDropped) return
+        val old = before() ?: return
+        if (old == dir()) return
+        beforeDropped = true
+        try { old.deleteRecursively() } catch (_: Exception) { }
     }
 
     private val io = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -91,7 +106,12 @@ class ProfilePageCache(
         const val NOTES_EACH = 20
         private val HEX64 = Regex("^[0-9a-f]{64}$")
 
-        /** The app's copy, in the profile cache folder (see [ProfileRepository.init]). */
-        val shared = ProfilePageCache({ ProfileRepository.profilePagesDir })
+        /** Beside the old folder; its pages have no gap in them (ProfileTimeline.wholeNotes). */
+        const val FOLDER = "profile_pages_in_order"
+
+        /** The app's copy, next to the profile cache (see [ProfileRepository.init]). */
+        val shared = ProfilePageCache(
+            { ProfileRepository.profilePagesDir?.resolveSibling(FOLDER) }, before = { ProfileRepository.profilePagesDir },
+        )
     }
 }

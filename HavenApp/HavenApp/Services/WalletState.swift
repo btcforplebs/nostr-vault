@@ -116,15 +116,20 @@ final class WalletState: ObservableObject {
     func connectNWC(_ uri: String) {
         let hadWallet = hasWallet
         let config = ConfigService.shared
+        let old = config.config.nwcURI
         config.config.nwcURI = uri.trimmingCharacters(in: .whitespacesAndNewlines)
+        NWCService.walletLinkSaved(old: old, new: uri)
         config.save()
         walletAdded(.nwc, hadWallet: hadWallet)
     }
 
     /// Takes the NWC link off this device. With a built-in wallet left, it pays.
+    /// A payment not sent yet stops here; one already sent may still pay.
     func disconnectNWC() {
         let config = ConfigService.shared
+        let old = config.config.nwcURI
         config.config.nwcURI = ""
+        NWCService.walletLinkSaved(old: old, new: "")
         config.save()
         refresh()
     }

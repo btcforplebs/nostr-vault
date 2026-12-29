@@ -34,6 +34,7 @@ struct MyWebDesktopVaultSection: View {
                         DashboardDivider()
                         ringChips(outer.rings)
                     }
+                    if outer.source == .ranked { SaveRankingRow() }
                 }
             case .invite where !inviteHidden:
                 DashboardSection(title: "Desktop Vault", framed: false) {

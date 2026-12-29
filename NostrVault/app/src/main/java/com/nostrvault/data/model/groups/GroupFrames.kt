@@ -62,11 +62,20 @@ data class GroupWireEvent(
  */
 object GroupFrames {
     /** Chat history and live messages. */
-    fun contentFilter(ref: GroupRef, limit: Int = 200, since: Long? = null): JsonObject = buildJsonObject {
+    fun contentFilter(ref: GroupRef, limit: Int = 200, since: Long? = null, until: Long? = null): JsonObject = buildJsonObject {
         putJsonArray("kinds") { add(JsonPrimitive(GroupKinds.CHAT)) }
         putJsonArray("#h") { add(JsonPrimitive(ref.groupId)) }
         put("limit", limit)
         if (since != null) put("since", since)
+        if (until != null) put("until", until)
+    }
+
+    /** The reactions to these messages of [ref], for an older page (GroupOlder). */
+    fun reactionsTo(ref: GroupRef, ids: List<String>, limit: Int = 500): JsonObject = buildJsonObject {
+        putJsonArray("kinds") { add(JsonPrimitive(com.nostrvault.data.model.MessageReactions.KIND)) }
+        putJsonArray("#h") { add(JsonPrimitive(ref.groupId)) }
+        putJsonArray("#e") { ids.forEach { add(JsonPrimitive(it)) } }
+        put("limit", limit)
     }
 
     /**
@@ -154,8 +163,8 @@ object GroupFrames {
         }
     }
 
-    /** NIP-01 `auth-required:`: the shared responder signs in and sends the REQ or EVENT again, so not final. */
-    fun isAuthRequired(message: String): Boolean = message.lowercase().startsWith("auth-required:")
+    /** NIP-01 `auth-required:`, as the shared responder reads it: the shared responder signs in and sends the REQ or EVENT again, so not final. */
+    fun isAuthRequired(message: String): Boolean = com.nostrvault.service.AuthRequired.anywhere(message)
 
     /**
      * The relay's reason as a person reads it. The machine prefix

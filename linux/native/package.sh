@@ -1,6 +1,6 @@
 #!/bin/sh
 # Assemble the one nostr-vault .deb, and from the same files the .rpm and Arch package (build.sh runs this):
-#   package.sh <arm64|amd64> <version> <bin dir: havend haven-engine nv-mesh> <web dir> <out dir>
+#   package.sh <arm64|amd64> <version> <bin dir: havend haven-engine nv-mesh nv-signer> <web dir> <out dir>
 # One package for every machine: the vault and its mesh (system services), plus the desktop window and tray. The
 # window's GTK/WebKit libraries are Recommends, so a Pi with no screen (or apt --no-install-recommends) leaves them
 # out and the desktop files just sit unused.
@@ -13,10 +13,13 @@ f() { install -D -m "$1" "$2" "$pkg/$3"; } # f <mode> <from> <to>
 
 # The vault and the mesh.
 for p in havend haven-engine nv-mesh; do f 755 "$bin/$p" "usr/lib/nostr-vault/$p"; done
+f 755 "$bin/nv-signer" usr/lib/nostr-vault/nv-signer # the window's: it holds the account key and signs
 f 755 "$here/lib/prepare" usr/lib/nostr-vault/prepare
+f 755 "$here/lib/hold-port" usr/lib/nostr-vault/hold-port
+f 755 "$here/lib/drive" usr/lib/nostr-vault/drive
 f 644 "$here/selinux/nostr-vault.cil" usr/share/nostr-vault/selinux/nostr-vault.cil
 f 755 "$here/bin/nostr-vault-setup" usr/bin/nostr-vault-setup
-for u in nostr-vault-prepare.service nostr-vault.service nostr-vault-mesh.service; do
+for u in nostr-vault-prepare.service nostr-vault.service nostr-vault-mesh.service nostr-vault-port.socket nostr-vault-port.service nostr-vault-drive.service; do
   f 644 "$here/systemd/$u" "lib/systemd/system/$u"
 done
 install -d -m 755 "$pkg/usr/share/nostr-vault"; cp -R "$web" "$pkg/usr/share/nostr-vault/web"
@@ -29,7 +32,10 @@ f 644 "$here/desktop/nv_paint.py" usr/share/nostr-vault/desktop/nv_paint.py
 f 644 "$here/desktop/nv_heal.py" usr/share/nostr-vault/desktop/nv_heal.py
 f 644 "$here/desktop/nv_fonts.py" usr/share/nostr-vault/desktop/nv_fonts.py
 f 644 "$here/desktop/nv_shell.py" usr/share/nostr-vault/desktop/nv_shell.py
+f 644 "$here/desktop/nv_close.py" usr/share/nostr-vault/desktop/nv_close.py
 f 644 "$here/desktop/nv_alerts.py" usr/share/nostr-vault/desktop/nv_alerts.py
+f 644 "$here/desktop/nv_drives.py" usr/share/nostr-vault/desktop/nv_drives.py
+for m in nv_local nv_port nv_bridge nv_keys nv_key_ui nv_first; do f 644 "$here/desktop/$m.py" "usr/share/nostr-vault/desktop/$m.py"; done
 f 644 "$here/desktop/app.nostrvault.Desktop.desktop" usr/share/applications/app.nostrvault.Desktop.desktop
 f 644 "$here/desktop/nostr-vault-tray.desktop" etc/xdg/autostart/nostr-vault-tray.desktop
 f 644 "$here/desktop/app.nostrvault.setup.policy" usr/share/polkit-1/actions/app.nostrvault.setup.policy
@@ -64,14 +70,16 @@ Homepage: https://github.com/btcforplebs/nostr-vault
 Section: net
 Priority: optional
 Depends: libc6 (>= $glibc), libgcc-s1, libnftnl11, libmnl0, libdbus-1-3, systemd, curl, ca-certificates, passwd
-Recommends: python3, python3-gi, python3-gi-cairo, gir1.2-gtk-3.0, gir1.2-webkit2-4.1 | gir1.2-webkit2-4.0, pkexec | policykit-1, gir1.2-ayatanaappindicator3-0.1 | gir1.2-appindicator3-0.1
+Recommends: python3, python3-gi, python3-gi-cairo, gir1.2-gtk-3.0, gir1.2-webkit2-4.1 | gir1.2-webkit2-4.0, pkexec | policykit-1, gir1.2-ayatanaappindicator3-0.1 | gir1.2-appindicator3-0.1, gir1.2-secret-1
 Installed-Size: $(du -sk "$pkg" | cut -f1)
 Description: your own Nostr vault on this machine
  The vault (relay, Blossom media and the web app) and its FIPS mesh, run as
  system services that start on boot. Phones and computers on the network open
- it at http://<this machine>:8080/; your own devices also reach it over the
- mesh. On a desktop it adds a window and a tray icon. The machine never holds
- your secret key: the mesh has its own key, kept from the vault.
+ it at http://<this machine>:23355/ (setup says which port it took); your own
+ devices also reach it over the mesh. On a desktop it adds a window and a tray
+ icon. The vault never gets your secret key. A key you make or bring in stays
+ in the app's window on that computer, locked with your password; with a signer
+ app it stays in that app. The mesh has its own key, kept from the vault.
 CTL
 mkdir -p "$out"
 dpkg-deb --root-owner-group -Zxz --build "$pkg" "$out/nostr-vault_${version}_${arch}.deb" >/dev/null

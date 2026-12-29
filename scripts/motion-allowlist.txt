@@ -4,6 +4,7 @@
 android 1 NostrVault/app/src/main/java/com/nostrvault/tutorials/TutorialStage.kt
 android 1 NostrVault/app/src/main/java/com/nostrvault/ui/components/AccountSwitchFlash.kt
 android 1 NostrVault/app/src/main/java/com/nostrvault/ui/components/BroadcastSheet.kt
+android 1 NostrVault/app/src/main/java/com/nostrvault/ui/components/ChatList.kt
 android 1 NostrVault/app/src/main/java/com/nostrvault/ui/components/ConnectionStatusBar.kt
 android 1 NostrVault/app/src/main/java/com/nostrvault/ui/components/EmojiPickerGrid.kt
 android 2 NostrVault/app/src/main/java/com/nostrvault/ui/components/FeedThreadCard.kt
@@ -47,7 +48,6 @@ android 1 NostrVault/app/src/main/java/com/nostrvault/ui/screens/dashboard/Media
 android 1 NostrVault/app/src/main/java/com/nostrvault/ui/screens/dashboard/RelayActivityScreen.kt
 android 1 NostrVault/app/src/main/java/com/nostrvault/ui/screens/dashboard/RelayFocusOutline.kt
 android 2 NostrVault/app/src/main/java/com/nostrvault/ui/screens/dashboard/StatusCard.kt
-android 2 NostrVault/app/src/main/java/com/nostrvault/ui/screens/dm/DMThreadScreen.kt
 android 1 NostrVault/app/src/main/java/com/nostrvault/ui/screens/emoji/EmojiVaultScreen.kt
 android 1 NostrVault/app/src/main/java/com/nostrvault/ui/screens/feed/FeedNoteList.kt
 android 2 NostrVault/app/src/main/java/com/nostrvault/ui/screens/feed/FeedPostButton.kt
@@ -57,8 +57,6 @@ android 1 NostrVault/app/src/main/java/com/nostrvault/ui/screens/feed/NewPostsPi
 android 4 NostrVault/app/src/main/java/com/nostrvault/ui/screens/feed/PostFan.kt
 android 2 NostrVault/app/src/main/java/com/nostrvault/ui/screens/feed/ReelsFeed.kt
 android 1 NostrVault/app/src/main/java/com/nostrvault/ui/screens/groups/CollapsedVoiceRoomButton.kt
-android 1 NostrVault/app/src/main/java/com/nostrvault/ui/screens/groups/GroupChatFollow.kt
-android 1 NostrVault/app/src/main/java/com/nostrvault/ui/screens/groups/GroupChatScreen.kt
 android 2 NostrVault/app/src/main/java/com/nostrvault/ui/screens/groups/GroupVoiceRoomReactions.kt
 android 1 NostrVault/app/src/main/java/com/nostrvault/ui/screens/groups/VoiceTalkingFaces.kt
 android 1 NostrVault/app/src/main/java/com/nostrvault/ui/screens/live/LiveChat.kt
@@ -105,6 +103,7 @@ apple 2 HavenApp/HavenApp/Views/Audio/Publish/AudioPublishSheet.swift
 apple 2 HavenApp/HavenApp/Views/BitcoinSweepDisclaimerView.swift
 apple 1 HavenApp/HavenApp/Views/Bookmarks/OpensBookmarksMode.swift
 apple 2 HavenApp/HavenApp/Views/ByPerson/ByPersonSwipeBack.swift
+apple 2 HavenApp/HavenApp/Views/Chat/ChatMessageList.swift
 apple 2 HavenApp/HavenApp/Views/Components/AccountSwitchFlash.swift
 apple 1 HavenApp/HavenApp/Views/Components/AuthorQuickMenu.swift
 apple 2 HavenApp/HavenApp/Views/Components/CondensedNoteLine.swift
@@ -145,7 +144,7 @@ apple 2 HavenApp/HavenApp/Views/Compose/Meme/MemeTimeline.swift
 apple 1 HavenApp/HavenApp/Views/DM/DMEndHoldView.swift
 apple 1 HavenApp/HavenApp/Views/DM/MessagesPickerMenu.swift
 apple 1 HavenApp/HavenApp/Views/DMInboxView.swift
-apple 4 HavenApp/HavenApp/Views/DMThreadView.swift
+apple 2 HavenApp/HavenApp/Views/DMThreadView.swift
 apple 4 HavenApp/HavenApp/Views/Dashboard/DashboardRelayRow.swift
 apple 1 HavenApp/HavenApp/Views/Dashboard/MacVaultImportProgress.swift
 apple 2 HavenApp/HavenApp/Views/Dashboard/MediaServersModel.swift
@@ -173,10 +172,9 @@ apple 1 HavenApp/HavenApp/Views/Feed/FeedView+Toolbar.swift
 apple 1 HavenApp/HavenApp/Views/Feed/QuotedNoteSkeleton.swift
 apple 1 HavenApp/HavenApp/Views/Feed/RepostsToggleButton.swift
 apple 4 HavenApp/HavenApp/Views/FeedMediaView.swift
-apple 7 HavenApp/HavenApp/Views/FloatingArrowController.swift
 apple 2 HavenApp/HavenApp/Views/FollowListView.swift
 apple 2 HavenApp/HavenApp/Views/GifPickerSheet.swift
-apple 3 HavenApp/HavenApp/Views/Groups/GroupChatView.swift
+apple 1 HavenApp/HavenApp/Views/Groups/GroupChatView.swift
 apple 1 HavenApp/HavenApp/Views/Groups/GroupMedia.swift
 apple 2 HavenApp/HavenApp/Views/Groups/GroupVoiceRoomView.swift
 apple 1 HavenApp/HavenApp/Views/Groups/VoiceFaceReactionMark.swift
@@ -220,22 +218,16 @@ apple 1 HavenApp/HavenApp/Views/Search/SearchFilterMenu.swift
 apple 1 HavenApp/HavenApp/Views/Search/SearchView+Outside.swift
 apple 2 HavenApp/HavenApp/Views/Search/SearchView.swift
 apple 3 HavenApp/HavenApp/Views/Settings/SettingsView.swift
-apple 11 HavenApp/HavenApp/Views/SetupWizard/CompleteStep.swift
 apple 2 HavenApp/HavenApp/Views/SetupWizard/CopySavingProgress.swift
 apple 1 HavenApp/HavenApp/Views/SetupWizard/EditProfileStep.swift
-apple 7 HavenApp/HavenApp/Views/SetupWizard/IdentityStepView.swift
-apple 3 HavenApp/HavenApp/Views/SetupWizard/ImportNotesStep.swift
 apple 1 HavenApp/HavenApp/Views/SetupWizard/ImportTourStep.swift
 apple 4 HavenApp/HavenApp/Views/SetupWizard/KeyBackupStep.swift
 apple 2 HavenApp/HavenApp/Views/SetupWizard/KeyCopyButton.swift
 apple 2 HavenApp/HavenApp/Views/SetupWizard/KeyIsYouStep.swift
 apple 1 HavenApp/HavenApp/Views/SetupWizard/KeyPasswordStep.swift
-apple 5 HavenApp/HavenApp/Views/SetupWizard/MirrorMediaStep.swift
 apple 1 HavenApp/HavenApp/Views/SetupWizard/PeopleTopicChips.swift
-apple 4 HavenApp/HavenApp/Views/SetupWizard/PushNotificationStep.swift
 apple 2 HavenApp/HavenApp/Views/SetupWizard/ReferrerStep.swift
-apple 9 HavenApp/HavenApp/Views/SetupWizard/RelayConfigStep.swift
-apple 9 HavenApp/HavenApp/Views/SetupWizard/SetupWizardView.swift
+apple 4 HavenApp/HavenApp/Views/SetupWizard/SetupWizardView.swift
 apple 1 HavenApp/HavenApp/Views/SetupWizard/UseNostrKeyStep.swift
 apple 2 HavenApp/HavenApp/Views/SetupWizard/WelcomeStepView.swift
 apple 1 HavenApp/HavenApp/Views/SetupWizard/WizardDesignSystem.swift
@@ -246,7 +238,7 @@ apple 1 HavenApp/HavenApp/Views/TrustWeb/TrustWebView+MyWeb.swift
 apple 3 HavenApp/HavenApp/Views/TrustWeb/TrustWebView+Refresh.swift
 apple 1 HavenApp/HavenApp/Views/TrustWeb/TrustWebView+Search.swift
 apple 3 HavenApp/HavenApp/Views/TrustWeb/TrustWebView+TrustCard.swift
-apple 1 HavenApp/HavenApp/Views/TrustWeb/WotLiveLens.swift
+apple 1 HavenApp/HavenApp/Views/TrustWeb/WotLiveButton.swift
 apple 4 HavenApp/HavenApp/Views/Tutorials/FillYourFeedOverlay.swift
 apple 2 HavenApp/HavenApp/Views/Tutorials/TutorialStage.swift
 apple 1 HavenApp/HavenApp/Views/Vault/EmojiVaultView.swift
@@ -286,7 +278,6 @@ apple-entrances 1 HavenApp/HavenApp/Views/MenuBar/MenuBarView+Sidebar.swift
 apple-entrances 1 HavenApp/HavenApp/Views/MenuBar/MenuBarView+TabBar.swift
 apple-entrances 1 HavenApp/HavenApp/Views/ReelsFeedView.swift
 apple-entrances 1 HavenApp/HavenApp/Views/Search/SearchFilterMenu.swift
-apple-entrances 4 HavenApp/HavenApp/Views/SetupWizard/IdentityStepView.swift
 apple-entrances 2 HavenApp/HavenApp/Views/TrustWeb/TrustWebView+Globe.swift
 apple-entrances 1 HavenApp/HavenApp/Views/TrustWeb/TrustWebView+WOTTabBar.swift
 apple-entrances 1 HavenApp/HavenApp/Views/Tutorials/FillYourFeedOverlay.swift

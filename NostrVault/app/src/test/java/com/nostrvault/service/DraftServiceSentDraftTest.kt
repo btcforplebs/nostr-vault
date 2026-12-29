@@ -3,6 +3,7 @@ package com.nostrvault.service
 import android.content.Context
 import com.nostrvault.data.local.ConfigStore
 import com.nostrvault.data.model.Draft
+import com.nostrvault.relay.HavenConfig
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -25,6 +26,8 @@ class DraftServiceSentDraftTest {
         every { context.filesDir } returns tmp.root
         val config = mockk<ConfigStore>(relaxed = true)
         every { config.activeAccountHexPubkey } returns MutableStateFlow("alice")
+        // These services live on after the test: when a later one says the relay is ready, they have nothing to do.
+        every { config.config } returns MutableStateFlow(HavenConfig(useExternalRelay = true))
         return DraftService(context, config, mockk(relaxed = true), mockk(relaxed = true))
     }
 

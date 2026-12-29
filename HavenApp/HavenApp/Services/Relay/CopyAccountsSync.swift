@@ -18,7 +18,7 @@ final class CopyAccountsSync: ObservableObject {
     @Published private(set) var offered: [CopyAccounts.Account] = []
 
     private var watchers: Set<AnyCancellable> = []
-    private static let settledKey = "copyAccounts.settled"
+    private static let settledKey = DeletedCopyAccounts.settledKey
 
     private var fileURL: URL {
         ConfigService.shared.relayDataDir.appendingPathComponent(CopyAccounts.fileName)
@@ -27,8 +27,8 @@ final class CopyAccountsSync: ObservableObject {
     private static var now: Int64 { Int64(Date().timeIntervalSince1970) }
 
     /// Accounts never asked about again (hex): every one asked about, and
-    /// every one that was own here, so removing an account later doesn't
-    /// bring it back as an offer.
+    /// every one that was own here. Deleting an account takes it out again;
+    /// `DeletedCopyAccounts` then keeps it from coming back as an offer.
     private var settled: Set<String> {
         get { Set(UserDefaults.standard.stringArray(forKey: Self.settledKey) ?? []) }
         set { UserDefaults.standard.set(newValue.sorted(), forKey: Self.settledKey) }
@@ -102,7 +102,15 @@ final class CopyAccountsSync: ObservableObject {
     /// Reads what the engine merged in (after a copy or a catch-up) and
     /// offers the accounts this device lacks and was never asked about.
     func refreshOffer() {
-        offered = CopyAccounts.offered(file: readFile(), ownHex: ownHex, settledHex: settled)
+        offered = CopyAccounts.offered(file: readFile(), ownHex: ownHex, settledHex: settled,
+                                       isDeleted: { DeletedCopyAccounts.isDeleted($0) })
+    }
+
+    /// Factory Reset: nothing to ask, and no account remembered. Its list
+    /// goes with the vault folder.
+    func forgetForReset() {
+        offered = []
+        DeletedCopyAccounts.forgetAll()
     }
 
     /// The person's answer: `ticked` join this device's accounts watch-only

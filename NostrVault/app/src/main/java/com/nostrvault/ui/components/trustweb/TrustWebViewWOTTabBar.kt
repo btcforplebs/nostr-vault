@@ -18,7 +18,8 @@ import com.nostrvault.data.model.TrustMap
 @Composable
 internal fun TrustWebViewWOTTabBar(
     layer: TrustMap.Layer,
-    vouches: Map<String, Int>?,
+    /** The layers to offer ([TrustMap.layers]). */
+    layers: List<TrustMap.Layer>,
     counts: Map<TrustMap.Layer, Int>,
     /** Hops greyed out until a desktop Vault ranks them ([TrustWebHopLayers]). */
     lockedHops: Set<TrustMap.Layer>,
@@ -46,7 +47,7 @@ internal fun TrustWebViewWOTTabBar(
     ) {
         WotTopBar(
             layer = layer,
-            layers = TrustMap.layers(vouches != null),
+            layers = layers,
             counts = counts,
             lockedHops = lockedHops,
             onLayer = onLayer,

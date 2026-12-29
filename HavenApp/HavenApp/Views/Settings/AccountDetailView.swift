@@ -256,10 +256,12 @@ struct AccountDetailView: View {
         // When auth is unavailable, evaluatePolicy calls back success=false, so we
         // simply don't reveal.
         let context = LAContext()
-        context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Authenticate to reveal your private key") { success, _ in
+        context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Authenticate to reveal your private key") { success, error in
             DispatchQueue.main.async {
                 if success {
                     onRevealKey()
+                } else if (error as? LAError)?.code == .passcodeNotSet {
+                    ErrorNotificationManager.shared.show("Set a passcode on this device first. Your key is only shown after you unlock it.")
                 }
             }
         }

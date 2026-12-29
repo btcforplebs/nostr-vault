@@ -420,6 +420,33 @@ The app calls the engine when a linked device comes into reach. The engine then:
    skipped, any other answer ends the round unrecorded. B records the catch-up only when it read every page: an A
    that ignores the cursor (an older engine) sends the same page again, and B stops there without recording, so
    older files stay in the next round's window.
+   - A cut fetch carries on with a `Range` request from what it holds. Once a day B lists every file, not only the
+     window's, so a file missed or without a record is put right.
+   - An html, js, svg or xml file is listed and recorded as `application/octet-stream`: it counts as here and can be
+     passed on, and its own link still only downloads it.
+   - **B's own files to A**, last in the round (`haven-go/copyv2_files.go`), only when both sides allow it
+     (`SetCopyFilesC(take, give)`, both off until the app calls it):
+     `POST /copy/v2/sync/files/want {files: […]}` (at most 500) answers `{take: bool, want: [{sha256, have}, …]}`,
+     then `PUT /copy/v2/sync/file/<sha256>?offset&size&pubkey&type&created_at` with at most 1 MB a piece. `409`
+     carries the right offset, `403` = not taken, `422` = the bytes don't match the hash, `507` = no space. A checks
+     on the list and on every piece: the switch, the token and that its device is still paired, that the file belongs
+     to one of its own accounts, and its own delete lists. An older A answers `404` and nothing is sent.
+     After `422` or `507` B goes on with its other files.
+   - A fetch asks for no file that would leave less than 1 GB free, and drops its part then. It stops when the app
+     switches taking files off. Both sides look at their delete lists once more after a file is in place.
+   - **A removed file does not come back** (`haven-go/copyv2_maybe_removed.go`). Each device keeps the day from which it
+     has noted every removal (`#deletes-noted` in `copy_sync.json`): always, for a vault that began on a version with
+     this; else its first run of one. A restored backup or a damaged list of removals (the delete list,
+     `removed_here.json`) sets it to now, and it is never later than now. A clock from
+     before 28 November 2026 is wrong: no day is written then, and one saved from before that date counts as none. A file missing
+     here is left alone when it is older than that day, or when its record is here without it (one set aside as damaged
+     is still fetched). This holds for the part of the daily full list from before the usual week, and for each file
+     another device offers. The usual week and a first copy work as before.
+     - After a damaged list even the usual week is checked this way, up to when the damage was found. A list that is
+       there but can't be read just now: no file is taken, and the round is not marked, so it is tried again. An
+       unreadable delete list is not written over: `sync/deletes` answers `500`, and the owner's own delete `503`.
+     - A paired device whose `copy_sync.json` is damaged or gone does not count as one that never copied: its next
+       catch-up brings the usual week, and older files by the rule above. Can't it be read, the round fails.
 4. **Settings** (§5).
 
 5. **Trust rank** (`haven-go/copyv2_trust.go`). A device that does not rank for itself (a phone) asks for each of
@@ -444,10 +471,11 @@ The app calls the engine when a linked device comes into reach. The engine then:
      extra reads, and is not trimmed at `floor`. A haze over its cap is left out by the writer, so it can never
      cost the copy its `people` or `globe`. Older engines and apps ignore the field (version stays 2).
    - `globe` comes from its own rank (`globewalk.go`, rank B): after the depth rule ends the feed walk, the Haven
-     reads the lists of the last ring's top 300, ring by ring, out to ring 5 (`GlobeHop`), and ranks every stored
-     list out to ring 5. A list the globe step stores for the first time is marked globe-only for that account
+     reads the lists of the last ring's top 300, ring by ring, out to ring 5 (`GlobeHop`), and ranks every list
+     that pass asked for out to ring 5. A list only the globe step asked for is marked globe-only for that account
      (each account has its own marks, `wot_deep/globe_only_<account>.bin`) and left out of the rank that makes
-     `people` (rank A); a list already in the store is never marked. So `people` and every feed score are what
+     `people` (rank A), which uses only the lists its feed walk asked for (`wot_deep/own_lists_<account>.bin`). The
+     list store is shared, but another account's lists never count in either rank. So `people` and every feed score are what
      they would be without the globe step. The marks go when the account signs out.
    - `maxHop` is the furthest ring in `people`, `globe` or `haze` (so no row is ever past it); `params.maxHop` is
      how far the feed's rank (`people`) reached.

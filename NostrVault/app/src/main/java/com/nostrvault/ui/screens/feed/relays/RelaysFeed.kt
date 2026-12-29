@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.sp
 import com.nostrvault.data.model.FeedNote
 import com.nostrvault.ui.screens.HashtagNote
 import com.nostrvault.ui.screens.HashtagOlderSpinner
+import com.nostrvault.ui.screens.groups.RelayFeedVisitBar
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -74,6 +75,7 @@ internal fun RelaysFeed(
     val quoted by viewModel.quoted.collectAsState()
     val likedIds by viewModel.likedEventIds.collectAsState()
     val repostedIds by viewModel.repostedEventIds.collectAsState()
+    val visit by viewModel.visit.collectAsState()
     val colors = LocalNostrVaultColors.current
 
     // The sockets are open only while this feed shows.
@@ -102,6 +104,7 @@ internal fun RelaysFeed(
         ),
         modifier = Modifier.fillMaxSize(),
     ) {
+        visit?.let { item(key = "relays-visit") { RelayFeedVisitBar(it, viewModel::endVisit) } }
         when {
             selected.isEmpty() -> item(key = "relays-none") {
                 RelaysEmpty(

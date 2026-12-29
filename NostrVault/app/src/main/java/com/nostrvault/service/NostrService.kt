@@ -93,6 +93,7 @@ class NostrService @Inject constructor(
         // in-flight fetches) so they don't re-trigger a 3-relay fetch on every note.
         internal const val PROFILE_RETRY_TTL_MS = 30L * 60 * 1000 // 30 min
         // Soft cap on in-memory profiles; trimmed to TRIM_CACHED_PROFILES when exceeded.
+        // Follows, chat partners and your accounts are kept on top of it (ProfileKeepers).
         internal const val MAX_CACHED_PROFILES = 5_000
         internal const val TRIM_CACHED_PROFILES = 4_000
         // Prune the fetch-attempt map once it grows past this.
@@ -305,6 +306,9 @@ class NostrService @Inject constructor(
      *  seeded lazily from disk. Declared above init. */
     internal val replaceableNewest = ReplaceableLedger { profileRepository.loadListStampsIfReady() }
 
+    /** Whose profiles a trim never drops. Declared above init: the disk load it starts trims. */
+    internal val profileKeepers = ProfileKeepers()
+
     /** When each relay list was last asked for. Declared above init: the disk load it starts reads it. */
     internal val relayListChecks = RelayListChecks()
 
@@ -406,8 +410,9 @@ class NostrService @Inject constructor(
         localBlocks: List<String>,
         privateBefore: Collection<String> = emptyList(),
         privately: Boolean = false,
+        onRefused: (String) -> Unit = {},
     ): String? = muteListPublishMutex.withLock {
-        publishMuteListChangeImpl(accountNpub, add, remove, localBlocks, privateBefore, privately)
+        publishMuteListChangeImpl(accountNpub, add, remove, localBlocks, privateBefore, privately, onRefused)
     }
 
     /** One kind 10000 lookup, sign and post at a time (blocks and muted words); two built on one base lose the first. */
@@ -455,6 +460,8 @@ class NostrService @Inject constructor(
          * every relay asked counts then.
          */
         val reachedBy: Set<String>? = null,
+        /** The newest copy each relay sent, so one that doesn't count can be left out ([RefusedLists.real]). */
+        val newestBy: Map<String, NostrEvent> = emptyMap(),
     ) {
         val confirmedNone: Boolean get() = event == null && !ahead && asked > 0 && answered >= asked
     }
@@ -467,8 +474,8 @@ class NostrService @Inject constructor(
 
     fun publishBlockedRelayList() { publishBlockedRelayListImpl() }
 
-    /** [dropMesh]: the home vault this phone listed before, when it changed. */
-    fun publishServerList(dropMesh: Collection<String> = emptyList(), onRefused: (String) -> Unit = {}) { publishServerListImpl(dropMesh, onRefused) }
+    /** Media Servers' Save. [removed]: the servers it took off; [clearing]: it removed the last one, the only way an empty list goes out. */
+    fun publishServerList(dropMesh: Collection<String> = emptyList(), onRefused: (String) -> Unit = {}, onPosted: () -> Unit = {}, removed: Collection<String> = emptyList(), clearing: Boolean = false) { publishServerListImpl(dropMesh, onRefused, onPosted, removed, clearing) }
 
     /** Adopts media servers from the owner's published kind 10063. See [syncOwnerServerList]. */
     fun syncServerList() {
@@ -572,12 +579,14 @@ class NostrService @Inject constructor(
          * answers reports one too, so the page always learns every relay is done.
          */
         var onEose: ((String, String) -> Unit)? = null
-        /** A first-page relay's socket was refused or dropped (relay URL); it is retried. */
-        var onRelayFailed: ((String) -> Unit)? = null
+        /** A first-page relay's socket was refused or dropped, or (false) nothing could be sent (relay URL); it is retried. */
+        var onRelayFailed: ((String, Boolean) -> Unit)? = null
         /** Before [onNote]/[onTagged]: (relay URL, created_at, tagged), for per-relay paging cursors. */
         var onSeen: ((String, Long, Boolean) -> Unit)? = null
         /** An older page (subId, relay URL) that relay never answered; its stand-in EOSE follows. */
         var onOlderMissed: ((String, String) -> Unit)? = null
+        /** As [onOlderMissed], for a page that never went out: it says nothing about the relay. */
+        var onOlderUnsent: ((String, String) -> Unit)? = null
 
         /** Relay keys this stream has asked, so [addRelays] opens only new ones. */
         private val asked = java.util.Collections.synchronizedSet(mutableSetOf<String>())
@@ -595,7 +604,8 @@ class NostrService @Inject constructor(
                 relays.add(relayUrl)
                 // Sent again on a new socket whenever the old one drops.
                 jobs.add(scope.launch {
-                    lookupPool.stream(relayUrl, initialSubId, initialFilters(relayUrl), onDrop = { onRelayFailed?.invoke(relayUrl) }) { msg -> handleMessage(msg, relayUrl) }
+                    lookupPool.stream(relayUrl, initialSubId, initialFilters(relayUrl), pastCooldown = true,
+                        onDrop = { onRelayFailed?.invoke(relayUrl, it != LookupSocketPool.Outcome.SKIPPED) }) { msg -> handleMessage(msg, relayUrl) }
                 })
             }
         }
@@ -633,12 +643,12 @@ class NostrService @Inject constructor(
             for ((relayUrl, until) in targets) {
                 val filter = """{"kinds":[1,6,30023,${NIP88Poll.KIND}],$who,"until":$until,"limit":${PROFILE_PAGE_LIMIT}}"""
                 jobs.add(scope.launch {
-                    val outcome = lookupPool.query(relayUrl, subId, listOf(filter), OLDER_PAGE_TIMEOUT_MS) { msg ->
+                    val outcome = lookupPool.queryPastCooldown(relayUrl, subId, listOf(filter), OLDER_PAGE_TIMEOUT_MS) { msg ->
                         handleMessage(msg, relayUrl)
                     }
                     // The relay's own EOSE went through handleMessage already.
                     if (outcome != LookupSocketPool.Outcome.EOSE) {
-                        onOlderMissed?.invoke(subId, relayUrl)
+                        (if (outcome == LookupSocketPool.Outcome.SKIPPED) onOlderUnsent else onOlderMissed)?.invoke(subId, relayUrl)
                         onEose?.invoke(subId, relayUrl)
                     }
                 })

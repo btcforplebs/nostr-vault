@@ -26,7 +26,11 @@ var (
 	relayListsBump = make(chan struct{})
 )
 
-func blastrRelays() []string {
+// blastrRelays is where posts go. One on the Never Connect list is left out, so
+// a post for it neither waits nor counts as failed; the others still get it.
+func blastrRelays() []string { return neverConnect.without(wantedBlastrRelays()) }
+
+func wantedBlastrRelays() []string {
 	// A box sends to the owner's own outboxes (blastr_owner_list.go); the
 	// file's list stands in until a kind 10002 of theirs is stored here.
 	if owned := ownerBlastrRelays(context.Background()); len(owned) > 0 {

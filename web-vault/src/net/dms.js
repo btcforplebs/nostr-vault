@@ -21,8 +21,12 @@ import { canDecrypt } from "../session.js"
 import { checkSigned } from "./sync.js"
 import { AUTH_WAIT, LIVE_RETRY, authedSubscribe, forgetDeclinedAuth, onReadSignedIn, queryWithAuth } from "./dm-read-auth.js"
 import { chunkBytesFor, dmCache } from "./dm-cache.js"
+import { extraDms } from "./dm-extra-kept.js"
+import { inboxReadTo, inboxReadWhole } from "./dm-extra-state.js"
 import { settleWatch } from "./settle-early.js"
 import { fileContentOf } from "./dm-file.js"
+import { liveOpener } from "./dm-live.js"
+import { fitsBunker } from "./bunker-size.js"
 import { cancelMark, cancelledSince, stopped, untilCancelled } from "../signer/signer-retry.js"
 import { messageLine } from "./message-line.js"
 import { replyOf, replyTags } from "./dm-reply.js"
@@ -33,6 +37,9 @@ import { clean } from "./clean-mode.js"
 import { convHidden, deliverToRoom, isPeerId, isRoom, membersOf, roomNotDelivered, roomOf, sealRoom, sendMembers } from "./dm-room.js"
 import { isPublicRelayUrl } from "./public-relay.js"
 import { notDeliveredText, RELAY_TIMEOUT } from "./dm-delivery.js"
+import { WRAP_WINDOW } from "./wrap-window.js"
+import { repeats } from "./dm-repeats.js"
+import { closeGap, forgetGaps, gapSince, noteGap, MAYBE_CUT, readBack } from "./dm-read-back.js"
 
 const HEX64 = /^[0-9a-f]{64}$/
 const now = () => Math.floor(Date.now() / 1000)
@@ -237,16 +244,26 @@ export function chatStore(vault) {
 }
 
 // What the screens read: decrypted messages by id, for one account, in memory (and kept sealed: dm-cache.js). `more`: messages waiting to be
-// opened (past the first load's ceiling, or past the live rate), which "Open more" opens.
+// opened (past the first load's ceiling, or held back live: dm-live.js), which "Open more" opens.
 // `reactions`: kind 7 rumors and the kind 5s taking them back, by wrap id (msg-reactions.js), apart from `messages` so
 // no list, count or preview sees them.
-let state = { pubkey: null, messages: new Map(), reactions: new Map(), note: "", trouble: "", more: 0, loaded: false }
+let state = { pubkey: null, messages: new Map(), reactions: new Map(), note: "", trouble: "", more: 0, tooBig: 0, loaded: false }
 const opened = new Set() // wrap ids opened, or found not to be the user's, so a refresh doesn't ask the signer again
 const waiting = new Map() // id -> event, not asked yet
+const copies = repeats() // wraps of a message that is here already
+const tooBig = new Set() // ids a bunker can't be asked about (bunker-size.js): `tooBig` counts them, so a real one isn't missed unsaid
 // Inbox relays already read in full for this account: url -> { at, newest } (seconds: when that read began, and the
 // newest message it returned). A later look asks only for what is newer (inboxSince), so coming back to Messages
 // doesn't download the whole inbox again (perf review 2026-11-28 #1: 3.9 MB a visit). Refresh asks in full.
 const readFrom = new Map()
+// Where each relay's full read stopped, for the messages older than that (dm-older.js): url -> [until | null] in
+// dmFilters' order, null once it sent nothing.
+const stoppedAt = new Map()
+export const dmStops = url => stoppedAt.get(url) ?? null
+/** Every inbox read so far sent only a few messages: seeing that nothing is older costs one short ask each. */
+export const dmFewSent = () => stoppedAt.size > 0 && [...stoppedAt.values()].every(s => s.few)
+/** What an inbox is asked for: wraps to you, then the legacy messages to and from you. */
+export const dmFilters = me => [{ kinds: [1059], "#p": [me], limit: 500 }, { kinds: [4], "#p": [me], limit: 200 }, { kinds: [4], authors: [me], limit: 200 }]
 const listeners = new Set()
 let kept = null // this account's sealed cache (dm-cache.js), once opened
 export const getMessages = () => state
@@ -254,12 +271,13 @@ export function onMessages(cb) { listeners.add(cb); return () => listeners.delet
 const changed = () => { for (const cb of listeners) cb() }
 
 export function resetMessages(pubkey) {
-  state = { pubkey, messages: new Map(), reactions: new Map(), note: "", trouble: "", more: 0, loaded: false }
-  opened.clear()
+  state = { pubkey, messages: new Map(), reactions: new Map(), note: "", trouble: "", more: 0, tooBig: 0, loaded: false }
+  opened.clear(); tooBig.clear(); copies.clear()
   waiting.clear()
-  readFrom.clear()
+  readFrom.clear(); stoppedAt.clear(); forgetGaps()
   kept?.close(); kept = null
-  refusals.clear()
+  refusals.clear(); silences.clear()
+  live.reset()
   forgetDeclinedAuth() // another account's declines aren't this one's
   changed()
 }
@@ -270,7 +288,7 @@ export function keepOwnReaction(entry, wrapIds = [], { drop = false } = {}) {
   if (state.pubkey !== entry?.from) return
   for (const id of wrapIds) opened.add(id)
   if (drop) state.reactions.delete(entry.id)
-  else { state.reactions.set(entry.id, entry); kept?.add(entry) }
+  else { state.reactions.set(entry.id, entry); copies.shown(entry); kept?.add(entry) }
   state = { ...state }; changed()
 }
 
@@ -284,12 +302,13 @@ export const OPEN_LIMIT = { nip46: 40, other: 1000 }
 export const openLimit = session => (session?.method === "nip46" ? OPEN_LIMIT.nip46 : OPEN_LIMIT.other)
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`
-const setMore = () => { state = { ...state, more: waiting.size } }
+const setMore = () => { state = { ...state, more: waiting.size, tooBig: tooBig.size } }
 
 /** A message the signer refused this many times is settled like one that isn't the user's (a junk wrap no one can
  *  open would otherwise be asked about first on every load, ahead of real messages). Try again resets the count. */
 export const MAX_REFUSALS = 2
 const refusals = new Map() // id -> times the signer refused it
+const silences = new Map() // id -> times no answer came for it: asked after the others, so it can't stay first and hold them up
 
 // The banner's wording is ours alone: a signer's error text never reaches the screen (a hostile bunker could write
 // "re-authorise at https://…" into it).
@@ -298,76 +317,125 @@ export const TROUBLE_UNREACHABLE = "Your signer didn't answer, or its relay coul
 
 /**
  * Open `evs` a batch at a time, telling the screens after each batch, at most `limit` of them: never-asked ones first,
- * newest first, then ones the signer refused before. The rest wait for "Open more". -> { added, asked } (`asked`: how
- * many the signer was actually asked about)
+ * newest first, then ones the signer refused before. The rest wait for "Open more". -> { added, asked, refused } (`asked`: how
+ * many the signer was actually asked about, `refused` how many of them it didn't open)
+ * `keep: false`: not put in the sealed cache, which holds only so much and would drop newer messages for these.
+ * `bunker`: a message too big to ask a bunker about is settled unasked (bunker-size.js). `quiet`: dm-live.js says what failed.
+ * `rest()`: awaited after each batch, so a long look back leaves the page free to draw and type.
  * - not the user's (null): stays in `opened`, never asked again;
+ * - one that is here already, in another wrap (dm-repeats.js): the same, and nothing new shows or counts;
+ * What the signer didn't open waits on, whoever asked: "Open more" counts it and asks again.
  * - the signer refused: freed to be asked again, until MAX_REFUSALS, then settled; `trouble` says how many;
  * - the signer stopped answering (a bunker that's offline: each request would wait out its timeout): the run stops,
  *   `trouble` says so, and what wasn't asked is asked next time.
  */
-async function take(evs, crypto, me, { limit = Infinity } = {}) {
+async function take(evs, crypto, me, { limit = Infinity, keep = true, rest = null, bunker = false, quiet = false } = {}) {
   let added = 0, refused = 0, asked = 0
   const fresh = []
   for (const ev of evs) {
     if (!ev?.id || opened.has(ev.id) || state.pubkey !== me) continue
+    if (bunker && !fitsBunker(ev)) { opened.add(ev.id); waiting.delete(ev.id); tooBig.add(ev.id); continue }
     if (!fresh.some(f => f.id === ev.id)) fresh.push(ev)
   }
-  const tried = ev => (refusals.get(ev.id) ?? 0) > 0
+  const free = ev => { opened.delete(ev.id); waiting.set(ev.id, ev) }
+  const tried = ev => (refusals.get(ev.id) ?? 0) + (silences.get(ev.id) ?? 0)
   fresh.sort((a, b) => tried(a) - tried(b) || (b.created_at ?? 0) - (a.created_at ?? 0))
   const now = fresh.slice(0, limit)
-  const moreBefore = state.more
+  const { more: moreBefore, tooBig: bigBefore } = state
   for (const ev of fresh.slice(limit)) waiting.set(ev.id, ev)
   for (const ev of now) { waiting.delete(ev.id); opened.add(ev.id) }
   setMore()
+  if (state.tooBig !== bigBefore) changed()
   for (let i = 0; i < now.length && state.pubkey === me; i += OPEN_BATCH) {
     const batch = now.slice(i, i + OPEN_BATCH)
     asked += batch.length
     const got = await Promise.all(batch.map(ev => (ev.kind === 4 ? openLegacy(ev, crypto, me) : unwrap(ev, crypto, me)).catch(e => ({ failed: e }))))
-    if (state.pubkey !== me) return { added, asked }
-    let n = 0, lost = false, wrong = false
+    if (state.pubkey !== me) return { added, asked, refused }
+    let n = 0, lost = false, wrong = false, repeated = false
     got.forEach((m, j) => {
       const id = batch[j].id
-      if (m?.id) { (m.reaction || m.deletion ? state.reactions : state.messages).set(m.id, m); refusals.delete(id); kept?.add(m); n++; return }
-      if (!m?.failed) { kept?.junk(id); return } // not the user's: stays in `opened`, and is kept as such
-      if (m.failed.wrongAccount) { opened.delete(id); lost = wrong = true; return }
-      if (m.failed.unreachable) { opened.delete(id); lost = true; return }
+      if (m?.id) {
+        const into = m.reaction || m.deletion ? state.reactions : state.messages, was = copies.of(m, into)
+        refusals.delete(id); silences.delete(id)
+        if (was) { if (keep) kept?.repeat(id, was.id); repeated = true; return }
+        into.set(m.id, m); copies.shown(m); if (keep) kept?.add(m); n++
+        return
+      }
+      if (!m?.failed) { if (keep) kept?.junk(id); return } // not the user's: stays in `opened`, and is kept as such
+      if (m.failed.wrongAccount) { free(batch[j]); lost = wrong = true; return }
+      if (m.failed.unreachable) { free(batch[j]); silences.set(id, (silences.get(id) ?? 0) + 1); lost = true; return }
       refused++
       const times = (refusals.get(id) ?? 0) + 1
       refusals.set(id, times)
-      if (times < MAX_REFUSALS) opened.delete(id) // asked again later; at MAX_REFUSALS it stays settled
+      if (times < MAX_REFUSALS) free(batch[j]) // asked again later; at MAX_REFUSALS it stays settled
     })
     added += n
+    if (got.some(m => !m?.failed)) live.answered()
     if (lost) {
-      for (const ev of now.slice(i + OPEN_BATCH)) opened.delete(ev.id)
-      state = { ...state, trouble: wrong ? WRONG_ACCOUNT : TROUBLE_UNREACHABLE }
-      setMore(); changed()
-      return { added, asked, unreachable: true, wrongAccount: wrong }
+      for (const ev of now.slice(i + OPEN_BATCH)) free(ev)
+      if (!quiet) { state = { ...state, trouble: wrong ? WRONG_ACCOUNT : TROUBLE_UNREACHABLE }; setMore(); changed() }
+      return { added, asked, refused, unreachable: true, wrongAccount: wrong }
     }
-    if (n) { state = { ...state }; changed() }
+    if (n || repeated) { state = { ...state }; changed() }
+    if (rest) await rest()
   }
+  if (quiet && refused) return { added, asked, refused }
   if (refused) state = { ...state, trouble: TROUBLE_REFUSED(refused) }
   setMore()
   if (refused || state.more !== moreBefore) changed()
-  return { added, asked }
+  return { added, asked, refused }
 }
+
+// What arrives live opens by itself (dm-live.js). One for the page: desktop mounts up to four listeners.
+const live = liveOpener({ batch: OPEN_BATCH, take, opened, waiting, refusals, silences, show: ({ why, n } = {}) => {
+  const other = [TROUBLE_UNREACHABLE, WRONG_ACCOUNT].includes(state.trouble)
+  if (why || (why === "" && !other)) state = { ...state, trouble: why === "silent" ? TROUBLE_UNREACHABLE : why === "account" ? WRONG_ACCOUNT : why ? TROUBLE_REFUSED(n) : "" }
+  setMore(); changed()
+} })
+/** After a load or "Open more": nothing went wrong, so live messages go on; if something did, only a signer that opened some. */
+const liveAgain = () => { if (!state.trouble) live.answered(); live.go() }
 
 /** Try again: everything not open is asked again, the ones the signer refused (even twice) included. */
 export function forgetUnopened() {
-  for (const id of opened) if (!state.messages.has(id) && !state.reactions.has(id)) opened.delete(id)
+  for (const id of opened) if (!state.messages.has(id) && !state.reactions.has(id) && !copies.has(id)) opened.delete(id)
   refusals.clear()
   if (state.trouble) { state = { ...state, trouble: "" }; changed() }
 }
 
 // Loading and "Open more" run one at a time, so the same message is never asked about twice at once.
-let running = Promise.resolve()
-const oneAtATime = f => { const r = running.then(f, f); running = r.catch(() => {}); return r }
+let running = Promise.resolve(), runs = 0
+const oneAtATime = f => { runs++; const r = running.then(f, f).finally(() => { runs-- }); running = r.catch(() => {}); return r }
+/** A load or an "Open more" is on its way: what it hasn't opened yet isn't in `more` either. */
+export const stillOpening = () => runs > 0
 
-/** "Open more": the next `limit` waiting messages, newest first. */
-export function openMore({ session, signer }, { crypto } = {}) {
+/** What may be opened without a tap: the waiting messages the signer hasn't refused, none once it stopped (dm-live.js). */
+export const signerStopped = () => live.stopped()
+const untried = () => [...waiting.values()].filter(ev => !refusals.has(ev.id))
+export const waitingUntried = () => untried().length
+
+/** "Open more": the next `limit` waiting messages, newest first. `auto`: nobody tapped, so only ones not refused yet. */
+export function openMore({ session, signer }, { crypto, auto = false } = {}) {
   return oneAtATime(async () => {
     const c = crypto ?? cryptoFor(session, { signer })
     if (c.reason || !waiting.size || state.pubkey !== session.pubkey) return { added: 0, asked: 0 }
-    return take([...waiting.values()], c, session.pubkey, { limit: openLimit(session) })
+    if (state.trouble) { state = { ...state, trouble: "" }; changed() }
+    const r = await take(auto ? untried() : [...waiting.values()], c, session.pubkey, { limit: openLimit(session), bunker: session.method === "nip46" })
+    if (state.pubkey === session.pubkey) liveAgain()
+    return r
+  })
+}
+
+/** Messages found further back (dm-older.js): opened newest first, at most `limit`, then kept in Haven like any other.
+ *  Those past `limit` wait for "Open more". -> { added, asked, fresh } (`fresh`: how many this page hadn't seen) */
+export function openOlder({ vault, session, signer }, evs, { crypto, chat, limit = openLimit(session), store = true, rest } = {}) {
+  return oneAtATime(async () => {
+    const c = crypto ?? cryptoFor(session, { signer }), me = session.pubkey
+    const unseen = evs.filter(ev => ev?.id && !opened.has(ev.id) && !waiting.has(ev.id))
+    if (c.reason || state.pubkey !== me || !unseen.length) return { added: 0, asked: 0, fresh: 0 }
+    // A bunker's messages are kept: each cost the person's other device two requests.
+    const r = await take(unseen, c, me, { limit, keep: session.method === "nip46", bunker: session.method === "nip46", rest })
+    if (store) (async () => { const s = chat ?? chatStore(vault); for (const w of unseen) if (w.kind === 1059) await s.event(w).catch(() => {}) })()
+    return { ...r, fresh: unseen.length }
   })
 }
 
@@ -398,12 +466,12 @@ export function claimResync({ clock = Date.now, after = RESYNC_AFTER } = {}) {
  * -> { stored } wraps newly kept in Haven
  */
 export function loadMessages(ctx, relays, opts = {}) {
-  return oneAtATime(() => load(ctx, relays, opts))
+  return oneAtATime(() => load(ctx, relays, opts).finally(liveAgain))
 }
 
 // The DM reads answer AUTH (dm-read-auth.js): a Haven inbox hands its wraps only to its owner. `net` is for tests.
 // A bunker account signs in only from `Sign in now` (`button`, Logen df3ddfa2); once it has, the screens look again.
-const readSigning = ctx => ({ sign: (url, template) => authFor(ctx, url)(template), who: ctx.session?.pubkey, authWait: ctx.session?.method === "nip46" ? AUTH_WAIT.nip46 : AUTH_WAIT.other, button: ctx.session?.method === "nip46" })
+export const readSigning = ctx => ({ sign: (url, template) => authFor(ctx, url)(template), who: ctx.session?.pubkey, authWait: ctx.session?.method === "nip46" ? AUTH_WAIT.nip46 : AUTH_WAIT.other, button: ctx.session?.method === "nip46" })
 async function load({ vault, session, signer }, relays, { crypto, net = pool, wait = 8000, chat, clock = Date.now, cache = {}, full = false,
   query = (r, f, o) => queryWithAuth(net, r, f, { ...o, ...readSigning({ session, signer }) }) } = {}) {
   const me = session.pubkey
@@ -414,6 +482,7 @@ async function load({ vault, session, signer }, relays, { crypto, net = pool, wa
   if (c.reason) { state = { ...state, note: c.reason, loaded: true }; changed(); return { stored: 0 } }
   const store = chat ?? chatStore(vault)
   if (!kept && cache) await restoreKept(me, c, { chunkBytes: chunkBytesFor(session.method), ...cache })
+  const bunker = session.method === "nip46"
   let budget = openLimit(session)
   // A signer that stops answering twice in a row ends this load's opening: every further batch would wait out its
   // timeout (60 s through a bunker) while Try again / Open more queue behind this load, five of them before (bug hunt
@@ -424,9 +493,15 @@ async function load({ vault, session, signer }, relays, { crypto, net = pool, wa
     // The extension on another account: nothing more is asked this load (it would only fail).
     budget = strikes >= 2 || r.wrongAccount ? 0 : budget - r.asked
   }
-  spend(await take(await store.query({ kinds: [1059], "#p": [me] }).catch(() => []), c, me, { limit: budget }))
+  // With them, the old-style messages an extra relay had: /chat doesn't take those.
+  const here = await Promise.all([store.query({ kinds: [1059], "#p": [me] }).catch(() => []), extraDms(me).all()])
+  spend(await take(here.flat(), c, me, { limit: budget, bunker }))
   // What Haven held is on screen: no skeleton while the relays are asked.
   if (state.messages.size && !state.loaded) { state = { ...state, loaded: true }; changed() }
+  // The newest message this browser held before the relays are asked: they are read back at least that far.
+  // Not by one an extra relay had: that says nothing about how far the inbox was read (dm-extra-state.js).
+  const held = Math.min([...state.messages.values()].reduce((n, m) => (m.pending || m.failed ? n : Math.max(n, m.at)), 0), inboxReadTo(me) ?? Infinity)
+  let allWhole = true
   relays = await Promise.resolve(relays).catch(() => [])
   let stored = 0
   if (globalThis.navigator?.onLine !== false && relays.length) {
@@ -438,7 +513,7 @@ async function load({ vault, session, signer }, relays, { crypto, net = pool, wa
     let turn = Promise.resolve()
     const open = evs => (turn = turn.then(async () => {
       for (const w of evs) if (w.kind === 1059 && !opened.has(w.id) && (await store.event(w).catch(() => ({ ok: false }))).ok) stored++
-      spend(await take(evs, c, me, { limit: Math.max(0, budget) }))
+      spend(await take(evs, c, me, { limit: Math.max(0, budget), bunker }))
     }))
     const watch = settleWatch(urls.length, () => { if (state.pubkey === me && !state.loaded) { state = { ...state, loaded: true }; changed() } })
     const began = Math.floor(clock() / 1000)
@@ -446,21 +521,26 @@ async function load({ vault, session, signer }, relays, { crypto, net = pool, wa
       const prev = full ? null : readFrom.get(url)
       const since = inboxSince(prev)
       const f = filter => (since == null ? filter : { ...filter, since })
-      const got = await Promise.all([
-        query([url], f({ kinds: [1059], "#p": [me], limit: 500 }), { maxWait: wait }),
-        query([url], f({ kinds: [4], "#p": [me], limit: 200 }), { maxWait: wait }),
-        query([url], f({ kinds: [4], authors: [me], limit: 200 }), { maxWait: wait }),
-      ].map(p => Promise.resolve(p).catch(() => null)))
-      if (got.every(g => g === null)) return watch.failed()
+      // An answer is at most 500, or the relay's own limit: away for longer than that, the rest is asked for too.
+      // Read in full, it goes back past a gap an earlier look left, which `held` may be newer than by now.
+      const floors = dmFilters(me).map((_, i) => since ?? (held ? Math.min(held - WATCH_SINCE, gapSince(url, i)) : null))
+      const got = await Promise.all(dmFilters(me).map((filter, i) => readBack(f(filter), floors[i], page => query([url], page, { maxWait: wait })).catch(() => null)))
+      const whole = g => g !== null && !g.short
+      // What a cut read left out is read by the next look, or as someone scrolls up (dm-older.js).
+      if (state.pubkey === me && floors[0] != null) got.forEach((g, i) => (whole(g) ? closeGap(url, i, floors[i]) : noteGap(url, i, { since: floors[i], until: g?.until ?? null })))
+      if (!got.every(whole)) allWhole = false
+      if (got.every(g => !g?.length && !whole(g))) return watch.failed()
       const evs = got.flatMap(g => g ?? [])
-      // Counted as read only when all three asks answered: a relay that missed one is read in full next time.
-      if (state.pubkey === me && got.every(g => g !== null)) {
+      // Counted as read only when all three asks were answered to the end: a relay that missed one is read in full next time.
+      if (state.pubkey === me && got.every(whole)) {
         const newest = evs.reduce((n, e) => Math.max(n, e.created_at ?? 0), prev?.newest ?? 0)
         readFrom.set(url, { at: began, newest: newest || undefined })
+        if (since == null && !stoppedAt.has(url)) stoppedAt.set(url, Object.assign(got.map(g => (g.length ? g.stop : null)), { few: got.every(g => g.length < MAYBE_CUT) }))
       }
       await open(evs)
       watch.answered()
     }))
+    if (allWhole && state.pubkey === me) inboxReadWhole(me)
   }
   state = { ...state, loaded: true }; changed()
   lastLoaded = clock()
@@ -478,43 +558,56 @@ async function restoreKept(me, c, opts) {
   if (k.frozen) { if (kept === k) kept = null; return }
   if (kept !== k || state.pubkey !== me) return
   for (const id of junk) opened.add(id)
-  for (const m of messages) { opened.add(m.id); const into = m.reaction || m.deletion ? state.reactions : state.messages; if (!into.has(m.id)) into.set(m.id, m) }
+  for (const m of messages) {
+    for (const id of [m.id, ...(m.also ?? [])]) opened.add(id)
+    const into = m.reaction || m.deletion ? state.reactions : state.messages
+    // One of its wraps may have come live while this was opening: that one is shown already.
+    const was = into.has(m.id) ? null : copies.of(m, into)
+    if (was) { was.also.push(...(m.also ?? [])); copies.shown(was) } else if (!into.has(m.id)) { into.set(m.id, m); copies.shown(m) }
+  }
   if (messages.length) { state = { ...state, loaded: true }; changed() }
 }
 
 /** How far back a live subscription looks: a wrap's created_at is up to two days in the past (NIP-59), so `since`
  *  must reach that far or a relay never pushes a wrap that was just sent. Already-opened ids are skipped. */
-export const WATCH_SINCE = 2 * 86400 + 3600
+export const WATCH_SINCE = WRAP_WINDOW
 
-/** How many live messages a minute are opened as they arrive; past that they wait for "Open more". Anyone can send
- *  a wrap, and through a bunker each one is requests (maybe prompts) on the user's signer. */
-export const LIVE_PER_MINUTE = { nip46: 6, other: 30 }
-
-const liveOpened = { me: null, at: [] }
-/** Keep listening for new wraps while a screen is open. `subscribe` and `clock` are for tests. -> close() */
+/** Keep listening for new wraps while a screen is open. `subscribe`, `clock` and `later` are for tests. -> close() */
 // The live subscription opens a relay again after it ended (dropped, closed, refused once): dm-read-auth.js LIVE_RETRY.
-export function watchMessages({ vault, session, signer }, relays, { crypto, chat, net = pool, clock = () => Date.now(), retry = LIVE_RETRY,
+export function watchMessages({ vault, session, signer }, relays, { crypto, chat, net = pool, clock = () => Date.now(), later, retry = LIVE_RETRY,
   subscribe = (r, f, o) => authedSubscribe(net, r, f, { ...o, ...readSigning({ session, signer }), retry }) } = {}) {
   const me = session.pubkey
   const c = crypto ?? cryptoFor(session, { signer })
   if (c.reason || !relays.length) return () => {}
   const store = chat ?? chatStore(vault)
-  const perMinute = session.method === "nip46" ? LIVE_PER_MINUTE.nip46 : LIVE_PER_MINUTE.other
-  // When live messages were opened, within the last minute: one list for the page, as desktop mounts up to four of
-  // these (list, conversation, peek, notifications) and each had its own budget (bug hunt 2026-11-05).
-  if (liveOpened.me !== me) Object.assign(liveOpened, { me, at: [] })
   const sub = subscribe(uniq(relays), { kinds: [1059, 4], "#p": [me], since: now() - WATCH_SINCE }, {
     onevent: async ev => {
       if (ev.kind === 1059) await store.event(ev).catch(() => {})
       if (!ev?.id || opened.has(ev.id) || state.pubkey !== me) return
-      const t = clock()
-      liveOpened.at = liveOpened.at.filter(at => t - at < 60_000)
-      if (liveOpened.at.length >= perMinute) { waiting.set(ev.id, ev); setMore(); changed(); return }
-      liveOpened.at.push(t)
-      await take([ev], c, me)
+      await live.add(ev, { me, method: session.method, crypto: c, clock, ...(later ? { later } : {}) })
     },
   })
-  return () => sub.close()
+  let on = true
+  watching++
+  return () => { if (on) watching--; on = false; sub.close() }
+}
+let watching = 0 // screens listening now
+
+/**
+ * Messages an extra relay had (dm-extra-relays.js), kept already. Before Messages has loaded nothing is opened: its load
+ * finds them here. After it, what is new opens as if it came live, and an old lot as a look further back does. A
+ * bunker is only asked while someone listens, and never for the old ones: "Open more" counts those.
+ */
+export function foundExtra(ctx, evs, { crypto, clock = Date.now } = {}) {
+  return running.then(async () => {
+    const { session, signer } = ctx, me = session.pubkey, bunker = session.method === "nip46"
+    const c = crypto ?? cryptoFor(session, { signer })
+    if (c.reason || state.pubkey !== me || !state.loaded) return
+    const since = clock() / 1000 - WATCH_SINCE, fresh = watching > 0 ? evs.filter(ev => ev.created_at >= since) : [], ids = new Set(fresh.map(ev => ev.id))
+    for (const ev of fresh) live.add(ev, { me, method: session.method, crypto: c, clock }).catch(() => {})
+    const old = evs.filter(ev => !ids.has(ev.id))
+    if (old.length) await openOlder(ctx, old, { crypto: c, store: false, ...(bunker ? { limit: 0 } : {}) })
+  }).catch(() => {})
 }
 
 /** A conversation as its screen draws it: with a blocked person, only the user's own messages (their messages are hidden,
@@ -664,7 +757,7 @@ export async function sendMessage(ctx, peer, text, { crypto, query, chat, publis
   // A room bubble keeps who it missed (`missed`, the screen names them) and resends to them alone.
   const fail = (err, content, again = {}) => {
     const failed = err?.cancelled ? SEND_FAILED.cancelled : sendFailure(err)
-    putMessage(me, pid, { ...shown, content: again.preview ?? content, pending: false, failed, ...(again.room ? { missed: again.room.only } : {}), resend: () => { dropFailed(pid); return sendMessage(ctx, peer, again.file ? "" : content, { crypto, query, chat, publish, drop, wait, ...(again.file ? {} : re), ...again }) } })
+    putMessage(me, pid, { ...shown, content: again.preview ?? content, pending: false, failed, ...(again.room ? { missed: again.room.only } : {}), resend: () => { dropFailed(pid); return sendMessage(ctx, peer, again.file ? "" : content, { crypto, query, chat, publish, drop, wait, ...re, ...again }) } })
     throw Object.assign(sendError(failed), { failedId: pid }, err?.cancelled ? { cancelled: true } : {})
   }
   // Cancelled while it waited behind another (dm-multi-send.js): kept as "Not sent", nothing uploaded or asked.
@@ -678,22 +771,22 @@ export async function sendMessage(ctx, peer, text, { crypto, query, chat, publis
     try { const got = await prepare(); if (got && typeof got === "object") file = got; else content = got } catch (e) { return fail(sendError(e?.fixed ? e.message : `The ${word} didn't upload, so nothing was sent.`), text, { prepare, preview }) }
     if (cancelledSince(mark)) return fail(stopped(), content, file ? { prepare: async () => file, preview } : {}) // Try again uses this upload, with its words
   }
-  let rumor
+  let rumor, saidIt = {} // a file whose words went first: they carry the reply, so its Try again doesn't
   if (room) rumor = room.rumor
   else if (file) {
     // A photo is a kind 15 file message of its own (dm-file.js): its words, if any, go first as a kind 14, and the
     // photo one second after so it sorts below them. A failure past here keeps the upload: Try again resends `file`.
     const words = content.trim()
     if (words) {
-      // Its words carry the reply; the photo after them doesn't.
-      try { await sendMessage(ctx, peer, words, { crypto: c, query, chat, publish, drop, wait, ...re }) } catch (e) { return fail(e, "", { file, preview: fileOnly }) }
+      saidIt = { replyTo: null }
+      try { await sendMessage(ctx, peer, words, { crypto: c, query, chat, publish, drop, wait, ...re }) } catch (e) { return fail(e, "", { file, preview: fileOnly, ...saidIt }) }
       { const { replyTo: _, ...rest } = shown; putMessage(me, pid, (shown = { ...rest, content: fileOnly })) }
     }
-    rumor = rumorFor(me, members ?? peer, file.content, words ? Math.max(at, now()) + 1 : at, { kind: 15, tags: [...file.tags, ...(words ? [] : replyTags(replyTo))] })
+    rumor = rumorFor(me, members ?? peer, file.content, Math.max(at, now()) + (words ? 1 : 0), { kind: 15, tags: [...file.tags, ...(words ? [] : replyTags(replyTo))] })
     content = file.shown
   } else rumor = rumorFor(me, members ?? peer, content, at, { tags: replyTags(replyTo) })
   // A room's Try again keeps its rumor whatever failed: a signer refusal included, it resends to the same people.
-  const again = room ? { room } : file ? { file, preview: fileOnly } : members ? { room: { rumor, only: members } } : {}
+  const again = room ? { room } : file ? { file, preview: fileOnly, ...saidIt } : members ? { room: { rumor, only: members } } : {}
   const env = { signer, crypto: c, me }
   const lookup = lookupFor(ctx)
   // Tests hand in `query`: those look up afresh; the app uses the kept lookups.
@@ -759,7 +852,7 @@ export async function sendMessage(ctx, peer, text, { crypto, query, chat, publis
   if (state.pubkey === me) {
     const replied = replyOf(rumor)
     const sent = { id: toMe.id, rid: rumor.id, from: me, peer, content, at: dmTime(rumor.created_at), legacy: false, ...(replied ? { replyTo: replied } : {}) }
-    state.messages.delete(pid); state.messages.set(toMe.id, sent); kept?.add(sent); state = { ...state }; changed()
+    state.messages.delete(pid); state.messages.set(toMe.id, sent); copies.shown(sent); kept?.add(sent); state = { ...state }; changed()
   }
   const mineSend = self ? null : send(mineUrls, toMe, "me")
   const stored = (chat ?? chatStore(ctx.vault)).event(toMe).catch(() => {})

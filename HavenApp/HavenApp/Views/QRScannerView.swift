@@ -47,10 +47,12 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
     private var lastRejectedValue: String?
     private let titleLabel = UILabel()
     private let messageLabel = UILabel()
+    private let settingsButton = UIButton(type: .system)
 
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .black
+        settingsButton.isHidden = true
         setupCamera()
         setupOverlay()
     }
@@ -66,6 +68,12 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
     }
 
     private func setupCamera() {
+        let access = AVCaptureDevice.authorizationStatus(for: .video)
+        if access == .denied || access == .restricted {
+            showMessage("Nostr Vault can't use the camera. You can allow it in Settings.")
+            settingsButton.isHidden = access == .restricted
+            return
+        }
         let session = AVCaptureSession()
         guard let device = AVCaptureDevice.default(for: .video),
               let input = try? AVCaptureDeviceInput(device: device) else {
@@ -118,6 +126,14 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
         messageLabel.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(messageLabel)
 
+        // Shown with the message when the camera isn't allowed
+        settingsButton.setTitle("Open Settings", for: .normal)
+        settingsButton.titleLabel?.font = .systemFont(ofSize: 17, weight: .semibold)
+        settingsButton.tintColor = .white
+        settingsButton.addTarget(self, action: #selector(openSettings), for: .touchUpInside)
+        settingsButton.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(settingsButton)
+
         // Dismiss button
         let dismissButton = UIButton(type: .system)
         dismissButton.setImage(UIImage(systemName: "xmark.circle.fill"), for: .normal)
@@ -138,7 +154,15 @@ class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsD
             messageLabel.centerYAnchor.constraint(equalTo: view.centerYAnchor),
             messageLabel.leadingAnchor.constraint(greaterThanOrEqualTo: view.leadingAnchor, constant: 24),
             messageLabel.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -24),
+            settingsButton.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            settingsButton.topAnchor.constraint(equalTo: messageLabel.bottomAnchor, constant: 16),
+            settingsButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
         ])
+    }
+
+    @objc private func openSettings() {
+        guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+        PlatformURL.open(url)
     }
 
     @objc private func dismissScanner() {

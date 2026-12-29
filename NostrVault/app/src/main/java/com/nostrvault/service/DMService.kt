@@ -56,11 +56,12 @@ class DMService @Inject constructor(
         internal const val EXTERNAL_FETCH_MAX_RELAYS = 15
         /** Events per filter per relay in one catch-up pass. */
         internal const val EXTERNAL_FETCH_LIMIT = 500
+        /** Pages per filter in one pass, so a relay that never says "that's all" can't hold it for good. */
+        internal const val MAX_PAGES = 400
         internal const val LIVE_EXTERNAL_MAX_RELAYS = 8
         internal const val PERIODIC_SYNC_INTERVAL_MS = 5 * 60 * 1000L // 5 minutes
         private const val FIRE_AND_FORGET_TIMEOUT_MS = 3_000L
         private const val AUTH_TIMEOUT_MS = 5_000L
-        internal const val EXTERNAL_FETCH_OVERLAP_MS = 60 * 60 * 1000L // 1 hour overlap
         // NIP-59 backdates a gift wrap's created_at by up to 2 days; plus a minute.
         internal const val GIFT_WRAP_BACKDATE_SECONDS = 2 * 24 * 60 * 60L + 60
         internal const val OPTIMISTIC_DEDUP_THRESHOLD_MS = 30_000L
@@ -72,7 +73,9 @@ class DMService @Inject constructor(
         internal const val MAX_SENT_SELF_WRAP_IDS = 500
 
         /** Cap on the persisted signer-decrypt backlog (see DMServicePendingQueue). */
-        internal const val MAX_PERSISTED_PENDING = 500
+        internal const val MAX_PERSISTED_PENDING = 5_000
+        /** The look back waits while this many messages are still with the signer ([whenSignerHasRoom]). */
+        internal const val SIGNER_ROOM = 500
         internal const val PENDING_SAVE_DEBOUNCE_MS = 750L
 
         // Relay-write pacing for externally-fetched DMs (see DMServiceLocalInjection).
@@ -196,6 +199,9 @@ class DMService @Inject constructor(
     /** Ids of the self-copy wraps this device sent. */
     internal val sentSelfWrapIds = ConcurrentHashMap.newKeySet<String>()
 
+    /** Wraps that only brought a message you already have (DMRepeat): no alert waits for them. */
+    internal val quietRepeatWraps = ConcurrentHashMap.newKeySet<String>()
+
     /** Recently decrypted DMs by event id → (counterparty, message). */
     internal val openedMessages = java.util.Collections.synchronizedMap(
         object : LinkedHashMap<String, Pair<String, DMMessage>>() {
@@ -234,7 +240,19 @@ class DMService @Inject constructor(
     // screen is open. (Pattern borrowed from dark-wisp's pendingGiftWraps.)
     internal val pendingDecryptQueue = java.util.concurrent.ConcurrentLinkedQueue<JsonObject>()
     internal val queuedDecryptIds = ConcurrentHashMap.newKeySet<String>()
-    private val decryptDrainMutex = Mutex()
+    internal val decryptDrainMutex = Mutex()
+    /** What the bunker refused or didn't answer, and when to ask again (DMSignerQueue.kt). */
+    internal val bunkerTries = DMBunkerTries(fits = { BunkerRequest.fits(it) || dmCryptoMode() != DMCrypto.BUNKER })
+    /** Replaced in tests, which have no keys to seal a line with. */
+    internal var signerOpensOurLine: suspend (kind: Int) -> Boolean = { opensOurLine(it) }
+    /** Messages a bunker can't be asked for ([BunkerRequest]), so a real one isn't missed unsaid. */
+    internal val tooBigForSigner = MutableStateFlow(0)
+    /** Messages a working signer refused twice; asked for again only on "Try again". */
+    internal val setAsideForSigner = MutableStateFlow(0)
+    internal val bunkerAsked = java.util.concurrent.atomic.AtomicBoolean(false)
+    @Volatile internal var bunkerFollowUp: Job? = null
+    /** One page of the look back at a time while a signer opens them. */
+    internal val signerRoom = Mutex()
     /** Set when the signer can't silently decrypt (Amber background signing not
      *  granted). The drain stops instead of firing an Intent per message; the UI
      *  surfaces this so the user can enable auto-signing in Amber. */
@@ -261,11 +279,28 @@ class DMService @Inject constructor(
             .distinctUntilChanged()
             .stateIn(scope, SharingStarted.Eagerly, null)
     internal var lastBlockedSize = -1
-    internal var switchGeneration = 0
-    internal var lastExternalFetchTimestamp = 0L
-    internal val externalFetchRunning = java.util.concurrent.atomic.AtomicBoolean(false)
+    /** Which inbox is loaded; goes up with every account switch, inside [switchLock]. */
+    @Volatile internal var switchGeneration = 0
+    /** Held only for a moment, also by the main thread: never while a file is written. */
+    internal val switchLock = Any()
+    /** How far each relay was read for the loaded account; ready once its saved inbox is in memory. */
+    @Volatile internal var readMarks = CompletableDeferred<DMReadMarks>()
+    /** [readKey]s with a read of what's new, and with a look back, under way. */
+    internal val relaysBeingRead: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    internal val relaysLookedBack: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    /** "generation|account" whose published relay list was looked up. */
+    internal val ownListTried: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    /** What the relays may still hold from before the oldest message here (DMOlder.kt). */
+    internal val olderMessages = MutableStateFlow(com.nostrvault.data.model.ChatOlder.MAYBE)
+    /** Relays that hold DMs back until a sign-in (DMRelaySignIn.kt). */
+    internal val relaysNeedingSignIn = MutableStateFlow<Set<String>>(emptySet())
+    /** The socket of one DM read. Tests replace it. */
+    internal var dialDmRelay: (String, CoroutineScope) -> com.nostrvault.data.remote.RelayConnection =
+        { url, scope -> WebSocketClient(url = url, scope = scope, autoReconnect = false, messageBuffer = 4096) }
     internal var hasStarted = false
     internal var saveJob: Job? = null
+    /** [readAfterSwitch], until the next switch. */
+    internal var switchReadJob: Job? = null
     /** Monotonic ms of the first cache-save ask not yet written, 0 when none. */
     @Volatile internal var unsavedSince = 0L
     /** The account and list last written to its cache file, to skip rewriting an unchanged one. */
@@ -290,6 +325,14 @@ class DMService @Inject constructor(
     internal var pendingSaveJob: Job? = null
     /** The last account switch's save of the old inbox (see takeBackOptimisticSend). */
     internal var switchSaveJob: Job? = null
+    /** The last removed account's delete ([forgetAccount]); an account added back is read after it. */
+    @Volatile internal var forgetting: Job? = null
+    /** The saved inbox, and the saved signer queue, are still being read: their files are not written yet. */
+    @Volatile internal var cacheLoading = false
+    @Volatile internal var restoringPending = false
+    internal val cacheWriteLock = Any()
+    /** Unix seconds; messages sent before this never count as unread ([DMReadMarks.quietBefore]). */
+    @Volatile internal var quietBefore = 0L
 
     /**
      * The account (hex pubkey) whose conversations are in memory, and so the
@@ -303,6 +346,12 @@ class DMService @Inject constructor(
         // "Sign in now" on a DM read relay: the read never signs in by itself
         // for a bunker or Amber account (DMReadAuth.signsByItself).
         RelayAuthResponder.dmReadSignInNow = { url -> signInNowForDmRead(url) }
+        // The people you talk to keep their names in the profile cache.
+        scope.launch(Dispatchers.Default) {
+            _conversations.map { list -> list.map { it.id } }.distinctUntilChanged().collect { ids ->
+                nostrService.profileKeepers.keep(ids.flatMap { com.nostrvault.data.model.DMRoom.members(it) })
+            }
+        }
         // Follow account switches, as iOS DMService does. Skips setup's first
         // account ("" → X) and anything before the inbox has started.
         scope.launch {
@@ -336,7 +385,9 @@ class DMService @Inject constructor(
         startIfNeeded()
     }
 
-    fun syncOnForeground() {
+    /** @param returned a person is back in the app, so a bunker may be asked again for what it refused. */
+    fun syncOnForeground(returned: Boolean = false) {
+        openWithBunker(startOver = returned)
         // Live sockets may have been suspended/dropped while backgrounded.
         if (liveExternalClients.isEmpty()) {
             connectToExternalDMRelays(switchGeneration)
@@ -356,6 +407,7 @@ class DMService @Inject constructor(
         } else if (liveExternalClients.isEmpty()) {
             connectToExternalDMRelays(switchGeneration)
         }
+        openWithBunker(startOver = true)
         fetchFromExternalRelays()
     }
 
@@ -368,6 +420,10 @@ class DMService @Inject constructor(
      * flood the signer with approval requests.
      */
     suspend fun retryWaitingForSigner() {
+        if (dmCryptoMode() == DMCrypto.BUNKER) {
+            bunkerTries.startOverWithAll()
+            return drainBunker()
+        }
         if (!isAmberMode() || pendingDecryptQueue.isEmpty()) return
         decryptPending(force = true)
     }
@@ -383,7 +439,7 @@ class DMService @Inject constructor(
         decryptDrainMutex.withLock {
             // Retry's one extra pass: forget the stop inside this same lock, so a
             // cancelled retry can't leave the guard off for a later automatic pass.
-            if (force) lastBlockedSize = -1
+            if (force) { lastBlockedSize = -1; bunkerTries.startOverWithAll() }
             // If we already blocked and nothing new has queued since, don't retry —
             // this stops the UI's pendingDecryptCount collector from spinning the
             // drain (and re-hitting the signer) in a tight loop while blocked.
@@ -391,34 +447,41 @@ class DMService @Inject constructor(
             _decryptBlocked.value = false
 
             while (true) {
-                val ev = pendingDecryptQueue.poll() ?: break
-                val id = ev["id"]?.jsonPrimitive?.contentOrNull
-                if (id == null) { _pendingDecryptCount.value = pendingDecryptQueue.size; continue }
-                queuedDecryptIds.remove(id)
-                if (!seenGiftWrapIds.add(id)) { _pendingDecryptCount.value = pendingDecryptQueue.size; continue }
+                // It stays in the queue until it is open, so a kill or an account switch
+                // in the middle of the signer's answer can't lose it.
                 val gen = switchGeneration
-                val processed = when (ev["kind"]?.jsonPrimitive?.intOrNull) {
-                    1059 -> decryptGiftWrap(ev, id, gen)
-                    4 -> decryptNip04(ev, id, gen)
-                    else -> true
+                val ev = pendingDecryptQueue.firstOrNull(bunkerTries::isActive) ?: break
+                val id = ev.dmId()
+                if (id == null || !seenGiftWrapIds.add(id)) { leaveQueue(ev, id, gen); continue }
+                var processed = openQueued(ev, id, gen)
+                // A broken message, which any stranger can send, looks like a signer that says no. If it opens a
+                // line of our own, the message is asked for once more and then left alone: it can't hold up the rest.
+                if (!processed && switchGeneration == gen && signerOpensOurLine(ev.dmKind())) {
+                    processed = openQueued(ev, id, gen)
+                    if (!processed && switchGeneration == gen) {
+                        seenGiftWrapIds.remove(id)
+                        bunkerTries.settle(id)
+                        noteSignerQueue()
+                        continue
+                    }
                 }
+                if (switchGeneration != gen) { seenGiftWrapIds.remove(id); return@withLock }
                 if (!processed) {
                     // Signer can't silently decrypt right now. Put the item back,
                     // un-claim it, flag blocked, and STOP — do NOT machine-gun the
                     // signer with an approval Intent per remaining message.
                     seenGiftWrapIds.remove(id)
-                    queuedDecryptIds.add(id)
-                    pendingDecryptQueue.add(ev)
+                    if (pendingDecryptQueue.remove(ev)) pendingDecryptQueue.add(ev)
                     lastBlockedSize = pendingDecryptQueue.size
                     _decryptBlocked.value = true
-                    _pendingDecryptCount.value = pendingDecryptQueue.size
+                    noteSignerQueue()
                     if (BuildConfig.DEBUG) Log.w(TAG, "DBG: drain blocked — signer silent-decrypt unavailable, ${pendingDecryptQueue.size} pending")
                     savePendingQueue()
                     return@withLock
                 }
-                _pendingDecryptCount.value = pendingDecryptQueue.size
+                leaveQueue(ev, id, gen)
             }
-            _pendingDecryptCount.value = pendingDecryptQueue.size
+            noteSignerQueue()
         }
         // The backlog shrank (or emptied): persist so a restart doesn't
         // re-open messages this drain already folded into the cache.
@@ -452,25 +515,26 @@ class DMService @Inject constructor(
         file: DMFileSend? = null,
         /** Replies to the message with this rumor id (DMReply): NIP-17 only. */
         replyTo: String? = null,
+        /** The account it was written on: sealed and sent as that one, or not at all. */
+        writtenAs: String? = null,
     ) {
         // Nothing goes to someone blocked: the inbox would only hide the chat after (B3).
         if (isBlocked(recipientHexPubkey)) throw DMBlockedRecipientException()
         // Checked before it is encrypted: a sealed DM still hands the key to them.
         com.nostrvault.util.SecretKeyLeak.requireNone(content)
         scope.async {
+            val account = writtenAs ?: nostrService.activeHexPubkey
             if (com.nostrvault.data.model.DMRoom.isRoom(recipientHexPubkey)) {
                 // A room: one rumor to everyone in it (DMRoomSending). NIP-04 has no rooms.
                 if (useNIP04 && file == null) throw Exception("A group chat can't use NIP-04.")
-                sendRoomDM(content, recipientHexPubkey, file, replyTo)
+                sendRoomDM(content, recipientHexPubkey, file, replyTo, account)
             } else if (useNIP04 && file == null) {
-                sendNIP04DM(content, recipientHexPubkey)
+                sendNIP04DM(content, recipientHexPubkey, account)
             } else {
-                sendNIP17DM(content, recipientHexPubkey, file, replyTo)
+                sendNIP17DM(content, recipientHexPubkey, file, replyTo, account)
             }
         }.await()
     }
-
-    @Volatile internal var backfillRunning = false
 
     // ══════════════════════════════════════════════════════════════════
     // ViewModel convenience methods
@@ -501,8 +565,8 @@ class DMService @Inject constructor(
     fun markConversationRead(pubkey: String) = markRead(pubkey)
 
     /** Alias for sendDM, used by DMThreadViewModel. */
-    suspend fun sendMessage(recipientPubkey: String, content: String, useNIP04: Boolean = false, file: DMFileSend? = null, replyTo: String? = null) {
-        sendDM(content, recipientPubkey, useNIP04, file, replyTo)
+    suspend fun sendMessage(recipientPubkey: String, content: String, useNIP04: Boolean = false, file: DMFileSend? = null, replyTo: String? = null, writtenAs: String? = null) {
+        sendDM(content, recipientPubkey, useNIP04, file, replyTo, writtenAs)
     }
 
     fun markAllAsRead() {

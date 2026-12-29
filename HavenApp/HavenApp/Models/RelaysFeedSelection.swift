@@ -174,3 +174,27 @@ enum PostRoute: Equatable {
         return .only(targetRelays)
     }
 }
+
+/// When a feed that asks relays for older pages has reached the end.
+struct FeedPageEnd: Equatable {
+    /// Pages in a row where some relay was silent and the others had nothing new.
+    private(set) var quietPages = 0
+    private(set) var reached = false
+    static let maxQuietPages = 3
+
+    /// A page is over: `added` new posts, `answered` of the `asked` relays
+    /// finished. Nothing new counts as the end only when every relay said so.
+    /// With no answer at all (offline) the next scroll simply asks again.
+    mutating func pageDone(added: Int, answered: Int, asked: Int) {
+        if added > 0 { quietPages = 0; return }
+        guard answered > 0 || asked == 0 else { return }
+        quietPages += 1
+        reached = answered >= asked || quietPages >= Self.maxQuietPages
+    }
+
+    /// Whether to fetch another page unasked: the Web of Trust hid nearly all
+    /// of what came, so there is too little on screen to scroll for more.
+    static func needsMore(shown: Int, received: Int, screened: Bool, limit: Int) -> Bool {
+        screened && shown < 10 && received > 0 && received < limit
+    }
+}

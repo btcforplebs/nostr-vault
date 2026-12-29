@@ -312,7 +312,7 @@ export async function joinVoiceRoom({ livekit, creds, ref, name = "", account = 
   // Muting stops the microphone track (the browser's mic light goes off), not just its sending.
   const room = new Room({ adaptiveStream: false, dynacast: false, audioCaptureDefaults: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, publishDefaults: { stopMicTrackOnMute: true } })
   const audioEls = new Map() // track sid -> <audio>
-  const state = { phase: "connecting", reason: "", muted: true, canPublish: !!creds.canPublish, speakers: [], here: [], micOn: [], music: null, nowPlaying: [], ref, name: String(name ?? ""), account: account ?? "" }
+  const state = { phase: "connecting", reason: "", muted: true, canPublish: !!creds.canPublish, speakers: [], here: [], micOn: [], music: null, nowPlaying: [], silent: false, ref, name: String(name ?? ""), account: account ?? "" }
   const me = pubkeyFromIdentity(creds.identity)
   const emit = () => { try { onChange({ ...state }) } catch {} tell() }
   const people = () => {
@@ -343,6 +343,17 @@ export async function joinVoiceRoom({ livekit, creds, ref, name = "", account = 
     await m.stop()
     state.music = null
     if (had?.link) await sendNowPlaying("")
+    emit()
+  }
+  // Joining waits for the signer and the server, and by then the browser (every iPhone's, Safari's) may count the tap on
+  // Join as over and refuse to play anything: the room is silent till a new tap. Any tap does; the room also says so.
+  const hear = async () => { try { await room.startAudio?.() } catch {} }
+  const tap = () => { hear() }
+  const setSilent = on => {
+    if (state.phase === "left") on = false
+    if (state.silent === on) return
+    state.silent = on
+    for (const type of ["click", "keydown"]) globalThis.document?.[on ? "addEventListener" : "removeEventListener"]?.(type, tap, true)
     emit()
   }
   const handle = {
@@ -387,12 +398,15 @@ export async function joinVoiceRoom({ livekit, creds, ref, name = "", account = 
       if (link) await sendNowPlaying(link)
       return null
     },
+    /** Plays the room's sound, from a tap: for when `state.silent` (the browser refused to start it by itself). */
+    hear,
     /** Stops our song; the room hears an empty now-playing. */
     stopMusic: () => endMusic(),
     async leave() {
       if (current === handle) current = null
       if (state.phase === "left") return
       state.phase = "left"
+      setSilent(false)
       if (music) { music.dispose(); music = null; state.music = null }
       holdPlayerForRoom(false)
       for (const el of audioEls.values()) { try { el.remove() } catch {} }
@@ -416,6 +430,7 @@ export async function joinVoiceRoom({ livekit, creds, ref, name = "", account = 
       globalThis.document?.body?.appendChild(el)
       audioEls.set(pub.trackSid, el)
     })
+    .on(RoomEvent.AudioPlaybackStatusChanged, () => setSilent(room.canPlaybackAudio === false))
     .on(RoomEvent.TrackUnsubscribed, (track, pub) => { const el = audioEls.get(pub.trackSid); if (el) { track.detach(el); el.remove(); audioEls.delete(pub.trackSid) } })
     // A newcomer hears what we are playing (data messages aren't kept for late joiners); someone leaving takes theirs.
     .on(RoomEvent.ParticipantConnected, p => { people(); emit(); if (state.music?.link && p?.identity) sendNowPlaying(state.music.link, p.identity) })
@@ -441,6 +456,7 @@ export async function joinVoiceRoom({ livekit, creds, ref, name = "", account = 
     .on(RoomEvent.Disconnected, () => {
       if (state.phase === "left") return
       state.phase = "left"; if (current === handle) current = null
+      setSilent(false)
       if (music) { music.dispose(); music = null; state.music = null }
       holdPlayerForRoom(false)
       emit()

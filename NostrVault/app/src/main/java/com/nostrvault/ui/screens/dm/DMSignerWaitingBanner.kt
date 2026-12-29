@@ -26,8 +26,8 @@ import com.nostrvault.ui.theme.SecondaryText
 
 /** iOS DMInboxView signerWaitingBanner: what the signer hasn't opened, and a Retry. */
 @Composable
-internal fun DMSignerWaitingBanner(count: Int, onRetry: () -> Unit) =
-    SignerBanner(DMSignerWaiting.text(count), DMSignerWaiting.HINT, "Retry", onRetry)
+internal fun DMSignerWaitingBanner(count: Int, amber: Boolean, onRetry: () -> Unit) =
+    SignerBanner(DMSignerWaiting.text(count), if (amber) DMSignerWaiting.HINT else DMSignerWaiting.BUNKER_HINT, "Retry", onRetry)
 
 /** The phone's own /chat relay waits for a login Amber must ask about (#2901): nothing opens Amber but this tap. */
 @Composable
@@ -35,7 +35,7 @@ internal fun DMChatSignInBanner(onSignIn: () -> Unit) =
     SignerBanner(DMSignerWaiting.SIGN_IN_TEXT, DMSignerWaiting.SIGN_IN_HINT, "Sign in", onSignIn)
 
 @Composable
-private fun SignerBanner(text: String, hint: String, action: String, onAction: () -> Unit) {
+internal fun SignerBanner(text: String, hint: String, action: String, onAction: () -> Unit) {
     val orange = Color(0xFFFF9500) // iOS .orange
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -73,6 +73,7 @@ internal object DMSignerWaiting {
     const val SIGN_IN_HINT = "Amber will ask you. Allow it always, and you won't need to tap here again."
 
     const val HINT = "Turn on auto-sign for Nostr Vault in Amber, then tap Retry."
+    const val BUNKER_HINT = "Check that your signer is on and allows Nostr Vault to decrypt, then tap Retry."
 
     /** iOS wording, word for word. */
     fun text(count: Int): String =

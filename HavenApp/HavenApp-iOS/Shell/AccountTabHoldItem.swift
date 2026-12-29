@@ -162,7 +162,7 @@ private struct ProfileMenuSheetsHost: ViewModifier {
                         .navigationBarTitleDisplayMode(.inline)
                         .toolbar {
                             ToolbarItem(placement: .cancellationAction) {
-                                Button("Close") { sheets.open = nil }
+                                Button("Close") { MediaServersLeaveGuard.leaveSettings { sheets.open = nil } }
                                     .foregroundColor(.accentText)
                             }
                         }

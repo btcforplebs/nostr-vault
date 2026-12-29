@@ -15,7 +15,16 @@ final class BookmarkService: ObservableObject {
     @Published private(set) var saving: Set<BookmarkList.Entry> = []
     /// The private bookmarks of `list`, newest first, decrypted once per list version.
     @Published private(set) var privateList: [BookmarkList.Entry] = []
+    /// The list couldn't be read: no relay answered, so "none" isn't known.
+    @Published private(set) var loadFailed = false
+    /// `list` has private bookmarks that couldn't be opened here.
+    @Published private(set) var privateUnreadable = false
     private var privateSet: Set<BookmarkList.Entry> { Set(privateList) }
+    /// Private bookmarks already opened since launch, by account, and the
+    /// notes read for them. In memory only: the Vault's search covers every
+    /// account but opens nobody's private list itself.
+    private(set) var openedPrivate: [String: [BookmarkList.Entry]] = [:]
+    private(set) var openedPrivateNotes: [String: [BookmarkList.Entry: NostrEvent]] = [:]
     /// The list version `privateList` is of, and whether it could be opened.
     private var privateOf: String?
     private var privateOpened = false
@@ -49,7 +58,7 @@ final class BookmarkService: ObservableObject {
         guard !hex.isEmpty else { list = nil; author = ""; closePrivate(); return }
         if !force && hex == author && Date().timeIntervalSince(loadedAt) < 300 { return }
         if let inFlight, hex == author { await inFlight.value; if !force { return } }
-        if hex != author { list = nil; closePrivate() }
+        if hex != author { list = nil; loadFailed = false; closePrivate() }
         author = hex
         let task = Task { await read(hex, retryPrivate: force) }
         inFlight = task
@@ -62,14 +71,25 @@ final class BookmarkService: ObservableObject {
             filter: ["kinds": [BookmarkList.kind], "authors": [hex], "limit": 5],
             from: sources(for: hex), includeLoopback: true)
         guard author == hex else { return }
-        let newest = found.filter { $0.pubkey == hex && $0.kind == BookmarkList.kind }
+        var newest = found.filter { $0.pubkey == hex && $0.kind == BookmarkList.kind }
             .max { $0.created_at != $1.created_at ? $0.created_at < $1.created_at : $0.id > $1.id }
+        // Nothing found is also what a read nobody answered gives: asked
+        // again in a way that tells the two apart.
+        var unanswered = false
+        if newest == nil, list == nil {
+            let lookup = await NostrService.shared.lookupNewestReplaceable(
+                kind: BookmarkList.kind, for: hex, alsoAsk: NostrService.ownListRelays(for: hex))
+            guard author == hex else { return }
+            newest = lookup.event
+            unanswered = lookup.event == nil && lookup.answered == 0
+        }
+        loadFailed = unanswered && list == nil
         if let newest, newest.created_at >= (list?.created_at ?? 0) { list = newest }
         loadedAt = Date()
         await openPrivate(retry: retryPrivate)
     }
 
-    private func closePrivate() { privateList = []; privateOf = nil; privateOpened = false }
+    private func closePrivate() { privateList = []; privateOf = nil; privateOpened = false; privateUnreadable = false }
 
     /// Decrypts the private part of `list` when it changed, so the menu can
     /// say it is a private bookmark. `retry`: also when this version couldn't
@@ -81,6 +101,8 @@ final class BookmarkService: ObservableObject {
         guard self.list?.id == list.id else { return }
         privateList = entries ?? []
         privateOpened = entries != nil
+        if let entries { openedPrivate[list.pubkey.lowercased()] = entries }
+        privateUnreadable = entries == nil
         privateOf = list.id
     }
 
@@ -241,10 +263,12 @@ final class BookmarkService: ObservableObject {
         if !missing.isEmpty, !own.isEmpty {
             out.merge(await fetch(missing, from: own)) { held, new in held.created_at >= new.created_at ? held : new }
         }
+        let hidden = Set(parts.hidden)
+        openedPrivateNotes[hex.lowercased(), default: [:]].merge(out.filter { hidden.contains($0.key) }) { _, new in new }
         return out
     }
 
-    private func fetch(_ entries: [BookmarkList.Entry], from urls: [String]) async -> [BookmarkList.Entry: NostrEvent] {
+    func fetch(_ entries: [BookmarkList.Entry], from urls: [String]) async -> [BookmarkList.Entry: NostrEvent] {
         var out: [BookmarkList.Entry: NostrEvent] = [:]
         guard !entries.isEmpty, !urls.isEmpty else { return out }
         let ids = entries.compactMap { if case .event(let id) = $0 { return id } else { return nil } }

@@ -111,6 +111,10 @@ struct WalletLightningAddressCard: View {
                 initial: initial, edited: edited,
                 onRefused: {
                     nostrService.profiles[pubkey] = shownBefore
+                    guard account == pubkey else { return }
+                    // Before the old address comes back: what was typed no
+                    // longer matches the profile, so it stays, with Save.
+                    shown = shownBefore?.lud16 ?? ""
                     saved = false
                     error = "Not saved: no relay accepted the profile change. Try again."
                 })
@@ -118,11 +122,13 @@ struct WalletLightningAddressCard: View {
             case .success(let updated):
                 nostrService.profiles[pubkey] = updated
                 nostrService.saveProfilesThrottled()
-                shown = updated.lud16 ?? ""
-                text = shown ?? ""
-                saved = true
+                if account == pubkey {
+                    shown = updated.lud16 ?? ""
+                    text = shown ?? ""
+                    saved = true
+                }
             case .failure(let failure):
-                error = failure.message
+                if account == pubkey { error = failure.message }
             }
             saving = false
         }

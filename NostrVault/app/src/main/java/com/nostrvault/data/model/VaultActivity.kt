@@ -10,7 +10,7 @@ import java.time.Instant
 import java.time.ZoneId
 
 /**
- * One line on the Vault tab's "Vault" list: everything other people did that
+ * One line on the Vault tab's "Recent" list: everything other people did that
  * reached you, newest first, the way a notifications page reads. Likes, zaps
  * and reposts of the same post fold into one line ("Ann and 3 others liked
  * your note"); replies, mentions and quotes each get their own. Pure logic,

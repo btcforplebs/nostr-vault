@@ -70,9 +70,9 @@ struct GroupAdminSection: View {
                 Text("Admin")
             } footer: {
                 #if os(iOS)
-                Text("To remove someone, swipe their row in Members.")
+                Text("To remove someone, swipe their row in People, See all.")
                 #else
-                Text("To remove someone, right-click their row in Members.")
+                Text("To remove someone, right-click their row in People, See all.")
                 #endif
             }
         }

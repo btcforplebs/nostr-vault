@@ -75,4 +75,30 @@ class ProfilePageCacheTest {
         assertFalse(File(dir, me).exists())
         assertFalse(File(dir, "$a.json").exists())
     }
+
+    /** Pages kept by builds up to 3.5.3 (167) can have years missing: never read, and only their own folder goes. */
+    @Test fun theOldFolderIsDroppedAndItsNeighboursStay() {
+        val data = tmp.newFolder("nostrvault_data")
+        val old = File(data, "profile_pages"); val dir = File(data, ProfilePageCache.FOLDER)
+        val a = pk('a')
+        ProfilePageCache({ old }).save(me, a, listOf(note(1, a)))
+        val neighbours = listOf("profiles.json", "drafts/one.json", "profile_pages_other/keep.json", "profile_pages.json").map { File(data, it) }
+        neighbours.forEach { it.parentFile!!.mkdirs(); it.writeText("mine") }
+        val cache = ProfilePageCache({ dir }, before = { old })
+        assertTrue("an old page is never read", cache.load(me, a).isEmpty())
+        cache.save(me, a, listOf(note(2, a)))
+        assertFalse(old.exists())
+        neighbours.forEach { assertEquals(it.path, "mine", it.readText()) }
+        assertEquals(listOf("note 2"), cache.load(me, a).map { it.content })
+    }
+
+    @Test fun removingAnAccountDropsTheOldFolderTooAndNeverTheOneInUse() {
+        val data = tmp.newFolder("nostrvault_data")
+        val old = File(data, "profile_pages"); val a = pk('a')
+        ProfilePageCache({ old }).save(me, a, listOf(note(1, a)))
+        ProfilePageCache({ old }, before = { old }).save(me, pk('b'), listOf(note(2, pk('b'))))
+        assertTrue(File(old, "$me/$a.json").exists())
+        ProfilePageCache({ File(data, ProfilePageCache.FOLDER) }, before = { old }).forget(me)
+        assertFalse(old.exists())
+    }
 }

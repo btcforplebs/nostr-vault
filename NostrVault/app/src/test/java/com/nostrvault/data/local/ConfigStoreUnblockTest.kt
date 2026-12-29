@@ -18,7 +18,10 @@ import java.nio.file.Files
 class ConfigStoreUnblockTest {
 
     private val filesDir: File = Files.createTempDirectory("config-store").toFile()
-    private val context = mockk<Context> { every { filesDir } returns this@ConfigStoreUnblockTest.filesDir }
+    private val context = mockk<Context> {
+        every { filesDir } returns this@ConfigStoreUnblockTest.filesDir
+        every { getSharedPreferences(any(), any()) } returns com.nostrvault.service.groups.FakePrefs()
+    }
 
     private val owner = "npub1sg6plzptd64u62a878hep2kev88swjh3tw00gjsfl8f237lmu63q0uf63m"
     private val alice = "npub1gcxzte5zlkncx26j68ez60fzkvtkm9e0vrwdcvsjakxf9mu9qewqlfnj5z"

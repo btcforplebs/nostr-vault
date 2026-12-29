@@ -92,7 +92,7 @@ final class ComposerDraftKeeper: ObservableObject {
         guard let opened else { return finish() }
         pending?.cancel()
         finished = true
-        store.save(opened.draft, cover: opened.cover, account: account)
+        store.save(opened.draft.putBack(after: lastSaved), cover: opened.cover, account: account)
     }
 
     func refreshOthers() {

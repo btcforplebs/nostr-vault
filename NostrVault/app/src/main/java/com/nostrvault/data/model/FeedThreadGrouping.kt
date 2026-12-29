@@ -43,13 +43,6 @@ data class FeedThread(
         get() = if (root == null) entries else entries.filter { it.note.id != root.id }
 
     /**
-     * The [limit] most recent replies, plus each one's parent chain up to the
-     * root, kept in reading order. A reply is what lifts a thread to the top
-     * of the feed, so a folded card has to show the replies that did it rather
-     * than the oldest few, and a reply shown without the note it answers reads
-     * as if it answered the root.
-     */
-    /**
      * The open note to keep once the card folds back to [limit] replies: null
      * when the fold hides [openId], so the reply doesn't come back open on the
      * next expand (iOS #3863). A note of another thread is kept.
@@ -60,7 +53,15 @@ data class FeedThread(
         return if (replies.any { it.id == openId } && openId !in shown) null else openId
     }
 
-    fun latestReplies(limit: Int): List<FeedThreadEntry> {
+    /**
+     * The [limit] most recent replies, plus each one's parent chain up to the
+     * root, kept in reading order. A reply is what lifts a thread to the top
+     * of the feed, so a folded card has to show the replies that did it rather
+     * than the oldest few, and a reply shown without the note it answers reads
+     * as if it answered the root. [keeping] stay too, whatever their age, with
+     * their own parents.
+     */
+    fun latestReplies(limit: Int, keeping: Set<String> = emptySet()): List<FeedThreadEntry> {
         val all = replies
         if (all.size <= limit) return all
         val newest = all.withIndex()
@@ -69,7 +70,7 @@ data class FeedThread(
             .map { it.value.id }
         val byId = all.associateBy { it.id }
         val shown = HashSet<String>()
-        for (id in newest) {
+        for (id in newest + keeping) {
             var current = byId[id]
             var hops = 0
             while (current != null && shown.add(current.id) && hops < 64) {

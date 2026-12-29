@@ -152,7 +152,7 @@ class InAppBrowserMeshLeakTest {
         }
         val base = "http://127.0.0.1:${door.port}/tok"
         instrumentation.runOnMainSync {
-            model = InAppBrowserModel(instrumentation.targetContext) { MeshSiteIngress.Ready(base) }
+            model = InAppBrowserModel(instrumentation.targetContext, { MeshSiteIngress.Ready(base) }, ownDevices = { emptySet() })
         }
     }
 
@@ -224,7 +224,7 @@ class InAppBrowserMeshLeakTest {
         lateinit var second: InAppBrowserModel
         onMain {
             model.pause()
-            second = InAppBrowserModel(instrumentation.targetContext) { error("no mesh in the second browser") }
+            second = InAppBrowserModel(instrumentation.targetContext, { error("no mesh in the second browser") }, ownDevices = { emptySet() })
             second.resume()
             second.open("http://127.0.0.1:${web.port}/")
         }

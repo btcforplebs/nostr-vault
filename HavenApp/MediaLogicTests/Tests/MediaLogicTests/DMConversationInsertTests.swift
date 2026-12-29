@@ -3,7 +3,7 @@ import XCTest
 
 /// A received DM used to write the published conversations 3-5 times
 /// (append, sort, unread, sortConversations). DMConversationInsert does it on
-/// a local copy; the result must match the old order exactly.
+/// a local copy; the result must match append + sort exactly.
 final class DMConversationInsertTests: XCTestCase {
     private func msg(_ id: String, _ t: Double) -> DMMessage {
         DMMessage(id: id, senderPubkey: "s", content: id, timestamp: Date(timeIntervalSince1970: t), isFromMe: false)
@@ -13,7 +13,7 @@ final class DMConversationInsertTests: XCTestCase {
     private func oldAdd(_ m: DMMessage, unread: Bool, to id: String, in list: inout [DMConversation]) {
         if let idx = list.firstIndex(where: { $0.id == id }) {
             list[idx].messages.append(m)
-            list[idx].messages.sort { $0.timestamp < $1.timestamp }
+            list[idx].messages.sort(by: DMMessageOrder.isBefore)
             if unread { list[idx].unreadCount += 1 }
         } else {
             list.append(DMConversation(id: id, messages: [m], unreadCount: unread ? 1 : 0))
@@ -67,5 +67,28 @@ final class DMConversationInsertTests: XCTestCase {
         oldAdd(msg("4", 5), unread: false, to: "c", in: &old)
         DMConversationInsert.add(msg("4", 5), unread: false, to: "c", in: &new)
         XCTAssertEqual(snapshot(new), snapshot(old))
+    }
+
+    // MARK: - Messages of the same second
+
+    private func same(_ id: String, rumor: String? = nil) -> DMMessage {
+        var m = msg(id, 100)
+        m.rumorId = rumor
+        return m
+    }
+
+    func testABurstInOneSecondReadsTheSameHoweverItArrives() {
+        let burst = ["c", "a", "e", "b", "d"].map { same("wrap-\($0)", rumor: $0) }
+        for _ in 0..<30 {
+            var list: [DMConversation] = []
+            for m in burst.shuffled() { DMConversationInsert.add(m, unread: false, to: "p", in: &list) }
+            XCTAssertEqual(list[0].messages.compactMap(\.rumorId), ["a", "b", "c", "d", "e"])
+        }
+    }
+
+    func testAChatSavedByAnOlderBuildSettlesItsTiesOnly() {
+        let saved = [msg("z", 5), same("2"), same("1"), msg("ahead", 300), msg("mine", 200)]
+        let loaded = DMCacheFile.merge(loaded: [DMConversation(id: "p", messages: saved, unreadCount: 0)], live: [])
+        XCTAssertEqual(loaded[0].messages.map(\.id), ["z", "1", "2", "ahead", "mine"])
     }
 }

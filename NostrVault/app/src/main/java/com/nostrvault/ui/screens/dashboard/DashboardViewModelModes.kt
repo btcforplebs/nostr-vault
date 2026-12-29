@@ -44,8 +44,7 @@ import com.nostrvault.ui.screens.dashboard.DashboardViewModel.Companion.SAVED_RE
         _newActivity.value = _newActivity.value - list
         if (dotSeenAt.isEmpty()) return
         viewModelScope.launch(Dispatchers.Main.immediate) {
-            val newest = dotNewest()
-            if (dotSeenAt.isNotEmpty()) dotSeenAt[list] = newest.getValue(list)
+            VaultDots.markSeen(dotSeenAt, list, dotNewest())
         }
     }
 

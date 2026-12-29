@@ -1,8 +1,7 @@
 package com.nostrvault.ui.screens
 
+import com.nostrvault.ui.screens.groups.GroupMediaSender
 import com.nostrvault.service.isReadOnlyAccount
-import com.nostrvault.service.readsForeignUri
-import android.content.ClipboardManager
 import android.content.Context
 import android.net.Uri
 import android.util.Log
@@ -14,12 +13,14 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nostrvault.data.model.Draft
+import com.nostrvault.data.model.DraftRelays
 import com.nostrvault.data.model.FeedNote
 import com.nostrvault.data.model.FeedProfile
 import com.nostrvault.data.model.MediaUploadOutcomeMessage
 import com.nostrvault.data.model.NoteTagging
 import com.nostrvault.data.model.PostingAccount
 import com.nostrvault.data.model.QueuedMediaPost
+import com.nostrvault.data.model.stoppedIfRefused
 import com.nostrvault.data.local.ConfigStore
 import com.nostrvault.service.BlossomService
 import com.nostrvault.service.DraftService
@@ -32,7 +33,6 @@ import com.nostrvault.ui.components.AccountInfo
 import com.nostrvault.ui.components.buildAccountInfos
 import com.nostrvault.ui.notification.ErrorStyle
 import com.nostrvault.ui.notification.NotificationManager
-import com.nostrvault.ui.screens.compose.PastedMediaUrl
 import com.nostrvault.ui.theme.*
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -63,7 +63,7 @@ class ComposeNoteViewModel @Inject constructor(
     internal val blossomService: BlossomService,
     internal val configStore: ConfigStore,
     private val mediaPostQueue: MediaPostQueue,
-    private val notificationManager: NotificationManager,
+    internal val notificationManager: NotificationManager,
     private val blossomPickerMedia: BlossomPickerMedia,
     internal val emojiPalette: com.nostrvault.data.local.EmojiPaletteStore,
     internal val emojiList: com.nostrvault.service.EmojiListRepository,
@@ -76,8 +76,6 @@ class ComposeNoteViewModel @Inject constructor(
     private val resumeDraftId: String? = savedStateHandle["draftId"]
     /** Text to start with, e.g. a song shared from the music player. */
     private val initialText: String? = savedStateHandle["text"]
-    /** Started from the Relays feed: the post goes only to these relays (ComposeRelaysTarget). */
-    val targetRelays: List<String>? = ComposeRelaysTarget.parse(savedStateHandle["relays"])
 
     /** Stable draft ID for this compose session. */
     internal val draftId: String = resumeDraftId ?: java.util.UUID.randomUUID().toString()
@@ -101,7 +99,7 @@ class ComposeNoteViewModel @Inject constructor(
     private val _isPublishing = MutableStateFlow(false)
     val isPublishing = _isPublishing.asStateFlow()
 
-    private val _error = MutableStateFlow<String?>(null)
+    internal val _error = MutableStateFlow<String?>(null)
     val error = _error.asStateFlow()
 
     /** Display name of the author being replied to (for UI hint). */
@@ -156,6 +154,7 @@ class ComposeNoteViewModel @Inject constructor(
         send = { attachment, skipOutside, signAs, onProgress -> uploadSend(attachment, skipOutside, signAs, onProgress) },
         activeAccount = { nostrService.lockPostingAccount() },
         hostedMedia = { hostedMedia(it) },
+        outsideServers = { outsideServers() },
     )
     /** Where each placed photo's link goes in, valid for [anchorText]. */
     internal val _anchors = MutableStateFlow<Map<String, Int>>(emptyMap())
@@ -242,9 +241,30 @@ class ComposeNoteViewModel @Inject constructor(
     /** The draft this composer reopened, as saved: names the notes it answers or quotes. */
     internal val resumedDraft: Draft? = resumeDraftId?.let { draftService.findDraft(it) }
 
+    /**
+     * The post goes only to these relays (ComposeRelaysTarget): the opened
+     * draft's, else the Relays feed's this composer was started from. Null is
+     * an ordinary post; empty is one that can't be sent.
+     */
+    private val _targetRelays = MutableStateFlow(
+        DraftRelays.effective(resumedDraft?.targetRelays, ComposeRelaysTarget.parse(savedStateHandle["relays"])),
+    )
+    val targetRelays: StateFlow<List<String>?> = _targetRelays.asStateFlow()
+
+    /**
+     * [targetRelays] now. A copy from another device can name this draft's
+     * relays while the composer is open. Once known they stay: a switch of
+     * account hides the draft, and must not widen the post.
+     */
+    internal fun chosenRelays(): List<String>? {
+        drafts.value.firstOrNull { it.id == draftId }?.targetRelays?.let { _targetRelays.value = it }
+        return _targetRelays.value
+    }
+
     init {
         initialText?.takeIf { it.isNotBlank() }?.let { _content.value = it }
         followEditsWithPlacements()
+        viewModelScope.launch { drafts.collect { chosenRelays() } }
         // Start waking sleeping mirror hosts (e.g. the Mac relay) now, so
         // they're reachable by the time the user hits Post.
         blossomService.prewarmMirrors()
@@ -366,7 +386,7 @@ class ComposeNoteViewModel @Inject constructor(
         configStore.update { it.copy(saveGifsToBlossom = on) }
     }
 
-    /** A picked GIF is downloading: one at a time, and Post waits for it (iOS isFetchingGif). */
+    /** A picked GIF, a pasted link or a file on your own network is downloading: one at a time, and Post waits for it (iOS isFetchingGif). */
     private val _isFetchingGif = MutableStateFlow(false)
     val isFetchingGif: StateFlow<Boolean> = _isFetchingGif.asStateFlow()
 
@@ -455,6 +475,10 @@ class ComposeNoteViewModel @Inject constructor(
         return ComposeNoteDraft(_content.value, _attachments.value, uploads.states.value).unusedUploads(kept, activeHex)
     }
 
+    /** The media servers whose links others can open. */
+    private fun outsideServers(): List<String> =
+        configStore.config.value.activeBlossomMirrors.filterNot { com.nostrvault.relay.isPrivateNetworkURL(it) }
+
     /** One photo's upload; a seam so tests can stand in for the network. */
     internal var uploadSend: suspend (Attachment, Boolean, PostingAccount.Lock, (Float) -> Unit) -> ComposeNoteUpload =
         { attachment, skipOutside, signAs, onProgress -> uploadOne(attachment, skipOutside, signAs, onProgress) }
@@ -466,7 +490,8 @@ class ComposeNoteViewModel @Inject constructor(
     /**
      * Attaches media picked from the relay picker. It shows in the attachment
      * strip like a fresh upload; posting publishes its existing URL with an
-     * `imeta` and does not upload it again.
+     * `imeta` and does not upload it again. One that only this phone or your own
+     * network has is uploaded like a photo from the phone.
      */
     fun addBlossomMedia(item: BlossomMediaItem) {
         _showBlossomPicker.value = false
@@ -475,84 +500,57 @@ class ComposeNoteViewModel @Inject constructor(
             _error.value = "A note can carry $MAX_ATTACHMENTS attachments."
             return
         }
+        val copy = item.localFile?.takeIf { it.exists() }
+        // Nobody else can open this phone's or your home network's link, so the file itself goes up with the post.
+        val private = GroupMediaSender.onlyYouCanOpen(item.displayUrl)
+        if (private && copy == null) {
+            if (GroupMediaSender.isLoopback(item.displayUrl)) {
+                _error.value = GroupMediaSender.DEVICE_ONLY
+                return
+            }
+            fetchThen({ it.message ?: GroupMediaSender.FETCH_FAILED }) {
+                val file = File.createTempFile("vault_pick_", ".tmp", context.cacheDir)
+                GroupMediaSender.fetchCopy(item.displayUrl, item.sha256, file)
+                val fetched = item.copy(localFile = file);
+                { addBlossomMedia(fetched) }
+            }
+            return
+        }
         val mime = blobMimeType(item.mimeType, item.localFile?.name ?: item.displayUrl)
         attach(listOf(Attachment(
-            uri = item.localFile?.let { Uri.fromFile(it) } ?: Uri.parse(item.displayUrl),
+            uri = copy?.let { Uri.fromFile(it) } ?: Uri.parse(item.displayUrl),
             mimeType = mime ?: when {
                 item.isVideo -> "video/*"
                 item.isAudio -> "audio/*"
                 else -> "image/*"
             },
             isVideo = item.isVideo,
-            hostedUrl = item.displayUrl,
+            hostedUrl = item.displayUrl.takeUnless { private },
             sha256 = item.sha256,
             localFile = item.localFile,
             byteCount = item.size,
         )))
     }
 
-    fun handlePasteFromClipboard() {
-        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        val clipData = clipboard?.primaryClip
-        if (clipData != null && clipData.itemCount > 0) {
-            val item = clipData.getItemAt(0)
-
-            // Try URI first (images copied from gallery)
-            item.uri?.let { uri ->
-                // Another app may have put it there: never one of our own files.
-                if (!context.readsForeignUri(uri)) {
-                    notificationManager.showError(com.nostrvault.service.FOREIGN_URI_REFUSED)
-                    return
-                }
-                if (_attachments.value.size < MAX_ATTACHMENTS) {
-                    addAttachments(listOf(uri))
-                    return
-                }
-            }
-
-            // Try text (could be a media URL)
-            item.text?.toString()?.trim()?.let { text ->
-                if (text.startsWith("http://") || text.startsWith("https://")) {
-                    // Check if it's a media URL
-                    val ext = text.substringAfterLast('.', "").lowercase()
-                    val isMediaUrl = ext in listOf("jpg", "jpeg", "png", "gif", "webp", "mp4", "mov", "webm")
-                    if (isMediaUrl && _attachments.value.size < MAX_ATTACHMENTS) {
-                        // Download and add as attachment
-                        viewModelScope.launch {
-                            downloadAndAttachUrl(text)
-                        }
-                        return
-                    }
-                }
-                _error.value = "Clipboard does not contain an image or media URL"
-            }
-        } else {
-            _error.value = "Clipboard is empty"
+    /**
+     * Downloads with [fetch] and then runs what it returns, which attaches it. One at a time, and Post waits
+     * ([isFetchingGif]), so nothing still on its way is left out of the post without a word.
+     */
+    internal fun fetchThen(failed: (Exception) -> String, fetch: suspend () -> () -> Unit) {
+        if (_isFetchingGif.value) {
+            _error.value = "The last one is still downloading. Try again in a moment."
+            return
         }
-    }
-
-    private suspend fun downloadAndAttachUrl(url: String) = withContext(Dispatchers.IO) {
-        try {
-            val tempFile = File.createTempFile("clipboard_", ".tmp", context.cacheDir)
-            val mimeType = try {
-                PastedMediaUrl.download(url, tempFile)
-            } catch (e: Exception) {
-                tempFile.delete()
+        _isFetchingGif.value = true
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { fetch() }()
+            } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
-            }
-            val isVideo = mimeType.startsWith("video/")
-
-            val uri = Uri.fromFile(tempFile)
-            withContext(Dispatchers.Main) {
-                attach(listOf(Attachment(
-                    uri = uri,
-                    mimeType = mimeType,
-                    isVideo = isVideo
-                )))
-            }
-        } catch (e: Exception) {
-            withContext(Dispatchers.Main) {
-                _error.value = "Failed to download media from URL: ${e.message}"
+            } catch (e: Exception) {
+                _error.value = failed(e)
+            } finally {
+                _isFetchingGif.value = false
             }
         }
     }
@@ -561,11 +559,21 @@ class ComposeNoteViewModel @Inject constructor(
     suspend fun loadBlossomMediaItems(): List<BlossomMediaItem> = blossomPickerMedia.load()
 
     /** Closing now should ask "Save this note as a draft?" (iOS handleCancelTapped). */
-    fun shouldAskToSaveDraft(): Boolean = composeNeedsDraftPrompt(_content.value)
+    fun shouldAskToSaveDraft(): Boolean = composeNeedsDraftPrompt(_content.value, _attachments.value.size)
 
-    /** "Save Draft": write the draft now rather than waiting on the debounce. Leaving syncs it. */
+    /** What "Save Draft" can't keep now: a photo whose upload isn't done has no link to save. Null when it keeps all. */
+    fun leftOutOfDraft(): String? =
+        composeLeftOutOfDraft(draftNow().let { d -> d.attachments.count { d.hostedUrl(it) == null } }, draftHasSomething())
+
+    /** Whether "Save Draft" has words or a finished photo to keep. */
+    fun draftHasSomething(): Boolean = draftNow().previewBody().isNotBlank()
+
+    private fun draftNow() = ComposeNoteDraft(_content.value, _attachments.value, uploads.states.value)
+
+    /** "Save Draft": write the draft now, photos as their links, rather than waiting on the debounce. Leaving syncs it. */
     fun saveDraftNow() {
         autoSaveJob?.cancel()
+        _content.value = draftNow().previewBody()
         saveDraftLocally()
     }
 
@@ -629,6 +637,18 @@ class ComposeNoteViewModel @Inject constructor(
             _error.value = com.nostrvault.util.SecretKeyLeak.MESSAGE
             return
         }
+
+        // Meant for chosen relays, and none of them can be tried: say why,
+        // never send it the ordinary way.
+        val atTap = chosenRelays()
+        atTap?.let(ComposeRelaysTarget::refusal)?.let {
+            _error.value = it
+            return
+        }
+        // What the composer showed at the tap is where this send goes. Another
+        // device's copy landing later may still name relays for a post that had
+        // none (never wider), but not change a list that was shown.
+        val sendOnlyTo = { atTap ?: chosenRelays() }
 
         // The account this note is for, locked now: the signer reads whichever
         // account is active when it signs, after the media upload, and the
@@ -770,7 +790,8 @@ class ComposeNoteViewModel @Inject constructor(
                 // exactly as below.
                 // The media queue posts the ordinary way later; a Relays-feed
                 // post must never go anywhere but its relays, so it waits here.
-                if (targetRelays != null && queuedMedia.any { it.url == null }) {
+                val onlyTo = sendOnlyTo()
+                if (onlyTo != null && queuedMedia.any { it.url == null }) {
                     reportSendError(ComposeRelaysTarget.NEEDS_HOSTED_MEDIA)
                     finishSend()
                     return@launchSend
@@ -788,21 +809,26 @@ class ComposeNoteViewModel @Inject constructor(
                         quoteSuffix = quoteSuffix,
                         baseTags = tags,
                         kind = eventKind,
-                    )
+                    ).stoppedIfRefused(outsideServers())
                     mediaPostQueue.enqueue(queued)
                     // The queue now holds the post on disk; a draft too would
                     // offer to post it a second time.
                     autoSaveJob?.cancel()
                     draftService.deleteSentDraft(draftId, sentVersion)
-                    val macHost = configStore.config.value.macRelayHttpsURL
-                        .takeIf { it.isNotEmpty() }?.let { hostOf(it) }
-                    notificationManager.showError(
-                        MediaUploadOutcomeMessage.queued(
-                            hosts = unreachableServers.mapNotNull { hostOf(it) },
-                            macHost = macHost,
-                        ),
-                        ErrorStyle.WARNING,
-                    )
+                    // Every server refused or lost the file: it won't send itself, so say so.
+                    if (queued.stoppedBy.isNotEmpty()) {
+                        notificationManager.showError(MediaUploadOutcomeMessage.stopped(queued.stoppedBy), whole = true)
+                    } else {
+                        val macHost = configStore.config.value.macRelayHttpsURL
+                            .takeIf { it.isNotEmpty() }?.let { hostOf(it) }
+                        notificationManager.showError(
+                            MediaUploadOutcomeMessage.queued(
+                                hosts = unreachableServers.mapNotNull { hostOf(it) },
+                                macHost = macHost,
+                            ),
+                            ErrorStyle.WARNING,
+                        )
+                    }
                     // Posted or queued: the upload kept its own copy, so the GIF copies go.
                     deleteGifCopies(_attachments.value)
                     finishSend()
@@ -844,14 +870,14 @@ class ComposeNoteViewModel @Inject constructor(
                     // Optimistic insert: inject the note immediately so the thread
                     // view shows it before relay confirmation (mirrors iOS behavior).
                     // Not a Relays-feed post: it shows only once a picked relay took it.
-                    if (targetRelays == null) feedService.emitOptimisticNote(postedNote)
+                    if (sendOnlyTo() == null) feedService.emitOptimisticNote(postedNote)
                     val replyNote = replyToNoteId?.let { feedService.findNote(it) }
                     val quoteNote = quoteTarget()
                     // The draft lives until the post goes out, so Cancel on
                     // the banner keeps the text and Edit reopens it (iOS
                     // PendingPostManager.startPost(draftId:)).
                     autoSaveJob?.cancel()
-                    val keptDraft = draftOf(editableContent, pubkey = event.pubkey)
+                    val keptDraft = draftOf(editableContent, pubkey = event.pubkey).copy(targetRelays = sendOnlyTo())
                     pendingPostManager.startPost(
                         event = event,
                         content = editableContent,
@@ -860,10 +886,12 @@ class ComposeNoteViewModel @Inject constructor(
                         draftId = draftId,
                         replyToId = replyToNoteId,
                         quoteToId = quoteToNoteId,
-                        targetRelays = targetRelays,
+                        targetRelays = sendOnlyTo(),
                         onWithdrawn = { draftService.restoreWithdrawnDraft(keptDraft, sentVersion) },
                     ) { evt, onOutcome ->
-                        val relays = targetRelays
+                        // Asked again as it goes out: the countdown is long
+                        // enough for another device's copy to arrive.
+                        val relays = sendOnlyTo()
                         if (relays != null) {
                             ComposeRelaysTarget.send(
                                 nostrService, evt, relays, postedNote, onOutcome,

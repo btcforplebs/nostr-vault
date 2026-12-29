@@ -4,9 +4,11 @@ import android.content.Context
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.ByteArrayDataSource
 import androidx.media3.exoplayer.drm.DrmSessionManagerProvider
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import com.nostrvault.ui.components.VideoCache
 
@@ -35,8 +37,13 @@ class MusicMediaSources(context: Context) : MediaSource.Factory {
 
     override fun getSupportedTypes(): @C.ContentType IntArray = plain.supportedTypes
 
-    override fun createMediaSource(mediaItem: MediaItem): MediaSource =
-        (if (readsThroughCache(mediaItem)) cached else plain).createMediaSource(mediaItem)
+    override fun createMediaSource(mediaItem: MediaItem): MediaSource {
+        // An encrypted audio file from a message: its opened bytes, from memory (LockedAudio).
+        mediaItem.localConfiguration?.uri?.toString()?.let(LockedAudio.app::take)?.let { bytes ->
+            return ProgressiveMediaSource.Factory { ByteArrayDataSource(bytes) }.createMediaSource(mediaItem)
+        }
+        return (if (readsThroughCache(mediaItem)) cached else plain).createMediaSource(mediaItem)
+    }
 
     companion object {
         /** A minimized clip on the web, not a playlist or a file of the vault's own. */

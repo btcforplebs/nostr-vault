@@ -1,45 +1,43 @@
 import Foundation
 
-/// The HTTP codes mirrors answered for a blob's upload, so `MediaPostQueue`
-/// can tell "every server refused this file" (stop retrying) from "no server
-/// answered" (try again later). `uploadToServer` and the BUD-06 preflight
-/// record; the queue clears before a try and takes the answers after it.
+/// How each media server last said no to a blob's upload, so a waiting post
+/// can tell "every server refused or lost this file" from "no server answered",
+/// and a server that just decided isn't sent the same file again in the same
+/// try. `uploadToServer` and the BUD-06 preflight record; `clear` starts afresh.
 final class BlossomRefusals: @unchecked Sendable {
     static let shared = BlossomRefusals()
 
     private let lock = NSLock()
-    private var statuses: [String: [String: Int]] = [:]
-    /// The words a server gave with its no (BUD-01 `X-Reason`), by blob and server.
-    private var reasons: [String: [String: String]] = [:]
+    private var bySha: [String: [String: ServerRefusal]] = [:]
 
-    func record(sha256: String, server: String, status: Int, reason: String? = nil) {
-        lock.lock()
-        statuses[sha256, default: [:]][server] = status
-        if let reason = reason?.trimmingCharacters(in: .whitespacesAndNewlines), !reason.isEmpty {
-            reasons[sha256, default: [:]][server] = reason
-        }
-        lock.unlock()
+    /// `reason`: the server's words with its no (BUD-01 `X-Reason`).
+    /// `lost`: it said "stored" but doesn't have the file.
+    func record(sha256: String, server: String, status: Int, reason: String? = nil, lost: Bool = false) {
+        let words = reason?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let refusal = ServerRefusal(server: server, status: status, reason: words?.isEmpty == false ? words : nil, lost: lost)
+        lock.withLock { bySha[sha256, default: [:]][server] = refusal }
     }
 
     func clear(sha256: String) {
-        lock.lock()
-        statuses[sha256] = nil
-        reasons[sha256] = nil
-        lock.unlock()
+        lock.withLock { bySha[sha256] = nil }
     }
 
-    /// The reasons since the last `clear`, keyed by server, and forgets them.
-    /// Read before `take`.
-    func takeReasons(sha256: String) -> [String: String] {
-        lock.lock()
-        defer { lock.unlock() }
-        return reasons.removeValue(forKey: sha256) ?? [:]
+    /// The servers that refused or lost the file in a try that ended moments
+    /// ago. Counted from the last answer: a big video can take one server
+    /// minutes longer than the next. An older try is forgotten here, so its
+    /// answers never mix with a new one's.
+    func justNow(sha256: String, now: Date = Date()) -> [ServerRefusal] {
+        lock.withLock {
+            let decided = (bySha[sha256] ?? [:]).values.filter(\.isFinal)
+            if decided.contains(where: { now.timeIntervalSince($0.at) <= ServerRefusal.justNow }) { return Array(decided) }
+            bySha[sha256] = nil
+            return []
+        }
     }
 
-    /// The answers since the last `clear`, keyed by server, and forgets them.
-    func take(sha256: String) -> [String: Int] {
-        lock.lock()
-        defer { lock.unlock() }
-        return statuses.removeValue(forKey: sha256) ?? [:]
+    /// `servers` without those: the ones worth sending the file to now.
+    func worthAsking(_ servers: [String], sha256: String) -> [String] {
+        let decided = Set(justNow(sha256: sha256).map(\.server))
+        return servers.filter { !decided.contains($0) }
     }
 }

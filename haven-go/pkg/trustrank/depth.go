@@ -52,11 +52,11 @@ func (c *Crawler) walks(res *Result, h int, resumed bool) bool {
 	return h <= SureHop || resumed || ringEarnsWalk(res, h-1, c.OuterBar)
 }
 
-// rankTo ranks what the store holds out to ring maxHop and no further. The
+// rankTo ranks the lists this pass's feed walk asked for, out to ring maxHop and no further. The
 // pass's result uses the ring this pass reached, so lists left in the store
 // by an earlier, deeper pass cannot put people in rings this pass did not
-// walk to. Lists read only for the globe are left out (store_globe.go), so
-// they never move a feed score.
+// walk to. Lists read only for the globe or only for another account are
+// left out (store_own.go), so they never move a feed score.
 func (c *Crawler) rankTo(maxHop int) (*Result, error) {
 	p := c.Params
 	p.MaxHop = max(1, min(maxHop, p.MaxHop))

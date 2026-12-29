@@ -66,8 +66,10 @@ enum SongZapSplit {
     static func shares(_ recipients: [Recipient], total: Int) -> [Share] {
         let weightSum = recipients.reduce(0) { $0 + $1.weight }
         guard total > 0, weightSum > 0 else { return recipients.map { Share(recipient: $0, sats: 0) } }
-        var sats = recipients.map { total * $0.weight / weightSum }
-        let remainders = recipients.enumerated().map { (index: $0.offset, rem: total * $0.element.weight % weightSum) }
+        // Full width: a very long typed amount times its weight doesn't fit an Int.
+        let parts = recipients.map { weightSum.dividingFullWidth(total.multipliedFullWidth(by: $0.weight)) }
+        var sats = parts.map(\.quotient)
+        let remainders = parts.enumerated().map { (index: $0.offset, rem: $0.element.remainder) }
         var left = total - sats.reduce(0, +)
         for r in remainders.sorted(by: { $0.rem != $1.rem ? $0.rem > $1.rem : $0.index < $1.index }) where left > 0 {
             sats[r.index] += 1

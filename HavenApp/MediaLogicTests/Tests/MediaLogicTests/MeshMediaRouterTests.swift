@@ -297,7 +297,12 @@ final class MeshMediaRouterTests: XCTestCase {
     func testANoTreeAnswerIsSharedByPhotosWaitingTogether() async {
         let fake = Fake(photo: photo, base: base, lists: [author: ["fipsmesh://\(vault)/"]], dialDelayPolls: 20)
         await fake.setNoTreeDials(1)
-        let router = MeshMediaRouter(fake.deps(follows: [author]))
+        // A pause here takes no real time, so it must not use up the reads'
+        // patience: a photo that wakes before the one that dialled would
+        // spend all 45 s of it before that one gets to run.
+        var deps = fake.deps(follows: [author])
+        deps.sleep = { _ in await Task.yield() }
+        let router = MeshMediaRouter(deps)
         let plan = MeshMediaRouter.Plan(sha256: sha, hostNpub: vault)
         async let a = router.read(plan: plan, author: author)
         async let b = router.read(plan: plan, author: author)
@@ -305,7 +310,7 @@ final class MeshMediaRouterTests: XCTestCase {
         XCTAssertEqual(one, photo)
         XCTAssertEqual(two, photo)
         let dials = await fake.snapshot().dials.count
-        XCTAssertLessThanOrEqual(dials, 3, "photos of one vault share each ask")
+        XCTAssertEqual(dials, 2, "photos of one vault share each ask")
     }
 
     func testAConnectionResetBeforeTheRouteIsUpIsTriedAgainAndLoads() async {

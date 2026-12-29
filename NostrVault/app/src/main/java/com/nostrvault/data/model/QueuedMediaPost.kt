@@ -58,6 +58,8 @@ data class QueuedMediaPost(
     val refusedReason: String? = null,
     /** The person cancelled the sign or their signer declined it: held until they tap send ([MediaPostRetry]). */
     val signerSaidNo: Boolean = false,
+    /** Every server's answer when they all refused or lost the file; empty in posts older builds stopped. */
+    val stoppedBy: List<ServerRefusal> = emptyList(),
 ) {
     @Serializable
     data class Media(
@@ -70,6 +72,8 @@ data class QueuedMediaPost(
         val pixelHeight: Int? = null,
         val alt: String? = null,
         val byteCount: Long? = null,
+        /** The servers that refused or lost it on the last upload; any others didn't answer. */
+        val refusedBy: List<ServerRefusal> = emptyList(),
     ) {
         fun descriptor(): NoteTagging.MediaDescriptor = NoteTagging.MediaDescriptor(
             url = url.orEmpty(),
@@ -126,6 +130,16 @@ object MediaUploadOutcomeMessage {
 
     /** Shown when a waiting post finally goes out. */
     const val SENT = "Your waiting post was sent."
+
+    /**
+     * Every server refused or lost the file: the post has stopped for good. Shown whole, until tapped
+     * (`NotificationManager.showError` with `whole`). Settings names every server when there are more than three.
+     */
+    fun stopped(refusals: List<ServerRefusal>): String {
+        val hosts = refusals.map { it.host }.distinct()
+        val names = if (hosts.size > 3) "${hosts.take(2).joinToString(", ")} and ${hosts.size - 2} more servers" else ServerRefusal.names(hosts)
+        return "Your post wasn't sent, but it's saved. $names didn't keep the file. Try again or add another server in Settings → Media Servers."
+    }
 
     /**
      * Saved here, waiting for an outside server. [hosts] are the servers that

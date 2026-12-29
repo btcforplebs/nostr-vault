@@ -223,12 +223,14 @@ struct EmojiPickerView: View {
     }
 
     private func selectEmoji(_ pick: ReactionPick) {
+        let tap = EmojiPalette.tap(editingBar: editingBar, slot: editSlot)
+        if tap == .chooseSlotFirst { return }
         #if os(iOS)
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         #endif
 
         // Editing the quick bar: the pick goes in the chosen slot, the sheet stays.
-        if editingBar, let slot = editSlot {
+        if case .replace(let slot) = tap {
             palette.replaceSlot(slot, with: pick)
             editSlot = nil
             return

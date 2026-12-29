@@ -351,6 +351,8 @@ extension MediaGalleryView {
         removeKeyMonitor()
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             guard selectedMedia != nil else { return event }
+            // The notes sheet is on top: the arrows are for it.
+            if showingMediaNotes, [123, 124, 126].contains(event.keyCode) { return event }
             switch event.keyCode {
             case 123: // left arrow -- previous item in grid
                 navigateMedia(direction: -1)

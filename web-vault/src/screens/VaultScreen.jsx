@@ -29,6 +29,7 @@ import { formatSats, fetchNotes, reactionEmojiSummary } from "../net/notificatio
 import { DEFAULT_RELAYS, uniq } from "../net/pool.js"
 import { receiptTrust } from "../net/zaps.js"
 import { VaultSearch } from "./VaultSearch.jsx"
+import { VAULT_FIND, vaultSearchWaiting } from "../net/vault-search-open.js"
 import { BlossomGallery } from "./BlossomGallery.jsx"
 import { newestByMode, readSeen, writeSeen, markSeen, baseline, newModes } from "../net/vault-new.js"
 import {
@@ -53,6 +54,9 @@ import { ReactionText } from "../components/CustomEmoji.jsx"
 import { KindBadge } from "../components/KindBadge.jsx"
 import { FollowerRow } from "./FollowerRow.jsx"
 import "../styles/vault-rows.css"
+import { keptWords } from "../box/kept-words.js"
+
+const OFFLINE = keptWords()?.offline ?? "Offline: showing what this browser's relay holds"
 
 const nowSec = () => Math.floor(Date.now() / 1000)
 const MEDIA_RECHECK_MS = 5 * 60_000 // and Media asks the media servers again this often
@@ -103,7 +107,7 @@ export function useVault(ctx, root) {
   // Lines newer than the last look show a dot (VaultActivityList unreadSince): the Vault list's mark as this visit
   // found it, else when this browser started watching the account (notify-watch.js readSince).
   const unreadSince = useRef(unreadFrom(readSeen(me)?.activity ?? 0, readSince(me)))
-  const [searching, setSearching] = useState(false)
+  const [searching, setSearching] = useState(vaultSearchWaiting)
   const [refreshes, setRefreshes] = useState(0) // bumped to have Media ask the media servers again (BlossomGallery)
   // Rows drawn so far, and whether Haven may hold older own or inbox events than those read (the phone's loadMore).
   const [shown, setShown] = useState(() => k && !link ? k.shown : FIRST_ROWS)
@@ -133,7 +137,7 @@ export function useVault(ctx, root) {
     setOlder({ own: o.length >= READ_PAGE, inbound: i.length >= READ_PAGE })
     screen(i) // receipts kept before this check existed
     const settled = () => { setFetched(true); setListsFetched(true); setGivenFetched(true); setOwnFetched(true) }
-    if (!navigator.onLine) { setStatus("Offline: showing what this browser's relay holds"); settled(); return }
+    if (!navigator.onLine) { setStatus(OFFLINE); settled(); return }
     setStatus("Checking your relays…")
     // Each relay is asked only for what came after its last full answer (relayMarks), when what that answer brought
     // is held here: Haven's inbox and outbox, the zaps given this browser keeps. Else its newest page again (V-W2).
@@ -158,7 +162,7 @@ export function useVault(ctx, root) {
     looked.current = nowSec()
     const [o, i] = await Promise.all([readOwn(vault, me).catch(() => []), readInbound(vault, me)])
     setOwn(prev => merge(prev, o)); arrive("inbound", i.filter(e => !keep.current.inbound.some(x => x.id === e.id)))
-    if (!navigator.onLine) { setStatus("Offline: showing what this browser's relay holds"); return }
+    if (!navigator.onLine) { setStatus(OFFLINE); return }
     const err = await fetchVault(vault, me, relays, { trust, since, on: {
       inbound: fresh => arrive("inbound", fresh),
       lists: l => arrive("lists", l),
@@ -306,6 +310,7 @@ export function VaultScreen({ ctx, desk = false }) {
     const top = () => { setSearching(false); pick("activity"); const el = scroller(root.current); if (el) el.scrollTop = 0; else scrollTo(0, 0) }
     addEventListener(VAULT_TOP, top); return () => removeEventListener(VAULT_TOP, top)
   }, [])
+  useEffect(() => { const find = () => setSearching(true); addEventListener(VAULT_FIND, find); return () => removeEventListener(VAULT_FIND, find) }, [])
   return (
     <main class="screen vault" ref={root}>
       <header class="screen-head vault-head">

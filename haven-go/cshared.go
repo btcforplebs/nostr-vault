@@ -226,6 +226,7 @@ func prepareCSharedEnv() error {
 	if err := fs.MkdirAll(config.BlossomPath, 0755); err != nil {
 		return fmt.Errorf("error creating blossom path: %w", err)
 	}
+	setCopyNoted()
 
 	// Install log interceptor so the host app can poll for log messages.
 	// This runs in both normal and import mode, enabling the dashboard
@@ -880,6 +881,7 @@ func RestoreDatabaseC(inputPath *C.char) (ret C.int) {
 		defer CloseDBs()
 
 		ctx := context.Background()
+		restartCopyNoted()
 		if err := importFromZip(ctx, goPath); err != nil {
 			log.Println("🚫 restore failed:", err)
 			return 1
@@ -998,6 +1000,7 @@ func RestoreFromCloudC() (ret C.int) {
 		}
 		defer CloseDBs()
 
+		restartCopyNoted()
 		if err := importFromZip(ctx, zipFileName); err != nil {
 			log.Println("🚫 cloud restore: import failed:", err)
 			return 1

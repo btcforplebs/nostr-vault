@@ -14,7 +14,8 @@ extension TrustWebView {
     func center(on pubkey: String) {
         if let index = crumbs.firstIndex(of: pubkey) { return jump(to: index) }
         crumbs.append(pubkey)
-        guard frames[pubkey] == nil else { return }
+        // A list that couldn't be read is asked for again.
+        guard frames[pubkey]?.listFound != true else { return }
         nostrService.fetchMissingProfiles(for: [pubkey])
         Task {
             let list = await TrustPathService.shared.followList(of: pubkey)

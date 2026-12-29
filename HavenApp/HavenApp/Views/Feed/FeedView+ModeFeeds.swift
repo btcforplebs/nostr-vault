@@ -112,6 +112,9 @@ extension FeedView {
         }
         .padding(.vertical, 16)
         .onAppear { recipeService.loadIfNeeded() }
+        .onDisappear { recipeService.pageHidden() }
+        // The follow list can arrive after the page, or after an account switch.
+        .onReceive(TrustPathService.webChanged) { recipeService.loadIfNeeded() }
     }
 
     private var emptyRecipesStateView: some View {
@@ -184,6 +187,9 @@ extension FeedView {
         }
         .padding(.vertical, 16)
         .onAppear { marketplaceService.loadIfNeeded() }
+        .onDisappear { marketplaceService.pageHidden() }
+        // The follow list can arrive after the page, or after an account switch.
+        .onReceive(TrustPathService.webChanged) { marketplaceService.loadIfNeeded() }
         // Global waits for the global feed's warning (MarketScopeGate).
         .alert(String(localized: "feed.alert.sensitiveContent.title"), isPresented: Binding(get: { marketplaceService.globalWarningPending }, set: { marketplaceService.globalWarningPending = $0 })) {
             Button(String(localized: "feed.alert.sensitiveContent.proceed"), role: .destructive) {

@@ -23,7 +23,7 @@ internal fun GroupDeleteMenuItem(onClick: () -> Unit) {
 internal fun GroupDeleteMessageDialog(preview: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
     GroupConfirmDialog(
         title = "Delete this message?",
-        text = "“${preview.take(140)}”\n\nThe group's relay deletes it for everyone.",
+        text = "“${com.nostrvault.data.model.MessageLine.of(preview).take(140)}”\n\nThe group's relay deletes it for everyone.",
         action = "Delete",
         onConfirm = onConfirm,
         onDismiss = onDismiss,

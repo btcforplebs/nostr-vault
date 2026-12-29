@@ -17,6 +17,8 @@ struct PollComposeView: View {
     /// refuses to post rather than sign as the other account.
     @State private var openedAs: PostingAccount.Lock?
     @State private var error: String?
+    /// Signed, but no relay took it.
+    @State private var untaken: UntakenPost<ComposerDraft, NostrEvent>?
     @FocusState private var focusedOption: Int?
     @StateObject private var drafts = ComposerDraftKeeper(kind: .poll)
     @State private var showingDrafts = false
@@ -75,6 +77,7 @@ struct PollComposeView: View {
         closes = saved.closing.flatMap(Closing.init(rawValue:)) ?? .oneDay
         if let end = saved.customEnd { customEnd = end }
         error = nil
+        untaken = nil
     }
 
     private func cancelTapped() {
@@ -254,14 +257,20 @@ struct PollComposeView: View {
         error = nil
         let lock = openedAs ?? ModePostPublisher.lockAccount(configService: configService)
         let relays = pollRelays
+        let form = currentDraft
         Task {
             do {
-                try await ModePostPublisher.publish(
-                    kind: NIP88Poll.kind, content: ready.trimmedQuestion,
-                    tags: ready.tags(relays: relays),
-                    extraRelays: Array(relays.prefix(PollDraft.maxRelays)),
-                    nostrService: nostrService,
-                    lockedTo: lock)
+                var event = untaken?.event(for: form)
+                if event == nil {
+                    event = try await ModePostPublisher.signed(
+                        kind: NIP88Poll.kind, content: ready.trimmedQuestion,
+                        tags: ready.tags(relays: relays), nostrService: nostrService, lockedTo: lock)
+                }
+                guard let event else { return }
+                if untaken?.event.id != event.id { untaken = UntakenPost(form: form, event: event, at: Date()) }
+                try await ModePostPublisher.publishLanded(
+                    event, extraRelays: Array(relays.prefix(PollDraft.maxRelays)),
+                    nostrService: nostrService, lockedTo: lock)
                 drafts.finish()
                 isPosting = false
                 onDismiss()

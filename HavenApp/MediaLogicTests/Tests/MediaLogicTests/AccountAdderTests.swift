@@ -209,7 +209,9 @@ final class AccountAdderTests: XCTestCase {
         try assertUntouched()
     }
 
-    func testASignerThatFailedAtSignInCanBeAddedLater() async throws {
+    /// Setup, where the signer didn't answer, up to the point it is finished with a key instead.
+    private func signerFailsInSetup() async {
+        store.config.hasCompletedSetup = false
         let signIn = SetupSignerPairing(store: store, connect: { throw NostrKeyEntry.Problem("no answer") }, closeLate: { _ in })
         do {
             _ = try await signIn.pair {
@@ -217,9 +219,25 @@ final class AccountAdderTests: XCTestCase {
                 $0.nip46BunkerURI = self.link
             }
             XCTFail("connected")
-        } catch {}
-        // Setup was then finished with a key; the failed link is still there.
-        XCTAssertEqual(store.config.nip46SignerPubkey, host)
+        } catch { XCTAssertFalse(error is CancellationError, "the connect ran and failed") }
+        XCTAssertEqual(store.config.nip46SignerPubkey, host, "the failed link stays for another try")
+    }
+
+    func testASignerThatFailedAtSignInCanBeAddedLater() async throws {
+        await signerFailsInSetup()
+        // Finishing setup clears the failed link.
+        SetupSignerPairing.save(nil, finishing: true, in: &store.config)
+        store.config.hasCompletedSetup = true
+        XCTAssertEqual(store.config.nip46SignerPubkey, "")
+        signer.answer = { self.newHex }
+        try await adder.addSigner(link: link, isCancelled: { false })
+        XCTAssertTrue(store.config.hasSigner(npub: new))
+    }
+
+    func testAFailedLinkAnOlderVersionLeftBehindDoesNotBlockTheSigner() async throws {
+        await signerFailsInSetup()
+        // Older versions finished setup with the failed link still saved.
+        store.config.hasCompletedSetup = true
         signer.answer = { self.newHex }
         try await adder.addSigner(link: link, isCancelled: { false })
         XCTAssertTrue(store.config.hasSigner(npub: new))

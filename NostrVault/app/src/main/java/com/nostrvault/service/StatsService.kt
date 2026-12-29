@@ -6,6 +6,7 @@ import com.nostrvault.data.local.CredentialStore
 import com.nostrvault.data.remote.LocalTls
 import com.nostrvault.data.remote.RelayConnection
 import com.nostrvault.data.remote.WebSocketClient
+import com.nostrvault.data.remote.sendWhenOpen
 import com.nostrvault.relay.vaultAuthRelayTag
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
@@ -169,25 +170,25 @@ class StatsService @Inject constructor(
                 val authId = AtomicReference<String?>(null)
                 var listener: Job? = null
                 var timeout: Job? = null
+                var asking: Job? = null
 
                 fun finish(answer: Pair<Map<Int, Int>, Map<Int, Int>>?) {
                     if (!completed.compareAndSet(false, true)) return
                     listener?.cancel()
                     timeout?.cancel()
+                    asking?.cancel()
                     // [keepOpen]: an answered, logged-in socket is kept for the next count.
                     if (!keepOpen || answer == null) client.disconnect()
                     cont.resume(answer) { _, _, _ -> }
                 }
 
-                fun sendCounts() {
-                    for ((subId, kind) in subIdToKind) {
-                        val filter = if (kind == TOTAL_KEY) "{}" else """{"kinds":[$kind]}"""
-                        client.send("[\"COUNT\",\"$subId\",$filter]")
-                    }
-                    for ((subId, kind) in yourSubIdToKind) {
-                        client.send("[\"COUNT\",\"$subId\",{\"kinds\":[$kind],\"authors\":[\"$author\"]}]")
-                    }
+                val counts = subIdToKind.map { (subId, kind) ->
+                    val filter = if (kind == TOTAL_KEY) "{}" else """{"kinds":[$kind]}"""
+                    "[\"COUNT\",\"$subId\",$filter]"
+                } + yourSubIdToKind.map { (subId, kind) ->
+                    "[\"COUNT\",\"$subId\",{\"kinds\":[$kind],\"authors\":[\"$author\"]}]"
                 }
+                fun sendCounts() = counts.forEach { client.send(it) }
 
                 // Undispatched so it subscribes before connect(): the flow keeps no
                 // replay, and a reply (or the challenge) that lands first would be dropped.
@@ -228,7 +229,8 @@ class StatsService @Inject constructor(
                     sendCounts()
                 } else {
                     client.connect()
-                    if (authRelayTag == null) sendCounts()
+                    if (authRelayTag == null) asking = client.sendWhenOpen(scope, counts)
+                    if (completed.get()) asking?.cancel()
                 }
 
                 timeout = scope.launch {
@@ -239,6 +241,7 @@ class StatsService @Inject constructor(
                 cont.invokeOnCancellation {
                     listener?.cancel()
                     timeout?.cancel()
+                    asking?.cancel()
                     client.disconnect()
                 }
             }
@@ -491,7 +494,10 @@ class StatsService @Inject constructor(
      * List the blobs a server holds for [pubkey] via the Blossom `/list/<pubkey>`
      * endpoint. [baseUrl] may be the local relay (wss/ws) or an external mirror (https).
      */
-    suspend fun fetchBlobList(pubkey: String, baseUrl: String?): List<BlobDescriptor> = withContext(Dispatchers.IO) {
+    suspend fun fetchBlobList(pubkey: String, baseUrl: String?): List<BlobDescriptor> = blobListOrNull(pubkey, baseUrl).orEmpty()
+
+    /** [fetchBlobList], but null when the server didn't give a list (no answer, an error, not a list). */
+    suspend fun blobListOrNull(pubkey: String, baseUrl: String?): List<BlobDescriptor>? = withContext(Dispatchers.IO) {
         val resolvedBase = baseUrl ?: return@withContext emptyList()
         val httpUrl = wsToHttp(resolvedBase)
 
@@ -504,11 +510,11 @@ class StatsService @Inject constructor(
             val client = if (isLocalhost(resolvedBase)) localListClient else listClient
             val body = client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) null else response.body?.string()
-            } ?: return@withContext emptyList()
+            } ?: return@withContext null
             json.decodeFromString<List<BlobDescriptor>>(body)
         } catch (e: Exception) {
             Log.w(TAG, "Blob list fetch failed: ${e.message}")
-            emptyList()
+            null
         }
     }
 

@@ -564,4 +564,17 @@ class AccountAdderTest {
             unmockkStatic(Log::class)
         }
     }
+
+    @Test fun `a look-only account's key is stored only once its removal is called off`() {
+        assertNull(add(new))
+        val held = mutableListOf<Boolean>()
+        var works = false
+        val careful = AccountAdder(store, credentials, { nameResult }, { added += it }) { held += new in credentialKeys; works }
+        assertEquals(AccountAdder.KEY_NOT_SAVED, runBlocking { careful.add(IdentityInput.parse(newNsec)) })
+        assertTrue(credentialKeys.isEmpty() && nsecs.isEmpty())
+        works = true
+        assertNull(runBlocking { careful.add(IdentityInput.parse(newNsec)) })
+        assertEquals("asked before the key was there", listOf(false, false), held)
+        assertEquals(mapOf(new to newKeyHex), credentialKeys)
+    }
 }

@@ -379,6 +379,21 @@ enum TrustMap {
         hasVouches ? Layer.allCases : Layer.allCases.filter { $0 != .close }
     }
 
+    /// The furthest hop the picker may show with a lock.
+    static let lastLockedHop = 4
+
+    /// The layers the picker lists with these outer rings. A hop with people
+    /// in it is there. With a desktop Vault's ranking here, a hop nobody is
+    /// in is left out: a lock would ask for the desktop Vault you already
+    /// have. With none, Hop 3 and 4 stay as locked rows, the reason to run
+    /// one; Hop 5 never does (Logen 2026-12-23).
+    static func layers(hasVouches: Bool, outer: TrustMapOuter) -> [Layer] {
+        layers(hasVouches: hasVouches).filter { layer in
+            guard let hop = layer.hop else { return true }
+            return outer.unlocks(hop: hop) || (outer.isFaint && hop <= lastLockedHop)
+        }
+    }
+
     /// The relay's `vouches` from `wot_cache.json`: for everyone in your web
     /// past your follows, how many of your follows follow them. nil when the
     /// cache predates the field (it fills on the next rebuild).
@@ -563,7 +578,7 @@ struct GlobeCamera {
     /// timer (Logen, 10/14: "should keep spinning"). Its view stops the
     /// clock when the tab goes, the app is inactive or something covers it.
     var keepsDrifting = false
-    /// The My Web dashboard's Globe spinning switch: off, the globe never
+    /// Off while the device saves power (PowerSaveRule): the globe never
     /// drifts on its own, on any globe, and its clock sleeps when untouched.
     var drifts = true
 

@@ -11,6 +11,7 @@ import com.nostrvault.service.NostrService.Companion.RELAY_LIST_CHUNK
 import com.nostrvault.service.NostrService.Companion.RELAY_LIST_TIMEOUT_MS
 import com.nostrvault.service.NostrService.Companion.TEMP_CLIENT_DISCONNECT_MS
 import com.nostrvault.data.remote.WebSocketClient
+import com.nostrvault.data.remote.opened
 import com.nostrvault.relay.HavenBridge
 import com.nostrvault.service.NostrService.ReplaceableLookup
 import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
@@ -171,9 +172,11 @@ internal const val RELAY_LIST_BATCH_MS = 50L
                     }
 
                     client.connect()
-                    client.send("[\"REQ\",\"$subId\",${buildFilterJson(filter)}]")
-
-                    delay(TEMP_CLIENT_DISCONNECT_MS)
+                    // Its dial can wait its turn: the time to answer runs from when it is open.
+                    if (client.opened(TEMP_CLIENT_OPEN_MS)) {
+                        client.send("[\"REQ\",\"$subId\",${buildFilterJson(filter)}]")
+                        delay(TEMP_CLIENT_DISCONNECT_MS)
+                    }
                     client.disconnect()
                     tempClientsLock.withLock { temporaryClients.remove(client) }
                 }
@@ -316,7 +319,7 @@ internal const val RELAY_LIST_BATCH_MS = 50L
         }
         val newest = best.get()
         val from = newestBy.filterValues { newest != null && it.id == newest.id }.keys
-        return ReplaceableLookup(newest, targets.size, answered.get(), answeredBy.toSet(), from.toSet(), ahead.get(), reachedBy.toSet() + answeredBy)
+        return ReplaceableLookup(newest, targets.size, answered.get(), answeredBy.toSet(), from.toSet(), ahead.get(), reachedBy.toSet() + answeredBy, newestBy.toMap())
     }
 
     /**

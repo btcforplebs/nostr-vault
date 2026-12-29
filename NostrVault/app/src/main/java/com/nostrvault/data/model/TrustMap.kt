@@ -338,6 +338,22 @@ object TrustMap {
     fun layers(hasVouches: Boolean): List<Layer> =
         if (hasVouches) Layer.entries else Layer.entries.filter { it != Layer.CLOSE }
 
+    /** The furthest hop the picker may show with a lock. */
+    const val LAST_LOCKED_HOP = 4
+
+    /**
+     * The layers the picker lists with these outer rings. A hop with people
+     * in it is there. With a desktop Vault's ranking here, a hop nobody is in
+     * is left out: a lock would ask for the desktop Vault you already have.
+     * With none, Hop 3 and 4 stay as locked rows, the reason to run one; Hop 5
+     * never does (Logen 2026-12-23). iOS `TrustMap.layers(hasVouches:outer:)`.
+     */
+    fun layers(hasVouches: Boolean, outer: TrustMapOuter): List<Layer> =
+        layers(hasVouches).filter { layer ->
+            val hop = layer.hop ?: return@filter true
+            outer.unlocks(hop) || (outer.isFaint && hop <= LAST_LOCKED_HOP)
+        }
+
     /**
      * The relay's `vouches` from `wot_cache.json`: for everyone in your web
      * past your follows, how many of your follows follow them. Null when the

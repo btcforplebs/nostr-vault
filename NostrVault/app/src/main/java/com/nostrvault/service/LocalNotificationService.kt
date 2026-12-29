@@ -741,17 +741,16 @@ class LocalNotificationService @Inject constructor(
      * A gift wrap is signed by a throwaway key, so its marker cannot say who
      * wrote it, not even when it was you: every DM you send also wraps a copy
      * to yourself, and that copy reaches your other devices. So a gift wrap
-     * never alerts until the inbox has unlocked it with its usual decrypt,
-     * however long that takes (a slow signer, Amber, another account's inbox
-     * that opens on switching): it waits in [pendingDmAlerts] and [dmOpened]
-     * decides it then. Copies this device sent are known by id. A NIP-04 DM
-     * names its author in the clear. iOS: LocalNotificationService.announceDM.
+     * never alerts until the inbox has unlocked it, however long that takes: it
+     * waits in [pendingDmAlerts] and [dmOpened] decides it then. Copies this
+     * device sent, and repeats, are known by id. A NIP-04 DM names its author
+     * in the clear. iOS: LocalNotificationService.announceDM.
      */
     private fun announceDm(id: String, type: String, author: String, recipientHex: String, npub: String, blocked: Set<String>) {
         if (author.isNotEmpty() && (author.equals(recipientHex, ignoreCase = true) || ownAccountHexes().any { it.equals(author, ignoreCase = true) })) return
         val dms = dmService.get()
-        if (dms.isOwnSentWrap(id)) {
-            if (BuildConfig.DEBUG) Log.i(TAG, "skip: own sent DM ${id.take(8)}")
+        if (dms.isQuietWrap(id)) {
+            if (BuildConfig.DEBUG) Log.i(TAG, "skip: own or repeated DM ${id.take(8)}")
             return
         }
         if (type == "giftwrap") {
@@ -785,7 +784,7 @@ class LocalNotificationService @Inject constructor(
         }
     }
 
-    /** The inbox unlocked the gift wrap [id] (DMService). Decides an alert that was waiting for it. */
+    /** The inbox unlocked the gift wrap [id]: decides an alert that was waiting for it. */
     fun dmOpened(id: String) {
         val (type, npub) = pendingDmAlerts.take(id) ?: return
         val opened = dmService.get().openedMessage(id) ?: return
@@ -811,6 +810,7 @@ class LocalNotificationService @Inject constructor(
             if (BuildConfig.DEBUG) Log.i(TAG, "skip: DM ${id.take(8)} is yours, blocked, muted or a Request")
             return
         }
+        if (message.rumorId?.let { !markSeen("$npub $it") } == true) return // Once per message, whichever wraps it came in.
         if (arrival == DMAlertGate.Arrival.PING) {
             // Already on screen in the open thread: no pill, only the DM sound.
             if (DMAlertGate.pingSounds(dmSoundAllowed(npub, type), ringerNormal(), interruptionsAll())) playChosenSound()
@@ -820,7 +820,7 @@ class LocalNotificationService @Inject constructor(
             val profile = awaitAuthor(message.senderPubkey)
             val profiles = nostrService.get().profiles.value
             val text = dmNotificationText(
-                DMFile.previewOf(message.content) ?: NostrMentions.toPlainText(message.content, profiles),
+                com.nostrvault.data.model.MessageLine.of(message.content, profiles),
                 configStore.config.value.showDMTextInNotifications,
             )
             val (title, body) = buildContent(type, profile?.bestName, text)

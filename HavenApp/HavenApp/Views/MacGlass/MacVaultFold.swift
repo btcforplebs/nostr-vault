@@ -77,7 +77,7 @@ struct MacVaultPage: View {
         .onChange(of: selectedTab) { _, tab in showPage(for: tab) }
         .onChange(of: section.showsMedia) { _, _ in followSection() }
         .onChange(of: section.showsEmoji) { _, _ in followSection() }
-        // The pill's last item, the Media page's Vault button and the menu
+        // The page bar's button, the Media page's Vault button and the menu
         // bar's signal button all ask for the dashboard this way.
         .onReceive(NotificationCenter.default.publisher(for: .openRelayDashboard)) { _ in
             if MacVaultFold.dashboardIsPage {

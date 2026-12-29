@@ -190,15 +190,6 @@ class HomeVaultQueueTest {
     }
 
     @Test
-    fun `a kiosk-only blob is published under the first public https server`() {
-        val private = setOf("https://192.168.1.5:4443")
-        val mirrors = listOf("https://192.168.1.5:4443", "http://plain.example", "https://blossom.example/", "https://b2.example")
-        assertEquals("https://blossom.example", HomeVaultRules.publicServerFor(mirrors) { it in private })
-        assertEquals(null, HomeVaultRules.publicServerFor(listOf("https://192.168.1.5:4443")) { it in private })
-        assertEquals(null, HomeVaultRules.publicServerFor(emptyList()) { false })
-    }
-
-    @Test
     fun `a pending public copy survives a restart and carries no bytes`() {
         val dir = tmp.newFolder()
         assertTrue(HomeVaultQueue(dir).addPublicCopy(sha, "video/mp4", "https://blossom.example"))

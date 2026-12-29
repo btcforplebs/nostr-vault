@@ -172,24 +172,12 @@ struct WelcomeStepView: View {
             }
             .buttonStyle(FrontDoorButtonStyle(isPrimary: true))
 
-            // iPhone/iPad: one key field on the next step decides read-only
-            // vs can-post, so this one button covers both. The Mac still
-            // offers browse separately.
-            Button { onChoose(isIOSDevice ? .useNostr : .full) } label: {
+            // One key field on the next step decides read-only vs can-post,
+            // so this one button covers both.
+            Button { onChoose(.useNostr) } label: {
                 Text("Bring an account").font(.appSystem(size: 17, weight: .semibold))
             }
             .buttonStyle(FrontDoorButtonStyle(isPrimary: false))
-
-            if !isIOSDevice {
-                Button { onChoose(.browse) } label: {
-                    Text("Just look around")
-                        .font(.appSystem(size: 15, weight: .medium))
-                        .foregroundColor(WizardColors.textSecondary)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
         }
         .frame(maxWidth: isIOSDevice ? .infinity : 360)
     }

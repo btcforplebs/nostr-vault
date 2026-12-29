@@ -21,9 +21,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.nostrvault.data.local.ConfigStore
 import com.nostrvault.data.model.FeedProfile
 import com.nostrvault.relay.HavenBridge
@@ -103,6 +105,9 @@ class NotificationSettingsViewModel @Inject constructor(
     }
 }
 
+/** On in the app, but Android won't show them: refused when asked, or turned off in its settings. */
+internal fun notificationsBlocked(on: Boolean, allowedByAndroid: Boolean): Boolean = on && !allowedByAndroid
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NotificationSettingsScreen(
@@ -119,7 +124,14 @@ fun NotificationSettingsScreen(
 
     // As on iOS, turning notifications on asks the system for permission.
     val context = LocalContext.current
-    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    // Android can still say no, now or later in its own settings: the page says so instead of just showing On.
+    fun allowedNow() = NotificationManagerCompat.from(context).areNotificationsEnabled()
+    var allowed by remember { mutableStateOf(allowedNow()) }
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed = allowedNow() }
+    LifecycleResumeEffect(Unit) {
+        allowed = allowedNow()
+        onPauseOrDispose {}
+    }
     val onToggleEnabled: (Boolean) -> Unit = { on ->
         viewModel.toggleEnabled(on)
         if (on && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -166,6 +178,16 @@ fun NotificationSettingsScreen(
                     onCheckedChange = onToggleEnabled,
                     colors = SwitchDefaults.colors(checkedThumbColor = OnAccent, checkedTrackColor = colors.primary),
                 )
+            }
+
+            if (notificationsBlocked(enabled, allowed)) {
+                Text(
+                    "Android isn't letting Nostr Vault show notifications, so none will come.",
+                    color = ErrorRed, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp),
+                )
+                TextButton(onClick = { com.nostrvault.ui.components.openAppSettings(context) }, contentPadding = PaddingValues(0.dp)) {
+                    Text("Open Android's settings", color = colors.primary)
+                }
             }
 
             Spacer(Modifier.height(16.dp))

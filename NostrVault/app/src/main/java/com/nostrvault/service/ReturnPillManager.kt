@@ -104,7 +104,7 @@ object ReturnPillManager {
     /**
      * The pill was tapped. Only messages: the DM inbox, or the one group's
      * chat over it when only that group's messages came in (Apple #3183).
-     * Anything else: the Vault's "Vault" list at its top, everything new.
+     * Anything else: the Vault's "Recent" list at its top, everything new.
      */
     fun open() {
         val group = synchronized(lock) { summary.onlyGroup?.let { groupTargets[it] } }

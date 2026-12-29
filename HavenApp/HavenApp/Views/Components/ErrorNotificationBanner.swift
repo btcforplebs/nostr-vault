@@ -9,6 +9,8 @@ struct ErrorNotification: Identifiable {
 
     enum Style { case error, warning }
     let style: Style
+    /// Wrap over as many lines as the message needs, instead of two.
+    var whole = false
 }
 
 // MARK: - Error Notification Manager
@@ -19,8 +21,9 @@ class ErrorNotificationManager: ObservableObject {
 
     @Published var notifications: [ErrorNotification] = []
 
-    func show(_ message: String, icon: String = "exclamationmark.triangle.fill", style: ErrorNotification.Style = .error) {
-        let notification = ErrorNotification(message: message, icon: icon, style: style)
+    /// `whole`: never cut the message off; for the few that say what to do next.
+    func show(_ message: String, icon: String = "exclamationmark.triangle.fill", style: ErrorNotification.Style = .error, whole: Bool = false) {
+        let notification = ErrorNotification(message: message, icon: icon, style: style, whole: whole)
         withAnimation(Motion.bannerIn) {
             notifications.insert(notification, at: 0)
         }
@@ -68,13 +71,15 @@ struct ErrorPill: View {
     let notification: ErrorNotification
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(alignment: notification.whole ? .firstTextBaseline : .center, spacing: 8) {
             Image(systemName: notification.icon)
                 .font(PillSize.regular.iconFont)
             Text(notification.message)
-                .lineLimit(2)
+                .lineLimit(notification.whole ? nil : 2)
+                .fixedSize(horizontal: false, vertical: notification.whole)
+                .multilineTextAlignment(notification.whole ? .leading : .center)
         }
-        .pillCapsule(notification.style == .error ? .error : .warning)
+        .pillCapsule(notification.style == .error ? .error : .warning, wraps: notification.whole)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(notification.message)
         .accessibilityHint(notification.style == .error ? "Tap to dismiss" : "")

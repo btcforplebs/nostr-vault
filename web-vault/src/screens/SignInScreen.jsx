@@ -28,6 +28,7 @@ export function SignInScreen({ onSignedIn }) {
   const [saved] = useState(loadAccounts)
   const [err, setErr] = useState("")
   const [busy, setBusy] = useState("")
+  const app = useAppKeys()
   // After sign-in, ask the browser to keep its copy. Not awaited: a browser that asks the user must not hold up
   // sign-in. The Relay screen shows the answer.
   const signedIn = r => { onSignedIn(r); askToKeep() }
@@ -45,7 +46,7 @@ export function SignInScreen({ onSignedIn }) {
       <img src="./icon.svg" alt="" class="signin-logo" />
       {/* The iPhone's UseNostrKeyStep heading. */}
       <h1>Who are you on Nostr?</h1>
-      <p class="muted">Your secret key stays in your signer app.</p>
+      <p class="muted">{app ? "Your secret key stays in your signer app, or in this app if you keep it on this computer." : "Your secret key stays in your signer app."}</p>
       {cameForPost() && <p class="signin-for-post">Sign in to reply, like or zap the post you opened. Just looking works too.</p>}
       {saved.length > 0 && <div class="saved-accounts">
         {saved.map(a => <SavedAccount key={a.pubkey} account={a} busy={busy === a.pubkey} disabled={!!busy} onClick={resume(a)} />)}
@@ -104,7 +105,7 @@ export function SignInOptions({ onSignedIn }) {
       <div class="signin-group">
         <AppKeySignIn app={app} busy={busy} run={run} />
         {hasExt && <button class={app ? "" : "primary"} disabled={!!busy} onClick={run("ext", extensionSignIn)} aria-busy={busy === "ext" || undefined}>{busy === "ext" ? "Waiting for the extension…" : "Sign in with extension"}</button>}
-        {plain && <p class="signin-phone">On a phone, use the Nostr Vault app. If you installed the Linux package on this box, connect the app by running <code>sudo nostr-vault-setup --pair</code> there. On Umbrel, Start9 or Docker, sign in from a computer with a browser extension, or open this page at an <code>https</code> address.</p>}
+        {plain && <p class="signin-phone">On a phone, use the Nostr Vault app. If you installed the Linux package on this box (not the Flatpak), connect the app by running <code>sudo nostr-vault-setup --pair</code> there. On the Flatpak, Umbrel, Start9 or Docker, sign in from a computer with a browser extension, or open this page at an <code>https</code> address.</p>}
         {/* One QR path for a signer app on the phone (Amber, Clave, nsec.app): the way in on a desktop with no extension. */}
         {!plain && <NostrConnectSignIn pool={pool} disabled={!!busy && busy !== "qr"} primary={hasExt === false && !app} onSignedIn={onSignedIn} onBusy={b => setBusy(b ? "qr" : "")} />}
         {!plain && <form class="bunker-signin" onSubmit={e => { e.preventDefault(); if (bunker.trim() && !busy) run("bunker", () => bunkerSignIn(bunker, pool))() }}>

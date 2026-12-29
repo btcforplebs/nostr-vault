@@ -284,4 +284,19 @@ class ListVersionMergeTest {
         assertTrue(ListVersionMerge.mergeSummary(3, listOf(kept, row(2, ListVersionMerge.Status.LOST, true))).showsReview)
         assertTrue(ListVersionMerge.mergeSummary(3, listOf(row(1, ListVersionMerge.Status.CURRENT, false))).showsReview)
     }
+
+    /** A signer may answer with something that parses as JSON but isn't the list: that is not "no private entries". */
+    @Test
+    fun `an answer that isn't a list of tags leaves the version unread and unpickable`() = runTest {
+        val v = ev(10003, listOf(listOf("e", p(1))), 1, enc(listOf(listOf("e", p(2)))))
+        for (answer in listOf("[1]", "[null]", "[{}]", "[\"e\"]", "[[\"e\",\"${p(2)}\"],1]", "[[\"e\",1]]", "{}", "", "error")) {
+            val got = opened(v, ListVersionMerge.Opener.With { answer })
+            assertTrue("$answer: unread", got.unread)
+            assertEquals("$answer: only the public entry", 1, got.entries.size)
+            assertNotEquals("$answer: can't be ticked", "", ListVersionMerge.pickProblem(got))
+        }
+        val empty = opened(v, ListVersionMerge.Opener.With { "[]" })
+        assertFalse("an empty list is read", empty.unread)
+        assertEquals("", ListVersionMerge.pickProblem(empty))
+    }
 }

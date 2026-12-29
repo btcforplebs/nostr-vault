@@ -11,8 +11,9 @@ import com.nostrvault.service.DMService.Companion.TAG
      * @param file a locked photo ([DMFile]): sent as a kind 15 file message whose content is its
      *   link, and shown here as its link with what opens it. [content] is unused then.
      */
-    internal suspend fun DMService.sendNIP17DM(content: String, recipientHexPubkey: String, file: DMFileSend? = null, replyTo: String? = null) {
+    internal suspend fun DMService.sendNIP17DM(content: String, recipientHexPubkey: String, file: DMFileSend? = null, replyTo: String? = null, account: String) {
         val generation = switchGeneration
+        requireStillSending(generation, account)
         val cacheKey = loadedCacheKey
         // One exact time, so your copy and theirs are the same rumor, with the id a reaction names.
         val at = maxOf(System.currentTimeMillis() / 1000, file?.notBefore ?: 0)
@@ -26,13 +27,13 @@ import com.nostrvault.service.DMService.Companion.TAG
             id = optimisticId,
             content = shown,
             timestamp = at,
-            senderPubkey = nostrService.activeHexPubkey,
+            senderPubkey = account,
             isFromMe = true,
             isNIP04 = false,
             sendState = DMSendState.SENDING,
             // A locked photo's link carries its key: never resent as words.
             resendText = if (file == null) content else null,
-            rumorId = rumor.id(nostrService.activeHexPubkey, recipientHexPubkey, content),
+            rumorId = rumor.id(account, recipientHexPubkey, content),
             replyTo = rumor.replyTo,
         )
         withContext(Dispatchers.Main.immediate) {
@@ -43,7 +44,7 @@ import com.nostrvault.service.DMService.Companion.TAG
         withContext(Dispatchers.IO) {
             var publishing = false
             try {
-                val ownHexPubkey = nostrService.activeHexPubkey
+                val ownHexPubkey = account
 
                 val recipientEvent: String
                 val selfEvent: String
@@ -116,14 +117,14 @@ import com.nostrvault.service.DMService.Companion.TAG
                     }
                 }
 
-                if (switchGeneration != generation) throw DMAccountSwitchedException()
+                requireStillSending(generation, account)
 
                 // Find where the recipient reads before anything goes out (this
                 // can wait seconds for their relay list): a message with nowhere
                 // to go must not leave only your own copy behind, looking sent.
                 val recipientRelays = fetchRecipientDMRelays(recipientHexPubkey)
                 if (recipientRelays.isEmpty()) throw Exception("Couldn't find a relay to reach them.")
-                if (switchGeneration != generation) throw DMAccountSwitchedException()
+                requireStillSending(generation, account)
                 publishing = true
 
                 // Pre-mark our own self-copy gift wrap as seen. It is addressed to
@@ -160,8 +161,9 @@ import com.nostrvault.service.DMService.Companion.TAG
         }
     }
 
-    internal suspend fun DMService.sendNIP04DM(content: String, recipientHexPubkey: String) {
+    internal suspend fun DMService.sendNIP04DM(content: String, recipientHexPubkey: String, account: String) {
         val generation = switchGeneration
+        requireStillSending(generation, account)
         val cacheKey = loadedCacheKey
 
         withContext(Dispatchers.IO) {
@@ -194,7 +196,7 @@ import com.nostrvault.service.DMService.Companion.TAG
                 val event = nostrService.signEventAsync(kind = 4, content = encrypted, tags = tags)
                     ?: throw Exception("Signing failed")
 
-                if (switchGeneration != generation) throw DMAccountSwitchedException()
+                requireStillSending(generation, account)
                 publishing = true
                 publishedId = event.id
 

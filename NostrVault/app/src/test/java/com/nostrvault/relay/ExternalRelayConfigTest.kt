@@ -110,6 +110,7 @@ class ExternalRelayConfigTest {
         for (u in listOf(
             "http://127.0.0.1:3355", "https://localhost", "https://192.168.1.5", "https://10.0.0.2:443",
             "https://172.20.1.1", "https://100.101.102.103", "https://mac.local", "https://mac.tail1234.ts.net",
+            "http://nas.lan", "http://mymac:3355", "https://169.254.1.1", "http://[fd00::1]:3355", "http://x.fips:3355", "http://my_nas:3355",
         )) assertEquals(u, true, isPrivateNetworkURL(u))
         for (u in listOf(
             "https://relay.mac.example", "https://10.example.com", "https://172.32.0.1", "https://8.8.8.8",

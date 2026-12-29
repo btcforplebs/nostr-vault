@@ -44,6 +44,8 @@ export function useLiveChat(ctx, s) {
   const [muted, setMuted] = useState(() => new Set()) // muted from this chat while it is open; the block list catches up
   const { blocked } = useBlocks(ctx)
   const store = useRef(null) // { evs: Map, redraw }
+  // The box's words and what it is doing: here, so going in or out of full screen (another Composer) keeps them.
+  const [draft, setDraft] = useState(""), [busy, setBusy] = useState(""), [note, setNote] = useState("")
   useEffect(() => {
     const evs = new Map()
     const trust = receiptTrust(ctx)
@@ -74,6 +76,7 @@ export function useLiveChat(ctx, s) {
       .flatMap(r => (r.who && web.inside(r.who, host) ? [r] : r.zap && !(r.who && web.verdict(r.who, host) === "blocked") ? [foldedZap(r)] : [])),
     sent: ev => { store.current?.evs.set(ev.id, ev); store.current?.redraw() },
     mute: pk => setMuted(m => new Set([...m, pk])),
+    box: { draft, setDraft, busy, setBusy, note, setNote, sending: useRef(false) },
   }
 }
 
@@ -90,7 +93,7 @@ export function LiveChat({ ctx, stream: s, chat, reactions = null, overlay = fal
           : !rows.length ? <p class="muted small">No messages yet. Say hello.</p>
           : rows.map(r => <ChatRow key={r.id} ctx={ctx} row={r} onMuted={chat.mute} />)}
       </div>
-      <Composer ctx={ctx} stream={s} onSent={chat.sent} reactions={reactions} />
+      <Composer ctx={ctx} stream={s} box={chat.box} onSent={chat.sent} reactions={reactions} />
     </section>
   )
 }
@@ -157,29 +160,36 @@ function MuteDialog({ ctx, pubkey, onDone }) {
 
 /** Say something, attach a photo, GIF or video, react (😊 opens the quick bar; the bubbles float over the video, never
  *  in the chat), zap the host. */
-function Composer({ ctx, stream: s, onSent, reactions }) {
+function Composer({ ctx, stream: s, box, onSent, reactions }) {
   const [reacting, setReacting] = useState(false)
-  const [draft, setDraft] = useState("")
-  const [busy, setBusy] = useState("") // "send" | "upload" | "zap"
-  const [note, setNote] = useState("")
+  const { draft, setDraft, busy, setBusy, note, setNote, sending } = box // busy: "send" | "upload" | "zap"
   const [zapping, setZapping] = useState(false)
   const wallet = useWallet()
   const file = useRef(null)
   if (!ctx.signer || ctx.signer.readOnly) return <p class="live-composer muted small">{READ_ONLY_SHORT}</p>
+  // One thing at a time: a second Return while a line goes out does nothing.
   const run = (what, f) => async () => {
+    if (sending.current) return
+    sending.current = true
     setBusy(what); setNote("")
-    try { await f() } catch (e) { setNote(String(e?.message ?? e)) } finally { setBusy("") }
+    try { await f() } catch (e) { setNote(String(e?.message ?? e)) } finally { sending.current = false; setBusy("") }
+  }
+  // What goes out leaves the box at once, so the next line can be typed; a failure puts it back ahead of that.
+  const taking = async (words, f) => {
+    setDraft("")
+    try { await f() } catch (e) { setDraft(d => [words, d].filter(x => x.trim()).join(" ")); throw e }
   }
   const send = run("send", async () => {
     const text = draft.trim()
     if (!text) return
-    const t = chatTemplate(s.address, text)
-    const template = { ...t, tags: appendClientTag(t.tags, t.kind) }
-    const ev = checkSigned(await ctx.signer.signEvent(template), template, ctx.session.pubkey)
-    const results = await Promise.allSettled(pool.publish(chatRelays(s), ev))
-    if (!results.some(r => r.status === "fulfilled")) throw new Error("No chat relay took it. Try again.")
-    setDraft("")
-    onSent(ev)
+    await taking(text, async () => {
+      const t = chatTemplate(s.address, text)
+      const template = { ...t, tags: appendClientTag(t.tags, t.kind) }
+      const ev = checkSigned(await ctx.signer.signEvent(template), template, ctx.session.pubkey)
+      const results = await Promise.allSettled(pool.publish(chatRelays(s), ev))
+      if (!results.some(r => r.status === "fulfilled")) throw new Error("No chat relay took it. Try again.")
+      onSent(ev)
+    })
   })
   const attach = e => {
     const f = e.currentTarget.files?.[0]
@@ -193,8 +203,7 @@ function Composer({ ctx, stream: s, onSent, reactions }) {
   }
   const sendZap = sats => run("zap", async () => {
     setZapping(false)
-    await zap(ctx, { recipient: s.host, sats, address: s.address, comment: draft })
-    setDraft("")
+    await taking(draft, () => zap(ctx, { recipient: s.host, sats, address: s.address, comment: draft }))
     setNote(`Zapped ${formatSats(sats)} sats`)
   })()
   return (

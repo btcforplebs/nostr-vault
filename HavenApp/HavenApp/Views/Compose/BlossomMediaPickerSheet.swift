@@ -14,7 +14,7 @@ struct BlossomMediaPickerSheet: View {
     /// How many may be marked when picking several.
     var maxSelection: Int = 10
     @Environment(\.dismiss) var dismiss
-    @State private var marked: [MediaItem] = []
+    @State private var marked = PickedInOrder(by: \MediaItem.url)
 
     @AppStorage(MediaTypeFilter.storageKey) private var typeFilterRaw: String =
         MediaTypeFilter.rawSelection(Set(MediaTypeFilter.allCases))
@@ -121,11 +121,11 @@ struct BlossomMediaPickerSheet: View {
                 }
                 ToolbarItem(placement: .primaryAction) {
                     if let onSelectMany {
-                        Button(marked.isEmpty ? "Add" : "Add \(marked.count)") {
-                            onSelectMany(marked)
+                        Button(marked.items.isEmpty ? "Add" : "Add \(marked.items.count)") {
+                            onSelectMany(marked.items)
                         }
                         .fontWeight(.semibold)
-                        .disabled(marked.isEmpty)
+                        .disabled(marked.items.isEmpty)
                     } else {
                         sortMenu
                     }
@@ -141,18 +141,14 @@ struct BlossomMediaPickerSheet: View {
 
     private func tap(_ item: MediaItem) {
         guard onSelectMany != nil else { return onSelect(item) }
-        if let index = marked.firstIndex(of: item) {
-            marked.remove(at: index)
-        } else if marked.count < maxSelection {
-            marked.append(item)
-        }
+        marked.tap(item, max: maxSelection)
     }
 
     /// The pick order on a marked tile, an empty ring on the others (picking several only).
     @ViewBuilder
     private func mark(_ item: MediaItem) -> some View {
         if onSelectMany != nil {
-            let position = marked.firstIndex(of: item).map { $0 + 1 }
+            let position = marked.position(of: item)
             ZStack {
                 Circle()
                     .fill(position == nil ? Color.black.opacity(0.25) : Color.havenPurple)

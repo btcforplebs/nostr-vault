@@ -60,7 +60,32 @@ final class ReelsFeedService: ObservableObject {
     private var webWatch: AnyCancellable?
     private var reachedEnd: Bool { exhausted || emptyPages >= 4 }
 
-    private init() {}
+    /// Whose people the results on hand were asked for.
+    private var loadedAccount: String?
+    private var accountWatch: AnyCancellable?
+    /// The page is on screen, so an account switch loads it again at once.
+    private var isShown = false
+
+    private init() {
+        accountWatch = ConfigService.shared.activeAccountSwitches.sink { [weak self] _ in self?.accountSwitched() }
+    }
+
+    /// Another account: its page never shows the last one's people.
+    private func accountSwitched() {
+        disconnect()
+        collected.removeAll()
+        idByAddress.removeAll()
+        seenVideoURLs.removeAll()
+        reels = []
+        isLoadingMore = false
+        followSetIsEmpty = false
+        loadFailed = false
+        isLoading = false
+        loadedAccount = nil
+        if isShown { refresh() }
+    }
+
+    func pageHidden() { isShown = false }
 
     /// Someone you follow while this Global page is open joins `trust` at
     /// once, so their posts pass from the next arrival instead of after a
@@ -96,7 +121,15 @@ final class ReelsFeedService: ObservableObject {
         refresh()
     }
 
+    /// Loaded for another account, or before this one's follow list was in.
+    private var needsOtherPeople: Bool {
+        loadedAccount != ConfigService.shared.activeAccountHexPubkey
+            || (followSetIsEmpty && !FeedService.shared.followedPubkeys.isEmpty)
+    }
+
     func loadIfNeeded() {
+        isShown = true
+        if !isClassic, needsOtherPeople { return refresh() }
         guard !isFetching, reels.isEmpty else { return }
         refresh()
     }
@@ -116,6 +149,7 @@ final class ReelsFeedService: ObservableObject {
         followSetIsEmpty = false
         isLoadingMore = false
         isLoading = true
+        loadedAccount = ConfigService.shared.activeAccountHexPubkey
         fetch()
     }
 

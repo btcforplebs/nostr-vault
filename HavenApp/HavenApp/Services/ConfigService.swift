@@ -29,6 +29,11 @@ class ConfigService: ObservableObject {
     /// config.json existed but would not load. Until a copy of it is kept,
     /// save() writes nothing, so the key inside it is never overwritten.
     @Published private(set) var loadFailed = false
+    /// Where this launch's account list came from (`deleteLeftoverMessages`).
+    enum AccountListSource { case file, rebuilt, unreadable }
+    private(set) var accountListSource = AccountListSource.rebuilt
+    /// Accounts being deleted, and the list as this launch found it (ConfigService+FinishRemoval).
+    var removals = AccountRemovals()
     /// Whether the config.json this session read or last wrote held a key.
     /// False after a failed load or a load from the backup, so a recovery
     /// save never deletes config.json.bak.
@@ -83,7 +88,7 @@ class ConfigService: ObservableObject {
     }
     
     // Config stored in App Support (standard macOS location for app preferences/state)
-    private let configURL: URL
+    let configURL: URL
     // Relay data stored in separate directory to avoid conflicts with source code
     let relayDataDir: URL
     
@@ -111,6 +116,7 @@ class ConfigService: ObservableObject {
             config = loaded
             attachKeychainSecrets()
             loadedSuccessfully = true
+            accountListSource = fromBackup ? .rebuilt : .file
             loadFailed = fromBackup && FileManager.default.fileExists(atPath: configURL.path)
             savedHasKey = !fromBackup && loaded.hasKeyMaterial
             if fromBackup {
@@ -138,6 +144,7 @@ class ConfigService: ObservableObject {
             RelayProcessManager.shared.addLog("Error decoding configuration: \(error.localizedDescription)", level: "ERROR")
             config = HavenConfig.default
             loadFailed = true
+            accountListSource = .unreadable
         case .missing:
             #if DEBUG
             print("ConfigService: No config.json found at \(configURL.path), using defaults")
@@ -145,6 +152,8 @@ class ConfigService: ObservableObject {
             config = HavenConfig.default
         }
         
+        finishHalfwaySetup()
+
         // Setup Recovery: If hasCompletedSetup is false but .env exists, then setup was actually done
         var recovered = false
         let envURL = relayDataDir.appendingPathComponent(".env")
@@ -157,6 +166,7 @@ class ConfigService: ObservableObject {
         }
         
         loadRelayLists()
+        prepareRemovalsAtLaunch()
         config.dropDeadRelaysOnce()
         removeStarterPackPicksFromAccounts()
         
@@ -166,11 +176,15 @@ class ConfigService: ObservableObject {
         // The one-slot Mac setting into the desktop Vault list, once (plan §3).
         config.takeInDesktopVaultSlot()
         
+        // Only the accounts there now keep the old streaming switch. Unreadable: next launch.
+        if !loadFailed || !allAccountHexes.isEmpty { ValueStreamSwitches.convertOnce(accounts: allAccountHexes) }
+
         // Only save if we loaded successfully, recovered, or if it's a fresh install (no .env)
         // This prevents overwriting a "broken" config.json with empty defaults on every startup
         if loadedSuccessfully || recovered || !FileManager.default.fileExists(atPath: envURL.path) {
             save()
         }
+        finishRemovalsAtLaunch()
 
         // Sync relay info to MediaCacheService for thread-safe access
         MediaCacheService.shared.updateLocalHost(config.sanitizedRelayURL)
@@ -185,10 +199,12 @@ class ConfigService: ObservableObject {
         if let data = try? Data(contentsOf: configURL) {
             do {
                 let loaded = try JSONDecoder().decode(HavenConfig.self, from: data)
+                let oldWallet = config.nwcURI
                 self.config = loaded
                 // Without this a reload drops the client keys from memory and
                 // the next save deletes them from the keychain.
                 attachKeychainSecrets()
+                NWCService.walletLinkSaved(old: oldWallet, new: config.nwcURI)
                 savedHasKey = loaded.hasKeyMaterial
                 #if DEBUG
                 print("ConfigService: Successfully reloaded configuration from disk")
@@ -262,7 +278,7 @@ class ConfigService: ObservableObject {
         let blacklistedURL = relayDataDir.appendingPathComponent(config.blacklistedNpubsFile)
         if let data = try? Data(contentsOf: blacklistedURL),
            let list = try? JSONDecoder().decode([String].self, from: data) {
-            config.blacklistedNpubs = list
+            config.blacklistedNpubs = config.ownerBlocks(inVaultFile: list)
         }
     }
     
@@ -283,12 +299,14 @@ class ConfigService: ObservableObject {
             do {
                 try store.preserveUnreadable()
                 loadFailed = false
+                ValueStreamSwitches.convertOnce(accounts: [])   // set up anew: all start off
             } catch {
                 RelayProcessManager.shared.addLog("Not saving config: could not keep a copy of the unreadable config.json (\(error.localizedDescription))", level: "ERROR")
                 return
             }
         }
 
+        removals.notes.cancel(for: config)
         nip46InKeychain = nip46Sync.sync(config.nip46ClientSecrets,
                                          store: { CredentialStore.store($0, account: $1) },
                                          delete: { CredentialStore.delete(account: $0) })
@@ -471,7 +489,7 @@ class ConfigService: ObservableObject {
         return olds.filter { HavenConfig.hexKey(fromNsec: $0) == current }
     }
 
-    private static func randomPassword() -> String {
+    static func randomPassword() -> String {
         var bytes = [UInt8](repeating: 0, count: 32)
         guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else {
             return UUID().uuidString + UUID().uuidString
@@ -482,7 +500,8 @@ class ConfigService: ObservableObject {
     /// Perform a factory reset: delete data and config using FileManager
     func resetApp() {
         let fileManager = FileManager.default
-        let mainAccountHex = ownerHexPubkeyCached
+        let accounts = allAccountHexes // while the config still has them
+        forgetMessagesForReset()
         
         // 1. Delete relay data directory (contains DB, logs, .env)
         // Checks to ensure we aren't deleting root or home by accident
@@ -510,14 +529,16 @@ class ConfigService: ObservableObject {
         ListPublishReset.clear()
         // The feed and follow list in memory first, so nothing writes them
         // back; then the caches beside config.json (feed and follow-list
-        // snapshots, profiles, DM caches) and the settings named for the
-        // account. Kept, the next account set up here loaded the old one's
+        // snapshots, profiles, DM caches) and the settings named for any
+        // account here. Kept, the next account set up here loaded the old one's
         // follows (Logen, 3.2.0 (11), 2026-11-06).
         FeedService.shared.forgetForFactoryReset()
-        AppDataWipe.sweepCaches(appSupport: relayDataDir.deletingLastPathComponent(), forgetting: mainAccountHex)
+        AppDataWipe.sweepCaches(appSupport: relayDataDir.deletingLastPathComponent(), forgetting: accounts)
 
         // 4. Reset in-memory config
+        let oldWallet = config.nwcURI
         config = HavenConfig.default
+        NWCService.walletLinkSaved(old: oldWallet, new: "")
         // The account went with it; services listening for a switch drop its state.
         refreshActiveAccountHex()
         // The relay's certificate went with its data folder; a new one is coming.
@@ -702,8 +723,10 @@ class ConfigService: ObservableObject {
     /// The password is saved to the Keychain namespaced by npub.
     func setCredential(nsec: String, password: String, forNpub npub: String) throws {
         let ncryptsec = try NIP49Service.encrypt(nsec: nsec, password: password)
+        // Without its password in the keychain the saved key can't be opened,
+        // so a refusal changes nothing and is said.
+        guard CredentialStore.storePassword(password, forNpub: npub) else { throw CredentialStore.Refused() }
         config.accountCredentials[npub] = ncryptsec
-        CredentialStore.storePassword(password, forNpub: npub)
         save()
     }
     
@@ -893,7 +916,7 @@ class ConfigService: ObservableObject {
 
     /// The hex pubkeys one account has blocked.
     func blockedHexPubkeys(forAccount targetNpub: String) -> Set<String> {
-        let blockedNpubs = config.blockedNpubsPerAccount[targetNpub] ?? (targetNpub == config.ownerNpub ? config.blacklistedNpubs : [])
+        let blockedNpubs = config.publicBlocks(of: targetNpub)
         // Read on every tab bar and thread redraw: decoded only when the list changes.
         let hexKeys = Self.blockedMemo.hexSet(blockedNpubs)
         // Private blocks from the list's encrypted part. Never stored in
@@ -902,60 +925,42 @@ class ConfigService: ObservableObject {
     }
 
     func blockProfile(_ npub: String) {
-        let active = config.activeAccountNpub.trimmingCharacters(in: .whitespacesAndNewlines)
-        let targetNpub = active.isEmpty ? config.ownerNpub : active
-
-        var current = config.blockedNpubsPerAccount[targetNpub] ?? []
-        if !current.contains(npub) {
-            current.append(npub)
-            config.blockedNpubsPerAccount[targetNpub] = current
-
-            // Sync owner to blacklistedNpubs for Go backend compatibility
-            if targetNpub == config.ownerNpub {
-                config.blacklistedNpubs = current
-            }
-            save()
-            syncBlacklistToRelay()
-
-            // Post notification for instant UI refresh
-            NotificationCenter.default.post(name: NSNotification.Name("BlockedAccountsUpdated"), object: nil)
-
-            // Add this one person to the published mute list
-            NostrService.shared.publishMuteListChange(for: targetNpub, add: [npub], localBlocks: current)
+        let targetNpub = blockingNpub
+        // Blocked privately already: a public block would tell everyone.
+        guard !isBlockedPrivately(npub, for: targetNpub) else {
+            ActionToastManager.shared.show(icon: "eye.slash", message: "Already blocked privately")
+            return
         }
+        guard config.block(npub, for: targetNpub) else { return }
+        blocksChanged()
+        // Add this one person to the published mute list
+        NostrService.shared.publishMuteListChange(for: targetNpub, add: [npub], localBlocks: config.publishableBlocks(of: targetNpub))
     }
 
     func unblockProfile(_ npub: String) {
+        let targetNpub = blockingNpub
+        // Blocked only in the list's encrypted part: nothing to change here,
+        // the published list drops them and the store reopens it.
+        guard config.unblock(npub, for: targetNpub) || isBlockedPrivately(npub, for: targetNpub) else { return }
+        blocksChanged()
+        // Take this one person off the published mute list
+        NostrService.shared.publishMuteListChange(for: targetNpub, remove: [npub], localBlocks: config.publishableBlocks(of: targetNpub))
+    }
+
+    private var blockingNpub: String {
         let active = config.activeAccountNpub.trimmingCharacters(in: .whitespacesAndNewlines)
-        let targetNpub = active.isEmpty ? config.ownerNpub : active
+        return active.isEmpty ? config.ownerNpub : active
+    }
 
-        // Same fallback as blockedHexPubkeys(forAccount:): an owner whose
-        // blocks only live in the legacy blacklist must still be able to
-        // unblock them, or the dashboard counts people the page can't remove.
-        var current = config.blockedNpubsPerAccount[targetNpub]
-            ?? (targetNpub == config.ownerNpub ? config.blacklistedNpubs : [])
-        if let index = current.firstIndex(of: npub) {
-            current.remove(at: index)
-            config.blockedNpubsPerAccount[targetNpub] = current
+    private func isBlockedPrivately(_ npub: String, for account: String) -> Bool {
+        HavenConfig.blockKey(npub).map(MuteListStore.shared.privatePubkeys(forAccount: account).contains) ?? false
+    }
 
-            // Sync owner to blacklistedNpubs for Go backend compatibility
-            if targetNpub == config.ownerNpub {
-                config.blacklistedNpubs = current
-            }
-            save()
-            syncBlacklistToRelay()
-
-            // Post notification for instant UI refresh
-            NotificationCenter.default.post(name: NSNotification.Name("BlockedAccountsUpdated"), object: nil)
-
-            // Take this one person off the published mute list
-            NostrService.shared.publishMuteListChange(for: targetNpub, remove: [npub], localBlocks: current)
-        } else if let hex = Bech32.decode(npub.trimmingCharacters(in: .whitespacesAndNewlines))?.hexString,
-                  MuteListStore.shared.privatePubkeys(forAccount: targetNpub).contains(hex.lowercased()) {
-            // Blocked only in the list's encrypted part: nothing to change
-            // here, the published list drops them and the store reopens it.
-            NostrService.shared.publishMuteListChange(for: targetNpub, remove: [npub], localBlocks: current)
-        }
+    /// Saved, sent to the vault, and every screen told at once.
+    private func blocksChanged() {
+        save()
+        syncBlacklistToRelay()
+        NotificationCenter.default.post(name: NSNotification.Name("BlockedAccountsUpdated"), object: nil)
     }
 
     /// Pushes the combined (all-accounts) blocked list to the running relay

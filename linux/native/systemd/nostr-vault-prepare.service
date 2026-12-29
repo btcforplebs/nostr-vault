@@ -4,10 +4,16 @@
 [Unit]
 Description=Nostr Vault: set up the data folder
 ConditionPathExists=/etc/nostr-vault/vault.env
+# The vault's drive isn't connected: nostr-vault-drive waits for it.
+OnFailure=nostr-vault-drive.service
+# Several starts in a row are fine (a drive that comes and goes, setup run twice).
+StartLimitIntervalSec=0
 
 [Service]
 Type=oneshot
 RemainAfterExit=yes
 Environment=NV_DATA_DIR=/var/lib/nostr-vault
 EnvironmentFile=/etc/nostr-vault/vault.env
+ExecStartPre=/usr/lib/nostr-vault/drive check
 ExecStart=/usr/lib/nostr-vault/prepare
+ExecStartPost=-/usr/lib/nostr-vault/drive note

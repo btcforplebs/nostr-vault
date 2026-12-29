@@ -43,6 +43,10 @@ class NostrPlaylistsViewModel @Inject constructor(
     private val _extra = MutableStateFlow<Map<String, NostrTrack>>(emptyMap())
     val extra: StateFlow<Map<String, NostrTrack>> = _extra.asStateFlow()
 
+    /** Opened playlists none of whose songs came back, by address; opening one again asks again. */
+    private val _notFound = MutableStateFlow<Set<String>>(emptySet())
+    val notFound: StateFlow<Set<String>> = _notFound.asStateFlow()
+
     private var loadedKey: String? = null
     private var loadedAt = 0L
     private val asked = mutableSetOf<String>()
@@ -89,6 +93,7 @@ class NostrPlaylistsViewModel @Inject constructor(
     /** Asks your read relays for the songs of [list] that [loaded] lacks (once per playlist). */
     fun open(list: NostrPlaylist, loaded: Collection<NostrTrack>, blocked: Set<String>) {
         if (!asked.add(list.address)) return
+        _notFound.value = _notFound.value - list.address
         val missing = NostrPlaylist.missing(list, loaded + _extra.value.values)
         if (missing.isEmpty()) return
         val relays = configStore.config.value.readRelays
@@ -105,6 +110,10 @@ class NostrPlaylistsViewModel @Inject constructor(
                     .filter { it.pubkey !in lowerBlocked && !NostrTrack.isMuted(it, mutes) }
             }
             _extra.value = _extra.value + tracks.associateBy { it.address }
+            if (NostrPlaylist.songs(list, loaded + _extra.value.values).isEmpty()) {
+                _notFound.value = _notFound.value + list.address
+                asked.remove(list.address)
+            }
         }
     }
 

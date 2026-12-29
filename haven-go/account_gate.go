@@ -52,12 +52,14 @@ func inAccountsWeb(ctx context.Context, account, pubkey string) bool {
 // not blocked pubkey, and pubkey is in that account's own web, or ev answers
 // or quotes a post that account wrote (anyone may reply to you: a stranger
 // answering you is news, where a stranger merely tagging you is the spam the
-// web keeps out).
+// web keeps out), or ev is a kind 4 DM from someone that account has written
+// to (dm_written_to.go).
 func accountAdmits(ctx context.Context, account, pubkey string, ev *nostr.Event) bool {
 	if blockedBy(account, pubkey) {
 		return false
 	}
-	return inAccountsWeb(ctx, account, pubkey) || engagesPostBy(ctx, ev, map[string]struct{}{account: {}})
+	return inAccountsWeb(ctx, account, pubkey) || engagesPostBy(ctx, ev, map[string]struct{}{account: {}}) ||
+		answersDMFrom(ctx, account, pubkey, ev)
 }
 
 // reachesAccount is accountAdmits without an event: account has not blocked

@@ -57,6 +57,22 @@ extension YourDevicesLogic {
         if isDesktop { return true }
         return onWiFi || wifiOnly == false
     }
+
+    /// Which files a catch-up may move, for the engine (SetCopyFilesC).
+    struct CopyFiles: Equatable {
+        /// Your other devices' files may come here.
+        var take: Bool
+        /// This device's own files go to them.
+        var give: Bool
+    }
+
+    /// Taking follows Keep everything; giving doesn't. Both wait for Wi-Fi
+    /// while Only on Wi-Fi is on.
+    static func copyFiles(isDesktop: Bool, mobileVault: Bool, stored: Bool?, wifiOnly: Bool?, onWiFi: Bool) -> CopyFiles {
+        let full = keepsFullCopy(isDesktop: isDesktop, mobileVault: mobileVault, stored: stored)
+        return CopyFiles(take: catchUpMovesFiles(fullCopy: full, isDesktop: isDesktop, wifiOnly: wifiOnly, onWiFi: onWiFi),
+                         give: catchUpMovesFiles(fullCopy: true, isDesktop: isDesktop, wifiOnly: wifiOnly, onWiFi: onWiFi))
+    }
 }
 
 // MARK: - Public on the web (Desktop Vaults §2.5 rule 3)

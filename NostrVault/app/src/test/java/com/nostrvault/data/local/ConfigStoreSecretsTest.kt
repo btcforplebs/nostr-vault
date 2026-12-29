@@ -23,7 +23,10 @@ import java.nio.file.Files
 class ConfigStoreSecretsTest {
 
     private val filesDir: File = Files.createTempDirectory("config-secrets").toFile()
-    private val context = mockk<Context> { every { filesDir } returns this@ConfigStoreSecretsTest.filesDir }
+    private val context = mockk<Context> {
+        every { filesDir } returns this@ConfigStoreSecretsTest.filesDir
+        every { getSharedPreferences(any(), any()) } returns com.nostrvault.service.groups.FakePrefs()
+    }
     private val configFile = File(filesDir, "nostrvault_config.json")
 
     private val owner = "npub1sg6plzptd64u62a878hep2kev88swjh3tw00gjsfl8f237lmu63q0uf63m"

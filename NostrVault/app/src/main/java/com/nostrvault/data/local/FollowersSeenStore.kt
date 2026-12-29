@@ -26,7 +26,7 @@ class FollowersSeenStore @Inject constructor(
     private fun key(ownerHex: String) = "followersSeenAt.$ownerHex"
 
     /**
-     * When each owner last left or arrived at the Vault tab's "Vault" list
+     * When each owner last left or arrived at the Vault tab's "Recent" list
      * (epoch seconds): lines newer than it carry the since-last-visit dot.
      * iOS keeps it in UserDefaults as `vaultActivitySeenAt.<owner hex>`.
      */

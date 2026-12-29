@@ -129,12 +129,8 @@ extension NWCService {
                                         continuation.resume(throwing: NSError(domain: "NWC", code: 1, userInfo: [NSLocalizedDescriptionKey: nwcErr.message, "code": nwcErr.code]))
                                     } else if let balanceVal = responseObj.result?["balance"]?.value {
                                         RelayProcessManager.shared.addLog("NWC: Extracted balance value: \(balanceVal)", level: "INFO")
-                                        if let balance = balanceVal as? Int {
+                                        if let balance = WalletTransaction.number(balanceVal) {
                                             continuation.resume(returning: balance)
-                                        } else if let balanceStr = balanceVal as? String, let balance = Int(balanceStr) {
-                                            continuation.resume(returning: balance)
-                                        } else if let balanceDbl = balanceVal as? Double {
-                                            continuation.resume(returning: Int(balanceDbl))
                                         } else {
                                             continuation.resume(throwing: NWCError.invalidResponse)
                                         }

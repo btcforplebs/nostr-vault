@@ -32,8 +32,8 @@ class ServerListPublishOnlyOnSaveTest {
         }
         assertEquals(
             listOf(
-                "fun publishServerList(dropMesh: Collection<String> = emptyList(), onRefused: (String) -> Unit = {}) { publishServerListImpl(dropMesh, onRefused) }",
-                "internal fun NostrService.publishServerListImpl(dropMesh: Collection<String> = emptyList(), onRefused: (String) -> Unit = {}) {",
+                "fun publishServerList(dropMesh: Collection<String> = emptyList(), onRefused: (String) -> Unit = {}, onPosted: () -> Unit = {}, removed: Collection<String> = emptyList(), clearing: Boolean = false) { publishServerListImpl(dropMesh, onRefused, onPosted, removed, clearing) }",
+                "internal fun NostrService.publishServerListImpl(",
             ),
             declared,
         )
@@ -70,8 +70,8 @@ class ServerListPublishOnlyOnSaveTest {
         val impl = src.substringAfter("fun NostrService.publishServerListImpl").substringBefore("\n    }\n")
         assertTrue("reads the adds", impl.contains("val add = config.serverListAddMesh"))
         assertTrue("reads the drops", impl.contains("val drop = (dropMesh + config.serverListDropMesh).distinct()"))
-        assertTrue("merges with them", impl.contains("mergeServerList(servers, servers, add, drop)"))
-        assertTrue("clears what it used", impl.contains("serverListAddMesh = it.serverListAddMesh - add.toSet(), serverListDropMesh = it.serverListDropMesh - drop.toSet()"))
+        assertTrue("merges with them", impl.contains("ServerListTags.next(tags, published, add, drop, clearing)"))
+        assertTrue("clears what it used", impl.contains("serverListAddMesh = it.serverListAddMesh - add.toSet() + waiting, serverListDropMesh = it.serverListDropMesh - drop.toSet()"))
         assertTrue("on posting", impl.contains("onPosted = cleared"))
         assertTrue("no vault is listed on its own", !impl.contains("homeVaultNpub") && !impl.contains("linkedMacs"))
         val merged = src.substringAfter("fun NostrService.publishMergedList(").substringBefore("\n    }\n")

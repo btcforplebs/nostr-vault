@@ -92,6 +92,8 @@ enum RelayLogParser {
         var startFailed: String?
         /// `IMPORT_JOB` lines (ImportJobs): a first-run or Vault job moved.
         var importJobLines: [ImportJobs.Line] = []
+        /// Posts the vault stopped trying to send (DroppedPosts), by id.
+        var droppedPosts: [String] = []
         /// `COPY` lines (MeshCopyV2): the mesh vault copy moved.
         var copyLines: [MeshCopyV2.Progress] = []
         /// `RANK_READY` lines (MeshRankNudge): devices with a new trust rank.
@@ -160,6 +162,7 @@ enum RelayLogParser {
             || !batch.notifyMarkers.isEmpty
             || !batch.listVersionMarkers.isEmpty
             || !batch.importJobLines.isEmpty
+            || !batch.droppedPosts.isEmpty
             || !batch.copyLines.isEmpty
             || !batch.rankReadyPeers.isEmpty
             || !batch.rankPulled.isEmpty
@@ -215,6 +218,10 @@ enum RelayLogParser {
         if ImportStartGate.isEngineStart(line) { batch.importEngineStarted = true }
         if let job = ImportJobs.parseLine(line) {
             batch.importJobLines.append(job)
+            return
+        }
+        if let id = DroppedPosts.id(in: line) {
+            batch.droppedPosts.append(id)
             return
         }
         if let copy = MeshCopyV2.parseLine(line) {

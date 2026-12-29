@@ -83,6 +83,7 @@ class MainActivity : FragmentActivity() {
     @Inject lateinit var configStore: ConfigStore
     @Inject lateinit var walletStatus: com.nostrvault.service.WalletStatus
     @Inject lateinit var dmService: DMService
+    @Inject lateinit var accountRemover: com.nostrvault.service.AccountRemover
     @Inject lateinit var groupService: com.nostrvault.service.groups.GroupService
     @Inject lateinit var groupUnread: com.nostrvault.service.groups.GroupUnread
     @Inject lateinit var groupLive: com.nostrvault.service.groups.GroupLive
@@ -122,7 +123,9 @@ class MainActivity : FragmentActivity() {
         enableEdgeToEdge()
 
         // Load persisted config so hasCompletedSetup reflects saved state
-        configStore.reload()
+        configStore.loadIfNeeded()
+        // A removed account the app was killed on before its key and messages were gone.
+        lifecycleScope.launch { accountRemover.finishCutOff() }
         com.nostrvault.relay.StartupMarks.mark("activity create")
         // The engine starts now, not after the first frame (the
         // LaunchedEffect below, which stays for a setup that finishes later).
@@ -144,8 +147,9 @@ class MainActivity : FragmentActivity() {
         fipsMeshManager.restoreIfEnabled(lifecycleScope)
         com.nostrvault.fips.nearby.NearbyLinkService.startIfWanted(this)
 
-        // Handle media shared into the app via the system share sheet (ACTION_SEND)
-        handleShareIntent(intent)
+        mediaUploadManager.reportUnfinished()
+        // Handle media shared into the app via the system share sheet (ACTION_SEND), once
+        if (com.nostrvault.service.isFirstDelivery(restored = savedInstanceState != null, intent?.flags ?: 0)) handleShareIntent(intent)
 
         // …and taps that came from a widget, a notification or a nostr: link.
         // A NIP-17 notification opens its conversation once the inbox has opened the wrap.
@@ -553,7 +557,7 @@ class MainActivity : FragmentActivity() {
             // Start DM listeners once, then catch up from external relays each
             // time the app returns to the foreground.
             dmService.startIfNeeded()
-            dmService.syncOnForeground()
+            dmService.syncOnForeground(returned = true)
             // Group sockets that dropped come back now, not at the next backoff step.
             groupService.start()
         }

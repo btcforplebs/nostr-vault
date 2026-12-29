@@ -13,6 +13,7 @@ import androidx.lifecycle.viewModelScope
 import com.nostrvault.data.model.MediaUploadOutcomeMessage
 import com.nostrvault.data.model.PostingAccount
 import com.nostrvault.data.model.QueuedMediaPost
+import com.nostrvault.data.model.ServerRefusal
 import com.nostrvault.service.BlossomService
 import com.nostrvault.service.MediaPrivacy
 import com.nostrvault.service.media.ImageCompressor
@@ -112,14 +113,17 @@ import java.io.File
                 skipOutsideServers = skipOutside,
                 onProgress = onProgress,
                 signAs = signAs,
+                justRefused = attachment.justRefused,
             )
 
             var unreachable = emptyList<String>()
+            var refusals = emptyList<ServerRefusal>()
             val url = when (outcome) {
                 is BlossomService.PostUploadOutcome.Hosted -> outcome.url
                 is BlossomService.PostUploadOutcome.SavedOnDevice -> {
                     // Safe on this device; the post will wait for a server.
                     unreachable = outcome.unreachable
+                    refusals = outcome.refusals
                     null
                 }
                 BlossomService.PostUploadOutcome.NoOutsideServer ->
@@ -136,6 +140,7 @@ import java.io.File
                     pixelWidth = pixelSize?.first,
                     pixelHeight = pixelSize?.second,
                     byteCount = byteCount,
+                    refusedBy = refusals,
                 ),
                 unreachable,
                 preExisting = preExisting,

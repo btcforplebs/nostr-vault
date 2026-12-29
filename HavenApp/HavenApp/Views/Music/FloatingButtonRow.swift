@@ -45,6 +45,8 @@ final class FloatingButtonRow: ObservableObject {
     #if os(iOS)
     private var keyboardWatch: PageKeyboardWatch?
     #endif
+    /// Any keyboard, on the page or in a sheet (`NoLeftoverKeyboardSpace`).
+    let anyKeyboard = AnyKeyboard()
 
     init() {
         #if os(iOS)
@@ -78,12 +80,16 @@ final class FloatingButtonRow: ObservableObject {
     }
 
     /// The keyboard opens or closes: everything that makes way for it does so
-    /// on the keyboard's own timing. One in a sheet changes nothing here.
+    /// on the keyboard's own timing. One in a sheet changes only `anyKeyboard`.
     func keyboardMoves(_ move: KeyboardMove, shows: Bool, onPage: Bool) {
         var next = keyboard
         if shows { next.willShow(onPage: onPage, height: move.height) } else { next.willHide() }
-        guard next != keyboard else { return }
+        // Shown with no height is a closed one (`PageKeyboard.willShow`).
+        let anyUp = shows && move.height > 0
+        guard next != keyboard || anyUp != anyKeyboard.isUp else { return }
         withAnimation(move.animation) {
+            anyKeyboard.isUp = anyUp
+            guard next != keyboard else { return }
             keyboard = next
             updateDock()
         }
@@ -139,10 +145,12 @@ struct FloatingButtonSlot: ViewModifier {
 /// the one the keyboard pushes; touches beside the button go through.
 struct OffOtherKeyboards: ViewModifier {
     var isOn = true
+    /// The corner the button is in: the layer fills the page, so it says where.
+    var alignment: Alignment = .bottomTrailing
 
     func body(content: Content) -> some View {
         #if os(iOS)
-        if isOn { Layer(content: content) } else { content }
+        if isOn { Layer(content: content, alignment: alignment) } else { content }
         #else
         content
         #endif
@@ -151,12 +159,44 @@ struct OffOtherKeyboards: ViewModifier {
     #if os(iOS)
     private struct Layer: View {
         let content: Content
+        let alignment: Alignment
         @ObservedObject private var row = FloatingButtonRow.shared
 
         var body: some View {
             content
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
                 .ignoresSafeArea(.keyboard, edges: row.keyboard.isUp ? [] : .bottom)
+        }
+    }
+    #endif
+}
+
+/// Whether a keyboard is up at all. Its own object, so only the chats, not
+/// everything beside the dock, redraw for a keyboard in a sheet.
+@MainActor
+final class AnyKeyboard: ObservableObject {
+    @Published fileprivate(set) var isUp = false
+}
+
+/// Drops the room iOS still leaves for a keyboard that is gone. Close one with
+/// the iPad upright, turn it on its side and come back to a chat from another
+/// tab: its message box sat a keyboard's height above the bottom.
+struct NoLeftoverKeyboardSpace: ViewModifier {
+    func body(content: Content) -> some View {
+        #if os(iOS)
+        Layer(content: content)
+        #else
+        content
+        #endif
+    }
+
+    #if os(iOS)
+    private struct Layer: View {
+        let content: Content
+        @ObservedObject private var keyboard = FloatingButtonRow.shared.anyKeyboard
+
+        var body: some View {
+            content.ignoresSafeArea(.keyboard, edges: keyboard.isUp ? [] : .bottom)
         }
     }
     #endif

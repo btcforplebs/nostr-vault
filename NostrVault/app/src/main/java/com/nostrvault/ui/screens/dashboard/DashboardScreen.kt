@@ -402,7 +402,6 @@ fun DashboardScreen(
                         zapsOnly = zapsOnly,
                         newModes = newModes,
                         onSelect = viewModel::selectMode,
-                        onOpenDashboard = onOpenDashboard,
                         modifier = Modifier.tutorialAnchor(TutorialContent.VAULT_MODES),
                     )
 

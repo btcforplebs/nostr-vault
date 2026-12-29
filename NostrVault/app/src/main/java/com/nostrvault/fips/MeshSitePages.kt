@@ -31,6 +31,10 @@ enum class MeshPage(val title: String, val detail: String, val retries: Boolean 
     ),
     TooBig("This page is too big", "It went past what one page may load over the mesh."),
     ReadOnly("Reading only", ".fips sites open for reading here; forms that send data can't be used."),
+    TypeAddress(
+        "Type this address to open it",
+        "This is one of your own devices, on a port other than 80. Links can't open it. Type the address in the bar above.",
+    ),
     OldWebView(
         "Update Android System WebView",
         "This phone's WebView is too old to keep a mesh page off the internet, so .fips sites can't open. " +
@@ -71,9 +75,16 @@ enum class MeshPage(val title: String, val detail: String, val retries: Boolean 
             return shell(page.title, "<h1>${FipsUrl.htmlEscaped(page.title)}</h1><p>${FipsUrl.htmlEscaped(page.detail)}</p>$retry<p><code>$u</code></p>")
         }
 
-        /** A mesh page that redirects to the internet: said, not followed. Its link is a tap, so it asks first. */
+        /** A mesh page that redirects to the internet or another mesh site: said, not followed. Its link is a tap, so it asks first. */
         fun leaveHtml(target: String): String {
             val t = FipsUrl.htmlEscaped(target)
+            if (FipsUrl.meshNpub(target) != null) {
+                return shell(
+                    "Another mesh site",
+                    "<h1>This page sends you to another mesh site</h1>" +
+                        "<p><a class=\"b\" href=\"$t\">Open it</a></p><p><code>$t</code></p>",
+                )
+            }
             val host = FipsUrl.htmlEscaped(FipsUrl.hostOf(target) ?: target)
             return shell(
                 LEAVES,

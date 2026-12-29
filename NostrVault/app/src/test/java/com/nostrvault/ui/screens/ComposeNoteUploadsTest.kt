@@ -4,6 +4,7 @@ import android.net.Uri
 import com.nostrvault.data.model.MediaUploadOutcomeMessage
 import com.nostrvault.data.model.PostingAccount
 import com.nostrvault.data.model.QueuedMediaPost
+import com.nostrvault.data.model.ServerRefusal
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
@@ -231,5 +232,37 @@ class ComposeNoteUploadsTest {
         // What the VM then does to the text: the owner's link is gone from the body the queue gets.
         val text = ComposeNoteDraft.removeLink("Look\nhttps://vault.owner.example/1\nhere", "https://vault.owner.example/1")
         assertEquals("Look\nhere", ComposeNoteDraft.withoutLinks(text, done.media.mapNotNull { it.url }))
+    }
+
+    private fun lostBy(vararg servers: String) = servers.map { ServerRefusal(it, 404, lost = true) }
+
+    /** Lost by every server on pick: Post says so at once instead of uploading it all again. The next Post asks again. */
+    @Test fun aFileEveryServerJustLostIsNotUploadedAgainAtPost() = runTest {
+        var sends = 0
+        val uploads = ComposeNoteUploads(this, { a, _, signAs, _ ->
+            sends++
+            ComposeNoteUpload.Done(media(a.id, url = null).copy(refusedBy = lostBy("https://a", "https://b")), listOf("https://a", "https://b"), signer = signAs.hex)
+        }, active, hosted, outsideServers = { listOf("https://a", "https://b") })
+        uploads.start(photo("1"))
+        advanceUntilIdle()
+        val done = uploads.await(listOf(photo("1")), me) as ComposeNoteViewModel.AttachmentUploadResult.Done
+        assertEquals(1, sends)
+        assertEquals(listOf("https://a", "https://b"), done.media.single().refusedBy.map { it.server })
+        uploads.await(listOf(photo("1")), me)
+        assertEquals(2, sends)
+    }
+
+    /** A server that is down, new, or refused another account still gets its try; the one that lost it does not. */
+    @Test fun postTriesAgainWhenAServerHasNotSaidNo() = runTest {
+        val skipped = mutableListOf<List<String>>()
+        val uploads = ComposeNoteUploads(this, { a, _, signAs, _ ->
+            skipped += a.justRefused.map { it.server }
+            ComposeNoteUpload.Done(media(a.id, url = null).copy(refusedBy = lostBy("https://a")), listOf("https://a"), signer = signAs.hex)
+        }, active, hosted, outsideServers = { listOf("https://a", "https://down") })
+        uploads.start(photo("1"))
+        advanceUntilIdle()
+        uploads.await(listOf(photo("1")), me)
+        uploads.await(listOf(photo("1")), other)
+        assertEquals(listOf(emptyList(), listOf("https://a"), emptyList()), skipped)
     }
 }

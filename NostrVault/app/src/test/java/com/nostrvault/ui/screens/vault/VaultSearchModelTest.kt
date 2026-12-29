@@ -138,4 +138,35 @@ class VaultSearchModelTest {
         assertEquals("[6,7,16]", filter["kinds"].toString())
         assertEquals("[\"$alice\"]", filter["authors"].toString())
     }
+
+    /** The store's rule (`LocalRelaySearchPlan`): up to 1,000 as asked; asked for more, only 250. */
+    private fun storePage(events: List<JsonObject>, filter: String): List<JsonObject> {
+        val f = Json.parseToJsonElement(filter).jsonObject
+        val limit = f["limit"].toString().toInt()
+        val until = f["until"]?.toString()?.toLong() ?: Long.MAX_VALUE
+        return events.filter { it["created_at"].toString().toLong() <= until }
+            .sortedByDescending { it["created_at"].toString().toLong() }.take(if (limit > 1_000) 250 else limit)
+    }
+
+    @Test
+    fun everyLikeIsReadPageByPage() = kotlinx.coroutines.runBlocking {
+        val likes = (1..2_500).map { i ->
+            event("""{"id":"like$i","kind":7,"pubkey":"$alice","content":"+","created_at":$i,"tags":[["e","${"%064x".format(i)}"]]}""")
+        }
+        val read = VaultOwnEngaged.ownEngagement(alice) { storePage(likes, it) }
+        assertEquals(2_500, VaultOwnEngaged.targetsOf(read, alice).size)
+    }
+
+    @Test
+    fun withSeveralAccountsEachResultSaysWhichItIsFrom() {
+        val own = note("1".repeat(64), pubkey = bob)
+        val liked = note("2".repeat(64), pubkey = mallory)
+        val found = listOf(own, liked)
+        val engagedBy = mapOf(liked.id to setOf(bob, alice), own.id to setOf(alice))
+        val both = VaultSearchModel.sectionsFor("hello", found, emptySet(), authors = linkedSetOf(alice, bob), engagedBy = engagedBy)
+        assertEquals(listOf(alice, bob), both.accounts[liked.id])
+        assertEquals(listOf(alice, bob), both.accounts[own.id])
+        val one = VaultSearchModel.sectionsFor("hello", found, emptySet(), authors = setOf(alice), engagedBy = engagedBy)
+        assertTrue("one account: nothing to tell apart", one.accounts.isEmpty())
+    }
 }

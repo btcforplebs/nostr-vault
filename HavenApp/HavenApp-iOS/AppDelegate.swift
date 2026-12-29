@@ -216,6 +216,16 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 
     // MARK: - Background App Refresh (no push server needed!)
 
+    /// Tells the relay it is off screen before a background wake starts it.
+    /// The relay takes itself to be on screen until told, so a wake that
+    /// launched the app ran everything that only serves someone looking.
+    /// Not when the app is already open; opening it during the wake says so
+    /// (SceneDelegate.sceneWillEnterForeground).
+    @MainActor
+    private static func tellRelayOffScreen() {
+        if UIApplication.shared.applicationState == .background { SetAppForegroundC(0) }
+    }
+
     /// Starts the relay if a prior force-quit stopped it (SceneDelegate.sceneDidDisconnect
     /// calls stopRelay(), so a background wake after a full quit finds isRunning == false),
     /// then waits up to `maxBootWaitSeconds` for it to leave the booting state. Without this,
@@ -247,6 +257,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         }
 
         wake.setWork(Task { @MainActor in
+            tellRelayOffScreen()
             FeedService.shared.refresh()
 
             // Sync DMs from external relays: never a signer prompt with the
@@ -349,6 +360,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         }
 
         wake.setWork(Task { @MainActor in
+            tellRelayOffScreen()
             await ensureRelayRunning(maxBootWaitSeconds: 20)
             guard !Task.isCancelled else { return }
             if !RelayConfiguration.macRelayURL(config: ConfigService.shared.config).isEmpty {

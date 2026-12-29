@@ -9,6 +9,10 @@ import Foundation
 enum BlossomDeleteAuth {
     static let lifetime: TimeInterval = 5 * 60
 
+    /// Azzamo checks the tag against azzamo.media, not the address it is
+    /// reached at, so its token names both (web: blossom-servers.js).
+    private static let alsoNamed = ["blossom.azzamo.media": "azzamo.media"]
+
     static func tags(sha256: String, deleteURL: URL, now: Date = Date()) -> [[String]] {
         var tags = [
             ["t", "delete"],
@@ -17,6 +21,7 @@ enum BlossomDeleteAuth {
         ]
         if let host = deleteURL.host?.lowercased(), !host.isEmpty {
             tags.append(["server", host])
+            if let other = alsoNamed[host] { tags.append(["server", other]) }
         }
         tags.append(["expiration", String(Int64(now.timeIntervalSince1970 + lifetime))])
         return tags

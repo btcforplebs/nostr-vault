@@ -266,6 +266,7 @@ extension NostrService {
             // "auth-required:" refusal is signed for and the EVENT sent again.
             client.answerRelayAuth()
             var hasReported = false
+            var sent = false
 
             client.messageSubject
                 .receive(on: DispatchQueue.main)
@@ -296,6 +297,7 @@ extension NostrService {
                 .sink { state in
                     if state == .connected {
                         client.send(text: str)
+                        sent = true
                         // 10 s, held while a slow (bunker) sign-in is pending.
                         client.schedulePublishTimeout(eventId: eventId, isDone: { hasReported }) {
                             hasReported = true
@@ -305,7 +307,8 @@ extension NostrService {
                         }
                     } else if state == .error && !hasReported {
                         hasReported = true
-                        onRelayResult?(urlStr, false, "connection failed")
+                        // Dropped after the send: the relay may have it.
+                        onRelayResult?(urlStr, false, sent ? "timeout" : "connection failed")
                     }
                 }
                 .store(in: &cancellables)

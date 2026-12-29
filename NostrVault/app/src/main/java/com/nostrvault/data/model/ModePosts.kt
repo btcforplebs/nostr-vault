@@ -125,13 +125,16 @@ data class LongFormDraft(
             return s.ifEmpty { "post" }
         }
 
+        /** "1." or "1)" before a step; "1.5 cups" is an amount, not item 1 (iPhone RecipeLines). */
+        private val STEP_NUMBER = Regex("^\\d+(?:\\)|\\.(?!\\d))")
+
         /** Non-empty lines, with pasted bullets or step numbers taken off. */
         fun lines(text: String): List<String> =
             text.split("\n")
                 .map { line ->
                     var l = line.trim()
                     if (l.firstOrNull()?.let { it in "-*•" } == true) l = l.drop(1)
-                    Regex("^\\d+[.)]").find(l)?.let { l = l.substring(it.value.length) }
+                    STEP_NUMBER.find(l)?.let { l = l.substring(it.value.length) }
                     l.trim()
                 }
                 .filter { it.isNotEmpty() }

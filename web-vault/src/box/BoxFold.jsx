@@ -25,7 +25,7 @@ export const BoxDevices = ({ box }) => {
 }
 
 export const BoxStorage = ({ box }) => (
-  <div class="box-fold"><StorageSection api={box.api} state={box.data.storage} onMoved={() => { box.load("storage"); box.load("contents") }} /></div>
+  <div class="box-fold"><StorageSection api={box.api} state={box.data.storage} status={box.data.status?.value} onMoved={() => { for (const p of ["status", "storage", "contents"]) box.load(p) }} /></div>
 )
 
 export const BoxPublic = ({ ctx, box }) => <div class="box-fold"><PublicSection ctx={ctx} state={box.data.status} /></div>

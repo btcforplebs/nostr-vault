@@ -9,9 +9,11 @@ extension SearchView {
     /// components/OutsideFold.jsx in Search.
     @ViewBuilder
     var outsideSection: some View {
-        let people = resultTypeFilter == .all || resultTypeFilter == .users ? searchResults.outsideUsers : []
+        let showsPeople = resultTypeFilter == .all || resultTypeFilter == .users
+        let people = showsPeople ? searchResults.outsideUsers : []
+        let bioPeople = showsPeople ? searchResults.outsideBioUsers : []
         let notes = resultTypeFilter == .all || resultTypeFilter == .notes ? searchResults.outsideNotes : []
-        let count = people.count + notes.count
+        let count = people.count + notes.count + bioPeople.count
         if count > 0 {
             VStack(alignment: .leading, spacing: 12) {
                 Button {
@@ -39,6 +41,10 @@ extension SearchView {
                         }
                         ForEach(notes) { note in
                             resultNoteRow(note)
+                        }
+                        ForEach(bioPeople, id: \.pubkey) { profile in
+                            userRow(pubkey: profile.pubkey, profile: profile)
+                                .padding(.horizontal, 16)
                         }
                     }
                     .environment(\.feedActions, .make(feedService: feedService, nostrService: nostrService))

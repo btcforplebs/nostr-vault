@@ -32,6 +32,14 @@ enum EmojiListParse {
         return (CustomEmoji.list(from: tags), addresses)
     }
 
+    /// The sets a refresh shows, in the list's order. One whose relay didn't
+    /// answer keeps what was `shown` before, rather than drop out of the picker.
+    static func sets(addresses: [String], found: [String: EmojiLibrary.EmojiSet],
+                     shown: [EmojiLibrary.EmojiSet]) -> [EmojiLibrary.EmojiSet] {
+        let before = Dictionary(shown.map { ($0.address, $0) }, uniquingKeysWith: { a, _ in a })
+        return addresses.compactMap { found[$0] ?? before[$0] }
+    }
+
     /// `30030:<64 hex>:<d>`, or nil. The `d` may itself hold colons.
     static func setRef(_ address: String) -> SetRef? {
         let parts = address.split(separator: ":", maxSplits: 2, omittingEmptySubsequences: false).map(String.init)

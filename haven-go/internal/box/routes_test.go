@@ -31,6 +31,7 @@ func TestRoutesRegistered(t *testing.T) {
 		"GET /api/box/update",
 		"GET /api/box/update/check",
 		"GET /api/box/vault-status",
+		"GET /api/box/well-known-relays",
 		"POST /api/box/accounts/add",
 		"POST /api/box/accounts/code",
 		"POST /api/box/accounts/join",
@@ -53,6 +54,7 @@ func TestRoutesRegistered(t *testing.T) {
 		"POST /api/box/sync/now",
 		"POST /api/box/trust/refresh",
 		"POST /api/box/update",
+		"POST /api/box/well-known-relays",
 		"PUT /api/box/media/auto-mirror",
 	}
 	var got []string

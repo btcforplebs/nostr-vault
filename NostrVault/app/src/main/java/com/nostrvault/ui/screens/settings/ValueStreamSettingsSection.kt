@@ -63,8 +63,8 @@ fun ValueStreamSettingsSection(model: ValueStreamSettingsViewModel = hiltViewMod
         }
         WalletCaption(
             "Pays the podcaster or artist per minute you listen, from your NWC wallet, in batches of 50 sats or " +
-                "more. Your wallet's routing fee isn't counted. The daily limit counts this device only. Recipients that only " +
-                "take keysend are skipped.",
+                "more. Your wallet's routing fee isn't counted. Each account has its own switch. The rate and " +
+                "limits are for this device, all accounts together. Recipients that only take keysend are skipped.",
         )
     }
 }

@@ -3,12 +3,15 @@ import SwiftUI
 /// What the Vault's search found, in place of the Vault's list while the bar
 /// is open: a row of section chips, then People, Notes, Articles, Media,
 /// Hashtags and Links. "All" shows the first few of each; a chip shows that
-/// section whole. Only your own stuff (`VaultOwnStuff`).
+/// section whole. Only your own stuff (`VaultOwnStuff`), from every account
+/// signed in on this device; with more than one, each note says whose.
 struct VaultSearchResults: View {
     @ObservedObject var model: VaultSearchModel
     let onProfile: (String) -> Void
+    /// The account in use, lowercased hex.
+    let activeAccount: String
     /// The Mac opens a note by tap; iOS rows are navigation links.
-    let onNote: (String) -> Void
+    let onNote: (FeedNote) -> Void
 
     @State private var section: VaultSearchLogic.Section?
     @Environment(\.openURL) private var openURL
@@ -39,22 +42,43 @@ struct VaultSearchResults: View {
                 if let caveat {
                     caveatLine(caveat)
                 }
-                if model.results.isEmpty {
+                if model.results.isEmpty, model.isFetchingOlder {
+                    message(icon: "clock.arrow.circlepath",
+                            title: "Nothing found so far",
+                            detail: "Still fetching old notes you liked, reposted or bookmarked.")
+                } else if model.results.isEmpty {
                     message(icon: "doc.text.magnifyingglass",
                             title: "Nothing of yours matches",
                             detail: "“\(model.resultsQuery)”")
                 } else {
                     chips
                     sections
+                    if model.isFetchingOlder {
+                        stillReading("Fetching old notes you liked, reposted or bookmarked…")
+                    }
                 }
             case .searching:
                 chips
                 sections
+                if model.isReadingTheRest {
+                    stillReading("Reading your likes, reposts and bookmarks…")
+                }
             }
         }
         .padding(.vertical, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .onChange(of: model.resultsQuery) { _, _ in section = nil }
+    }
+
+    private func stillReading(_ text: LocalizedStringKey) -> some View {
+        HStack(spacing: 10) {
+            ProgressView().controlSize(.small)
+            Text(text)
+                .font(.appSystem(size: 13))
+                .foregroundColor(.secondary)
+        }
+        .padding(.horizontal, 16)
+        .accessibilityElement(children: .combine)
     }
 
     /// Why these results may not be everything, when they may not.
@@ -158,7 +182,7 @@ struct VaultSearchResults: View {
             }
 
             if section != nil, total > limit {
-                Text("Showing the newest \(limit.formatted()) of \(total.formatted())")
+                Text("Showing the first \(limit.formatted()) of \(total.formatted())")
                     .font(.appSystem(size: 12))
                     .foregroundColor(.secondary)
                     .padding(.horizontal, 16)
@@ -175,9 +199,13 @@ struct VaultSearchResults: View {
                                kind: note.kind, tags: note.tags, content: note.content, sig: "")
         // Every platform opens through the Vault's openNote (onNote): one
         // push path, never a NavigationLink that can fail to activate.
-        NoteRow(event: event, truncate: true)
+        let accounts = model.results.accounts[note.id] ?? []
+        VStack(alignment: .leading, spacing: 6) {
+            if model.coversSeveralAccounts { VaultSearchAccountTag(accounts: accounts) }
+            NoteRow(event: event, truncate: true, isOtherAccountRow: !accounts.contains(activeAccount))
+        }
             .contentShape(Rectangle())
-            .onTapGesture { onNote(note.id) }
+            .onTapGesture { onNote(note) }
             .accessibilityAddTraits(.isButton)
             // Its section stack is spaced 10.
             .postListRow(inset: 16, gap: 10)

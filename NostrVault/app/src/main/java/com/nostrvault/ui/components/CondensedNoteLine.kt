@@ -145,6 +145,8 @@ fun CondensedNoteLine(
     profiles: Map<String, FeedProfile> = emptyMap(),
     /** The author to credit when it isn't `note.pubkey` — a bare kind-6 repost shows the original author. */
     displayPubkey: String? = null,
+    /** Who brought a repost into the feed, for its "X reposted" line. */
+    reposterProfile: FeedProfile? = null,
     /** 0 is a root or standalone note; each step indents under a thread rail. */
     depth: Int = 0,
     /** Draws the purple selection treatment — the focused note in a thread card. */
@@ -234,7 +236,7 @@ fun CondensedNoteLine(
                 Spacer(Modifier.width(8.dp))
 
                 Column(modifier = Modifier.weight(1f)) {
-                    // Header: name · time · reply / repost / quote / kind markers
+                    // Header: name · time · reply / quote / kind markers
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = displayName,
@@ -278,15 +280,6 @@ fun CondensedNoteLine(
                                 modifier = Modifier.size(10.dp),
                             )
                         }
-                        if (note.repostedBy != null) {
-                            Spacer(Modifier.width(4.dp))
-                            Icon(
-                                imageVector = NostrVaultIcons.Repost,
-                                contentDescription = null,
-                                tint = RepostGreen.copy(alpha = 0.7f),
-                                modifier = Modifier.size(10.dp),
-                            )
-                        }
                         // Same glyph as the full card's Quote button. iOS: CondensedNoteLine.
                         if (note.quotedEventIds.isNotEmpty()) {
                             Spacer(Modifier.width(4.dp))
@@ -307,6 +300,8 @@ fun CondensedNoteLine(
                             )
                         }
                     }
+
+                    note.repostedBy?.let { CondensedReposterLine(it, reposterProfile, onProfileClick) }
 
                     // Every URL comes out of the line (#170 parity); links come
                     // from the text actually shown, which an override replaces.

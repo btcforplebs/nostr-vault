@@ -2,8 +2,8 @@ import Foundation
 
 /// The DM reads under way, one per relay and kind of DM, and when each may
 /// move its relay's mark (`DMRelayMark`): when the relay answered all of its
-/// REQs, and every message it sent was opened, can never be opened, or was
-/// refused by the signer.
+/// REQs, back to its oldest message (`DMPageWalk`), and every message it sent was opened, can never be opened, or was
+/// refused by the signer (kept on disk, `DMService+SignerWaiting`).
 ///
 /// A message still waiting (the app is not in front, no answer from the
 /// signer, no key, the cache not loaded) may exist nowhere else: a mark saved
@@ -20,7 +20,7 @@ struct DMReadProgress {
         let startedAt: Int64
         /// The mark this read started from, 0 for none.
         let previous: Int64
-        let subIds: Set<String>
+        fileprivate(set) var subIds: Set<String>
         fileprivate var unanswered: Set<String>
         fileprivate var unopened: Set<String> = []
         fileprivate var reported = false
@@ -64,6 +64,14 @@ struct DMReadProgress {
     mutating func arrived(_ id: String, subId: String) {
         guard unopened.contains(id), let i = index(subId) else { return }
         reads[i].unopened.insert(id)
+    }
+
+    /// `older` asks this relay for the page before `subId`'s. Call it before
+    /// `answered(subId:)`, so the read stays open until its last page.
+    mutating func continues(_ subId: String, with older: String) {
+        guard let i = index(subId) else { return }
+        reads[i].subIds.insert(older)
+        reads[i].unanswered.insert(older)
     }
 
     // These return the reads that are done now, each once.

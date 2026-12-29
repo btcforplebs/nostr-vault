@@ -156,7 +156,6 @@ val SETTINGS_GROUPS: List<SettingsGroup> = listOf(
         SettingsRow("Blocked", NostrVaultIcons.Blocked, SettingsTile.Red, Screen.BlockedSettings),
         SettingsRow("Muted words", NostrVaultIcons.MutedWords, SettingsTile.Orange, Screen.MutedWordsSettings),
         SettingsRow("Recently Deleted", NostrVaultIcons.Delete, SettingsTile.Gray, Screen.RecentlyDeletedSettings),
-        SettingsRow("Following Backup", NostrVaultIcons.SettingsFollowingBackup, SettingsTile.Teal, Screen.FollowingBackup),
         SettingsRow("List backups", NostrVaultIcons.History, SettingsTile.Indigo, Screen.ListBackup),
         SettingsRow("Wallet & Zaps", NostrVaultIcons.Wallet, SettingsTile.Orange, Screen.Wallet),
         SettingsRow("Privacy", NostrVaultIcons.SettingsPrivacy, SettingsTile.Blue, Screen.PrivacySettings),

@@ -47,7 +47,7 @@ extension FeedView {
             } else if feedService.feedMode == .media {
                 Button {
                     feedService.mediaFeedMode = .following
-                    feedService.refresh()
+                    feedService.refreshAfterContactLoad()
                 } label: {
                     Label("Following", systemImage: feedService.mediaFeedMode == .following ? "checkmark" : "person.2")
                 }

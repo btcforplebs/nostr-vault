@@ -1,5 +1,5 @@
 // A note's media full screen, as iOS FeedMediaViewer: a pager over all of it, opened at the tapped item. Swipe or
-// the arrows (← → keys) to page; Esc, ✕ or a click outside the picture closes it. Drawn into <body>, so its clicks
+// the arrows (← → keys) to page; Esc, ✕, Back or a click outside the picture closes it. Drawn into <body>, so its clicks
 // never reach the card behind it. Swipe up (or ↑, or the Notes button) shows the notes on your vault that use the
 // item on screen (MediaNotesSheet.jsx), as the Vault gallery does; only when this page has a vault (not a guest).
 // A video gets speed, ∓10 s and seek (VideoExtras.jsx): hold then slide when there is more than one item to page.
@@ -11,6 +11,7 @@ import { pageOf, scrollToPage } from "./pager.js"
 import { MediaNotesSheet } from "./MediaNotesSheet.jsx"
 import { quoteSource } from "../net/quotes.js"
 import { swipedUp } from "./swipe-up.js"
+import { backCloses } from "./back-closes.js"
 
 export function MediaLightbox({ items, author, start = 0, onClose }) {
   const track = useRef(), closeRef = useRef(), [at, setAt] = useState(start), n = items.length
@@ -35,6 +36,8 @@ export function MediaLightbox({ items, author, start = 0, onClose }) {
     closeRef.current?.focus()
     return () => { document.removeEventListener("keydown", key); document.body.style.overflow = overflow; back?.focus?.({ preventScroll: true }) }
   }, [])
+
+  useEffect(() => backCloses(() => onClose()), [])
 
   const outside = e => { if (!e.target.closest("img, video, button, .lightbox-notes")) onClose() }
   const down = e => { const t = e.touches?.[0]; touch.current = t && e.touches.length === 1 ? { x: t.clientX, y: t.clientY } : null }

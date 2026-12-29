@@ -14,7 +14,14 @@ import { VaultPagesMenu } from "./VaultPagesMenu.jsx"
 export function BookmarksScreen({ ctx }) {
   const [, bump] = useState(0)
   const [notes, setNotes] = useState(() => new Map()) // entry -> its event, null where none was found
-  useEffect(() => { loadBookmarks(ctx, { retry: true }).catch(() => {}); return onBookmarks(() => bump(n => n + 1)) }, [])
+  const [asking, setAsking] = useState(false)
+  const read = () => { setAsking(true); return loadBookmarks(ctx, { retry: true }).catch(() => {}).finally(() => setAsking(false)) }
+  useEffect(() => {
+    read()
+    const off = onBookmarks(() => bump(n => n + 1)), online = () => { if (!bookmarksState().checked) read() }
+    globalThis.addEventListener?.("online", online)
+    return () => { off(); globalThis.removeEventListener?.("online", online) }
+  }, [])
   const s = bookmarksState()
   const loaded = s.pubkey === ctx.session.pubkey && s.event !== undefined
   const pub = loaded ? entries(s.event?.tags ?? []) : []
@@ -36,6 +43,7 @@ export function BookmarksScreen({ ctx }) {
     <main class="screen bookmarks">
       <header class="screen-head"><VaultPagesMenu ctx={ctx} current="bookmarks" /><h2 class="sr-only">Bookmarks</h2></header>
       {!loaded ? <p class="status-line" role="status">Reading your bookmarks…</p>
+        : !pub.length && !priv.length && !s.checked && !s.privateNote ? <p class="empty" role="status">{asking ? "Reading your bookmarks…" : <>Your relays couldn't be asked for your bookmarks. <button type="button" class="small" onClick={read}>Try again</button></>}</p>
         : !pub.length && !priv.length ? <p class="empty">No bookmarks yet. Use Bookmark in a note's ••• menu to keep it here.</p>
         : !notes.size ? <SkeletonList rowClass="note" avatar={36} label="Reading your bookmarks…" />
         : <>

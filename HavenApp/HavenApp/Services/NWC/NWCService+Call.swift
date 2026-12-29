@@ -176,4 +176,13 @@ extension NWCService {
         let raw = result["transactions"] as? [[String: Any]] ?? []
         return WalletTransaction.merge([], raw.compactMap { WalletTransaction(nip47: $0) })
     }
+
+    /// Payments you sent that haven't settled: still on their way, failed or
+    /// expired. `listTransactions` asks wallets to leave these out, so a
+    /// payment that "may still go through" could be missing from History.
+    static func listUnfinishedPayments(limit: Int = 20) async throws -> [WalletTransaction] {
+        let result = try await call(method: "list_transactions", params: WalletTransaction.unfinishedParams(limit: limit))
+        let raw = result["transactions"] as? [[String: Any]] ?? []
+        return WalletTransaction.unfinished(raw.compactMap { WalletTransaction(nip47: $0) })
+    }
 }

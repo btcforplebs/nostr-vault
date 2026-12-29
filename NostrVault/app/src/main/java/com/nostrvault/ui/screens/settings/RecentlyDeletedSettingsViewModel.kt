@@ -1,5 +1,6 @@
 package com.nostrvault.ui.screens.settings
 
+import com.nostrvault.util.launchToTheEnd
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nostrvault.data.local.ConfigStore
@@ -45,11 +46,16 @@ class RecentlyDeletedSettingsViewModel @Inject constructor(
     val message: StateFlow<String?> = _message.asStateFlow()
 
     fun undelete(post: DeletedPost) {
-        if (_restoringId.value != null) return
+        if (_restoringId.value != null || !store.beginRestore(post.id)) return
         _restoringId.value = post.id
-        viewModelScope.launch {
-            val posted = nostrService.undelete(post, store, feedService)
-            _restoringId.value = null
+        // To the end: stopped between the post and dropping the copy, a second tap would post it twice.
+        viewModelScope.launchToTheEnd {
+            val posted = try {
+                nostrService.undelete(post, store, feedService)
+            } finally {
+                store.endRestore(post.id)
+                _restoringId.value = null
+            }
             _message.value = if (posted) {
                 "Posted again."
             } else {

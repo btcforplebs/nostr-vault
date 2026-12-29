@@ -6,6 +6,8 @@ import SwiftUI
 struct DMAttachmentRow: View {
     let items: [DMPickedMedia]
     let isSending: Bool
+    /// One more is still being read.
+    var isReading = false
     let onRemove: (DMPickedMedia.ID) -> Void
 
     var body: some View {
@@ -14,6 +16,13 @@ struct DMAttachmentRow: View {
                 HStack(spacing: 8) {
                     ForEach(items) { item in
                         tile(item)
+                    }
+                    if isReading {
+                        ProgressView()
+                            .controlSize(.small)
+                            .frame(width: 64, height: 64)
+                            .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+                            .accessibilityLabel("Loading photo or video")
                     }
                 }
                 .padding(.horizontal, 14)

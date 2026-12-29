@@ -27,13 +27,40 @@ object ComposeRelaysTarget {
     const val NEEDS_HOSTED_MEDIA =
         "A Relays feed post can only go out once its media is on an outside media server. Try again when one is reachable."
 
-    /** The route's `relays` argument as relay addresses, or null for an ordinary post. */
+    /**
+     * The route's `relays` argument as relay addresses; null, no argument, is
+     * an ordinary post. An argument with no relay in it is an empty list,
+     * which [refusal] stops: never an ordinary post.
+     */
     fun parse(arg: String?): List<String>? =
         arg?.split(',')?.mapNotNull(RelaysFeedRelays::normalize)?.distinct()?.take(RelaysFeedRelays.MAX)
-            ?.takeIf { it.isNotEmpty() }
 
     /** The composer's line: "Posting only to relay.a, relay.b". */
-    fun line(relays: List<String>): String = "Posting only to " + relays.joinToString(", ", transform = RelaysFeedRelays::host)
+    fun line(relays: List<String>): String =
+        if (relays.isEmpty()) "No relays picked: this post can't be sent"
+        else "Posting only to " + relays.joinToString(", ", transform = RelaysFeedRelays::host)
+
+    /**
+     * Why a post for [relays] can't go out at all, or null when at least one
+     * can be tried. A draft from another device can name none, or only ones
+     * this phone can't reach (`.onion`, `.fips`).
+     */
+    fun refusal(relays: List<String>): String? = when {
+        relays.isEmpty() -> "Not posted. This note is only for chosen relays, but none are saved with it. $COPY_IT"
+        relays.none { RelaysFeedRelays.normalize(it) != null } ->
+            "Not posted. This note is only for ${relays.joinToString(", ", transform = RelaysFeedRelays::host)}, " +
+                "which this phone can't post to. $COPY_IT"
+        else -> null
+    }
+
+    private const val COPY_IT = "To post it anywhere else, copy the text into a new note."
+
+    /**
+     * [relays] in the form [publishOnlyTo] takes: iOS may write an address
+     * with a trailing slash. One that isn't usable stays, and is answered as refused.
+     */
+    internal fun addresses(relays: List<String>): List<String> =
+        relays.map { RelaysFeedRelays.normalize(it) ?: it }.distinct()
 
     /**
      * The message when no picked relay took it: each relay with its reason.
@@ -61,9 +88,10 @@ object ComposeRelaysTarget {
         onFailed: (String) -> Unit,
     ) {
         scope.launch {
-            val answers = runCatching { nostrService.publishOnlyTo(event, relays) }
-                .getOrElse { e -> relays.map { RelayAnswer(it, false, e.message ?: "send failed") } }
-            val failed = failure(answers)
+            val addresses = addresses(relays)
+            val answers = runCatching { nostrService.publishOnlyTo(event, addresses) }
+                .getOrElse { e -> addresses.map { RelayAnswer(it, false, e.message ?: "send failed") } }
+            val failed = refusal(relays) ?: failure(answers)
             if (failed == null) {
                 onSent()
                 RelaysFeedPosted.accepted(note, answers.filter { it.accepted }.map { it.url })

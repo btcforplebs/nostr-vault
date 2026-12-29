@@ -12,7 +12,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -22,13 +21,12 @@ import androidx.compose.ui.unit.sp
 import com.nostrvault.service.ListVersionMerge
 import com.nostrvault.ui.theme.PrimaryText
 import com.nostrvault.ui.theme.SecondaryText
-import kotlinx.coroutines.launch
 
 /**
  * What Save does, in one or two lines, and Save: "Saves your follows as 22
  * entries: 18 back.", what stays out, what a mute list mutes again, and a second tick when an
  * entry of the list now is unticked. Shared by the quick path and Review.
- * [onSave] returns what to tell the person when it wasn't saved.
+ * [saving] is the page's, so it outlives this row.
  */
 @Composable
 internal fun ListMergeConfirm(
@@ -39,13 +37,13 @@ internal fun ListMergeConfirm(
     nip44Note: Boolean,
     onReview: () -> Unit,
     onCancel: () -> Unit,
-    onSave: suspend () -> String?,
+    saving: ListMergeSaving,
+    onSave: () -> Unit,
 ) {
-    val scope = rememberCoroutineScope()
     val sum = ListVersionMerge.mergeSummary(kind, rows)
     var shrinkOk by remember { mutableStateOf(false) }
-    var busy by remember { mutableStateOf(false) }
-    var msg by remember { mutableStateOf("") }
+    val busy = saving.busy
+    val msg = saving.problem
     LaunchedEffect(sum.removed) { shrinkOk = false }
     val nothing = sum.added == 0 && sum.removed == 0
 
@@ -73,17 +71,7 @@ internal fun ListMergeConfirm(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Button(
                 enabled = !busy && !nothing && sum.total > 0 && (sum.removed == 0 || shrinkOk),
-                onClick = {
-                    busy = true
-                    msg = ""
-                    scope.launch {
-                        try {
-                            msg = onSave().orEmpty()
-                        } finally {
-                            busy = false
-                        }
-                    }
-                },
+                onClick = onSave,
             ) { Text(if (busy) "Saving…" else "Save") }
             TextButton(enabled = !busy, onClick = onCancel) { Text("Cancel") }
             if (!review && sum.showsReview) TextButton(enabled = !busy, onClick = onReview) { Text("Review") }

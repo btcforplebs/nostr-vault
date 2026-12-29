@@ -21,7 +21,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,6 +55,9 @@ class StreamPillViewModel @Inject constructor(
     val shows: PodcastNostrShowLoader,
 ) : ViewModel()
 
+/** What a player sheet was opened on: it keeps to [item] when the player goes on to the next one. */
+internal data class OpenedOn<T>(val item: T, val positionMs: Long = 0)
+
 private val Orange = Color(0xFFF7931A)
 
 /**
@@ -65,8 +67,7 @@ private val Orange = Color(0xFFF7931A)
  * Nostr songs only. Apple twin `Views/Audio/StreamPill.swift`.
  */
 @Composable
-fun StreamPill(track: PlayerTrack, model: StreamPillViewModel = hiltViewModel()) {
-    if (track.podcast == null && ValueStreamService.songAuthor(track) == null) return
+fun StreamPill(track: PlayerTrack, shown: Boolean = true, model: StreamPillViewModel = hiltViewModel()) {
     val stream = model.stream
     val settings by stream.settings.collectAsState()
     val ledger by stream.ledger.collectAsState()
@@ -76,19 +77,28 @@ fun StreamPill(track: PlayerTrack, model: StreamPillViewModel = hiltViewModel())
     val feedStates by model.feeds.states.collectAsState()
     val shows by model.shows.shows.collectAsState()
     val profiles by model.nostr.profiles.collectAsState()
+    // The song Boost was tapped on, and where it was then. The player may move on while the sheet is open.
+    var boosting by remember { mutableStateOf<OpenedOn<PlayerTrack>?>(null) }
+    boosting?.let { opened ->
+        val to = remember(opened.item, feedStates, shows, profiles) { stream.recipients(opened.item) }
+        BoostSheet(
+            track = opened.item, show = to.first, recipients = to.second,
+            seconds = opened.positionMs / 1000.0, model = model, onDismiss = { boosting = null },
+        )
+    }
+    if (!shown || (track.podcast == null && ValueStreamService.songAuthor(track) == null)) return
     val who = remember(track.id, feedStates, shows, profiles) { stream.recipients(track) }
-    var boosting by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(track.id) {
         val keys = buildList {
             (track.podcast?.show as? PodcastShowRef.Nostr)?.let { addAll(model.shows.show(it.pubkey)?.hosts.orEmpty()) }
-            ValueStreamService.songAuthor(track)?.let { add(it) }
+            addAll(ValueStreamService.songPeople(track))
         }
         if (keys.isNotEmpty()) model.nostr.fetchMissingProfiles(keys)
     }
 
     val payable = who.second.any { it.payable }
-    val isPaused = track.id in paused
+    val isPaused = stream.pausedKey(track.id) in paused
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             if (settings.enabled && payable) {
@@ -123,7 +133,7 @@ fun StreamPill(track: PlayerTrack, model: StreamPillViewModel = hiltViewModel())
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                     modifier = Modifier
                         .background(accent.copy(alpha = 0.15f), CircleShape)
-                        .clickable { boosting = true }
+                        .clickable { boosting = OpenedOn(track, MusicPlayer.positionMs.value) }
                         .padding(horizontal = 14.dp, vertical = 8.dp),
                 ) {
                     Icon(Icons.AutoMirrored.Filled.Send, null, tint = accent, modifier = Modifier.size(16.dp))
@@ -132,11 +142,5 @@ fun StreamPill(track: PlayerTrack, model: StreamPillViewModel = hiltViewModel())
             }
         }
         if (settings.enabled) note?.let { Text(it, color = SecondaryText, fontSize = 12.sp, textAlign = TextAlign.Center) }
-    }
-    if (boosting) {
-        BoostSheet(
-            track = track, show = who.first, recipients = who.second,
-            seconds = MusicPlayer.positionMs.value / 1000.0, model = model, onDismiss = { boosting = false },
-        )
     }
 }

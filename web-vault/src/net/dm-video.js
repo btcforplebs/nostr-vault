@@ -15,6 +15,7 @@ export const isVideoFile = f => /^video\//i.test(f?.type ?? "")
  *  bytes of GCM tag are added when it is encrypted), UNREADABLE, or media-privacy's LOCATION_FAILURE. */
 export async function prepareVideo(file) {
   if (!isVideoFile(file)) throw new Error(UNREADABLE)
+  if (!file.size) throw new Error(UNREADABLE)
   if (file.size + 16 > MAX_FILE) throw new Error(TOO_BIG)
   let bytes
   try { bytes = new Uint8Array(await file.arrayBuffer()) } catch { throw new Error(UNREADABLE) }

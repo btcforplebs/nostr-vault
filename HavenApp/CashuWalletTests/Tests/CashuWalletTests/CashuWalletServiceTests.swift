@@ -114,6 +114,32 @@ final class CashuWalletServiceTests: XCTestCase {
         _ = try await control("/melt-pending?on=0")
     }
 
+    /// The caller hears the quote before any sats move, and the wallet's
+    /// journal names the same one while the mint hasn't decided: that is how a
+    /// streaming payment asks later how it ended.
+    func testWillMeltNamesTheQuoteKeptInTheJournal() async throws {
+        final class Heard: @unchecked Sendable { var quotes: [CashuMeltQuote] = []; var openThen = -1 }
+        let heard = Heard()
+        let w = try await funded(100)
+        _ = try await control("/melt-pending?on=1")
+        let invoice = try await control("/invoice?amount=10")
+        do {
+            _ = try await w.payInvoice(bolt11: invoice, willMelt: { quote in
+                heard.quotes.append(quote)
+                heard.openThen = (try? await w.pendingCount()) ?? -1
+            })
+            XCTFail("a pending melt came back paid")
+        } catch let e as CashuError {
+            XCTAssertTrue(e.mayStillSettle)
+        }
+        _ = try await control("/melt-pending?on=0")
+        XCTAssertEqual(heard.quotes.count, 1)
+        XCTAssertEqual(heard.openThen, 0, "told before the spend is journaled")
+        let ops = try await w.pending()
+        XCTAssertEqual(ops.map(\.kind), ["melt"])
+        XCTAssertEqual(ops.first?.quote, heard.quotes.first?.id)
+    }
+
     /// A paid melt whose change reply is bad stays as a stuck op forever.
     /// It must not block later payments (only an unsettled op does).
     func testStuckOpDoesNotBlockPayments() async throws {

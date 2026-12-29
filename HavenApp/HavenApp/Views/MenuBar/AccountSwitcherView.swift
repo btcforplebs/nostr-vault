@@ -281,6 +281,8 @@ struct AccountSwitcherView: View {
                 resetImportForm()
                 importingNpub = nil
             }
+        } catch let refused as CredentialStore.Refused {
+            importError = refused.localizedDescription
         } catch {
             importError = "Failed to encrypt key: \(error.localizedDescription)"
         }

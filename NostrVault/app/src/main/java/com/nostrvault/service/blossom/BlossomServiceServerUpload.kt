@@ -13,9 +13,10 @@ import com.nostrvault.service.BlossomService.Companion.TAG
 import com.nostrvault.service.BlossomService.UploadSource
 
     /**
-     * Uploads to every mirror at once and returns the link from the first that
-     * accepts the blob. The post doesn't wait for the rest: they finish in the
-     * background ([BlossomService.scope]). Same as iOS `firstHostingMirror`.
+     * Uploads to every mirror at once and returns the first link everyone can
+     * open. A server on the home network gets its copy, but its link is never
+     * the answer. The post doesn't wait for the rest: they finish in the
+     * background ([BlossomService.scope]).
      */
     internal suspend fun BlossomService.mirrorUploadPass(
         source: UploadSource,
@@ -45,7 +46,7 @@ import com.nostrvault.service.BlossomService.UploadSource
                         sha256 = sha256,
                         contentType = contentType,
                         authHeader = authHeader,
-                    )
+                    )?.takeUnless { com.nostrvault.relay.isPrivateNetworkURL(it) }
                 } catch (e: Exception) {
                     if (e is CancellationException) throw e
                     Log.w(TAG, "Mirror to $mirrorUrl failed: ${e.message}")
@@ -114,8 +115,14 @@ import com.nostrvault.service.BlossomService.UploadSource
                     // An outside server must hand back a BUD-02 blob descriptor;
                     // a bare 200 (a website's home page) is not an upload.
                     val reply = response.use { it.body?.string() }
-                    BlossomUploadReply.hostedUrl(reply, serverUrl, sha256, BlossomUploadReply.isOnDevice(serverUrl))
-                        ?.let { return@withContext it }
+                    val hosted = BlossomUploadReply.hostedUrl(reply, serverUrl, sha256, BlossomUploadReply.isOnDevice(serverUrl))
+                    if (hosted != null) {
+                        // "Stored" isn't enough: the file must be there before a post carries its link.
+                        if (useLocal || UploadLoadsCheck.loads(client, hosted, serverUrl)) return@withContext hosted
+                        Log.w(TAG, "Mirror $serverUrl said it stored ${sha256.take(8)}, but the file isn't there")
+                        BlossomRefusals.record(sha256, serverUrl, 404, lost = true)
+                        return@withContext null
+                    }
                     Log.w(TAG, "Mirror $serverUrl answered HTTP ${response.code} without a blob descriptor " +
                         "(${BlossomUploadReply.describe(reply, response.header("Content-Type"))}) — not a Blossom server address?")
                     return@withContext null

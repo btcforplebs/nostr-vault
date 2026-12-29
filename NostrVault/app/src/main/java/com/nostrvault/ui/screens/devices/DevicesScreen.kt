@@ -34,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import com.nostrvault.ui.screens.nsitehost.NsiteHostSection
 import com.nostrvault.ui.screens.settings.MeshSyncViewModel
 import com.nostrvault.ui.screens.settings.desktopvaults.DesktopVaultsViewModel
 import com.nostrvault.ui.theme.LocalNostrVaultColors
@@ -128,6 +129,7 @@ fun DevicesScreen(
             )
             MeshFooter(DevicesRules.ADD_FOOTER)
             ThisPhoneSection(viewModel, status)
+            NsiteHostSection()
             MeshSection(null) {
                 MeshValueRow(DevicesRules.MORE_OPTIONS, "", chevron = true, onClick = onOpenMoreOptions)
             }

@@ -102,6 +102,7 @@ final class InAppBrowserModel: ObservableObject {
     private static func makeWebView(handler: FipsSchemeHandler, navigation: InAppBrowserNavigation) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
+        InAppBrowserNavigation.keepFipsNamesOffDNS(in: config.websiteDataStore)
         config.setURLSchemeHandler(handler, forURLScheme: FipsURL.scheme)
         config.userContentController.addUserScript(WKUserScript(
             source: InAppBrowserNavigation.rewriteScript, injectionTime: .atDocumentEnd, forMainFrameOnly: false))

@@ -15,6 +15,21 @@ struct DMRumor: Codable {
     }
 }
 
+extension DMRumor {
+    /// Some apps send the message inside without an id (it isn't signed, and
+    /// the id is worked out here anyway) or without tags. Both used to be
+    /// thrown away as "not a message".
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(id: try c.decodeIfPresent(String.self, forKey: .id) ?? "",
+                  pubkey: try c.decode(String.self, forKey: .pubkey),
+                  created_at: try c.decode(Int64.self, forKey: .created_at),
+                  kind: try c.decode(Int.self, forKey: .kind),
+                  tags: try c.decodeIfPresent([[String]].self, forKey: .tags) ?? [],
+                  content: try c.decode(String.self, forKey: .content))
+    }
+}
+
 enum NIP17Service {
     enum NIP17Error: Error, LocalizedError {
         case rumorCreationFailed
@@ -156,10 +171,8 @@ enum NIP17Service {
             timestamp: giftWrapTimestamp
         )
 
-        // Mine PoW + sign gift wrap with ephemeral key
-        let powSnap = PowPreferences.snapshot()
-        let dmDiff = powSnap.dmEnabled ? powSnap.dmDifficulty : 0
-        guard let giftWrapCStr = withCStrings([giftWrapEventJSON, ephemeralSk], { p in MineAndSignEventC(p[0], p[1], Int32(dmDiff), Int32(10_000_000)) }) else {
+        // Sign gift wrap with ephemeral key
+        guard let giftWrapCStr = withCStrings([giftWrapEventJSON, ephemeralSk], { p in SignEventC(p[0], p[1]) }) else {
             throw NIP17Service.NIP17Error.eventSigningFailed
         }
 
@@ -242,10 +255,8 @@ enum NIP17Service {
         let encryptedSeal = try NIP44Service.encrypt(plaintext: sealJSONForEncryption, recipientPubkey: giftWrapRecipient, senderPrivkey: ephemeralSk)
         let giftWrapEventJSON = try buildGiftWrapEventJSON(ephemeralPubkey: ephemeralPk, encryptedContent: encryptedSeal, recipientPubkey: giftWrapRecipient, timestamp: giftWrapTimestamp)
 
-        // Mine PoW + sign gift wrap with ephemeral key
-        let powSnap = PowPreferences.snapshot()
-        let dmDiff = powSnap.dmEnabled ? powSnap.dmDifficulty : 0
-        guard let giftWrapCStr = withCStrings([giftWrapEventJSON, ephemeralSk], { p in MineAndSignEventC(p[0], p[1], Int32(dmDiff), Int32(10_000_000)) }) else { throw NIP17Error.eventSigningFailed }
+        // Sign gift wrap with ephemeral key
+        guard let giftWrapCStr = withCStrings([giftWrapEventJSON, ephemeralSk], { p in SignEventC(p[0], p[1]) }) else { throw NIP17Error.eventSigningFailed }
 
         let giftWrapStr = String(cString: giftWrapCStr)
         free(giftWrapCStr)

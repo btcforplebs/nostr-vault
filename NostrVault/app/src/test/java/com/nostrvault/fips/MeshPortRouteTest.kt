@@ -137,7 +137,8 @@ class MeshPortRouteTest {
             val f = MeshSiteFetcher({ error("port 80 only") }, retryWindowMs = 300, retryPauseMs = 50, portRoute = route)
             val down = f.fetch(npub, "http://$npub.fips:${server.port}/", "GET", isMain = true) as Reply.Page
             assertTrue(down.html.contains(title))
-            assertTrue("asked again, the node told afresh", route.forgot > 0 && server.requestCount > 1)
+            assertEquals("it may have been sent: never again", 1, server.requestCount)
+            assertEquals("the next ask tells the node afresh", 1, route.forgot)
         } finally {
             server.shutdown()
         }

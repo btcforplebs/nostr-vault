@@ -1,5 +1,5 @@
 // One conversation (iPhone DMThreadView): their messages on the left, the user's on the right, a field and Send at
-// the bottom. Sending is NIP-17 through net/dms.js; the sent text shows at once and stays in memory only. The + menu
+// the bottom. Sending is NIP-17 through net/dms.js; the sent text shows at once. The + menu
 // (components/GroupAttach.jsx, as in a group and on the phones) takes several photos and videos (picked, pasted or
 // dropped), Vault items and a pasted photo; each goes as its own message after the text (net/dm-multi-send.js): a
 // picked one cleaned, encrypted and uploaded first as a kind 15 (net/dm-file.js), a Vault item as its link.
@@ -20,8 +20,12 @@ import { markRead } from "../net/dm-read.js"
 import { dismissNip04Banner, nip04BannerDismissed } from "../net/nip04-banner.js"
 import { lockedFileServers, mediaServers, uploadPhoto } from "../net/upload.js"
 import { useMessages, SignerTrouble, AuthTrouble, OpenMore } from "./MessagesScreen.jsx"
-import { useChatScroll } from "../components/chat-scroll.js"
+import { useChatPages } from "../components/chat-pages.js"
+import { DmOlder } from "../components/ChatOlder.jsx"
+import { useOlder } from "./MessagesOlder.jsx"
+import { ChatNewest } from "../components/ChatNewest.jsx"
 import { canGoBack } from "../components/nav-depth.js"
+import { withType } from "./compose/media-kind.js"
 import { useKeyboardFrame } from "../components/keyboard-frame.js"
 import { SECRET_KEY_BLOCKED, containsSecretKey } from "../net/secret-key-leak.js"
 import { MissedNames, PeerFace, PeerName } from "../components/DmPeer.jsx"
@@ -36,6 +40,10 @@ import { withoutReplyCode } from "../net/message-refs.js"
 import { ChatFace } from "../components/ChatFace.jsx"
 import { useDmTrust } from "../components/useDmTrust.js"
 import { convInbox } from "../net/dm-trust.js"
+import { useChatDraft } from "../components/useChatDraft.js"
+import { chatDraftKey } from "../net/chat-drafts.js"
+import { startUnsent } from "../net/dm-unsent.js"
+import "../net/chat-unsent.js" // asks before a page with an unsent message is left
 
 /** Return sends, as on the Mac app and every desktop chat; Shift or Option + Return is a new line. On a touch screen
  *  Return is a new line and Send is the button, as on the iPhone. Never mid-composition (an IME's Return picks a word). */
@@ -46,7 +54,7 @@ export const backToMessages = (win = globalThis) => { if (canGoBack(win)) win.hi
  *  bottom of the layout viewport, and `position: sticky` counts from there, so the box sat under it (B8). null: no
  *  keyboard (the stylesheet's offset above the tab bar applies). */
 export const keyboardLift = (frame, layoutHeight) => frame ? Math.max(0, Math.round(layoutHeight - frame.top - frame.height)) : null
-const coarse = () => globalThis.matchMedia?.("(pointer: coarse)").matches ?? false
+export const coarse = () => globalThis.matchMedia?.("(pointer: coarse)").matches ?? false
 const fiveLines = el => { const cs = getComputedStyle(el); return parseFloat(cs.lineHeight || "20") * 5 + parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom) + 2 }
 
 // A pasted image can come without a type; preparePhoto decides whether it's a drawable image.
@@ -54,24 +62,26 @@ const isImageFile = f => !f.type || /^image\//.test(f.type)
 // A video goes locked too (net/dm-video.js).
 const isAttachable = f => isImageFile(f) || isVideoFile(f)
 // A pasted image with no type is named as a PNG so the tray (takeFiles) keeps it; preparePhoto still checks it draws.
-const typed = files => [...(files ?? [])].map(f => f.type ? f : new File([f], f.name || "pasted.png", { type: "image/png" }))
+const typed = files => [...(files ?? [])].map(withType).map(f => f.type ? f : new File([f], f.name || "pasted.png", { type: "image/png" }))
 
 export function ConversationScreen({ ctx, peer }) {
-  const { messages, note, trouble, retry, refresh, more, loaded } = useMessages(ctx)
+  const { messages, note, trouble, retry, refresh, more, loaded, syncing } = useMessages(ctx)
   const { blocked } = useBlocks(ctx)
   const lift = keyboardLift(useKeyboardFrame(coarse()), globalThis.document?.documentElement.clientHeight ?? 0)
-  // A link may start the box with a message (DMThreadView initialMessage): typed in, never sent until Send.
-  const [text, setText] = useState(() => dmPrefill().text)
+  // The half-written message, its photos and its reply outlive this screen (net/chat-drafts.js).
+  const draft = useChatDraft(chatDraftKey(ctx.session.pubkey, "dm", peer))
+  const { text, setText, replying, setReplying } = draft // `replying`: what the next send answers (net/dm-reply.js)
   const [status, setStatus] = useState("")
+  // Unsent messages are kept, encrypted, for when the phone closes the tab; the last visit's are back in their boxes.
+  useEffect(() => { if (!note) startUnsent(ctx) }, [note])
   // The NIP-04 banner's ✕, tapped once in this browser: hidden in every conversation (net/nip04-banner.js).
   const [legacyClosed, setLegacyClosed] = useState(nip04BannerDismissed)
   const closeLegacy = () => { dismissNip04Banner(); setLegacyClosed(true) }
-  // Photos, videos and Vault items for the next send, in pick order (GroupAttach.jsx useGroupTray), emptied on a new peer.
-  const tray = useGroupTray(peer, setStatus)
+  // Photos, videos and Vault items for the next send, in pick order (GroupAttach.jsx useGroupTray).
+  const tray = useGroupTray(draft, setStatus)
   const preparing = tray.reading // a photo being redrawn: Send waits for it
   const [vaultPick, setVaultPick] = useState(false)
   const [dragging, setDragging] = useState(false)
-  const [replying, setReplying] = useState(null) // the message the next send replies to (net/dm-reply.js)
   const end = useRef(null)
   const thread = useRef(null)
   // Who reacted (GroupReactorsSheet.jsx, Apple MessageReactorsSheet): a tap on a bubble's chips opens it.
@@ -93,7 +103,7 @@ export function ConversationScreen({ ctx, peer }) {
   const accepted = convInbox(peer, rows.some(m => m.from === me), useDmTrust(ctx), new Set([me]))
   const followsPk = pk => ctx.account.follows.includes(pk)
   // @ suggests the people in this conversation; a pick goes out as nostr:nprofile, never as a p tag (ChatMentions.jsx).
-  const mentions = useChatMentions({ field, text, setText, members, me, follows: ctx.account.follows, blocked })
+  const mentions = useChatMentions({ field, text, setText, members, me, follows: ctx.account.follows, blocked, tokens: draft.tokens, setTokens: draft.setTokens })
   // Hold a bubble to react, or to take your reaction back (dm-react.js); a failure says so under the box.
   const canReact = !note && !isBlocked
   const reactTo = (m, a) => (a.remove ? removeDmReaction(ctx, peer, a.remove) : sendDmReaction(ctx, peer, m, a.react, { custom: a.custom }))
@@ -102,14 +112,17 @@ export function ConversationScreen({ ctx, peer }) {
   const chipsOf = dmReactionsFor(getMessages().reactions, peer, { me, blocked })
   // Swipe a bubble left, or Reply in its hold bar: the next message answers it (an e tag, dms.js) until sent or ×.
   const startReply = m => { setReplying(m); field.current?.focus() }
-  useEffect(() => setReplying(null), [peer])
 
-  useEffect(() => { const { text: t, hash } = dmPrefill(); if (t) history.replaceState(history.state, "", hash) }, [])
+  // A link may start the box with a message (DMThreadView initialMessage): typed in after what's there, never sent until Send.
+  useEffect(() => { const { text: t, hash } = dmPrefill(); if (t) { setText(cur => (!cur.trim() || cur === t ? t : `${cur}\n${t}`)); history.replaceState(history.state, "", hash) } }, [])
   useEffect(() => { fetchProfiles(ctx.vault, members, uniq([...ctx.account.relays.read, ...DEFAULT_RELAYS, ...PROFILE_RELAYS])).catch(() => {}) }, [peer])
   // Their DM relays and mine, looked up now so the first Send goes straight out.
   useEffect(() => { if (!note) warmDmRelays(ctx, peer) }, [peer, note])
-  // To the bottom only while you are there or just sent; reading older ones, nothing moves you (chat-scroll.js, A3).
-  useChatScroll({ end, thread, rows, me, key: peer })
+  // A page at a time, from the newest up (chat-pages.js). To the bottom only while you are there or just sent; reading
+  // older ones, nothing moves you (chat-scroll.js, A3).
+  // Scrolled up past what this browser has read, the inbox relays are asked for older ones (net/dm-older.js).
+  const older = useOlder(ctx, { count: rows.length, loaded: loaded && !syncing && !note })
+  const pages = useChatPages({ end, thread, rows, me, key: peer, older: { auto: older.auto, whenUp: true, load: older.load } })
   // What's on screen is read: on opening, and as messages land while the tab is in front (DMThreadView markAsRead).
   useEffect(() => {
     const read = () => { if (document.visibilityState !== "hidden" && !isBlocked) markRead(me, rows) }
@@ -140,12 +153,15 @@ export function ConversationScreen({ ctx, peer }) {
     // sent straight away. A send that fails stays in the thread as "Not sent" with Try again (net/dms.js).
     const replyTo = replying?.rid ?? null
     // The tray empties now (the bubbles say "(photo)" / "(video)"; the files stay with the sends).
-    setText(""); setStatus(""); mentions.clear(); setReplying(null); tray.clear()
+    setText(""); setStatus(""); mentions.clear(); setReplying(null); tray.clear(); draft.put({ status: "" })
     field.current?.focus()
-    const failed = await sendDmBatch(dmSendPlan(t, items), { replyTo, lockFile, send: (words, opts) => sendMessage(ctx, peer, words, opts) })
+    draft.put(d => ({ waiting: d.waiting + 1 }))
+    const failed = await sendDmBatch(dmSendPlan(t, items), { replyTo, lockFile, send: (words, opts) => sendMessage(ctx, peer, words, opts) }).finally(() => draft.put(d => ({ waiting: d.waiting - 1 })))
     if (failed.length) setStatus(sendFailure(failed[0]))
   }
 
+  // The signer stopped opening messages: said by the message box, as a chat opens at its newest message, far from its top.
+  const stuck = !!trouble && !note && !isBlocked
   return (
     <main class="screen dm-screen">
       <header class="screen-head">
@@ -155,9 +171,9 @@ export function ConversationScreen({ ctx, peer }) {
       </header>
       {room && <nav class="dm-members" aria-label="People in this conversation">{members.map(pk => <a key={pk} href={`#/profile/${pk}`}><MessageName pubkey={pk} /></a>)}</nav>}
       {note && <div class="status-line">Your messages can't be read here ({note}).</div>}
-      <SignerTrouble trouble={trouble} retry={retry} />
+      {!stuck && <SignerTrouble trouble={trouble} retry={retry} />}
       <AuthTrouble refresh={refresh} />
-      <OpenMore ctx={ctx} more={more} />
+      {!stuck && <OpenMore ctx={ctx} more={more} />}
       {hasLegacy(rows) && !legacyClosed && <div class="status-line dm-legacy-note" role="note">
         <span>Some messages use NIP-04 (legacy encryption). New messages default to NIP-17.</span>
         <button type="button" class="dm-legacy-close" aria-label="Dismiss" onClick={closeLegacy}>✕</button>
@@ -165,7 +181,8 @@ export function ConversationScreen({ ctx, peer }) {
       {isBlocked && <div class="status-line">{room ? "You blocked everyone else here, so their messages are hidden and you can't message them." : "You blocked this person, so their messages are hidden here and you can't message them."}</div>}
       <div class="dm-thread" ref={thread}>
         {!rows.length && !note && (loaded ? <p class="empty">Start a conversation</p> : <BubbleSkeletons />)}
-        {rows.map(m => {
+        {rows.length > 0 && !note && <DmOlder atTop={pages.atTop} older={older} loaded={loaded && !syncing} />}
+        {pages.shown.map(m => {
           const bubble = (
           <ReactBubble key={m.from === me ? m.id : undefined} dataId={m.from === me ? m.id : undefined} class={`dm-bubble${m.from === me ? " mine" : ""}${m.pending ? " pending" : ""}${m.failed ? " failed" : ""}`}
             ctx={ctx} chips={chipsOf(m.rid)} mine={m.from === me} load={from => from.every(pk => pk === me || followsPk(pk))}
@@ -175,7 +192,7 @@ export function ConversationScreen({ ctx, peer }) {
                 into /feed; dm keeps video links as links and names only people already in memory (no profile fetch), and a stranger’s
                 images wait for a tap. */}
             {room && m.from !== me && <span class="dm-sender"><MessageName pubkey={m.from} /></span>}
-            {m.replyTo && <DmReplyQuote parent={parentIn(rows, m.replyTo)} me={me} />}
+            {m.replyTo && <DmReplyQuote parent={parentIn(rows, m.replyTo)} me={me} show={pages.show} />}
             <NoteText content={withoutReplyCode(m.content, m.replyTo)} tags={m.emoji} depth={1} dm images={m.from === me || followsPk(m.from)} pay={accepted} />
             {m.failed
               ? <span class="dm-meta dm-failed" role="alert">Not sent<MissedNames missed={m.missed} /> · <button type="button" class="link" onClick={() => m.resend().catch(err => setStatus(sendFailure(err)))}>Try again</button> · <button type="button" class="link" onClick={() => dropFailed(m.id)}>Remove</button></span>
@@ -195,13 +212,15 @@ export function ConversationScreen({ ctx, peer }) {
           onDragOver={e => { if ([...(e.dataTransfer?.items ?? [])].some(i => i.kind === "file")) { e.preventDefault(); setDragging(true) } }}
           onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget)) setDragging(false) }}
           onDrop={e => { e.preventDefault(); setDragging(false); attach(e.dataTransfer?.files) }}>
-          {status && <div class="status-line error" role="status">{status}</div>}
+          <ChatNewest pages={pages} />
+          {stuck && <><SignerTrouble trouble={trouble} retry={retry} /><OpenMore ctx={ctx} more={more} /></>}
+          {(status || draft.status) && <div class="status-line error" role="status">{status || draft.status}</div>}
           <GroupAttachTray items={tray.items} busy={false} onRemove={tray.remove} />
           {replying && <DmReplyBar parent={replying} me={me} onCancel={() => { setReplying(null); field.current?.focus() }} />}
           {mentions.strip}
           <div class="dm-compose-row">
             <GroupAttachButton disabled={preparing} room={tray.room} picker={picker} onFiles={attach} onVault={() => setVaultPick(true)} onPaste={pastePhoto} />
-            <textarea ref={field} rows={1} value={text} onInput={e => { setText(e.currentTarget.value); mentions.track(e.currentTarget) }} placeholder="Message…" aria-label="Message"
+            <textarea ref={field} rows={1} value={text} onInput={e => { setText(e.currentTarget.value); if (!e.currentTarget.value) draft.put({ status: "" }); mentions.track(e.currentTarget) }} placeholder="Message…" aria-label="Message"
               aria-autocomplete="list" aria-expanded={mentions.open} aria-controls={mentions.open ? "chat-mentions" : undefined} onClick={e => mentions.track(e.currentTarget)}
               onKeyDown={e => { if (mentions.keyDown(e)) return; if (e.key === "Escape" && replying) { e.preventDefault(); return setReplying(null) } if (sendsOnEnter(e, coarse())) { e.preventDefault(); e.currentTarget.form?.requestSubmit() } }}
               onPaste={e => {
@@ -214,7 +233,8 @@ export function ConversationScreen({ ctx, peer }) {
           </div>
         </form>
       )}
-      {vaultPick && <GroupVaultPicker ctx={ctx} room={tray.room} onPick={b => { setVaultPick(false); tray.addHosted(b) }}
+      {(note || isBlocked) && <ChatNewest pages={pages} bare />}
+      {vaultPick && <GroupVaultPicker ctx={ctx} room={tray.room} onFailed={setStatus} onPick={b => { setVaultPick(false); tray.addHosted(b) }}
         onDevice={() => { setVaultPick(false); picker.current?.click() }} onClose={() => setVaultPick(false)} />}
       {reactorsOf && <GroupReactorsSheet ctx={ctx} chips={reactorsChips} me={me} follows={new Set(ctx.account.follows)}
         load={from => from.every(pk => pk === me || followsPk(pk))} onClose={() => setReactorsOf("")} />}

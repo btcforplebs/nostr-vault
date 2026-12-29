@@ -1,6 +1,5 @@
 import Foundation
 import Combine
-import Network
 #if os(iOS)
 import UIKit
 #endif
@@ -58,17 +57,21 @@ final class MeshCopyV2Service: ObservableObject {
     private var watchers: Set<AnyCancellable> = []
     /// The next try at an unreachable copy, while one is waiting.
     private var retryTask: Task<Void, Never>?
-    /// The hourly check while the app is open (MeshRankNudge.recheckEvery).
+    /// Stops in a row the pending copy starts again from (`againAfter`).
+    private var restarts = 0
+    /// When the pending copy was last tried, and whether the mesh reached its device.
+    private var triedAt = 0
+    private var reached = false
+    /// The look for due devices while the app is open (MeshCopyV2.lookEvery).
     private var recheckTask: Task<Void, Never>?
+    /// When each device's catch-up was last tried, and the last full check.
+    private var syncTriedAt: [String: Int] = [:]
+    private var checkedAt = 0
     /// When each paired desktop this device never copied from last had a
     /// rank pull started, this run (MeshRankPull.due).
     private var rankPulledAt: [String: Int] = [:]
 
     private static var now: Int { Int(Date().timeIntervalSince1970) }
-
-    /// Whether this device is on Wi-Fi (or a wire) now, for Wi-Fi only.
-    private let path = NWPathMonitor()
-    private var onWiFi = false
 
     /// A copy or catch-up is starting or running. A relay restart would cut
     /// it, so settings restarts wait for this to clear
@@ -93,11 +96,7 @@ final class MeshCopyV2Service: ObservableObject {
     /// Resume and catch up when the relay comes up and when the app comes back.
     func startWatching() {
         guard watchers.isEmpty else { return }
-        path.pathUpdateHandler = { [weak self] p in
-            let wifi = p.status == .satisfied && (p.usesInterfaceType(.wifi) || p.usesInterfaceType(.wiredEthernet))
-            Task { @MainActor in self?.onWiFi = wifi }
-        }
-        path.start(queue: DispatchQueue(label: "com.haven.mesh-copy.path"))
+        CopyFilesSwitch.shared.start()
         RelayProcessManager.shared.$isRunning
             .removeDuplicates()
             .sink { [weak self] running in
@@ -111,14 +110,23 @@ final class MeshCopyV2Service: ObservableObject {
             .sink { [weak self] _ in self?.reconnect() }
             .store(in: &watchers)
         #endif
+        #if os(iOS)
+        let link = FipsMeshService.shared.$status.map { _ in () }
+        #else
+        let link = MacFipsMeshService.shared.$status.map { _ in () }
+        #endif
+        // After the new value is in: $status fires before it.
+        link.receive(on: DispatchQueue.main)
+            .sink { [weak self] in self?.linkChanged() }
+            .store(in: &watchers)
         CopySettingsSync.shared.startWatching()
         CopyAccountsSync.shared.startWatching()
-        // A Mac's new trust rank arrives on its nudge (rankReady); this
-        // catches a missed one, and any catch-up, within the hour.
+        // Every 15 minutes with each device copied from (`look`). A Mac's new
+        // trust rank arrives on its nudge; a missed one comes within the hour.
         recheckTask = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: UInt64(MeshRankNudge.recheckEvery * 1_000_000_000))
-                self?.reconnect()
+                try? await Task.sleep(nanoseconds: UInt64(MeshCopyV2.lookEvery) * 1_000_000_000)
+                self?.look()
             }
         }
     }
@@ -179,6 +187,7 @@ final class MeshCopyV2Service: ObservableObject {
             return .busy
         }
         record.pending = .init(peer: peer, name: name, freshStart: true)
+        restarts = 0
         record.retryNow()
         stopRetrying()
         peerName = name
@@ -189,6 +198,7 @@ final class MeshCopyV2Service: ObservableObject {
     /// The failed state's Try again: a fresh few minutes of tries.
     func tryAgain() {
         guard let p = record.pending, !starting, current == nil else { return }
+        restarts = 0
         record.retryNow()
         stopRetrying()
         peerName = p.name
@@ -215,6 +225,12 @@ final class MeshCopyV2Service: ObservableObject {
         retryTask = nil
         unreachable = next
         guard case .after(let seconds) = next else { return }
+        tryPending(peer: peer, in: seconds)
+    }
+
+    /// One more try at the pending copy with `peer`, `seconds` from now.
+    private func tryPending(peer: String, in seconds: Int) {
+        retryTask?.cancel()
         retryTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(seconds) * 1_000_000_000)
             guard !Task.isCancelled, let self else { return }
@@ -222,6 +238,24 @@ final class MeshCopyV2Service: ObservableObject {
             guard let p = self.record.pending, p.peer == peer, !self.starting, self.current == nil else { return }
             await self.run(peer: p.peer, fresh: p.freshStart)
         }
+    }
+
+    /// The mesh reaches the pending copy's device again: carry on now, not
+    /// at the next try. Once per time it comes back, 15 s apart at least.
+    private func linkChanged() {
+        guard let p = record.pending else { reached = false; return }
+        #if os(iOS)
+        let now = FipsMeshService.shared.reachedNpubs.contains(p.peer)
+        #else
+        let now = MacFipsMeshService.shared.reachedNpubs.contains(p.peer)
+        #endif
+        defer { reached = now }
+        guard now, !reached, unreachable != .none, !starting, current == nil,
+              RelayProcessManager.shared.isRunning,
+              Self.now - triedAt >= MeshCopyV2.unreachableRetryEvery else { return }
+        record.retryNow()
+        stopRetrying()
+        Task { await run(peer: p.peer, fresh: p.freshStart) }
     }
 
     /// Remove device, both sides (any device can be A or B; Tron's review of
@@ -238,9 +272,30 @@ final class MeshCopyV2Service: ObservableObject {
         syncState.failed[peer] = nil
     }
 
+    /// Once a minute while the app is open: starts what is due. A first copy
+    /// B gave up on gets one try per `syncEvery`, and doesn't hold up the
+    /// catch-ups with the other devices.
+    private func look() {
+        #if os(iOS)
+        guard UIApplication.shared.applicationState != .background else { return }
+        #endif
+        guard !starting, current == nil, retryTask == nil, RelayProcessManager.shared.isRunning else { return }
+        let now = Self.now
+        if let p = record.pending, now - triedAt >= MeshCopyV2.syncEvery {
+            peerName = p.name
+            Task { await run(peer: p.peer, fresh: p.freshStart) }
+            return
+        }
+        if record.pending == nil, now - checkedAt >= Int(MeshRankNudge.recheckEvery) { return reconnect() }
+        syncState.queued = MeshSyncStatus.queued(syncState.queued, adding: record.lookDue(now: now, tried: syncTriedAt),
+                                                 running: nil)
+        if !syncState.queued.isEmpty { Task { await syncQueued() } }
+    }
+
     /// The pending copy resumes; copied devices get a catch-up when due.
     private func reconnect() {
         guard !starting, current == nil, RelayProcessManager.shared.isRunning else { return }
+        checkedAt = Self.now
         if let p = record.pending {
             // The relay came up or the app came back: a fresh window of tries.
             record.retryNow()
@@ -255,13 +310,11 @@ final class MeshCopyV2Service: ObservableObject {
         }
         adoptHeldPeers()
         if restartRefusedCopy() { return }
-        if let peer = record.syncDue(now: Self.now).first {
-            Task { await sync(peer: peer) }
-            return
-        }
-        // Rank only: every paired desktop never copied from, hourly.
-        let due = MeshRankPull.due(Self.pairedDevices, copied: record.copied, pending: record.pending?.peer,
-                                   pulledAt: rankPulledAt, now: Self.now)
+        // Every device due, one after another: one that is away must not
+        // keep the others waiting. Rank only: every paired desktop never
+        // copied from, hourly.
+        let due = record.syncDue(now: Self.now) + MeshRankPull.due(
+            Self.pairedDevices, copied: record.copied, pending: record.pending?.peer, pulledAt: rankPulledAt, now: Self.now)
         guard !due.isEmpty else { return }
         syncState.queued = MeshSyncStatus.queued(syncState.queued, adding: due, running: current)
         Task { await syncQueued() }
@@ -305,26 +358,12 @@ final class MeshCopyV2Service: ObservableObject {
         if !syncState.queued.isEmpty { Task { await syncQueued() } }
     }
 
-    private func sync(peer: String) async {
-        guard !starting, current == nil else {
-            Self.log(.busyWithAnother, peer: peer)
-            return
-        }
-        guard let base = await Self.base(peer) else {
-            Self.log(.noMeshLink(seconds: 0), peer: peer)
-            return
-        }
-        // Stamped by the done line (Record.finished), not here: a run cut
-        // short is due again at the next reconnect.
-        if catchUp(peer: peer, base: base) == .started { current = peer }
-    }
-
     /// Hands one catch-up to the engine. No signed start: the engine holds
     /// the copy token, and the mesh never uses the account key.
     private func catchUp(peer: String, base: String) -> MeshCopyV2.StartResult {
         // A light phone (Full copy off), or a full one off Wi-Fi while Wi-Fi
         // only is on, catches up on notes only (multi-Mac rules §3, rule 7).
-        let filesToo = catchUpMovesFiles
+        let filesToo = CopyFilesSwitch.shared.allowed.take
         return MeshCopyV2.StartResult(code: peer.withCString { p in base.withCString { b in
             filesToo ? CopySyncC(mutating(p), mutating(b)) : CopySyncNotesOnlyC(mutating(p), mutating(b))
         } })
@@ -373,29 +412,23 @@ final class MeshCopyV2Service: ObservableObject {
             // Removed, or started by someone else, while the mesh dialled.
             guard syncState.queued.first == peer, current == nil, !starting else { continue }
             let code = base.map { record.copied[peer] != nil ? catchUp(peer: peer, base: $0) : rankPull(peer: peer, base: $0) }
-            if code == .busy { return }
+            if code == .busy {
+                Self.log(.busyWithAnother, peer: peer)
+                return
+            }
             syncState.queued.removeFirst()
+            syncTriedAt[peer] = Self.now
             if code == .started {
                 current = peer
+                // Stamped by the done line (Record.finished), not here: a
+                // run cut short is due again.
+                record.catchingUp(peer)
                 syncState.failed[peer] = nil
             } else {
                 if base == nil { Self.log(.noMeshLink(seconds: 0), peer: peer) }
                 syncState.failed[peer] = base == nil ? "unreachable" : "not_started"
             }
         }
-    }
-
-    /// Whether this device's catch-up moves files as well as notes.
-    private var catchUpMovesFiles: Bool {
-        #if os(macOS)
-        return true
-        #else
-        let config = ConfigService.shared.config
-        let full = YourDevicesLogic.keepsFullCopy(isDesktop: false, mobileVault: FipsMeshService.shared.kioskActive,
-                                                  stored: config.keepFullCopy)
-        return YourDevicesLogic.catchUpMovesFiles(fullCopy: full, isDesktop: false,
-                                                  wifiOnly: config.fullCopyWifiOnly, onWiFi: onWiFi)
-        #endif
     }
 
     /// Own devices' web domains learned over the mesh (CopyPeerDomainsC), by
@@ -412,6 +445,7 @@ final class MeshCopyV2Service: ObservableObject {
     /// while the relay is still coming up.
     private func run(peer: String, fresh: Bool) async -> MeshCopyV2.StartResult {
         starting = true
+        triedAt = Self.now
         defer { starting = false }
         if !RelayProcessManager.shared.isRunning, RelayProcessManager.shared.state != .booting {
             RelayProcessManager.shared.startRelay(config: ConfigService.shared.config)
@@ -445,12 +479,12 @@ final class MeshCopyV2Service: ObservableObject {
             // `.busy`: the engine run began before this call, so its start
             // is unknown here and earns no G1 stamp (Tron L2).
             if result != .started, !seenBefore { currentStartedAt = nil }
-            // The engine holds the token now: a cut copy resumes without a new proof.
-            if record.pending?.peer == peer { record.pending?.freshStart = false }
+            // The signed start is kept until the other device answers
+            // (Record.answered): the engine taking the job is not an answer.
         } else if !dialled {
             Self.log(.noMeshLink(seconds: Self.now - startedAt), peer: peer)
             // No COPY line comes for a try that never reached the engine.
-            if unreachable != .none { missed(peer: peer) }
+            missed(peer: peer)
         } else {
             RelayProcessManager.shared.addLog("Mesh copy: not started (\(result))", level: "ERROR")
         }
@@ -496,7 +530,7 @@ final class MeshCopyV2Service: ObservableObject {
         for line in lines {
             let following = current != nil || record.pending != nil
             let peer = current ?? record.pending?.peer
-            if line.isFinished { finished(line, peer: peer) }
+            if line.isFinished { finished(line, peer: peer) } else if let peer { record.answered(line, peer: peer) }
             // Set before `progress`, which the copy screen follows.
             followReach(line, peer: peer)
             if following { progress = line }
@@ -526,11 +560,22 @@ final class MeshCopyV2Service: ObservableObject {
     /// then show it failed. A copy moving again, or ending any other way,
     /// stops the tries.
     private func followReach(_ line: MeshCopyV2.Progress, peer: String?) {
-        if line.isFinished, line.error == "unreachable", let peer, record.pending?.peer == peer {
+        // Another device's catch-up says nothing about the pending copy.
+        if let pending = record.pending, pending.peer != peer { return }
+        if line.isFinished, line.error == "unreachable", let peer, record.pending != nil {
             missed(peer: peer)
-        } else if unreachable != .none {
+            return
+        }
+        if unreachable != .none {
             if !line.isFinished { record.retryNow() }
             stopRetrying()
+        }
+        guard line.isFinished else { return }
+        if let peer, record.pending != nil, let seconds = MeshCopyV2.againAfter(line.error, tries: restarts) {
+            restarts += 1
+            tryPending(peer: peer, in: seconds)
+        } else {
+            restarts = 0
         }
     }
 }

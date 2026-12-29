@@ -23,7 +23,7 @@ struct RelaysFeedView<Row: View>: View {
                 emptyState(icon: FeedMode.relays.symbolName, title: "Pick relays to read",
                            message: "This feed shows posts from only the relays you pick, and a post from here goes only to them.",
                            retry: false)
-            } else if model.notes.isEmpty && model.isLoading {
+            } else if model.notes.isEmpty && (model.isLoading || model.loadingOlder) {
                 ProgressView()
                     .controlSize(.large)
                     .tint(Color.havenPurple)
@@ -51,6 +51,8 @@ struct RelaysFeedView<Row: View>: View {
             }
         }
         .onDisappear { model.stop() }
+        .onReceive(feedService.ownFeedRefresh) { model.reload() }
+        .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("BlockedAccountsUpdated"))) { _ in model.pruneBlocked() }
         .onChange(of: store.selection) { _, _ in start() }
         .onReceive(TrustPathService.webChanged) { model.trustChanged() }
         .onChange(of: configService.config.globalShowsEveryone) { _, _ in model.trustChanged() }

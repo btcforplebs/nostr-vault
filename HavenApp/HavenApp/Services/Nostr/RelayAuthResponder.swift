@@ -434,7 +434,6 @@ struct RelayAuthState {
     }
 
     static let keep = 200
-    static let authRequired = "auth-required"
 
     private(set) var challenge: String?
     private var phase = Phase.idle
@@ -589,7 +588,7 @@ struct RelayAuthState {
     }
 
     private mutating func refused(_ id: String?, reason: String?, auto: () -> Bool) -> Step {
-        guard let id, let reason, reason.hasPrefix(Self.authRequired), frames[id] != nil else { return .none }
+        guard let id, let reason, AuthRequired.asks(reason), frames[id] != nil else { return .none }
         switch phase {
         case .accepted:
             phase = .done(refused: true)

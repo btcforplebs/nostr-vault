@@ -38,7 +38,9 @@ import com.nostrvault.service.FeedService.Companion.RECOMPUTE_DEBOUNCE_MS
         val account = cfg.activeOrOwnerNpub()
         val list = cfg.blockedForActiveAccount()
         scope.launch(Dispatchers.IO) {
-            val failed = nostrService.publishMuteListChange(account, add, remove, list, privateBefore) ?: return@launch
+            val failed = nostrService.publishMuteListChange(
+                account, add, remove, list, privateBefore, onRefused = { notificationManager.showError(it) },
+            ) ?: return@launch
             withContext(Dispatchers.Main) { notificationManager.showError(failed) }
         }
     }

@@ -25,6 +25,7 @@ if not Gtk.init_check()[0]:
     sys.exit(1)
 print("GUARD %d" % (1 if m.PASTE_GUARD else 0), flush=True)
 print("WEBKIT %d.%d.%d" % m.webkit_version(), flush=True)
+m.nv_port.held = lambda *_a: True  # this page stands in for the vault's: no one holds its port (nv_port.py)
 app = m.App()
 app.register(None)
 app.make_window()

@@ -112,6 +112,7 @@ internal fun NavGraphBuilder.tabRoutes(
                 onReply = { navController.navigate(Screen.ComposeNote.createRoute(replyToNoteId = it)) },
                 onQuote = { navController.navigate(Screen.ComposeNote.createRoute(quoteToNoteId = it)) },
                 onAddressClick = { navController.navigate(Screen.AddressLink.createRoute(it)) },
+                onVaultSearch = navController::openVaultSearch,
             ),
         )
     }
@@ -127,6 +128,8 @@ internal fun NavGraphBuilder.tabRoutes(
             onGroupClick = { ref -> navController.navigate(Screen.GroupChat.createRoute(ref)) },
             onJoinGroup = { navController.navigate(Screen.GroupJoin.createRoute()) },
             onGroupPreview = { ref -> navController.navigate(Screen.GroupPreview.createRoute(ref)) },
+            onGroupPage = { ref -> navController.navigate(Screen.GroupInfo.createRoute(ref)) },
+            onGroupRelay = { relay -> navController.navigate(Screen.GroupRelay.createRoute(relay)) },
             onCreateGroup = { navController.navigate(Screen.GroupCreate.route) },
             onProfileClick = { pk -> navController.navigate(Screen.Profile.createRoute(pk)) },
         )

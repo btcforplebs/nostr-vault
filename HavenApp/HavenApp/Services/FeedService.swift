@@ -113,6 +113,8 @@ class FeedService: ObservableObject {
     /// and publishing it would replace every follow on every relay.
     @Published var contactListConfirmed = false
     @Published var isLoadingExtendedNetwork = false
+    /// A refresh was asked for while Hashtags or Relays is open; those load themselves.
+    let ownFeedRefresh = PassthroughSubject<Void, Never>()
     /// The local DVM feeds being computed now (Popular, Catch Up, Underrated).
     @Published var loadingDvmFeeds: Set<FeedMode> = []
     /// The local DVM feed on screen is being computed.
@@ -374,6 +376,7 @@ class FeedService: ObservableObject {
         var noteStats: [String: NoteStats]
         var popularNoteScores: [String: Double]
         var capturedAt: Date
+        var resumeFrom: Int64? = nil
     }
     var modeCaches: [String: ModeFeedCache] = [:]
     /// Older than this, a cached feed is dropped and the feed loads cold.

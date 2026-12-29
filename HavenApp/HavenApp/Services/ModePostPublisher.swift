@@ -18,12 +18,15 @@ enum ModePostPublisher {
         case upload(String)
         case signing
         case accountChanged
+        /// No relay took it (`publishLanded`). The composer keeps its draft.
+        case notTaken
 
         var errorDescription: String? {
             switch self {
             case .upload(let message): return message
             case .signing: return "Couldn't sign the post. Check your key or remote signer in Settings."
             case .accountChanged: return "The account changed while this was posting, so it was not sent. Switch back and post again."
+            case .notTaken: return "No relay confirmed your post. It may still have gone out, so check before you try again. Your draft is kept."
             }
         }
     }
@@ -31,8 +34,12 @@ enum ModePostPublisher {
     /// Uploads a file to this device's relay and the outside Blossom servers.
     /// A post that points at media only this phone holds is unreadable to
     /// everyone else, so anything short of an outside URL is an error.
+    /// `onFresh` hears about a file no server has yet, just before it goes up:
+    /// only such a file may be taken back later (`UploadDeleteRule`). `use` is
+    /// whose it is in `BlobsInUse`, to release first.
     static func upload(fileURL: URL, mimeType: String, configService: ConfigService, nostrService: NostrService,
-                       progress: ((Double) -> Void)? = nil) async throws -> UploadedBlob {
+                       progress: ((Double) -> Void)? = nil, use: UUID? = nil,
+                       onFresh: ((String, UploadDeleteRule.FreshUpload) -> Void)? = nil) async throws -> UploadedBlob {
         // Never upload where it was taken (MediaPrivacy).
         guard let cleanURL = await MediaPrivacy.removingLocation(fromFileAt: fileURL) else {
             throw PublishError.upload(MediaPrivacy.failureMessage)
@@ -44,7 +51,15 @@ enum ModePostPublisher {
         }
         let size = (try? FileManager.default.attributesOfItem(atPath: fileURL.path))?[.size] as? Int ?? 0
         let blossom = BlossomService(configService: configService, nostrService: nostrService)
-        let outcome = await blossom.uploadForPost(fileURL: fileURL, sha256: sha256, contentType: mimeType, progress: progress)
+        let use = use ?? UUID()
+        await BlobsInUse.shared.claim(sha256, by: use)
+        if let onFresh {
+            let signer = nostrService.activeHexPubkey
+            let lacking = await blossom.serversLackingBlob(sha256: sha256)
+            try Task.checkCancellation()
+            if let lacking { onFresh(sha256, .init(servers: lacking, signer: signer)) }
+        }
+        let outcome = await blossom.uploadForPost(fileURL: fileURL, sha256: sha256, contentType: mimeType, use: use, progress: progress)
         return UploadedBlob(url: try hostedURL(outcome), sha256: sha256, byteCount: size)
     }
 
@@ -67,6 +82,8 @@ enum ModePostPublisher {
             throw PublishError.upload("No outside media server took the upload. Try again when one is reachable.")
         case .noOutsideServer:
             throw PublishError.upload(MediaUploadOutcomeMessage.noOutsideServer)
+        case .homeServersOnly:
+            throw PublishError.upload(MediaUploadOutcomeMessage.homeServersOnly)
         case .vaultDidNotTake:
             throw PublishError.upload(MediaUploadOutcomeMessage.vaultDidNotTake)
         case .notSavedOnDevice:
@@ -92,6 +109,36 @@ enum ModePostPublisher {
                         nostrService: NostrService,
                         lockedTo lock: PostingAccount.Lock? = nil,
                         onRelayResult: ((String, Bool, String) -> Void)? = nil) async throws -> NostrEvent {
+        let event = try await signed(kind: kind, content: content, tags: tags, nostrService: nostrService, lockedTo: lock)
+        nostrService.postEvent(event, directBroadcast: false)
+        nostrService.broadcastRawEvent(rawDict(event), extraRelays: extraRelays, onRelayResult: onRelayResult)
+        return event
+    }
+
+    /// Sends a signed article, recipe or poll and returns once a relay has
+    /// taken it, or throws `.notTaken` (`PostLanding` says which relays
+    /// count). `publish` returns without waiting.
+    static func publishLanded(_ event: NostrEvent, extraRelays: [String] = [], nostrService: NostrService,
+                              lockedTo lock: PostingAccount.Lock) async throws {
+        let config = ConfigService.shared.config
+        guard PostingAccount.signedAsLocked(lockedNpub: lock.npub, lockedHex: lock.hex, activeNow: config.activeAccountNpub,
+                                            owner: config.ownerNpub, eventPubkey: event.pubkey) else {
+            throw PublishError.accountChanged
+        }
+        let vault = RelayProcessManager.shared
+        let relays = PostLanding.relays(
+            outside: config.writeRelays(forAuthor: event.pubkey) + extraRelays,
+            ownVault: vault.isRunning && !vault.isBooting ? config.nostrURL : nil,
+            vaultSendsForAuthor: config.ownRelayBlasts(author: event.pubkey), isLoopback: NostrService.isLoopbackRelay)
+        let landed = await PostLanding.deliver(to: relays, broadcast: { to, answer in
+            nostrService.broadcastRawEvent(rawDict(event), to: to, onRelayResult: answer)
+        }, keep: { nostrService.postEvent(event, directBroadcast: false) })
+        guard landed else { throw PublishError.notTaken }
+    }
+
+    /// Signs without sending. With `lockedTo`, only as that account.
+    static func signed(kind: Int, content: String, tags: [[String]], nostrService: NostrService,
+                       lockedTo lock: PostingAccount.Lock?) async throws -> NostrEvent {
         // Thrown, not just refused by the signer, so the composer shows why
         // and keeps its fields (SecretKeyLeak).
         if SecretKeyLeak.containsSecretKey(content: content, tags: tags) { throw SecretKeyLeak.Blocked() }
@@ -102,13 +149,13 @@ enum ModePostPublisher {
         guard let event = await nostrService.signEventAsync(kind: kind, content: content, tags: tags) else {
             throw PublishError.signing
         }
+        // Discarded while it was being signed (ShareCardWork).
+        try Task.checkCancellation()
         if let lock, !PostingAccount.signedAsLocked(lockedNpub: lock.npub, lockedHex: lock.hex,
                                                     activeNow: config().activeAccountNpub, owner: config().ownerNpub,
                                                     eventPubkey: event.pubkey) {
             throw PublishError.accountChanged
         }
-        nostrService.postEvent(event, directBroadcast: false)
-        nostrService.broadcastRawEvent(rawDict(event), extraRelays: extraRelays, onRelayResult: onRelayResult)
         return event
     }
 

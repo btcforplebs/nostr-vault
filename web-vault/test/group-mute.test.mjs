@@ -176,7 +176,7 @@ test("wired: notices, count, Groups tab dot, dock rows, row and info controls al
   assert.match(src("components/useUnreadTotal.js"), /onGroupMute\(bump\)/)
   assert.match(src("components/DockTabMenu.jsx"), /loudGroups\(unreadGroups\(g\), groupMutes\(g\.me\)\)/)
   for (const f of ["screens/MessagesScreen.jsx", "napplet/MessagesPane.jsx"]) {
-    assert.match(src(f), /useLoudUnreadGroups\(useGroups\(\)\)/, f)
+    assert.match(src(f), /useLoudUnreadGroups\((useGroups\(\)|g)\)/, f)
     assert.doesNotMatch(src(f), /useUnreadGroups\(/, f)
   }
   const row = src("components/GroupsSection.jsx")
@@ -184,7 +184,7 @@ test("wired: notices, count, Groups tab dot, dock rows, row and info controls al
   assert.match(row, /group-muted/)
   assert.match(row, /onContextMenu/)
   assert.match(row, /<GroupMuteMenu /)
-  assert.match(src("components/GroupInfo.jsx"), /<GroupMuteMenu [^>]*variant="info"/)
+  assert.match(src("screens/groups/GroupManage.jsx"), /<GroupMuteMenu [^>]*variant="info"/)
   const css = src("styles/groups.css")
   assert.match(css, /\.group-muted \.dm-dot \{ background: var\(--text-2\)/, "a muted row's dot is grey")
 })

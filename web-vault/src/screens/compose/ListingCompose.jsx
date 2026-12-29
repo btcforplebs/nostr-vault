@@ -5,13 +5,15 @@
 // (#/compose?type=listing). What isn't listed yet is kept as a draft.
 import { useEffect, useRef, useState } from "preact/hooks"
 import { publishKind } from "../../net/sync.js"
-import { mediaServers, uploadPhoto } from "../../net/upload.js"
+import { knownMediaServers as mediaServers, uploadPhoto } from "../../net/upload.js"
 import { COVER, jpegOrAsIs } from "../../net/image-compress.js"
 import { uniq } from "../../net/pool.js"
 import { Dialog } from "../../components/Moderation.jsx"
-import { canGoBack } from "../../components/nav-depth.js"
 import { PostResult } from "./PostResult.jsx"
 import { forgetIfSent, idbDrafts } from "./drafts.js"
+import { stoppable } from "./stoppable-signer.js"
+import { canGoBack, goBack } from "../../components/nav-depth.js"
+import { guardLeave, opensOver } from "../../net/leave-guard.js"
 import { MARKET_RELAYS } from "../../readers/market.js"
 import { CURRENCIES, EMPTY_LISTING, LISTING_CATEGORIES, LISTING_KIND, MAX_PHOTOS, buildListing, canPublishListing, hasListing,
   listingDraftOf, listingFromDraft, listingHint } from "../../readers/listing.js"
@@ -27,7 +29,10 @@ export function ListingCompose({ ctx }) {
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState(null)
   const [err, setErr] = useState("")
-  const [leaving, setLeaving] = useState(false)
+  const [leaving, setLeaving] = useState(null) // { go }: how they were leaving, once they have answered
+  const here = useRef(true) // false once this page is gone: a send that ends later moves nobody's page
+  useEffect(() => () => { here.current = false }, [])
+  const run = useRef(null) // the send under way: Cancel's Discard or Save Draft stops it while the signer still has it
 
   const drafts = useRef(null)
   drafts.current ??= idbDrafts(ctx.session.pubkey)
@@ -52,13 +57,17 @@ export function ListingCompose({ ctx }) {
   // Photos go up one after another, as they're picked, to the account's media servers.
   const queue = useRef(Promise.resolve())
   const servers = useRef(null)
+  const uploads = useRef(null) // stopped when the page is left
+  uploads.current ??= new AbortController()
+  useEffect(() => () => uploads.current.abort(), [])
   const patchPhoto = (id, patch) => setL(cur => ({ ...cur, photos: cur.photos.map(p => (p.id === id ? { ...p, ...patch } : p)) }))
   const upload = (id, file) => {
     patchPhoto(id, { status: "uploading", error: "" })
     queue.current = queue.current.then(async () => {
+      if (uploads.current.signal.aborted) return
       try {
         servers.current ??= await mediaServers(ctx)
-        const up = await uploadPhoto(await jpegOrAsIs(file, COVER), { ctx, servers: servers.current })
+        const up = await uploadPhoto(await jpegOrAsIs(file, COVER), { ctx, servers: servers.current, signal: uploads.current.signal })
         patchPhoto(id, { ...up, status: "done", file: null })
       } catch (e) { patchPhoto(id, { status: "failed", error: String(e?.message ?? e) }) }
     })
@@ -88,26 +97,41 @@ export function ListingCompose({ ctx }) {
   const publish = async e => {
     e?.preventDefault()
     if (!canPost) return
+    if (l.photos.some(p => p.status === "failed")) return setErr("A photo didn't upload. Retry it or remove it, then list it.")
     setErr(""); setResult(null); setBusy(true)
+    const signer = run.current = stoppable(ctx.signer)
     try {
       const { content, tags } = buildListing(l)
       // The marketplace relays too: that's where the grid, Shopstr and Plebeian look; your own relays rarely are.
-      const sent = await publishKind(ctx.vault, ctx.signer, ctx.session.pubkey, LISTING_KIND, content, uniq([...ctx.account.relays.write, ...MARKET_RELAYS]), tags)
+      const sent = await publishKind(ctx.vault, signer, ctx.session.pubkey, LISTING_KIND, content, uniq([...ctx.account.relays.write, ...MARKET_RELAYS]), tags)
       setResult(sent)
       const clear = () => { for (const p of l.photos) if (p.preview?.startsWith("blob:")) URL.revokeObjectURL(p.preview); setL(EMPTY_LISTING) }
       if (await forgetIfSent(sent, { stopSaving: () => setLoaded(false), clear, saving, drafts: drafts.current, key: DRAFT_KEY })) {
         setLoaded(true)
-        if (canGoBack()) history.back()
+        setLeaving(null)
+        if (here.current && canGoBack()) { left.current = true; history.back() }
       } else setErr("Not sent to any relay. Your listing is still here: try again.")
-    } catch (e) { setErr(String(e?.message ?? e)) } finally { setBusy(false) }
+    } catch (e) { if (!signer.stopped()) setErr(String(e?.message ?? e)) } finally { setBusy(false); run.current = null }
   }
-  const cancel = () => (hasListing(l) ? setLeaving(true) : history.back())
+  // Cancel, Back and a swipe ask. Another page opened over this one (a tab) doesn't: the draft is kept, and Back finds
+  // it. With a photo still going up everything asks, closing the tab too, as the draft wouldn't have that photo.
+  const now = useRef({}); now.current = { dirty: hasListing(l), uploading }
+  const left = useRef(false) // they have answered, or it's listed
+  useEffect(() => {
+    const isDirty = () => !left.current && now.current.dirty
+    const guard = guardLeave(globalThis, { isDirty, stays: () => opensOver() && !now.current.uploading, closing: () => isDirty() && now.current.uploading,
+      ask: to => setLeaving({ go: () => guard.leave(to) }) })
+    return () => guard.stop()
+  }, [])
+  const go = () => { left.current = true; leaving.go() }
+  const cancel = () => (hasListing(l) ? setLeaving({ go: goBack }) : goBack())
   const discard = async () => {
+    run.current?.stop()
     await saving.current
     await drafts.current.delete(DRAFT_KEY).catch(() => {})
     setLoaded(false)
-    setL(EMPTY_LISTING); setLeaving(false)
-    history.back()
+    setL(EMPTY_LISTING); setLeaving(null)
+    go()
   }
 
   const field = (key, props) => ({ value: l[key], readOnly: busy, onInput: e => set({ [key]: e.currentTarget.value }), ...props })
@@ -137,7 +161,7 @@ export function ListingCompose({ ctx }) {
           </div>
           <input ref={picker} type="file" accept="image/*" multiple hidden onChange={e => { addFiles(e.currentTarget.files); e.currentTarget.value = "" }} />
           <p class="muted small kind-note">At least one. The first is the cover in the grid.</p>
-          {l.photos.filter(p => p.status === "failed").map(p => <p key={p.id} class="error small">{p.error}</p>)}
+          {l.photos.filter(p => p.status === "failed").map(p => <p key={p.id} class="error small">{p.error} {p.file && <button type="button" class="small" disabled={busy} onClick={() => upload(p.id, p.file)}>Retry</button>}</p>)}
         </fieldset>
         <input class="kind-title" type="text" placeholder="What are you selling?" aria-label="What are you selling?" {...field("title")} />
         <input class="kind-field" type="text" placeholder="One-line summary (optional)" aria-label="Summary" {...field("summary")} />
@@ -166,13 +190,13 @@ export function ListingCompose({ ctx }) {
         {loaded && hasListing(l) && !result && <p class="muted small kind-note">Draft saved</p>}
       </form>
       {leaving && (
-        <Dialog label="Save this listing as a draft?" onClose={() => setLeaving(false)}>
+        <Dialog label="Save this listing as a draft?" onClose={() => setLeaving(null)}>
           <h3>Save this listing as a draft?</h3>
-          <p class="muted small">Drafts stay in this browser.</p>
+          <p class="muted small">Drafts stay in this browser.{uploading ? " A photo still uploading won't be in it." : ""}</p>
           <div class="mod-row compose-leave">
-            <button type="button" class="primary" onClick={() => { setLeaving(false); history.back() }}>Save Draft</button>
+            <button type="button" class="primary" onClick={() => { run.current?.stop(); setLeaving(null); go() }}>Save Draft</button>
             <button type="button" class="danger" onClick={discard}>Discard</button>
-            <button type="button" onClick={() => setLeaving(false)}>Keep Editing</button>
+            <button type="button" onClick={() => setLeaving(null)}>Keep Editing</button>
           </div>
         </Dialog>
       )}

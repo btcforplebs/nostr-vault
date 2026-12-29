@@ -7,6 +7,8 @@ import UniformTypeIdentifiers
 /// and Attach makes an animated GIF.
 struct MemeEditorView: View {
     let template: MemeTemplate
+    /// Closes the whole Meme sheet (a swipe down); Back only leaves the editor.
+    let onClose: () -> Void
     /// The finished PNG or GIF. The caller uploads and attaches it.
     var onAttach: (MemeExport) -> Void
 
@@ -29,6 +31,11 @@ struct MemeEditorView: View {
     @State private var isPlaying = true
     @State private var animationError: String?
     @FocusState private var textFocused: Bool
+    @Environment(\.dismiss) private var goBack
+    /// The boxes the template opened with.
+    @State private var openedBoxes: [MemeTextBox] = []
+    @State private var leaving: DiscardQuestion?
+    private var changed: Bool { boxes != openedBoxes }
 
     // Where a gesture started, so each move applies to the box as it was.
     // Each gesture clears only its own start: a pinch ending mid-drag must
@@ -83,7 +90,18 @@ struct MemeEditorView: View {
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
+        // Back asks too, once there is something to lose.
+        .navigationBarBackButtonHidden(changed)
+        .asksBeforeClosing($leaving, title: "Discard this meme?", changed: changed, close: onClose)
         .toolbar {
+            if changed {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button { leaving = DiscardQuestion { goBack() } } label: {
+                        Label("Back", systemImage: "chevron.backward")
+                    }
+                    .accessibilityLabel("Back")
+                }
+            }
             ToolbarItem(placement: .confirmationAction) {
                 Button("Attach") { attach() }
                     .fontWeight(.bold)
@@ -259,6 +277,7 @@ struct MemeEditorView: View {
             image = loaded
             if boxes.isEmpty {
                 boxes = MemeTextBox.starting(count: min(3, template.boxCount))
+                openedBoxes = boxes
                 selectedID = boxes.first?.id
             }
         } catch {

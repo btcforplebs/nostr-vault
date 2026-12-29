@@ -71,7 +71,7 @@ private struct PostFanItems: View {
                         .lineLimit(1)
                         .fixedSize()
                         .offset(y: lit && !reduceMotion ? -PostFanLayout.hoverLift : 0)
-                        .animation(Motion.control, value: lit)
+                        .animation(MenuMotion.kind(), value: lit)
                         .position(x: center.x + labelAt.dx, y: center.y + labelAt.dy)
                         .allowsHitTesting(false)
                 }
@@ -90,11 +90,11 @@ private struct PostFanItems: View {
                   y: size.height > 0 ? center.y / size.height : 1)
     }
 
-    /// One kind's open or fold: the engine's spring, staggered, Note first
+    /// One kind's open or fold, staggered, Note first
     /// out and last in. Turned round in the middle, all of them turn at once;
     /// Reduce Motion is a plain fade, also all at once.
     private func motion(index: Int) -> Animation {
-        let move = ShellMotion.open(reduced: reduceMotion)
+        let move = MenuMotion.fan(open: open, reduced: reduceMotion)
         if reduceMotion || turnedMidMove { return move }
         return move.delay(open ? PostFanLayout.openDelay(index: index)
                                : PostFanLayout.closeDelay(index: index, count: entries.count))
@@ -125,7 +125,7 @@ private struct PostFanItem: View, Equatable {
                 .shadow(color: Color.shade.opacity(hovered ? 0.4 : 0.3), radius: hovered ? 14 : 10, y: hovered ? 8 : 4)
                 .scaleEffect(hovered ? Motion.scale(1.1) : 1)
                 .offset(y: hovered && !Motion.isReduced ? -PostFanLayout.hoverLift : 0)
-                .animation(Motion.control, value: hovered)
+                .animation(MenuMotion.kind(), value: hovered)
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)

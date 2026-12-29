@@ -156,4 +156,42 @@ final class LightningPayTargetTests: XCTestCase {
         let merged = WalletTransaction.merge([tx("a", 30), tx("b", 20)], [tx("b", 20), tx("c", 25), tx("d", 10)])
         XCTAssertEqual(merged.map(\.id), ["a", "c", "b", "d"])
     }
+
+    // Hidden bug hunt, Settings 16: "check History" could hide the very payment.
+
+    private func sent(_ hash: String, _ state: String, at: Int, type: String = "outgoing") -> [String: Any] {
+        ["type": type, "state": state, "payment_hash": hash, "amount": 1_000, "created_at": at]
+    }
+
+    func testHistoryAsksForSentPaymentsThatHaventSettled() {
+        let params = WalletTransaction.unfinishedParams(limit: 20)
+        XCTAssertEqual(params["unpaid"] as? Bool, true)
+        XCTAssertEqual(params["type"] as? String, "outgoing")
+    }
+
+    func testAPaymentStillOnItsWayShowsInHistory() {
+        let settled = [sent("a", "settled", at: 10)].compactMap { WalletTransaction(nip47: $0) }
+        // A wallet that ignores `type` also hands over unpaid invoices of yours: left out.
+        let unfinished = WalletTransaction.unfinished([sent("b", "pending", at: 20), sent("a", "settled", at: 10),
+                                                       sent("c", "pending", at: 30, type: "incoming"),
+                                                       sent("d", "failed", at: 5)].compactMap { WalletTransaction(nip47: $0) })
+        let page = WalletTransaction.firstPage(settled: settled, unfinished: unfinished)
+        XCTAssertEqual(page.map(\.id), ["b", "a", "d"])
+        XCTAssertEqual(page.first?.state, .pending)
+    }
+
+    /// It settled between the two questions: the settled row wins.
+    func testAPaymentInBothListsShowsAsSettled() {
+        let settled = [sent("a", "settled", at: 10)].compactMap { WalletTransaction(nip47: $0) }
+        let late = [sent("a", "pending", at: 10)].compactMap { WalletTransaction(nip47: $0) }
+        XCTAssertEqual(WalletTransaction.firstPage(settled: settled, unfinished: late).map(\.state), [.settled])
+    }
+
+    func testAFailedRefreshSaysTheListMayBeOld() throws {
+        XCTAssertEqual(WalletTransaction.staleNote("Couldn't load history.", hasList: false), "Couldn't load history.")
+        XCTAssertTrue(WalletTransaction.staleNote("Couldn't load history.", hasList: true).hasSuffix("may be missing recent payments."))
+        let view = try String(contentsOf: ZapPendingTests.appFile("Views/Wallet/WalletLightningTab+History.swift"), encoding: .utf8)
+        XCTAssertFalse(view.contains("let historyError, transactions.isEmpty"), "shown above an old list too")
+        XCTAssertTrue(view.contains("NWCService.listUnfinishedPayments()"))
+    }
 }

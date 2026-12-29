@@ -216,7 +216,7 @@ func TestCopyNotesOnlyCatchUpSkipsFiles(t *testing.T) {
 		t.Fatal("a full round was not marked")
 	}
 	clearCopySynced("npub1peer")
-	if m := loadCopySync(); len(m) != 0 {
+	if m := loadCopySync(); len(m) != 1 || m[copyPeerKey(copyNotedMark)] == 0 { // this device's own
 		t.Fatalf("forgetting the peer kept a mark: %v", m)
 	}
 }

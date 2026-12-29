@@ -84,24 +84,28 @@ object GroupList10009 {
      * [tags] and [privateTags] with this device's [joins] and [leaves] applied.
      * A group [secret] says is private or closed goes in the encrypted half and
      * never in the public tags, so the public list doesn't show who is in it;
-     * one already listed publicly is moved over. Every other tag is kept.
+     * one already listed publicly is moved over. Every other tag is kept. [move]
+     * is off when the encrypted half couldn't be opened, so it won't be written:
+     * nothing goes into it, and a secret group's public tag stays where it is.
      */
     fun edited(
         tags: List<List<String>>,
         privateTags: List<List<String>>,
         joins: List<Entry>,
         leaves: Set<GroupRef>,
+        move: Boolean = true,
         secret: (GroupRef) -> Boolean,
     ): Halves {
         var pub = tags
         var priv = privateTags
-        for (e in entries(tags, allowLoopbackWs = true)) if (secret(e.ref)) {
+        if (move) for (e in entries(tags, allowLoopbackWs = true)) if (secret(e.ref)) {
             val tag = tags.first { names(it, e.ref) }
             pub = removing(e.ref, pub)
             if (priv.none { names(it, e.ref) }) priv = priv + listOf(tag)
         }
         for (e in joins) {
             if (secret(e.ref)) {
+                if (!move) continue
                 pub = removing(e.ref, pub)
                 priv = adding(e, priv)
             } else if (priv.none { names(it, e.ref) }) {

@@ -102,14 +102,14 @@ final class VideoPlayerControlsTests: XCTestCase {
     /// instead of getting a stale snapshot.
     func testClosedWhileLoadingAndFreshMusicButtons() throws {
         let full = try source("HavenApp/Views/VideoPlayer/FullScreenVideoPlayer.swift")
-        XCTAssertEqual(full.components(separatedBy: "guard stillOnScreen else { return standDown(").count - 1, 2,
-                       "both the URL and the mesh path check after their await")
-        for begin in ["guard stillOnScreen else { return standDown(cachedPlayer) }\n            self.player = cachedPlayer",
-                      "guard stillOnScreen else { return standDown(meshPlayer) }\n        player = meshPlayer"] {
-            XCTAssertTrue(full.contains(begin), begin)
+        for path in ["            show(cachedPlayer)\n", "        show(meshPlayer)\n"] {
+            XCTAssertTrue(full.contains(path), "both the URL and the mesh path check after their await: \(path)")
         }
+        XCTAssertTrue(full.contains("switch FullScreenTurn.ready(onScreen: visit.onScreen,"))
+        XCTAssertTrue(full.contains("case .standDown: standDown(prepared)"))
+        XCTAssertEqual(full.components(separatedBy: "prepared.play()").count - 1, 1, "started in one place, after the check")
         let standDown = try XCTUnwrap(full.range(of: "private func standDown(_ prepared: AVPlayer) {"))
-        let body = full[standDown.upperBound...].prefix(400)
+        let body = full[standDown.upperBound...].prefix(600)
         XCTAssertTrue(body.contains("prepared.isMuted = true"), "the feed card stays muted")
         XCTAssertTrue(body.contains("AudioSessionManager.shared.enableMixingWithOthers()"), "other apps get their audio back")
         let now = try source("HavenApp/Services/VideoNowPlaying.swift")
@@ -141,8 +141,8 @@ final class VideoPlayerControlsTests: XCTestCase {
         XCTAssertTrue(now.contains("if let resume { resume(player) } else { player.play() }"))
         let full = try source("HavenApp/Views/VideoPlayer/FullScreenVideoPlayer.swift")
         XCTAssertTrue(full.contains("VideoPlaybackService.shared.rejoinLive($0, sourceURL: url)"))
-        XCTAssertEqual(full.components(separatedBy: "title: nowPlayingTitle, isLive: isLive, resume: liveResume)").count - 1, 2,
-                       "the URL and the mesh path both hand the lock screen the title and the rejoin")
+        XCTAssertEqual(full.components(separatedBy: "title: nowPlayingTitle, isLive: isLive, resume: liveResume)").count - 1, 1,
+                       "show(), which the URL and the mesh path both use, hands the lock screen the title and the rejoin")
         XCTAssertFalse(full.contains("static let nowPlayingTitle"))
         let sheet = try source("HavenApp/Views/Live/LiveStreamPlayerView.swift")
         XCTAssertTrue(sheet.contains("liveTitle: stream.title"))

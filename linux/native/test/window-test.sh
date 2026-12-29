@@ -24,6 +24,8 @@
 #            without its paste guard must crash on the same empty paste (the control); elsewhere the guard is off.
 #            Needs xdotool and xclip. (X11, not Wayland: on headless sway, wtype's letters typed but its Ctrl+V
 #            never pasted, with or without the guard, so it couldn't test a paste.)
+#     leave  (x11 only) closing or quitting asks before a filled-in form is lost, and a page that hangs never keeps the
+#            window open (leave-probe.py, a page of its own at the vault's origin). Needs xdotool.
 #     alerts (x11 only) the tray's "something new" while the window is closed (alerts-probe.py, alerts-daemon.py)
 #     shell  (x11 only) the window's ties to the desktop (shell-probe.py, a page of its own at the vault's origin): alerts
 #            stay allowed in a window opened again after a close, a second download of a name keeps the first, the
@@ -41,7 +43,7 @@ set -u
 MODE=${1:-}; STAGE=${2:-}; OUT=${3:-}
 CMD=${NV_WT_CMD:-nostr-vault-desktop}
 MIN_COLOURS=${NV_WT_MIN_COLOURS:-64} # a drawn page has hundreds (anti-aliased text); a blank window has 1 or 2
-case "$MODE.$STAGE" in x11.setup|x11.vault|x11.fonts|x11.fontcache|x11.blank|wayland.blank|x11.spin|wayland.spin|x11.paste|x11.desk|x11.narrow|x11.shell|x11.alerts|x11.close|wayland.setup|wayland.vault|wayland.desk|wayland.close) ;; *) echo "usage: $0 <x11|wayland> <setup|vault> <out dir>  (or: x11 paste <out dir>)" >&2; exit 2 ;; esac
+case "$MODE.$STAGE" in x11.setup|x11.vault|x11.fonts|x11.fontcache|x11.blank|wayland.blank|x11.spin|wayland.spin|x11.paste|x11.desk|x11.narrow|x11.shell|x11.leave|x11.alerts|x11.close|wayland.setup|wayland.vault|wayland.desk|wayland.close) ;; *) echo "usage: $0 <x11|wayland> <setup|vault> <out dir>  (or: x11 paste <out dir>)" >&2; exit 2 ;; esac
 [ -n "$OUT" ] || { echo "no out dir" >&2; exit 2; }
 
 if [ "$(id -u)" = 0 ] && [ -z "${NV_WT_INNER:-}" ]; then
@@ -54,6 +56,7 @@ if [ "$(id -u)" = 0 ] && [ -z "${NV_WT_INNER:-}" ]; then
   cp "$(dirname "$0")/narrow-probe.py" /tmp/nvwt-narrow-probe.py && chmod 644 /tmp/nvwt-narrow-probe.py
   cp "$(dirname "$0")/close-probe.py" /tmp/nvwt-close-probe.py && chmod 644 /tmp/nvwt-close-probe.py
   cp "$(dirname "$0")/shell-probe.py" /tmp/nvwt-shell-probe.py && chmod 644 /tmp/nvwt-shell-probe.py
+  cp "$(dirname "$0")/leave-probe.py" /tmp/nvwt-leave-probe.py && chmod 644 /tmp/nvwt-leave-probe.py
   cp "$(dirname "$0")/alerts-probe.py" /tmp/nvwt-alerts-probe.py && cp "$(dirname "$0")/alerts-daemon.py" /tmp/nvwt-alerts-daemon.py && chmod 644 /tmp/nvwt-alerts-*.py
   cp "$(dirname "$0")/blank-stage.sh" /tmp/blank-stage.sh && chmod 644 /tmp/blank-stage.sh
   cp "$(dirname "$0")/spin-stage.sh" /tmp/spin-stage.sh && chmod 644 /tmp/spin-stage.sh
@@ -91,13 +94,18 @@ if [ "$(id -u)" = 0 ] && [ -z "${NV_WT_INNER:-}" ]; then
     # spin-stage.sh's stand-in vault: vault.env names an owner and its port, put back as it was after (before setup).
     E=/etc/nostr-vault/vault.env; [ -e "$E" ] && cp -p "$E" /tmp/nvwt-vault.env.orig
     mkdir -p /etc/nostr-vault && printf 'NV_OWNER=npub1spinstagetest\nNV_PORT=%s\n' "${NV_WT_SPIN_PORT:-18471}" >"$E" && chmod 644 "$E"
-    runuser -u nvwt -- env NV_WT_INNER=1 NV_WT_CMD="$CMD" NV_WT_CONTROL="${NV_WT_CONTROL:-1}" NV_WT_SPIN_SERVER=/tmp/nvwt-spin-server.py \
-      NV_WT_MIN_COLOURS="$MIN_COLOURS" PATH="$PATH" HOME=/home/nvwt sh /tmp/nvwt-window-test.sh "$MODE" "$STAGE" "$OUT"; r=$?
+    # The window takes a page only from a port root holds, of a vault that runs (nv_port.py): root opens it here and the
+    # stand-in gets it as fd 9, and a systemctl of the stage's own says the vault is active.
+    mkdir -p /tmp/nvwt-bin; printf '#!/bin/sh\n[ "$*" = "is-active nostr-vault.service" ] && { echo active; exit 0; }\nexec /usr/bin/systemctl "$@"\n' >/tmp/nvwt-bin/systemctl; chmod -R 755 /tmp/nvwt-bin
+    python3 -I -c 'import os, socket, sys
+s = socket.create_server(("127.0.0.1", int(sys.argv[1])), backlog=128); os.dup2(s.fileno(), 9); os.execvp(sys.argv[2], sys.argv[2:])' "${NV_WT_SPIN_PORT:-18471}" \
+      runuser -u nvwt -- env NV_WT_INNER=1 NV_WT_CMD="$CMD" NV_WT_CONTROL="${NV_WT_CONTROL:-1}" NV_WT_SPIN_SERVER=/tmp/nvwt-spin-server.py NV_WT_PORT_FD=9 \
+      NV_WT_MIN_COLOURS="$MIN_COLOURS" PATH="/tmp/nvwt-bin:$PATH" HOME=/home/nvwt sh /tmp/nvwt-window-test.sh "$MODE" "$STAGE" "$OUT"; r=$?
     if [ -e /tmp/nvwt-vault.env.orig ]; then mv /tmp/nvwt-vault.env.orig "$E"; else rm -f "$E"; fi
     exit $r
   fi
   exec runuser -u nvwt -- env NV_WT_INNER=1 NV_WT_CMD="$CMD" NV_WT_CONTROL="${NV_WT_CONTROL:-1}" NV_WT_VAULT_URL="${NV_WT_VAULT_URL:-}" \
-    NV_WT_PROBE=/tmp/nvwt-ua-probe.py NV_WT_PASTE_PROBE=/tmp/nvwt-paste-probe.py NV_WT_DESK_PROBE=/tmp/nvwt-desk-probe.py NV_WT_NARROW_PROBE=/tmp/nvwt-narrow-probe.py NV_WT_CLOSE_PROBE=/tmp/nvwt-close-probe.py NV_WT_SHELL_PROBE=/tmp/nvwt-shell-probe.py NV_WT_ALERTS_PROBE=/tmp/nvwt-alerts-probe.py NV_WT_ALERTS_DAEMON=/tmp/nvwt-alerts-daemon.py \
+    NV_WT_PROBE=/tmp/nvwt-ua-probe.py NV_WT_PASTE_PROBE=/tmp/nvwt-paste-probe.py NV_WT_DESK_PROBE=/tmp/nvwt-desk-probe.py NV_WT_NARROW_PROBE=/tmp/nvwt-narrow-probe.py NV_WT_CLOSE_PROBE=/tmp/nvwt-close-probe.py NV_WT_SHELL_PROBE=/tmp/nvwt-shell-probe.py NV_WT_LEAVE_PROBE=/tmp/nvwt-leave-probe.py NV_WT_ALERTS_PROBE=/tmp/nvwt-alerts-probe.py NV_WT_ALERTS_DAEMON=/tmp/nvwt-alerts-daemon.py \
     NV_WT_OWNER="${NV_WT_OWNER:-}" NV_WT_DESK_EXPECT="${NV_WT_DESK_EXPECT:-classic}" NV_WT_PY="${NV_WT_PY:-}" NV_WT_BIN="${NV_WT_BIN:-}" \
     NV_WT_MIN_COLOURS="$MIN_COLOURS" PATH="$PATH" HOME=/home/nvwt sh /tmp/nvwt-window-test.sh "$MODE" "$STAGE" "$OUT"
 fi
@@ -148,7 +156,7 @@ c=$(colours "$OUT/$MODE-$STAGE-0-empty.png")
 if [ "$c" -lt "$MIN_COLOURS" ]; then ok "control: the empty display is flat ($c colours)"; else abort "the empty display has $c colours: this check can't see a blank window"; fi
 
 # start <name> <command…>: the window, in its own D-Bus session (so it is its own app, not a message to another one).
-start() { n=$1; shift; dbus-run-session -- "$@" >"$OUT/$MODE-$STAGE-$n.log" 2>&1 & APID=$!; }
+start() { n=$1; shift; dbus-run-session -- "$@" >"$OUT/$MODE-$STAGE-$n.log" 2>&1 9>&- & APID=$!; }
 stop() { kill "$APID" 2>/dev/null; pkill -u "$(id -u)" -f WebKitWebProcess 2>/dev/null; pkill -u "$(id -u)" -f nostr-vault-desktop 2>/dev/null; [ -n "${RUN:-}" ] && pkill -u "$(id -u)" -f "python3 -I $RUN/" 2>/dev/null; APID=""; sleep 2; }
 # (The last, only python3 -I $RUN/<copy> (sway's config is in $RUN too): a control copy that started itself over in another drawing mode is no longer a
 # child of its dbus-run-session, and its name doesn't say nostr-vault-desktop: left, it opened windows in later stages.)
@@ -179,6 +187,11 @@ crashloop() {
   echo $seen | wc -w | tr -d ' '
 }
 bin=${NV_WT_BIN:-$(command -v "$CMD" 2>/dev/null || true)}
+# The page of the vault that is set up: the package's, or else the Flatpak's.
+vault_url() {
+  p=$(cat /etc/nostr-vault/vault.env "$HOME/.var/app/app.nostrvault.Desktop/config/nostr-vault/vault.env" 2>/dev/null | sed -n 's/^NV_PORT=//p' | head -1)
+  echo "${NV_WT_VAULT_URL:-http://127.0.0.1:${p:-8080}/}"
+}
 
 if [ "$STAGE" = setup ]; then
   # The user agent the window's own web view gives its pages: the web app tags posts "on Linux" from it.
@@ -228,6 +241,14 @@ if [ "$STAGE" = shell ]; then
   [ "$fail" = 0 ]; exit
 fi
 
+if [ "$STAGE" = leave ]; then
+  j=$(dbus-run-session -- ${NV_WT_PY:-python3 -I} - "$bin" <"${NV_WT_LEAVE_PROBE:-$(dirname "$0")/leave-probe.py}" 2>"$OUT/$MODE-leave.log" | sed -n 's/^LEAVE //p')
+  case "$j" in *'"ok": true}'*) ok "$MODE: closing and quitting ask before a filled-in form is lost ($j)" ;;
+    *) no "$MODE: closing with a filled-in form: got '${j}'"; tail -10 "$OUT/$MODE-leave.log" ;; esac
+  echo "RESULT $MODE $STAGE pass=$pass fail=$fail"
+  [ "$fail" = 0 ]; exit
+fi
+
 if [ "$STAGE" = alerts ]; then
   # alerts-daemon.py is the desktop's notifications; both print to one file, so the order says what was told when.
   export NV_AL_PROBE="${NV_WT_ALERTS_PROBE:-$(dirname "$0")/alerts-probe.py}" NV_AL_DAEMON="${NV_WT_ALERTS_DAEMON:-$(dirname "$0")/alerts-daemon.py}"
@@ -256,7 +277,7 @@ if [ "$STAGE" = desk ]; then
   # The desktop layout's screens, signed in: FeedScreen and no napplet frame (or, NV_WT_DESK_EXPECT=napplets, the
   # other way round). desk-probe.py fails on its own if the desktop layout never draws, so a sign-in page can't pass.
   echo "${NV_WT_OWNER:-}" | grep -qE '^[0-9a-f]{64}$' || abort "NV_WT_OWNER isn't a pubkey hex"
-  url=${NV_WT_VAULT_URL:-http://127.0.0.1:8080/}
+  url=$(vault_url)
   for i in $(seq 1 60); do curl -fsS -o /dev/null "$url" 2>/dev/null && break; sleep 2; done
   dprobe=${NV_WT_DESK_PROBE:-$(dirname "$0")/desk-probe.py}
   d=$(dbus-run-session -- ${NV_WT_PY:-python3 -I} - "$bin" "$NV_WT_OWNER" <"$dprobe" 2>"$OUT/$MODE-desk-probe.log" | sed -n 's/^DESK //p')
@@ -272,7 +293,7 @@ if [ "$STAGE" = desk ]; then
 fi
 
 if [ "$STAGE" = close ]; then
-  url=${NV_WT_VAULT_URL:-http://127.0.0.1:8080/}
+  url=$(vault_url)
   for i in $(seq 1 60); do curl -fsS -o /dev/null "$url" 2>/dev/null && break; sleep 2; done
   cprobe=${NV_WT_CLOSE_PROBE:-$(dirname "$0")/close-probe.py}
   # probe <name> [hide]: one close-probe run in its own D-Bus session; sets cj (its CLOSE json).
@@ -397,7 +418,7 @@ if [ "$STAGE" = setup ]; then
 else
   # The vault must answer first (a Flatpak's window starts its own), then the window leaves its waiting page for the
   # web app on its next 5 s check.
-  url=${NV_WT_VAULT_URL:-http://127.0.0.1:8080/}
+  url=$(vault_url)
   for i in $(seq 1 60); do curl -fsS -o /dev/null "$url" 2>/dev/null && break; sleep 2; done
   curl -fsS -o /dev/null "$url" 2>/dev/null || no "the vault never answered on $url"
   sleep 8

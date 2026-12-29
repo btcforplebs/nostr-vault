@@ -8,12 +8,12 @@ struct BitcoinSweepView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var destAddress = ""
-    @State private var feeEstimates: FeeEstimates? = nil
+    @State private var feeEstimates: BitcoinSweepEstimate.FeeRates? = nil
     @State private var selectedTier: FeeTier = .normal
     @State private var sweepState: SweepState = .idle
     @State private var loadingFees = true
     /// Set when Sweep is tapped; the confirm step sends exactly this address
-    /// at exactly this rate, even if fee estimates land while it is open.
+    /// at exactly this rate, whatever changes on the page while it is open.
     @State private var pending: PendingSweep? = nil
 
     struct PendingSweep {
@@ -37,7 +37,7 @@ struct BitcoinSweepView: View {
             case .fast:    return "Fast"
             }
         }
-        func rate(from e: FeeEstimates) -> Int {
+        func rate(from e: BitcoinSweepEstimate.FeeRates) -> Int {
             switch self {
             case .economy: return e.economyFee
             case .normal:  return e.halfHourFee
@@ -53,13 +53,6 @@ struct BitcoinSweepView: View {
         case failure(String)
     }
 
-    struct FeeEstimates: Decodable {
-        let fastestFee: Int
-        let halfHourFee: Int
-        let hourFee: Int
-        let economyFee: Int
-    }
-
     struct SweepResult: Decodable {
         let txid: String?
         let amount: Int?
@@ -67,24 +60,28 @@ struct BitcoinSweepView: View {
         let error: String?
     }
 
-    private var currentFeeRate: Int {
-        guard let e = feeEstimates else { return 5 }
-        return max(1, selectedTier.rate(from: e))
-    }
+    /// Nil until the rates are known: no fee is shown or paid that nobody looked up.
+    private var currentFeeRate: Int? { feeEstimates.map { selectedTier.rate(from: $0) } }
 
     private var estimatedVsize: Int { BitcoinSweepEstimate.vsize(utxoCount: utxoCount) }
 
-    private var estimatedFee: Int { BitcoinSweepEstimate.fee(utxoCount: utxoCount, feeRate: currentFeeRate) }
+    private var estimatedFee: Int? {
+        currentFeeRate.map { BitcoinSweepEstimate.fee(utxoCount: utxoCount, feeRate: $0) }
+    }
 
-    private var sendAmount: Int { max(0, balanceSats - estimatedFee) }
+    private var sendAmount: Int? { estimatedFee.map { max(0, balanceSats - $0) } }
 
     private var validAddress: String? { BitcoinAddress.normalizedMainnet(destAddress) }
 
-    private var canSweep: Bool {
-        validAddress != nil
-            && sendAmount > BitcoinSweepEstimate.dustLimit
-            && sweepState.isIdle
+    /// What Sweep would send now; nil while the address, the rates or the amount won't do.
+    private var sweepNow: PendingSweep? {
+        guard let address = validAddress, let rate = currentFeeRate, let fee = estimatedFee,
+              let amount = sendAmount, amount > BitcoinSweepEstimate.dustLimit else { return nil }
+        return PendingSweep(address: address, feeRate: rate, amount: amount, fee: fee,
+                            balanceSats: balanceSats, utxoCount: utxoCount)
     }
+
+    private var canSweep: Bool { sweepNow != nil && sweepState.isIdle }
 
     var body: some View {
         NavigationStack {
@@ -111,10 +108,13 @@ struct BitcoinSweepView: View {
                         }
                     }
                     .foregroundColor(.accentText)
+                    .disabled(sweepState.isSweeping)
                 }
             }
         }
         .onAppear { loadFeeEstimates() }
+        // The result and its transaction ID show only here.
+        .interactiveDismissDisabled(sweepState.isSweeping)
         .alert("Send entire balance?", isPresented: Binding(
             get: { pending != nil },
             set: { if !$0 { pending = nil } }
@@ -190,17 +190,28 @@ struct BitcoinSweepView: View {
                         feeTierButton(tier)
                     }
                 }
+                if feeEstimates == nil, !loadingFees {
+                    HStack(spacing: 8) {
+                        Text("Couldn't load the fee rates. Check your connection.")
+                            .font(.appSystem(size: 12))
+                            .foregroundColor(.red)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Button("Try again") { loadFeeEstimates() }
+                            .font(.appSystem(size: 12))
+                            .buttonStyle(.borderless)
+                    }
+                }
             }
 
             // Preview
             VStack(spacing: 8) {
-                feePreviewRow(label: "Fee (\(currentFeeRate) sat/vB × ~\(estimatedVsize) vB)",
-                              value: formatSats(estimatedFee),
+                feePreviewRow(label: currentFeeRate.map { "Fee (\($0) sat/vB × ~\(estimatedVsize) vB)" } ?? "Fee",
+                              value: estimatedFee.map(formatSats) ?? "–",
                               color: .secondary)
                 Divider()
                 feePreviewRow(label: "You'll send",
-                              value: formatSats(max(0, sendAmount)),
-                              color: sendAmount > BitcoinSweepEstimate.dustLimit ? .ink : .red)
+                              value: sendAmount.map(formatSats) ?? "–",
+                              color: sendAmount.map { $0 > BitcoinSweepEstimate.dustLimit } ?? true ? .ink : .red)
             }
             .padding(14)
             .background(Color.secondary.opacity(0.06))
@@ -237,7 +248,7 @@ struct BitcoinSweepView: View {
             .buttonStyle(.plain)
             .disabled(!canSweep)
 
-            if sendAmount <= BitcoinSweepEstimate.dustLimit && sendAmount > 0 {
+            if let sendAmount, sendAmount <= BitcoinSweepEstimate.dustLimit && sendAmount > 0 {
                 Text("Insufficient funds after fees")
                     .font(.appSystem(size: 12))
                     .foregroundColor(.secondary)
@@ -334,26 +345,24 @@ struct BitcoinSweepView: View {
     // MARK: - Logic
 
     private func loadFeeEstimates() {
+        loadingFees = true
         Task {
-            guard let cStr = FetchFeeEstimatesC() else { return }
-            let json = String(cString: cStr)
-            free(cStr)
-            guard let data = json.data(using: .utf8),
-                  let estimates = try? JSONDecoder().decode(FeeEstimates.self, from: data) else { return }
-            await MainActor.run {
-                feeEstimates = estimates
-                loadingFees = false
-            }
+            // Off the main thread: the lookup waits for its answer.
+            let rates = await Task.detached { () -> BitcoinSweepEstimate.FeeRates? in
+                guard let cStr = FetchFeeEstimatesC() else { return nil }
+                defer { free(cStr) }
+                return BitcoinSweepEstimate.FeeRates(json: String(cString: cStr))
+            }.value
+            feeEstimates = rates
+            loadingFees = false
         }
     }
 
     /// Sweep sends everything, so the button only opens a confirm step that
     /// shows the amount and the full address.
     private func requestSweep() {
-        guard canSweep, let address = validAddress else { return }
-        pending = PendingSweep(address: address, feeRate: currentFeeRate,
-                               amount: sendAmount, fee: estimatedFee,
-                               balanceSats: balanceSats, utxoCount: utxoCount)
+        guard canSweep else { return }
+        pending = sweepNow
     }
 
     private func executeSweep(_ sweep: PendingSweep) {

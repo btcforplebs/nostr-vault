@@ -297,8 +297,9 @@ func (s *copyServer) sweep() {
 			delete(s.jobs, id)
 		}
 	}
-	// A directory with no job here was left by an earlier run: no token can
-	// read it any more, so it only holds disk.
+	// A directory with no job here was left by an earlier run. A finished
+	// copy whose token still stands is taken back, so B carries on; anything
+	// else only holds disk.
 	entries, _ := os.ReadDir(s.cache())
 	for _, e := range entries {
 		// Only folders named like a copy id (copyRandomHex(16)): the folder
@@ -308,6 +309,10 @@ func (s *copyServer) sweep() {
 			continue
 		}
 		if _, live := s.jobs[e.Name()]; !live {
+			if job := s.loadJob(e.Name()); job != nil {
+				s.jobs[e.Name()] = job // finished by an earlier run (copyv2_jobs_file.go)
+				continue
+			}
 			_ = os.RemoveAll(filepath.Join(s.cache(), e.Name()))
 		}
 	}
@@ -500,7 +505,14 @@ func (s *copyServer) runBuild(job *copyJob) {
 	m.Progress = job.manifest.Progress
 	job.manifest = m
 	job.built = s.now()
+	_, live := s.jobs[m.ID]
+	built := job.built
 	s.mu.Unlock()
+	if live { // not replaced or revoked while it was built
+		if err := saveCopyJob(job.dir, m, job.token, built); err != nil {
+			slog.Warn("copy: not kept over a restart", "error", err)
+		}
+	}
 	slog.Info("copy built", "id", m.ID, "parts", len(m.Parts), "files", m.Files.Count)
 }
 

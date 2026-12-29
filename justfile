@@ -31,7 +31,7 @@ android-build:
             -o "$JNILIBS/$1/libhaven.so" .
         rm -f "$JNILIBS/$1/libhaven.h"
     done
-    echo "Building libnvfips.so (FIPS mesh, arm64-v8a + armeabi-v7a)..."
+    echo "Building libnvfips.so + libnvfipsnode.so (FIPS mesh, hosting sites; arm64-v8a + armeabi-v7a)..."
     {{justfile_directory()}}/NostrVault/build_fips_v2_android.sh
     # Translate post (Bergamot + fastText) and its language-ID model are
     # gitignored like libhaven, so an APK built without them works but never
@@ -48,7 +48,7 @@ android-build:
     for abi in arm64-v8a armeabi-v7a; do
         APK="$OUT/app-$abi-release.apk"
         LISTING="$(unzip -l "$APK")"
-        for f in lib/$abi/libhaven.so lib/$abi/libnvfips.so lib/$abi/libnvtranslate.so assets/translate/lid.176.ftz; do
+        for f in lib/$abi/libhaven.so lib/$abi/libnvfips.so lib/$abi/libnvfipsnode.so lib/$abi/libnvtranslate.so assets/translate/lid.176.ftz; do
             grep -qF "$f" <<< "$LISTING" || { echo "✖ $APK has no $f" >&2; exit 1; }
         done
         echo "✔ $APK"

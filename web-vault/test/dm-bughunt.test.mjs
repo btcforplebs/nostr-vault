@@ -98,7 +98,7 @@ test("desktop: the open conversation (#/messages?dm=) counts as on screen, so it
   assert.equal(dmOnScreen({ visibilityState: "hidden" }, `#/messages?dm=${hex}`), null)
 })
 
-test("the live rate cap is one per page, however many screens listen", async () => {
+test("live messages open once each, however many screens listen", async () => {
   resetMessages(ME)
   const asked = { enc: 0, dec: 0 }
   const crypto = cryptoOf(A, asked)
@@ -108,7 +108,7 @@ test("the live rate cap is one per page, however many screens listen", async () 
   const chat = { event: async () => ({ ok: true }), query: async () => [] }
   for (let i = 0; i < 4; i++) watchMessages(ctx, ["wss://r"], { crypto, chat, subscribe, clock: () => 1000 })
   const wraps = await Promise.all(Array.from({ length: 12 }, (_, i) => wrapFor(rumorFor(pk(B), ME, `live${i}`, 1000 + i), envB, ME)))
-  for (let i = 0; i < wraps.length; i++) await handlers[i % 4](wraps[i])
-  // Each opened wrap is two decrypts (wrap, seal). 6 a minute through a bunker, for the whole page.
-  assert.equal(asked.dec, 12)
+  await Promise.all(wraps.flatMap(w => handlers.map(h => h(w))))
+  assert.equal(getMessages().messages.size, 12)
+  assert.equal(asked.dec, 24, "each opened wrap is two decrypts (wrap, seal)")
 })

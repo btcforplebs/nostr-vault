@@ -6,6 +6,8 @@ struct ThreadNoteEngagementRow: View {
     let reactions: [ReactionGrouping.Group]
     let zapCount: Int
     let zapSats: Int64
+    let zapReceipts: [NostrEvent]
+    let zapRecipients: Set<String>
     let repostCount: Int
 
     private var hasContent: Bool {
@@ -45,11 +47,13 @@ struct ThreadNoteEngagementRow: View {
                         Text(formatSats(zapSats))
                             .font(.appSystem(size: 9, weight: .semibold, design: .monospaced))
                             .foregroundColor(.secondary)
+                        ZapNotCheckedLabel(receipts: zapReceipts, recipients: zapRecipients, size: 9)
                     }
                     .padding(.horizontal, 6)
                     .padding(.vertical, 3)
                     .background(Color.ink.opacity(0.04))
                     .cornerRadius(6)
+                    .checksZapReceipts(zapReceipts, recipients: zapRecipients)
                 }
 
                 if repostCount > 0 {

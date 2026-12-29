@@ -99,12 +99,31 @@ extension NWCService.NWCConnectionData {
 
 extension NWCService {
     /// One route for the app, on the real UDP bridge.
-    nonisolated static let fipswcRoute = FipswcRoute { link in
+    nonisolated static let fipswcRoute = FipswcRoute(log: { RelayProcessManager.shared.addLog($0, level: "INFO") }) { link in
         let installed = FipswcStatus.installedHint
         let out = FipswcState.reach(ask: FipsNodeBridgeClient.ask, link: link, installed: installed,
                                     lastReached: FipswcStatus.lastReached)
         if out.0 == .ready { FipswcStatus.lastReached = Date() }
         return out
+    }
+
+    /// Call right after the saved wallet link changed from `old` to `new`
+    /// (connect, disconnect, app reset). The link is the device's, shared by
+    /// all its accounts, so removing one account doesn't come here.
+    static func walletLinkSaved(old: String, new: String) {
+        guard linkTurn.saved(old: old, new: new), let gone = FipswcLink.parse(old) else { return }
+        fipswcRoute.release(gone)
+    }
+
+    /// Around the connect test of a pasted link. Call `connectTestEnded` after
+    /// a link that answered was saved: any other closes the port it opened.
+    static func connectTestBegan(_ uri: String) {
+        if let link = FipswcLink.parse(uri) { fipswcRoute.testBegan(link) }
+    }
+
+    static func connectTestEnded(_ uri: String) {
+        guard let link = FipswcLink.parse(uri) else { return }
+        fipswcRoute.testEnded(link, saved: FipswcLink.parse(ConfigService.shared.config.nwcURI))
     }
 
     nonisolated static func fipswcSocketURL(_ link: FipswcLink) async throws -> URL {

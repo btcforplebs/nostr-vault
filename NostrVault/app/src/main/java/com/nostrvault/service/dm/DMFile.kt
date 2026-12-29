@@ -169,8 +169,18 @@ object DMFile {
     /** The inbox row / notification line for a kept file link, null for any other message. */
     fun previewOf(content: String?): String? = when {
         !isFileLink(content?.trim()) -> null
-        isVideoLink(content) -> "Video"
-        else -> "Photo"
+        else -> label(content.orEmpty())
+    }
+
+    /** What a kept file link is, by the type its sender gave it: "Photo", "Video", "Audio" or "File". */
+    fun label(link: String): String {
+        val mime = parseFileLink(link.trim())?.mime?.lowercase().orEmpty()
+        return when {
+            mime.startsWith("image/") -> "Photo"
+            mime.startsWith("video/") -> "Video"
+            mime.startsWith("audio/") -> "Audio"
+            else -> "File"
+        }
     }
 
     fun sha256Hex(b: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(b).hex()

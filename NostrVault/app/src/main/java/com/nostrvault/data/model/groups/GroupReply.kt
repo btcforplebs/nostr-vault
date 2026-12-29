@@ -1,6 +1,7 @@
 package com.nostrvault.data.model.groups
 
-import com.nostrvault.ui.screens.dm.DMAttachment
+import com.nostrvault.data.model.FeedProfile
+import com.nostrvault.data.model.MessageLine
 
 /**
  * A reply in a group chat (NIP-C7, what Flotilla, Chachi and 0xchat read):
@@ -23,11 +24,9 @@ object GroupReply {
         return null
     }
 
-    /** The parent's first line, short, for the strip on a reply and the bar over the box. */
-    fun preview(text: String, limit: Int = 80): String {
-        val split = DMAttachment.split(text, withVideos = true)
-        val line = split.text.lineSequence().firstOrNull()?.trim().orEmpty()
-        if (line.isEmpty()) return if (split.videos.isNotEmpty()) "Video" else if (split.images.isNotEmpty()) "Photo" else ""
+    /** The parent's first line, short, for the strip on a reply and the bar over the box. Links are named ([MessageLine]). */
+    fun preview(text: String, profiles: Map<String, FeedProfile> = emptyMap(), limit: Int = 80): String {
+        val line = MessageLine.of(text, profiles, firstLine = true)
         return if (line.length > limit) line.take(limit) + "…" else line
     }
 

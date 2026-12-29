@@ -58,11 +58,11 @@ internal class GlobeSeatFades {
         fading = false
     }
 
-    /** Steps [key]'s fade toward [seated] and returns it. A face new to the globe starts where it is heading. */
-    fun step(key: String, seated: Boolean, dt: Double, reduceMotion: Boolean): Double {
+    /** Steps [key]'s fade toward [seated] and returns it. A face new to the globe starts where it is heading, or fades in ([fadesIn], someone who just went live). */
+    fun step(key: String, seated: Boolean, dt: Double, reduceMotion: Boolean, fadesIn: Boolean = false): Double {
         val target = if (seated) 1.0 else 0.0
         val fade = fades[key]
-        val current = if (fade == null || fade.frame < frame - 1) target else fade.value
+        val current = if (fade == null || fade.frame < frame - 1) (if (fadesIn) 0.0 else target) else fade.value
         val next = GlobeFaceFade.seat(current, seated, dt, reduceMotion)
         if (fade == null) fades[key] = Fade(next, frame) else { fade.value = next; fade.frame = frame }
         if (next != target) fading = true

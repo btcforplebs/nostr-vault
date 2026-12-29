@@ -22,7 +22,7 @@ registerHooks({
 })
 const { groupHash, rowLine } = await import("../src/components/GroupsSection.jsx")
 const { refOfKey, chatRows } = await import("../src/screens/GroupChatScreen.jsx")
-const { memberRows } = await import("../src/components/GroupInfo.jsx")
+const { memberRows } = await import("../src/net/group-page.js")
 const { typedGroup } = await import("../src/components/GroupJoinSheet.jsx")
 
 const ref = groupRef("wss://groups.example.com/sub", "study_1").ref

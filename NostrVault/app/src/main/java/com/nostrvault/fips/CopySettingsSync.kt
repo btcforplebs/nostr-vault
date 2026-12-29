@@ -7,6 +7,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -77,6 +78,8 @@ class CopySettingsSync internal constructor(
     }
 
     private suspend fun sync() = lock.withLock {
+        // Not before the saved config is read: the defaults would pass for this device's settings.
+        configStore.loaded.first { it }
         val file = File(dataDir(), CopySettings.FILE)
         val raw = runCatching { file.takeIf { it.exists() }?.readText() }.getOrNull()
         val config = configStore.config.value

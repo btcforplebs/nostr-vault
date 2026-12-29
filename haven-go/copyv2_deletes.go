@@ -33,6 +33,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -74,6 +75,8 @@ var (
 	// is read for every file a catch-up offers or takes (Tron #1997 S).
 	copyDeletesCache    map[string]copyDelete
 	copyDeletesCacheKey string
+	// The cache holds deletes the last save could not write.
+	copyDeletesUnsaved bool
 )
 
 // copyDeletesStamp: which file, and which write of it, the cache holds.
@@ -87,26 +90,41 @@ func copyDeletesStamp() string {
 }
 
 // loadCopyDeletes: the kept deletes (copyDeletesMu held). The map is the
-// cache: callers that change it save it.
-func loadCopyDeletes() map[string]copyDelete {
+// cache: callers that change it save it. An error means the list is there but
+// can't be read now: nothing may be saved over it.
+func loadCopyDeletes() (map[string]copyDelete, error) {
 	stamp := copyDeletesStamp()
 	if copyDeletesCache != nil && stamp == copyDeletesCacheKey {
-		return copyDeletesCache
+		return copyDeletesCache, nil
 	}
 	out := map[string]copyDelete{}
-	if raw, err := os.ReadFile(copyDeletesFile); err == nil {
-		_ = json.Unmarshal(raw, &out)
+	raw, err := os.ReadFile(copyDeletesFile)
+	if err == nil {
+		if json.Unmarshal(raw, &out) != nil {
+			// Its loss is dated first; until that is possible it stays.
+			if err := noteRemovalsLost(copyDeletesFile); err != nil {
+				return nil, err
+			}
+			out = map[string]copyDelete{}
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, err
 	}
 	for k, d := range out {
 		if d.Ev == nil || d.Owner == "" {
 			delete(out, k)
 		}
 	}
-	copyDeletesCache, copyDeletesCacheKey = out, stamp
-	return out
+	if out == nil { // "null"
+		out = map[string]copyDelete{}
+	}
+	copyDeletesCache, copyDeletesCacheKey, copyDeletesUnsaved = out, stamp, false
+	return out, nil
 }
 
-func saveCopyDeletes(all map[string]copyDelete) {
+// saveCopyDeletes: on an error (a full disk) the list still counts here until
+// a restart, and the next delete to come tries the save again.
+func saveCopyDeletes(all map[string]copyDelete) error {
 	if len(all) > copyDeletesMax {
 		shas := make([]string, 0, len(all))
 		for sha := range all {
@@ -117,12 +135,18 @@ func saveCopyDeletes(all map[string]copyDelete) {
 			delete(all, sha)
 		}
 	}
-	raw, _ := json.Marshal(all)
-	tmp := copyDeletesFile + ".tmp"
-	if err := os.WriteFile(tmp, raw, 0o600); err == nil {
-		_ = os.Rename(tmp, copyDeletesFile)
+	raw, err := json.Marshal(all)
+	if err == nil {
+		tmp := copyDeletesFile + ".tmp"
+		if err = os.WriteFile(tmp, raw, 0o600); err == nil {
+			err = os.Rename(tmp, copyDeletesFile)
+		}
+		if err != nil {
+			_ = os.Remove(tmp)
+		}
 	}
-	copyDeletesCache, copyDeletesCacheKey = all, copyDeletesStamp()
+	copyDeletesCache, copyDeletesCacheKey, copyDeletesUnsaved = all, copyDeletesStamp(), err != nil
+	return err
 }
 
 // copyDeleteHashes: the blobs ev deletes, when it is a signed kind 24242
@@ -175,15 +199,19 @@ func copyDeleteOwner(ev *nostr.Event, peer, claimed string) string {
 }
 
 // keepCopyDelete files ev for owner under each hash it deletes, unless a
-// newer delete is there already. Returns the hashes it filed (to apply).
-func keepCopyDelete(ev *nostr.Event, owner string, now time.Time) []string {
+// newer delete is there already. Returns the hashes it filed (to apply), and
+// an error when the list could not be read (none filed) or saved.
+func keepCopyDelete(ev *nostr.Event, owner string, now time.Time) ([]string, error) {
 	shas := copyDeleteHashes(ev, now)
 	if len(shas) == 0 || owner == "" {
-		return nil
+		return nil, nil
 	}
 	copyDeletesMu.Lock()
 	defer copyDeletesMu.Unlock()
-	all := loadCopyDeletes()
+	all, err := loadCopyDeletes()
+	if err != nil {
+		return nil, err
+	}
 	var filed []string
 	for _, sha := range shas {
 		key := copyDeleteKey(sha, owner)
@@ -193,23 +221,27 @@ func keepCopyDelete(ev *nostr.Event, owner string, now time.Time) []string {
 		all[key] = copyDelete{Ev: ev, Owner: owner, At: now.Unix()}
 		filed = append(filed, sha)
 	}
-	if len(filed) > 0 {
-		saveCopyDeletes(all)
+	// Sent again after a failed save, it is filed already but not saved.
+	if len(filed) > 0 || copyDeletesUnsaved {
+		err = saveCopyDeletes(all)
 	}
-	return filed
+	return filed, err
 }
 
 // copyDeletedAt: copyDeleteKey(sha256, account) -> the created_at of its
 // delete. Read once per catch-up round or request, not per file.
-func copyDeletedAt() map[string]int64 {
+func copyDeletedAt() (map[string]int64, error) {
 	copyDeletesMu.Lock()
 	defer copyDeletesMu.Unlock()
-	all := loadCopyDeletes()
+	all, err := loadCopyDeletes()
+	if err != nil {
+		return nil, err
+	}
 	out := make(map[string]int64, len(all))
 	for k, d := range all {
 		out[k] = int64(d.Ev.CreatedAt)
 	}
-	return out
+	return out, nil
 }
 
 // copyIsDeleted: pubkey's record of sha, from recordAt, is on the delete list.
@@ -225,12 +257,16 @@ type copyDeleteItem struct {
 }
 
 // copyDeletesSince: the deletes this device learned at or after since.
-func copyDeletesSince(since int64) []copyDeleteItem {
+func copyDeletesSince(since int64) ([]copyDeleteItem, error) {
 	copyDeletesMu.Lock()
 	defer copyDeletesMu.Unlock()
+	all, err := loadCopyDeletes()
+	if err != nil {
+		return nil, err
+	}
 	seen := map[string]bool{}
 	var out []copyDeleteItem
-	for _, d := range loadCopyDeletes() {
+	for _, d := range all {
 		if d.At < since || seen[d.Ev.ID+d.Owner] {
 			continue
 		}
@@ -238,7 +274,7 @@ func copyDeletesSince(since int64) []copyDeleteItem {
 		out = append(out, copyDeleteItem{Ev: d.Ev, Owner: d.Owner})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Ev.CreatedAt > out[j].Ev.CreatedAt })
-	return out
+	return out, nil
 }
 
 // applyCopyDelete removes, for sha, owner's records no newer than at, and
@@ -278,9 +314,11 @@ func applyCopyDelete(ctx context.Context, sha, owner string, at int64) bool {
 }
 
 // takeCopyDeletes keeps and applies a peer's deletes. Returns how many
-// files went.
-func takeCopyDeletes(ctx context.Context, items []copyDeleteItem, peer string) int {
+// files went, and an error when one could not be kept: they must be sent
+// again then. One that is only not saved is still applied.
+func takeCopyDeletes(ctx context.Context, items []copyDeleteItem, peer string) (int, error) {
 	gone := 0
+	var failed error
 	now := time.Now()
 	for _, it := range items {
 		if it.Ev == nil {
@@ -290,13 +328,17 @@ func takeCopyDeletes(ctx context.Context, items []copyDeleteItem, peer string) i
 		if owner == "" {
 			continue
 		}
-		for _, sha := range keepCopyDelete(it.Ev, owner, now) {
+		filed, err := keepCopyDelete(it.Ev, owner, now)
+		if err != nil {
+			failed = err
+		}
+		for _, sha := range filed {
 			if applyCopyDelete(ctx, sha, owner, int64(it.Ev.CreatedAt)) {
 				gone++
 			}
 		}
 	}
-	return gone
+	return gone, failed
 }
 
 // ─── this device's own deletes ─────────────────────────────────────────────
@@ -325,7 +367,8 @@ var (
 	copyPendingNow      = time.Now
 )
 
-// noteCopyDeleteAuth is the last RejectDelete: it never refuses.
+// noteCopyDeleteAuth is the last RejectDelete. It refuses only while the
+// delete list can't be read: the file would go with no trace, and come back.
 func noteCopyDeleteAuth(ctx context.Context, auth *nostr.Event, sha string, _ string) (bool, string, int) {
 	if auth == nil || !isBlobHash(sha) {
 		return false, "", 0
@@ -342,6 +385,10 @@ func noteCopyDeleteAuth(ctx context.Context, auth *nostr.Event, sha string, _ st
 	}
 	if owner == "" {
 		return false, "", 0
+	}
+	if _, err := copyDeletedAt(); err != nil {
+		slog.Error("copy: a delete refused, the delete list can't be read", "error", err)
+		return true, "the delete list can't be read right now, try again", http.StatusServiceUnavailable
 	}
 	now := copyPendingNow()
 	copyPendingDeleteMu.Lock()
@@ -373,7 +420,10 @@ func keepOwnCopyDelete(sha string) {
 	if !ok || copyPendingNow().Sub(p.at) > copyPendingDeleteTTL {
 		return
 	}
-	if len(keepCopyDelete(p.ev, p.owner, time.Now())) == 0 {
+	if filed, err := keepCopyDelete(p.ev, p.owner, time.Now()); err != nil {
+		slog.Error("copy delete list: delete not kept", "sha256", sha, "error", err)
+		restartCopyNoted() // the file is gone already
+	} else if len(filed) == 0 {
 		slog.Debug("copy delete list: delete not kept", "sha256", sha)
 	}
 }
@@ -393,14 +443,26 @@ func (s *copyServer) serveSyncDeletes(w http.ResponseWriter, r *http.Request, to
 		if v := r.URL.Query().Get("since"); v != "" {
 			since, _ = strconv.ParseInt(v, 10, 64)
 		}
-		copyJSON(w, http.StatusOK, copyDeleteList{Deletes: copyDeletesSince(since)})
+		deletes, err := copyDeletesSince(since)
+		if err != nil {
+			http.Error(w, "delete list not read", http.StatusInternalServerError)
+			return
+		}
+		copyJSON(w, http.StatusOK, copyDeleteList{Deletes: deletes})
 	case http.MethodPut:
 		var in copyDeleteList
 		if err := json.NewDecoder(io.LimitReader(r.Body, copyDeletesMaxBody)).Decode(&in); err != nil {
 			http.Error(w, "bad request", http.StatusBadRequest)
 			return
 		}
-		gone := takeCopyDeletes(r.Context(), in.Deletes, s.tokenDevice(tokenHash))
+		gone, err := takeCopyDeletes(r.Context(), in.Deletes, s.tokenDevice(tokenHash))
+		if err != nil {
+			// unsaved: B goes on with its round and sends them again next time.
+			// The 500 is for a B from before, which would count a 200 as kept.
+			slog.Error("copy catch-up: a device's deletes not all kept", "error", err)
+			copyJSON(w, http.StatusInternalServerError, map[string]any{"gone": gone, "unsaved": true})
+			return
+		}
 		copyJSON(w, http.StatusOK, map[string]int{"gone": gone})
 	default:
 		http.NotFound(w, r)
@@ -420,13 +482,18 @@ func copyPeerHex(peer string) string {
 // syncDeletes swaps the delete lists with A: A's first (kept, applied),
 // then B's. An A from before this answers 404: nothing to take, and B's
 // own still keeps its files out of what it lists. Any other failure stops
-// the round, so no file moves before the lists are swapped.
-func (c *copyClient) syncDeletes(ctx context.Context, since int64) (int, error) {
+// the round, so no file moves before the lists are swapped. swapped: both
+// sides kept the other's. When A could not keep B's (unsaved) the round goes
+// on, but the swap must not be marked: they are sent again next time.
+func (c *copyClient) syncDeletes(ctx context.Context, since int64) (gone int, swapped bool, err error) {
 	// B's own, read before A's are kept: A's are not sent back to it.
-	mine := copyDeletesSince(since)
+	mine, err := copyDeletesSince(since)
+	if err != nil {
+		return 0, false, err
+	}
 	resp, err := c.do(ctx, http.MethodGet, "/copy/v2/sync/deletes?since="+strconv.FormatInt(since, 10), nil, nil)
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	var theirs copyDeleteList
 	switch resp.StatusCode {
@@ -434,27 +501,37 @@ func (c *copyClient) syncDeletes(ctx context.Context, since int64) (int, error) 
 		err = json.NewDecoder(io.LimitReader(resp.Body, copyDeletesMaxBody)).Decode(&theirs)
 		resp.Body.Close()
 		if err != nil {
-			return 0, err
+			return 0, false, err
 		}
 	case http.StatusNotFound:
 		resp.Body.Close()
-		return 0, nil
+		return 0, true, nil
 	default:
 		resp.Body.Close()
-		return 0, statusError(resp.StatusCode)
+		return 0, false, statusError(resp.StatusCode)
 	}
-	gone := takeCopyDeletes(ctx, theirs.Deletes, copyPeerHex(c.peer))
+	gone, err = takeCopyDeletes(ctx, theirs.Deletes, copyPeerHex(c.peer))
+	if err != nil {
+		slog.Error("copy catch-up: deletes not all kept", "error", err)
+		return gone, false, copyErr("partial")
+	}
 	if len(mine) == 0 {
-		return gone, nil
+		return gone, true, nil
 	}
 	raw, _ := json.Marshal(copyDeleteList{Deletes: mine})
 	resp, err = c.do(ctx, http.MethodPut, "/copy/v2/sync/deletes", map[string]string{"Content-Type": "application/json"}, raw)
 	if err != nil {
-		return gone, err
+		return gone, false, err
 	}
+	var out struct{ Unsaved bool }
+	cut := json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&out)
 	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return gone, statusError(resp.StatusCode)
+	if cut == nil && out.Unsaved {
+		slog.Warn("copy catch-up: the other device could not save the deletes, sent again next time")
+		return gone, false, nil
 	}
-	return gone, nil
+	if resp.StatusCode != http.StatusOK {
+		return gone, false, statusError(resp.StatusCode)
+	}
+	return gone, cut == nil, nil
 }

@@ -1,9 +1,6 @@
 package com.nostrvault.service
 
 import kotlinx.coroutines.CancellationException
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * Merging old versions of one list (List backups › a list › Merge,
@@ -152,7 +149,7 @@ object ListVersionMerge {
             Opener.None -> "this sign-in can't open private entries"
             is Opener.With -> try {
                 val plain = opener.open(v.content.trim()) ?: throw IllegalStateException("")
-                val tags = privateTags(plain) ?: throw IllegalStateException("it isn't a list")
+                val tags = PrivateListPart.tags(plain) ?: throw IllegalStateException("it isn't a list")
                 tags.forEach { add(it, true) }
                 ""
             } catch (e: CancellationException) {
@@ -163,14 +160,6 @@ object ListVersionMerge {
             }
         }
         return Opened(v, entries, reason, false)
-    }
-
-    /** A decrypted private part's tags; null when it is not a JSON array. Entries that aren't arrays are skipped. */
-    fun privateTags(plaintext: String): List<List<String>>? {
-        val array = runCatching { Json.parseToJsonElement(plaintext) as? JsonArray }.getOrNull() ?: return null
-        return array.mapNotNull { item ->
-            (item as? JsonArray)?.map { (it as? JsonPrimitive)?.content ?: it.toString() }
-        }
     }
 
     /** Why a version can't be ticked, or "". */

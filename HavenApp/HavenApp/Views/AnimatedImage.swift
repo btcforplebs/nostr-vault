@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import ImageIO
 #if os(macOS)
@@ -363,6 +364,7 @@ struct MacAnimatedFrames: @unchecked Sendable {
 }
 
 class AspectFillImageView: NSView {
+    private var powerWatch: AnyCancellable?
     private let imageView = NSImageView()
     /// Plays a decoded GIF with a keyframe animation on `contents`, so the
     /// render server swaps ready bitmaps and the main thread does nothing
@@ -422,6 +424,9 @@ class AspectFillImageView: NSView {
         frameLayer.contentsGravity = .resize
         frameLayer.isHidden = true
         layer?.addSublayer(frameLayer)
+        // On the next turn, when `isOn` has its new value.
+        powerWatch = PowerSaveMode.shared.$isOn.dropFirst().receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.updatePlayback() }
     }
 
     override func viewDidMoveToWindow() {
@@ -434,11 +439,12 @@ class AspectFillImageView: NSView {
         frameLayer.contentsScale = window?.backingScaleFactor ?? 2
     }
 
-    /// Plays only while animating is wanted and the view is in a window; a
-    /// stopped GIF shows its first frame.
+    /// Plays only while animating is wanted, the view is in a window and the
+    /// device isn't saving power; a stopped GIF shows its first frame.
     private func updatePlayback() {
         frameLayer.removeAnimation(forKey: Self.animationKey)
-        guard shouldAnimate, window != nil, let animation else { return }
+        guard PowerSaveRule.playsGIF(wanted: shouldAnimate, saving: PowerSaveMode.shared.isOn),
+              window != nil, let animation else { return }
         let keyframes = CAKeyframeAnimation(keyPath: "contents")
         keyframes.values = animation.frames
         keyframes.keyTimes = animation.keyTimes
@@ -532,6 +538,7 @@ struct AnimatedImage: UIViewRepresentable {
         // Check in-memory cache first for instant rendering. Skipped when animation
         // is requested: the cache may hold a static first-frame decode left behind
         // by a non-animating caller (e.g. a grid thumbnail) for the same URL.
+        let plays = view.playsNow(wanted: shouldAnimate)
         if self.shouldAnimate == false, let cached = MediaCacheService.shared.cachedImage(for: url) {
             view.image = cached
             onLoad?(cached.size)
@@ -567,7 +574,7 @@ struct AnimatedImage: UIViewRepresentable {
             let isGIF = url.isGIF || AnimatedImageHelper.isGIFData(data) || AnimatedImageHelper.isWebPData(data)
 
             if isGIF {
-                if self.shouldAnimate {
+                if plays {
                     // A target size bounds every frame's decode, so a small
                     // animated thumbnail doesn't hold full-size frames.
                     // No target: cap at the screen's longest side, so frames
@@ -595,7 +602,7 @@ struct AnimatedImage: UIViewRepresentable {
             }
 
             // Cache static images and non-animated GIF thumbnails in memory
-            if !isGIF || !self.shouldAnimate {
+            if !isGIF || !plays {
                 await MainActor.run {
                     MediaCacheService.shared.cacheImage(image, for: url)
                 }
@@ -603,7 +610,7 @@ struct AnimatedImage: UIViewRepresentable {
 
             await MainActor.run {
                 guard !Task.isCancelled else { return }
-                view.image = image
+                view.show(image)
                 self.onLoad?(image.size)
             }
         }

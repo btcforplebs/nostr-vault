@@ -6,6 +6,9 @@ import SwiftUI
 /// and the built-in wallet pays it (`CashuWalletService.payInvoice`, the same
 /// melt zaps use). Nothing can be added to the built-in wallet any more.
 struct WalletMoveSatsOutView: View {
+    /// Whose wallet the card showed. This page pays from that one, also when
+    /// another account is opened while it is on screen.
+    let accountHex: String
     /// The balance the card showed, for the "a few sats less" hint.
     let balanceSats: UInt64
     /// The most one send can move: it melts at one mint (Tron L1).
@@ -187,8 +190,10 @@ struct WalletMoveSatsOutView: View {
         error = nil
         Task {
             do {
-                let wallet = try CashuWalletService.wallet(accountHex: ZapPayer.activeAccountHex())
-                _ = try await wallet.payInvoice(bolt11: invoice)
+                let wallet = try CashuWalletService.wallet(accountHex: accountHex)
+                _ = try await InvoicePayments.shared.run(invoice, unclear: ZapPayer.mayStillSettle) {
+                    try await wallet.payInvoice(bolt11: invoice)
+                }
                 sent = maxPerSend < balanceSats
                     ? "Sent. Go back to see what's left and send again for the rest."
                     : "Sent. The sats are on their way to your wallet."

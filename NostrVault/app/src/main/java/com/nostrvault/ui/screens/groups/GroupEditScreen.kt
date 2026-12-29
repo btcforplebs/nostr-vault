@@ -92,7 +92,7 @@ fun GroupEditScreen(
             }
             GroupDetailsForm(
                 details = details,
-                onChange = { details = it; failure = null },
+                onEdit = { edit -> details = edit(details); failure = null },
                 enabled = !saving,
                 blossom = viewModel.blossomService,
                 uploading = uploading,

@@ -80,6 +80,24 @@ final class MuteListStore {
         return events[hex.lowercased()]
     }
 
+    /// The people in the private part of `hex`'s list holding `content`: from
+    /// here when that list is open already, else opened now. Nil when it can't be.
+    func privatePubkeys(in content: String, forHex hex: String) async -> Set<String>? {
+        if content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return [] }
+        if let open = openedPrivatePubkeys(content, forHex: hex.lowercased()) { return open }
+        let read = await MuteList.read(tags: [], content: content,
+                                       decrypt44: { try await Self.decryptToSelf($0, me: hex, nip04: false) },
+                                       decrypt04: { try await Self.decryptToSelf($0, me: hex, nip04: true) })
+        return read.privateNote.isEmpty ? read.privatePubkeys : nil
+    }
+
+    private func openedPrivatePubkeys(_ content: String, forHex hex: String) -> Set<String>? {
+        lock.lock(); defer { lock.unlock() }
+        guard let event = events[hex], event.content == content, openedID[hex] == event.id,
+              let list = lists[hex], list.privateNote.isEmpty else { return nil }
+        return list.privatePubkeys
+    }
+
     /// The active account's list, what the screens hide notes with.
     var active: MuteList {
         lock.lock(); defer { lock.unlock() }
@@ -165,6 +183,21 @@ final class MuteListStore {
         }
     }
 
+    /// Factory Reset: every account's list, here and on disk. Taken off the disk
+    /// on the save queue, after any save still waiting there.
+    @MainActor
+    func forgetForReset() {
+        lock.lock()
+        lists = [:]
+        events = [:]
+        openedID = [:]
+        asked = []
+        activeHex = ""
+        lastAsked = nil
+        lock.unlock()
+        Self.saveQueue.async { UserDefaults.standard.removeObject(forKey: Self.defaultsKey) }
+    }
+
     private func markAsked(_ hex: String) {
         lock.lock(); defer { lock.unlock() }
         asked.insert(hex)
@@ -212,12 +245,13 @@ final class MuteListStore {
         lock.unlock()
         guard let event, !alreadyOpen else { return }
         await applyPublicFirst(event, hex: hex)
-        let opened = await MuteList.read(
+        let read = await MuteList.read(
             tags: event.tags, content: event.content,
             decrypt44: { try await Self.decryptToSelf($0, me: hex, nip04: false) },
             decrypt04: { try await Self.decryptToSelf($0, me: hex, nip04: true) })
         lock.lock()
         guard events[hex]?.id == event.id else { lock.unlock(); return } // a newer one came in meanwhile
+        let opened = read.keepingPrivate(of: lists[hex] ?? .empty)
         let changed = lists[hex] != opened
         lists[hex] = opened
         openedID[hex] = event.id

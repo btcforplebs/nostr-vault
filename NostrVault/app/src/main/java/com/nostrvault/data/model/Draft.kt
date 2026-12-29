@@ -28,6 +28,8 @@ data class Draft(
     val quotePubkey: String? = null,
     val tags: List<List<String>> = emptyList(),
     val updatedAt: Long = System.currentTimeMillis(),
+    /** Meant for these relays only ([DraftRelays]); null for an ordinary note. */
+    val targetRelays: List<String>? = null,
 ) {
     val preview: String
         get() = content.take(80).replace('\n', ' ')
@@ -59,6 +61,7 @@ object DraftEvents {
     fun tags(draft: Draft): List<List<String>> = buildList {
         add(listOf("d", draft.id))
         add(listOf("k", "1"))
+        addAll(DraftRelays.tags(DraftRelays.of(draft)))
         val reply = draft.replyToId
         val replyPubkey = draft.replyPubkey?.takeIf { it.isNotEmpty() }
         if (reply != null) {
@@ -79,10 +82,11 @@ object DraftEvents {
      * draft edited here is a new [Draft] with no tags, so it gets [tags].
      */
     fun tagsToSave(draft: Draft): List<List<String>> {
-        val carried = draft.tags.filter { it.isNotEmpty() && it[0] !in outside }
+        // The relays come from the draft, not its old tags: a merge can have added them.
+        val carried = draft.tags.filter { it.isNotEmpty() && it[0] !in outside && it[0] != DraftRelays.TAG }
         if (carried.none { it.size >= 2 }) return tags(draft)
         val kind = draft.tags.firstOrNull { it.size >= 2 && it[0] == "k" }?.get(1) ?: "1"
-        return listOf(listOf("d", draft.id), listOf("k", kind)) + carried
+        return listOf(listOf("d", draft.id), listOf("k", kind)) + DraftRelays.tags(DraftRelays.of(draft)) + carried
     }
 
     /** A draft from a relay event, or null when it has no `d` tag. [createdAt] is in seconds. */
@@ -108,12 +112,14 @@ object DraftEvents {
             quotePubkey = quotePubkey,
             tags = tags,
             updatedAt = createdAt * 1000,
+            targetRelays = DraftRelays.read(tags),
         )
     }
 
     /**
      * Local drafts plus the relay's, newest first. For one id the newer copy
      * wins and a tie goes to the relay, as on iOS. Local-only drafts stay.
+     * The relays a draft is for survive a newer copy without them ([DraftRelays.merged]).
      */
     fun merge(local: List<Draft>, relay: List<Draft>, deleted: Set<String> = emptySet()): List<Draft> {
         val merged = LinkedHashMap<String, Draft>()
@@ -122,7 +128,12 @@ object DraftEvents {
             // Deleted here, but the relay still has it: the delete is pending or in flight.
             if (d.id in deleted) continue
             val existing = merged[d.id]
-            if (existing == null || d.updatedAt >= existing.updatedAt) merged[d.id] = d
+            if (existing == null) {
+                merged[d.id] = d
+                continue
+            }
+            val (newer, older) = if (d.updatedAt >= existing.updatedAt) d to existing else existing to d
+            merged[d.id] = newer.copy(targetRelays = DraftRelays.merged(DraftRelays.of(newer), DraftRelays.of(older)))
         }
         return merged.values.sortedByDescending { it.updatedAt }
     }

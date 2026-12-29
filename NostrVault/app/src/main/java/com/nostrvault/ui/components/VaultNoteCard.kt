@@ -6,6 +6,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -25,6 +27,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventTimeoutCancellationException
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -71,6 +76,8 @@ fun VaultNoteCard(
      */
     onReport: ((reason: String, description: String) -> Unit)? = null,
     onBlock: (() -> Unit)? = null,
+    /** First in the long-press menu: the Bookmarks page's bookmark items ([rememberBookmarkActions]). */
+    bookmarkActions: List<NoteAction> = emptyList(),
     modifier: Modifier = Modifier,
 ) {
     var showReactors by remember { mutableStateOf(false) }
@@ -80,6 +87,7 @@ fun VaultNoteCard(
     var showReport by remember { mutableStateOf(false) }
     var showBlockConfirm by remember { mutableStateOf(false) }
     val menuActions = buildList {
+        addAll(bookmarkActions)
         if (noteType != VaultNoteType.MINE) {
             if (onReport != null) {
                 add(NoteAction(NostrVaultIcons.Alert, "Report Post", destructive = true) { showReport = true })
@@ -112,6 +120,8 @@ fun VaultNoteCard(
                     ),
                     cardShape,
                 ))
+            // The post's text takes its own presses: without this a long press there opens the post.
+            .then(if (bookmarkActions.isEmpty()) Modifier else Modifier.longPressAnywhere { showMenu = true })
             .combinedClickable(
                 onClick = { onNoteClick(note.id) },
                 onLongClick = if (menuActions.isNotEmpty()) ({ showMenu = true }) else null,
@@ -515,3 +525,24 @@ enum class VaultNoteType(
     TAGGED("Tagged", NostrVaultIcons.TagIcon, Color(0xFF5E9FFF)),
 }
 
+/** [onLongPress] wherever the press lands, before what is inside sees it; the rest of that press does nothing else. */
+private fun Modifier.longPressAnywhere(onLongPress: () -> Unit): Modifier = pointerInput(Unit) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        try {
+            withTimeout(viewConfiguration.longPressTimeoutMillis) {
+                while (true) {
+                    val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id }
+                    // Let go, or a scroll.
+                    if (change == null || !change.pressed || (change.position - down.position).getDistance() > viewConfiguration.touchSlop) break
+                }
+            }
+        } catch (_: PointerEventTimeoutCancellationException) {
+            onLongPress()
+            do {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                event.changes.forEach { it.consume() }
+            } while (event.changes.any { it.pressed })
+        }
+    }
+}

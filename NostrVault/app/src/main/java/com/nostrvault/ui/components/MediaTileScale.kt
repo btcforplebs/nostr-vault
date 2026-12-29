@@ -52,7 +52,8 @@ internal class VideoFrameRatios {
         val ratio = width / height
         if (ratios[url] == ratio) return
         ratios[url] = ratio
-        MediaAspectCache.put(url, ratio)
+        // A tile may show a cut poster: it never replaces the clip's own shape.
+        if (MediaAspectCache.get(url) == null) MediaAspectCache.put(url, ratio)
     }
 
     /** Tile width ÷ height for the row of [urls]; only the videos among them count. */

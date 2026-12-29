@@ -63,6 +63,14 @@ class DeletedPostsStore internal constructor(private val directory: File) {
         _changes.update { it + 1 }
     }
 
+    /** Posts being un-deleted now, on whichever page asked. */
+    private val restoring = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    /** False when [id] is already being posted again. */
+    internal fun beginRestore(id: String): Boolean = restoring.add(id)
+
+    internal fun endRestore(id: String) { restoring.remove(id) }
+
     private fun fileFor(account: String): File? {
         val hex = account.lowercase()
         if (hex.length != 64 || !hex.all { it in '0'..'9' || it in 'a'..'f' }) return null

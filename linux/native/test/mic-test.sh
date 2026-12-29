@@ -8,7 +8,7 @@
 # The control must not get the mic: a copy of the window whose permission handler never grants it (.deb, .rpm, Arch),
 # or, in a Flatpak, the same Flatpak run with --nosocket=pulseaudio (its finish-args are what let it reach the sound
 # server). RTCPeerConnection, which a voice room also needs, is reported; with NV_MT_RTC=1 it must make an offer.
-# Without it (every packaged WebKitGTK today), Join hands the room to the browser: voice-handoff-probe.py taps a Join in
+# Either way, Join hands the room to the browser: voice-handoff-probe.py taps a Join in
 # the same window and the window must pass nostrvault.app to the system's handler (recorded, never opened).
 # NV_MT_FLATPAK=1: the window is the installed Flatpak app.nostrvault.Desktop. As root it runs as a throwaway user
 # (nvwt); as anyone else, as that user (a Flatpak test). Needs Xvfb, pulseaudio, pactl, dbus-run-session.
@@ -64,7 +64,7 @@ esac
 probe() {
   n=$1; shift
   timeout 120 dbus-run-session -- "$@" >"$OUT/mic-$n.log" 2>"$OUT/mic-$n.err"
-  grep -E '^(GUM|LEVEL|RTC|UA|NEEDS|LAUNCH|CONTROL) ' "$OUT/mic-$n.log" | sed "s/^/  $n: /"
+  grep -E '^(GUM|LEVEL|RTC|UA|NEEDS|LAUNCH|WEBRTC|CONTROL) ' "$OUT/mic-$n.log" | sed "s/^/  $n: /"
 }
 
 if [ "${NV_MT_FLATPAK:-0}" = 1 ]; then
@@ -93,17 +93,18 @@ else no "the window hears nothing from the fake mic (peak ${level:-none})"; fi
 case "$rtc" in
   ok) ok "RTCPeerConnection offers the mic's track" ;;
   *) if [ "${NV_MT_RTC:-0}" = 1 ]; then no "RTCPeerConnection: ${rtc:-no answer}"
-     else echo "NOTE: RTCPeerConnection: ${rtc:-no answer} (this WebKitGTK; a voice room needs it)"; fi ;;
+     else echo "NOTE: RTCPeerConnection: ${rtc:-no answer} (this WebKitGTK; voice rooms open in the browser)"; fi ;;
 esac
-# Join with no WebRTC: the browser gets the room (one address, nostrvault.app); with WebRTC, the window keeps it.
-hl=$(grep '^LAUNCH ' "$OUT/mic-handoff.log" 2>/dev/null); hc=$(grep '^CONTROL ' "$OUT/mic-handoff.log" 2>/dev/null)
-case "$rtc" in
-  ok) echo "NOTE: this WebKitGTK has WebRTC: voice rooms join in the window, no handoff checked" ;;
-  *) case "$hl" in "LAUNCH https://nostrvault.app/vault/#/group/"*) ok "Join, with no WebRTC, opens the room in the browser: ${hl#LAUNCH }" ;;
-       *) no "Join, with no WebRTC, didn't reach the browser: ${hl:-nothing launched} ($(tail -3 "$OUT/mic-handoff.err" 2>/dev/null | tr '\n' ' '))" ;; esac
-     case "$hc" in "CONTROL none") ok "the control (a page with RTCPeerConnection) keeps the room in the window" ;;
-       *) no "the control handed the room off anyway: ${hc:-no answer}" ;; esac ;;
-esac
+# Join always hands the room to the browser (one address, nostrvault.app), whatever this WebKitGTK has: Arch's has
+# RTCPeerConnection and still can't join a room.
+hl=$(grep '^LAUNCH ' "$OUT/mic-handoff.log" 2>/dev/null); hw=$(grep '^WEBRTC ' "$OUT/mic-handoff.log" 2>/dev/null)
+hc=$(grep '^CONTROL ' "$OUT/mic-handoff.log" 2>/dev/null)
+case "$hl" in "LAUNCH https://nostrvault.app/vault/#/group/"*) ok "Join opens the room in the browser: ${hl#LAUNCH }" ;;
+  *) no "Join didn't reach the browser: ${hl:-nothing launched} ($(tail -3 "$OUT/mic-handoff.err" 2>/dev/null | tr '\n' ' '))" ;; esac
+case "$hw" in "WEBRTC https://nostrvault.app/vault/#/group/"*) ok "with RTCPeerConnection there, Join still opens the browser" ;;
+  *) no "with RTCPeerConnection there, Join didn't reach the browser: ${hw:-no answer}" ;; esac
+case "$hc" in "CONTROL none") ok "the control (the same page with a browser's user agent) hands nothing off" ;;
+  *) no "the control handed the room off anyway: ${hc:-no answer}" ;; esac
 cg=$(grep '^GUM ' "$OUT/mic-control.log" 2>/dev/null)
 case "$cg" in "GUM fail "*) ok "the control ($CTL_WHAT) didn't get the mic: ${cg#GUM fail }" ;;
   *) no "the control ($CTL_WHAT) got the mic, so this test can't tell: ${cg:-no answer}" ;; esac

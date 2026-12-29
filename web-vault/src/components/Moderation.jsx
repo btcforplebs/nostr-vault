@@ -10,6 +10,7 @@ import { REASONS, reportAndBlock } from "../net/reports.js"
 import { useProfile } from "./useProfile.js"
 import { useBlocks } from "./useBlocks.js"
 import { PersonRelaysDialog } from "./PersonRelaysDialog.jsx"
+import { showToast } from "./Toast.jsx"
 
 // Vite only: the node tests load this file without a CSS loader, and there import.meta.env is undefined.
 if (import.meta.env) import("../styles/moderation.css")
@@ -107,13 +108,21 @@ export function Dialog({ label, onClose, children }) {
   )
 }
 
-/** Runs `fn` once, with the busy and error state a dialog shows. */
-function useAction() {
+/** A tap outside closes the dialog or menu while its action runs: how it failed is then said in a pill. */
+export const failedBehind = (what, why) => showToast({ key: "moderation", icon: "warn", tone: "error", seconds: 8, message: `${what}: ${why}` })
+
+/** Runs `fn` once, with the busy and error state a dialog shows. `failed`: what didn't happen, for a closed dialog. */
+function useAction(failed) {
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState("")
+  const here = useRef(true)
+  useEffect(() => () => { here.current = false }, [])
   const run = fn => async () => {
     setBusy(true); setErr("")
-    try { await fn() } catch (e) { setErr(String(e?.message ?? e)) } finally { setBusy(false) }
+    try { await fn(why => !here.current && failedBehind(failed, why)) } catch (e) {
+      const why = String(e?.message ?? e)
+      if (here.current) setErr(why); else failedBehind(failed, why)
+    } finally { setBusy(false) }
   }
   return { busy, err, run }
 }
@@ -123,7 +132,7 @@ function useAction() {
  *  encrypt (it is never published in the clear). */
 export function BlockDialog({ ctx, pubkey, name, isPrivate = false, privateOnly = false, onClose }) {
   const [priv, setPriv] = useState(isPrivate || privateOnly)
-  const { busy, err, run } = useAction()
+  const { busy, err, run } = useAction(`${name} wasn't blocked`)
   const canPrivate = !!ctx.signer.crypto
   const go = run(async () => { await setBlock(ctx, pubkey, { block: true, isPrivate: privateOnly || priv }); onClose() })
   if (privateOnly) return (
@@ -161,7 +170,7 @@ export function BlockDialog({ ctx, pubkey, name, isPrivate = false, privateOnly 
 
 /** The iPhone's delete alert (FeedNoteRow RowAlert.delete), word for word. */
 export function DeleteDialog({ ctx, note, onClose }) {
-  const { busy, err, run } = useAction()
+  const { busy, err, run } = useAction("The post wasn't deleted")
   const go = run(async () => { await deleteNote(ctx, note); onClose() })
   return (
     <Dialog label="Delete Post" onClose={onClose}>
@@ -177,7 +186,7 @@ export function DeleteDialog({ ctx, note, onClose }) {
 }
 
 export function UnblockDialog({ ctx, pubkey, name, onClose }) {
-  const { busy, err, run } = useAction()
+  const { busy, err, run } = useAction(`${name} wasn't unblocked`)
   const go = run(async () => { await setBlock(ctx, pubkey, { block: false }); onClose() })
   return (
     <Dialog label={`Unblock ${name}`} onClose={onClose}>
@@ -196,8 +205,12 @@ export function ReportDialog({ ctx, note, pubkey, name, onClose }) {
   const [reason, setReason] = useState("spam")
   const [details, setDetails] = useState("")
   const [done, setDone] = useState(null)
-  const { busy, err, run } = useAction()
-  const go = run(async () => setDone(await reportAndBlock(ctx, { note, pubkey, reason, details })))
+  const { busy, err, run } = useAction(`Reporting ${name}`)
+  const go = run(async behind => {
+    const r = await reportAndBlock(ctx, { note, pubkey, reason, details })
+    setDone(r)
+    if (!r.alreadyBlocked && !r.blocked) behind(`the report went out, but the block didn't (${r.blockError})`)
+  })
   if (done) {
     return (
       <Dialog label="Reported" onClose={onClose}>

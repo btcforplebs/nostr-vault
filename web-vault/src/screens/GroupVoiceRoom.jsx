@@ -19,7 +19,8 @@ import { useDmTrust } from "../components/useDmTrust.js"
 import { useBlocks } from "../components/useBlocks.js"
 import { getGroups } from "../net/groups.js"
 import { RoomMusic } from "../components/RoomMusic.jsx"
-import { VOICE_HANDOFF_NOTE, voiceHandoffUrl, voiceNeedsBrowser } from "../net/voice-handoff.js"
+import { VoiceInBrowser } from "../components/VoiceInBrowser.jsx"
+import { voiceNeedsBrowser } from "../net/voice-handoff.js"
 
 /** Asks for the pass and joins. -> null, or why not (a sentence). Exported for the headless check. */
 export async function enterVoiceRoom(ctx, ref, { loadLivekit = () => import("livekit-client"), name = "" } = {}) {
@@ -57,6 +58,7 @@ export function roomView(room, ref, trust = null) {
     listenOnly: !room.canPublish,
     muted: room.muted,
     note: room.reason,
+    silent: !!room.silent,
     // A tap on a face opens that person's profile (#/profile/, as on a note). Leaving the group chat keeps the room
     // live: the app-wide mini bar takes over with Mute and Back to room (net/voice-minimise.js).
     people: room.here.map(pk => ({ pubkey: pk, speaking: speaking.has(pk), micOff: micOff(pk), mine: pk === self, music: playing.has(pk), href: `#/profile/${pk}`, face: !!trust && voiceFaceShown(pk, trust) })),
@@ -118,7 +120,7 @@ export function GroupVoiceRoom({ ctx, groupRef: ref, name, onClose, autoJoin = f
         <h3>Voice room</h3>
         <button type="button" class="small" title="Keep the room going and close this" onClick={onClose}>Minimize</button>
       </header>
-      {toBrowser && <p class="status-line" role="status">{VOICE_HANDOFF_NOTE} <a href={voiceHandoffUrl(ref)} target="_blank" rel="noopener">Open it again</a></p>}
+      {toBrowser && <VoiceInBrowser key={groupKey(ref)} groupRef={ref} opened={autoJoin} />}
       {!toBrowser && <>
       <p class="muted small">Audio goes through {groupHost(ref)}'s voice server, which can hear it.</p>
       {(joining || view?.connecting) && <p class="status-line" role="status">Joining…</p>}
@@ -126,6 +128,7 @@ export function GroupVoiceRoom({ ctx, groupRef: ref, name, onClose, autoJoin = f
       {(status || view?.failed) && <p class="status-line error" role="alert">{status || view.failed} <button type="button" class="link" onClick={join}>Try again</button></p>}
       {view && !view.connecting && !view.failed && <>
         {view.listenOnly && <p class="status-line" role="status">Listen only: {groupHost(ref)} lets you listen here, not talk. Join the group to talk.</p>}
+        {view.silent && <p class="status-line" role="alert">Your browser is holding back the sound. <button type="button" class="primary small" onClick={() => currentRoom()?.hear()}>Turn On Sound</button></p>}
         {view.note && <p class="status-line muted small" role="status">{view.note}</p>}
         <p class={`group-voice-talking-line small${talking ? " group-voice-talking" : " muted"}`} aria-live="polite">
           <TalkingFaces talkers={talkers} shows={pk => faces.has(pk)} size={24} fallback={<GroupDisc name={name} picture={groupPicture} size={24} />} />

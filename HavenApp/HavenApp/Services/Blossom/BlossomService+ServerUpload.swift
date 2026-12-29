@@ -9,7 +9,9 @@ extension BlossomService {
     /// reused across the preflight, the retries and every mirror for one blob.
     /// Passing nil makes this sign its own, for callers that upload a single
     /// blob to a single server.
-    func uploadToServer(source: UploadSource, url: String, sha256: String, contentType: String, useLocalhostSession: Bool, authBase64: String? = nil, progress: ((Double) -> Void)? = nil) async -> URL? {
+    /// A server that says it stored the file but doesn't serve it has failed
+    /// (`HostedFileCheck`).
+    func uploadToServer(source: UploadSource, url: String, sha256: String, contentType: String, useLocalhostSession: Bool, authBase64: String? = nil, check: HostedFileCheck = HostedFileCheck(), progress: ((Double) -> Void)? = nil) async -> URL? {
         let maxRetries = 3
         let parsedURL = URL(string: url)
         // isOnDeviceRelay: strict localhost only — used for response parsing (skip BlobDescriptor)
@@ -81,6 +83,12 @@ extension BlossomService {
                     // An outside server must hand back a BUD-02 blob descriptor;
                     // a bare 200 (a website's home page) is not an upload.
                     if let hostedURL = BlossomUploadReply.hostedURL(body: responseData, server: serverURL, sha256: sha256, onDeviceRelay: isOnDeviceRelay) {
+                        if !isOnDeviceRelay, await !check.keeps(hostedURL) {
+                            appLog("upload to \(url) — it said it stored \(sha256.prefix(8)), but \(hostedURL.absoluteString) isn't there; counted as failed", level: "WARN")
+                            // `lost`, not refused: a waiting post keeps trying.
+                            BlossomRefusals.shared.record(sha256: sha256, server: url, status: 404, lost: true)
+                            return nil
+                        }
                         logger.info("Successfully uploaded to \(url): \(hostedURL.absoluteString)")
                         return hostedURL
                     }

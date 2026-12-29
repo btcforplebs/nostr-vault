@@ -50,13 +50,13 @@ extension FeedView {
     func setMediaGlobal() {
         guard feedService.mediaFeedMode != .global else { return }
         feedService.mediaFeedMode = .global
-        feedService.refresh()
+        feedService.refreshAfterContactLoad()
     }
 
     func setArticlesFeedMode(_ mode: MediaFeedMode) {
         guard feedService.articlesFeedMode != mode else { return }
         feedService.articlesFeedMode = mode
-        feedService.refresh()
+        feedService.refreshAfterContactLoad()
     }
 
     /// Reads the setting at tap time rather than from the last render.

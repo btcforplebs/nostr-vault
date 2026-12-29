@@ -1,5 +1,6 @@
 package com.nostrvault.ui.screens.settings.listbackup
 
+import kotlinx.coroutines.isActive
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -61,6 +62,8 @@ internal fun ListMergeScreen(key: ListHistory.Key, viewModel: ListBackupViewMode
     var review by remember { mutableStateOf(false) }
     var opening by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf("") }
+    val lane = com.nostrvault.ui.notification.LocalNotificationManager.current
+    val saving = remember { ListMergeSaving { lane.showError(it) } }
 
     LaunchedEffect(load) {
         start = null
@@ -82,7 +85,7 @@ internal fun ListMergeScreen(key: ListHistory.Key, viewModel: ListBackupViewMode
                 load++
                 null
             }
-            is ListVersionSave.Outcome.Refused -> if (out.changed) { msg = out.message; load++; null } else out.message
+            is ListVersionSave.Outcome.Refused -> if (out.changed && scope.isActive) { msg = out.message; load++; null } else out.message
         }
     }
     val confirm: @Composable () -> Unit = {
@@ -90,7 +93,8 @@ internal fun ListMergeScreen(key: ListHistory.Key, viewModel: ListBackupViewMode
             ListMergeConfirm(
                 kind = key.kind, name = name, rows = merged, review = review,
                 nip44Note = ListMergeSave.needsNip44Note(key.kind, current?.v?.content, merged),
-                onReview = { review = true }, onCancel = { rows = null; review = false }, onSave = save,
+                onReview = { review = true }, onCancel = { rows = null; review = false; saving.clear() },
+                saving = saving, onSave = { saving.start(scope, save) },
             )
         }
     }
@@ -142,7 +146,9 @@ internal fun ListMergeScreen(key: ListHistory.Key, viewModel: ListBackupViewMode
             itemsIndexed(others, key = { _, v -> v.v.id }) { _, v ->
                 val j = loaded.versions.indexOfFirst { it.v.id == v.v.id }
                 VersionRow(kind = key.kind, v = v, wipe = ListVersionMerge.wasWipe(loaded.versions, j), current = current, picked = v.v.id in picked) {
+                    if (saving.busy) return@VersionRow
                     rows = null
+                    saving.clear()
                     scope.launch {
                         val id = v.v.id
                         if (v.locked && id !in picked) {

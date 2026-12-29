@@ -111,7 +111,7 @@ final class AudioPublishSheetTests: XCTestCase {
         let before = [done("a", "A", 1), done("b", "B", 2)].enumerated().map { i, t -> AlbumTrackDraft in
             var s = MusicTrackBuilder.Song(d: t.id, title: t.title, artist: nil, album: "LP", image: nil, audio: audio(i))
             s.trackNumber = i + 1
-            return .existing(d: t.id, title: t.title, tags: MusicTrackBuilder.song(s).tags)
+            return .existing(d: t.id, title: t.title, tags: MusicTrackBuilder.song(s).tags, content: "")
         }
         let after = [before[1], done("new", "New", 9)]
         XCTAssertEqual(AlbumPlan.removed(before: before, after: after), ["a"])

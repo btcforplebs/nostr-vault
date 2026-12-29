@@ -2,8 +2,9 @@ import Foundation
 
 /// A brand-new Nostr key pair for the New to Nostr path. Made silently when
 /// that way in is picked, so the people step can leave this key out and the
-/// key step only has to show it. Nothing is saved here: the wizard encrypts
-/// the nsec once the lock step has a password.
+/// key step only has to show it. Nothing is saved here: SetupNewKey keeps it
+/// in the keychain from the key step on, and the wizard encrypts it once the
+/// lock step has a password.
 enum NewKeyPair {
     /// nil when the engine could not make one.
     static func generate() -> (npub: String, nsec: String)? {

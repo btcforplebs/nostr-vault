@@ -51,7 +51,9 @@ struct DevicePage: View {
         if let entry {
             Section {
                 LabeledContent("Name") {
-                    TextField(entry.kind.label, text: $name)
+                    // A Mac form draws a field's title beside it: hidden, the kind is only the hint.
+                    TextField(entry.kind.label, text: $name, prompt: Text(entry.kind.label))
+                        .labelsHidden()
                         .multilineTextAlignment(.trailing)
                         .onSubmit(rename)
                 }
@@ -88,7 +90,8 @@ struct DevicePage: View {
             }
             if let vault = entry.vault, vault.archy == nil {
                 DeviceWebAddressSection(vault: vault, lists: lists, loading: loading)
-                DesktopVaultListedSection(vault: vault, lists: $lists, loading: loading)
+                DesktopVaultListedSection(vault: vault, lists: $lists, loading: loading,
+                                          onRetry: { Task { await loadLists() } })
             }
             #endif
             DeviceRemoveSection(entry: entry, onRemoved: { dismiss() },

@@ -125,20 +125,21 @@ extension RelayProcessManager {
         let tempZipURL = tempDir.appendingPathComponent("blossom_import_source_\(UUID().uuidString).zip")
         let stagingDir = tempDir.appendingPathComponent("BlossomImport_\(UUID().uuidString)")
         
-        do {
-            if FileManager.default.fileExists(atPath: tempZipURL.path) {
-                try FileManager.default.removeItem(at: tempZipURL)
-            }
-            try FileManager.default.copyItem(atPath: inputPath, toPath: tempZipURL.path)
-            try FileManager.default.createDirectory(at: stagingDir, withIntermediateDirectories: true)
-        } catch {
-            logStore.append(LogEntry(timestamp: Date(), level: "ERROR", message: "Failed to setup temp dirs: \(error)"))
-            completion(false)
-            return
-        }
-        
-        // 2. Unzip to staging using Go UnzipDirectoryC
+        // Off the main thread: a media zip can take a long time to copy.
         DispatchQueue.global().async { [weak self] in
+            do {
+                try FileManager.default.copyItem(atPath: inputPath, toPath: tempZipURL.path)
+                try FileManager.default.createDirectory(at: stagingDir, withIntermediateDirectories: true)
+            } catch {
+                try? FileManager.default.removeItem(at: tempZipURL)
+                Task { @MainActor in
+                    self?.logStore.append(LogEntry(timestamp: Date(), level: "ERROR", message: "Failed to setup temp dirs: \(error)"))
+                    completion(false)
+                }
+                return
+            }
+
+            // 2. Unzip to staging using Go UnzipDirectoryC
             guard let cSrc = strdup(tempZipURL.path), let cDst = strdup(stagingDir.path) else {
                 Task { @MainActor in
                     self?.logStore.append(LogEntry(timestamp: Date(), level: "ERROR", message: "Memory allocation failed for Blossom import"))

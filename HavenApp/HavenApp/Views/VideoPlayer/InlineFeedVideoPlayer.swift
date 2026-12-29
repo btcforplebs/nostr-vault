@@ -64,6 +64,8 @@ struct InlineFeedVideoPlayer: View {
     var onAspectRatio: ((CGFloat) -> Void)? = nil
     @ObservedObject private var cache = VideoPlayerCache.shared
     @State private var player: AVPlayer?
+    /// Read after a wait: scrolled away by then, nothing starts.
+    @State private var visit = VideoPageVisit()
     @State private var isMuted: Bool = true
     @State private var isPlaying: Bool = false
     @ObservedObject private var failures = VideoPlaybackFailures.shared
@@ -228,6 +230,7 @@ struct InlineFeedVideoPlayer: View {
             }
             .task(id: failures.hasFailed(url)) { await rescueOverMesh() }
             .onAppear {
+                visit.onScreen = true
                 if geo.size.width > 50 {
                     if player == nil {
                         loadCover()
@@ -240,6 +243,8 @@ struct InlineFeedVideoPlayer: View {
                         }
                         deferredSetup = work
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: work)
+                    } else if isStale {
+                        setupPlayer()
                     } else if let player {
                         // Back on screen: it waits for a tap again (nothing autoplays).
                         VideoPlaybackService.shared.setMuted(isMuted, on: player)
@@ -247,6 +252,7 @@ struct InlineFeedVideoPlayer: View {
                 }
             }
             .onDisappear {
+                visit.onScreen = false
                 deferredSetup?.cancel()
                 deferredSetup = nil
                 hideControlsWork?.cancel()
@@ -293,6 +299,7 @@ struct InlineFeedVideoPlayer: View {
         if isPlaying && !controlsShown {
             touchedControls()
         } else if playsOnTap && !isPlaying, let player {
+            if isStale { return setupPlayer(tapped: true) }
             // A tap on play is a choice to watch: it plays with sound.
             isMuted = false
             VideoPlaybackService.shared.setMuted(false, on: player)
@@ -329,7 +336,7 @@ struct InlineFeedVideoPlayer: View {
     private func toggleMute() {
         isMuted.toggle()
         if let player {
-            VideoPlaybackService.shared.setMuted(isMuted, on: player)
+            VideoPlaybackService.shared.setMuted(isMuted, on: player, starts: isPlaying)
         }
     }
 
@@ -379,13 +386,19 @@ struct InlineFeedVideoPlayer: View {
         let wasPlaying = isPlaying || startsPlaying
         player?.pause()
         player = meshPlayer
-        if wasPlaying {
+        if wasPlaying && visit.onScreen {
             meshPlayer.play()
             isPlaying = true
         }
     }
 
-    private func setupPlayer() {
+    /// Newer clips pushed this one's player out: it would stop at its last frame.
+    private var isStale: Bool {
+        guard let player, meshFile == nil else { return false }
+        return !VideoPlayerCache.shared.isCurrent(player, for: url)
+    }
+
+    private func setupPlayer(tapped: Bool = false) {
         Task { @MainActor in
             // The service resolves source + MIME, applies inline (muted, mixing)
             // policy, and recovers from item failures internally. A paused
@@ -393,7 +406,7 @@ struct InlineFeedVideoPlayer: View {
             let cachedPlayer = await VideoPlaybackService.shared.preparedPlayer(for: url, intent: .inline)
             cachedPlayer.isMuted = isMuted
             self.player = cachedPlayer
-            if startsPlaying {
+            if (startsPlaying || tapped) && visit.onScreen {
                 // The user tapped the still to play it: with sound.
                 isMuted = false
                 VideoPlaybackService.shared.setMuted(false, on: cachedPlayer)
@@ -402,6 +415,13 @@ struct InlineFeedVideoPlayer: View {
             }
         }
     }
+}
+
+/// Whether a video's view is on screen now, for work that waited.
+final class VideoPageVisit {
+    var onScreen = false
+    /// Full screen: another page has the turn.
+    var displaced = false
 }
 
 enum InlineVideoControls {

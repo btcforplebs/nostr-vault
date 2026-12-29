@@ -161,6 +161,7 @@ func runRestore(ctx context.Context) {
 
 	initDBs()
 
+	restartCopyNoted()
 	if strings.HasSuffix(fileName, ".jsonl") {
 		if targetRelay == "" {
 			log.Fatal("🚫 --relay parameter is required when restoring from .jsonl")

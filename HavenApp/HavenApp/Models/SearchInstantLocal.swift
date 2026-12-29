@@ -26,6 +26,7 @@ enum SearchInstantLocal {
                             noteContent: (N) -> String,
                             noteTags: (N) -> [[String]],
                             createdAt: (N) -> Date,
+                            maxNotes: Int = SearchInstantLocal.maxNotes,
                             isCancelled: () -> Bool = { false }) -> (profiles: [P], notes: [N]) {
         var foundProfiles: [(key: String, value: P)] = []
         var checked = 0

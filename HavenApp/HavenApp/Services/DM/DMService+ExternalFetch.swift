@@ -41,11 +41,12 @@ extension DMService {
         }
         // Signed-in reads of relays this fetch no longer reads.
         closeSignedInReads()
+        updateOlderReads()
     }
 
     /// Your own relays the DM read uses, DM inbox relays first. Only these
     /// may get a sign-in (`DMReadAuth.mayAuth`).
-    private func ownReadRelayGroups(_ ownPubkey: String) -> [[String]] {
+    func ownReadRelayGroups(_ ownPubkey: String) -> [[String]] {
         let ownDMRelays = (NostrService.shared.dmRelayLists[ownPubkey] ?? [])
             .filter { !NostrService.isLoopbackRelay($0) }
         // Your general (kind 10002) read relays: builds before the DM inbox
@@ -126,7 +127,11 @@ extension DMService {
                     guard self.switchGeneration == generation else { return }
                     let frame = self.routeExternalFrame(message, auth: auth, client: client, forAccount: account)
                     guard let frame, frame.0 != "EVENT" else { return }
-                    self.externalReadFrame(frame.0, frame.1)
+                    var end = PageEnd.last
+                    if frame.0 == "EOSE", let subId = frame.1[safe: 1] as? String {
+                        end = self.pageEnded(subId, client: client, auth: auth)
+                    }
+                    if end != .gaveUp { self.externalReadFrame(frame.0, frame.1) }
                     if frame.0 == "EOSE", self.externalCatchUp?.account == account {
                         self.externalCatchUp?.relayFinished()
                     }
@@ -160,6 +165,7 @@ extension DMService {
                 if let since { filter["since"] = since }
                 guard let subId = sendReadREQ(prefix: req.prefix, filter: filter, client: client, auth: auth) else { return }
                 subIds.insert(subId)
+                if canOpen { auth.pages[subId] = ReadPage(prefix: req.prefix, filter: filter) }
             }
             guard canOpen else { return }
             readProgress.begin(.init(account: ownPubkey, relay: auth.url, kind: kind,
@@ -194,6 +200,7 @@ extension DMService {
         if externalClients.isEmpty {
             finishExternalCatchUp()
             disconnectInjectionClients()
+            updateOlderReads()
         }
     }
 
@@ -202,6 +209,7 @@ extension DMService {
     private func finishExternalCatchUp() {
         guard let run = externalCatchUp else { return }
         externalCatchUp = nil
+        guard ConfigService.shared.allAccountHexes.contains(run.account.lowercased()) else { return }
         let key = DMCatchUp.key(account: run.account)
         let previous = DMCatchUp.believable(Int64(UserDefaults.standard.integer(forKey: key)))
         let next = run.nextMark(previous: previous)
@@ -212,10 +220,16 @@ extension DMService {
         let ownPubkey = loadedAccountPubkey
         // v2: v1 ran before the read answered AUTH, so wraps kept only on
         // relays that hand them out after AUTH (damus, nostr.wine) were never
-        // fetched. One more all-time catch-up picks them up.
-        let key = "dm.sentCopyBackfill.v2.\(ownPubkey)"
-        guard !ownPubkey.isEmpty, !backfillRunning, !UserDefaults.standard.bool(forKey: key) else { return }
+        // fetched. v3: v2 stopped at each relay's newest page, and a relay
+        // that gave no answer counted as read. Now each relay is done only
+        // once it sent its last page and all of it is opened or on disk (its
+        // `sentCopies` mark, `DMReadProgress`); the others are asked again,
+        // at most once an hour. The key is set when none are left.
+        let key = DMRelayMark.sentCopiesDoneKey(account: ownPubkey)
+        guard !ownPubkey.isEmpty, !backfillRunning, canDecryptNIP04(), !UserDefaults.standard.bool(forKey: key),
+              backfillTried[ownPubkey].map({ Date().timeIntervalSince($0) > 3600 }) ?? true else { return }
         backfillRunning = true
+        backfillTried[ownPubkey] = Date()
         let generation = switchGeneration
 
         Task { @MainActor [weak self] in
@@ -234,6 +248,11 @@ extension DMService {
             relays = relays
                 .map { HavenConfig.normalizedRelayURL($0) }
                 .filter { !$0.isEmpty && !NostrService.isLoopbackRelay($0) && seen.insert($0.lowercased()).inserted }
+            relays.removeAll { DMRelayMark.mark(.sentCopies, account: ownPubkey, relay: $0) > 0 }
+            if fresh != nil, relays.isEmpty {
+                UserDefaults.standard.set(true, forKey: key)
+                return
+            }
             #if DEBUG
             print("🧺 DM sent-copy catch-up from \(relays.count) relays (fresh 10002: \(fresh != nil))")
             #endif
@@ -246,14 +265,14 @@ extension DMService {
                     }
                 }
             }
-            guard self.switchGeneration == generation, fresh != nil else { return }
-            UserDefaults.standard.set(true, forKey: key)
         }
     }
 
     /// Asks one relay for every gift wrap addressed to you, no time window,
     /// and hands each to the normal external-message path (which shows it
-    /// and stores it in the local relay). Returns at EOSE or after 12s.
+    /// and stores it in the local relay). Returns once the relay has nothing
+    /// older, or after 12 s without an answer. The relay's mark is saved later,
+    /// when everything it sent is opened or on disk.
     @MainActor
     private func backfillFetch(url: URL, ownPubkey: String, generation: UInt64) async {
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
@@ -261,6 +280,7 @@ extension DMService {
             client.isTemporary = true
             var subs = Set<AnyCancellable>()
             var finished = false
+            var answers = 0
             // Every relay here is your own (10002 + DM inbox).
             let auth = readAuthLink(url: url.absoluteString, account: ownPubkey, own: true, client: client, generation: generation)
             func finish() {
@@ -279,13 +299,23 @@ extension DMService {
                 .receive(on: DispatchQueue.main)
                 .sink { [weak self] message in
                     guard let self, !finished, self.switchGeneration == generation else { return }
-                    guard let (type, _) = self.routeExternalFrame(message, auth: auth, client: client, forAccount: ownPubkey) else { return }
+                    guard let (type, json) = self.routeExternalFrame(message, auth: auth, client: client, forAccount: ownPubkey) else { return }
                     // A CLOSED being answered with AUTH isn't the end: the
                     // REQ goes again once the relay lets us in. Nor is one
                     // that came before the relay's challenge: the 12 s timer
                     // ends that wait, so the v2 pass isn't spent without AUTH.
-                    if type == "EOSE" || (type == "CLOSED" && !auth.state.isAuthenticating
-                                          && !auth.state.isAwaitingChallenge && !auth.resentRecently) {
+                    if type == "EOSE" || type == "CLOSED" { answers += 1 }
+                    if type == "EOSE", let subId = json[safe: 1] as? String {
+                        let end = self.pageEnded(subId, client: client, auth: auth)
+                        if end != .gaveUp { self.externalReadFrame(type, json) }
+                        if end == .asksOlder { return }
+                        // Some relays send EOSE first and then CLOSED for a
+                        // sign-in: that takes the answer back.
+                        let answer = answers
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { if answer == answers { finish() } }
+                    } else if type == "CLOSED" {
+                        self.externalReadFrame(type, json)
+                        guard !auth.state.isAuthenticating, !auth.state.isAwaitingChallenge, !auth.resentRecently else { return }
                         // Let queued EVENTs drain through the sink first.
                         DispatchQueue.main.async { finish() }
                     }
@@ -296,7 +326,12 @@ extension DMService {
                 .sink { state in
                     if state == .connected {
                         auth.connected = true
-                        self.sendReadREQ(prefix: "bf-", filter: ["kinds": [1059], "#p": [ownPubkey], "limit": 1000], client: client, auth: auth)
+                        let filter: [String: Any] = ["kinds": [1059], "#p": [ownPubkey], "limit": 1000]
+                        if let subId = self.sendReadREQ(prefix: "bf-", filter: filter, client: client, auth: auth) {
+                            auth.pages[subId] = ReadPage(prefix: "bf-", filter: filter)
+                            self.readProgress.begin(.init(account: ownPubkey, relay: auth.url, kind: .sentCopies,
+                                                          startedAt: DMCatchUp.now, previous: 0, subIds: [subId]))
+                        }
                     } else if case .error = state {
                         finish()
                     }
@@ -346,6 +381,7 @@ extension DMService {
     /// another relay's signer.
     func signInDMReadNow(url: String, account: String) {
         guard account == loadedAccountPubkey, !account.isEmpty else { return }
+        signInSettled(url)
         let key = RelayStatusBook.key(url)
         Self.readAuthGivenUp = Self.readAuthGivenUp.filter {
             !($0.hasPrefix("\(account)|") && RelayStatusBook.key(String($0.dropFirst(account.count + 1))) == key)
@@ -393,12 +429,12 @@ extension DMService {
     @discardableResult
     func routeExternalFrame(_ message: String, auth: DMReadAuthLink, client: WebSocketClient, forAccount account: String) -> (String, [Any])? {
         if message.hasPrefix("[\"EVENT\"") {
-            processExternalMessage(message, forAccount: account)
+            processExternalMessage(message, auth: auth)
             return ("EVENT", [])
         }
         guard let (type, json) = RelayFrame.parse(message) else { return nil }
         if type == "EVENT" {
-            processExternalMessage(message, forAccount: account)
+            processExternalMessage(message, auth: auth)
             return (type, json)
         }
         guard account == loadedAccountPubkey else { return (type, json) }
@@ -419,9 +455,7 @@ extension DMService {
                 return
             }
             // Bunker: no request by itself. The relay page's "Sign in now" comes back here.
-            RelayAuthResponder.shared.dmReadAsked(account: auth.account, url: auth.url) { url, account in
-                Task { @MainActor in DMService.shared.signInDMReadNow(url: url, account: account) }
-            }
+            offerSignIn(auth)
         case .sign(let challenge):
             // A bunker is never asked from the background. Not a failure (a
             // failure gives the relay up for the session): this fetch just
@@ -449,19 +483,31 @@ extension DMService {
             print("🔐 DM read AUTH accepted by \(auth.url): asking again (\(reqs.count))")
             #endif
             auth.resentAt = Date()
+            signInSettled(auth.url)
             for req in reqs { client.send(text: req) }
         case .giveUp(let why):
             #if DEBUG
             print("🔐 DM read AUTH given up for \(auth.url): \(why)")
             #endif
             Self.readAuthGivenUp.insert("\(auth.account)|\(auth.url)")
+            // The signer didn't sign after a tap: the tap is offered again.
+            if why == DMReadAuth.notSigned, !auth.state.auto { offerSignIn(auth) } else { signInSettled(auth.url) }
         case .signInEnded:
             client.disconnect()
         }
     }
 
+    /// "Sign in now" on the relay's page, and the inbox's hint.
+    private func offerSignIn(_ auth: DMReadAuthLink) {
+        signInAsked(by: auth.url)
+        RelayAuthResponder.shared.dmReadAsked(account: auth.account, url: auth.url) { url, account in
+            Task { @MainActor in DMService.shared.signInDMReadNow(url: url, account: account) }
+        }
+    }
+
     /// Handles messages from external relay fetch (both NIP-17 and NIP-04)
-    private func processExternalMessage(_ message: String, forAccount accountPubkey: String) {
+    private func processExternalMessage(_ message: String, auth: DMReadAuthLink) {
+        let accountPubkey = auth.account
         // Verify this message is still for the currently loaded account
         guard accountPubkey == loadedAccountPubkey else { return }
 
@@ -478,6 +524,7 @@ extension DMService {
                let eventData = json[safe: 2] as? [String: Any],
                let eventJSON = try? JSONSerialization.data(withJSONObject: eventData),
                let event = try? JSONDecoder().decode(NostrEvent.self, from: eventJSON) {
+                if let subId = json[1] as? String { auth.pages[subId]?.walk.arrived(event.id, at: event.created_at) }
                 // Unsigned or forged: neither show it nor store it locally.
                 guard Self.isAuthentic(event) else { return }
 
@@ -512,6 +559,11 @@ final class DMReadAuthLink {
     /// The `switchGeneration` it was dialled in.
     var generation: UInt64 = 0
     var connected = false
+    /// The REQs under way, by sub id (DMService+OlderPages).
+    var pages: [String: DMService.ReadPage] = [:]
+    var pagesOnTheWay = Set<String>()
+    var olderPages = 0
+    var pageAskedAt = Date.distantPast
     /// The connection, held while it is kept for the next fetch.
     var kept: WebSocketClient?
     var resentAt: Date?
@@ -533,13 +585,22 @@ final class DMReadAuthLink {
         state.beginReuse()
         extended = false
         resentAt = nil
+        endPages()
+    }
+
+    func endPages() {
+        pages = [:]
+        pagesOnTheWay = []
+        olderPages = 0
     }
 
     /// The caller keeps the connection open 10 s longer: while the signer
     /// hasn't answered (closing would waste its signature and the next
     /// connection would need another), and once more when an AUTH or its
-    /// re-sent REQ is waiting on the relay.
+    /// re-sent REQ is waiting on the relay. And for as long as older pages
+    /// keep coming.
     func mayExtend() -> Bool {
+        if !pagesOnTheWay.isEmpty, Date().timeIntervalSince(pageAskedAt) < 10 { return true }
         if state.isSigning, signerWaits < Self.maxSignerWaits {
             signerWaits += 1
             return true

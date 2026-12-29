@@ -192,7 +192,8 @@ struct MediaGalleryView: View {
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
                 if inVaultTab {
-                    VaultModePill(mode: .media, zapsOnly: configService.config.zapsOnlyMode)
+                    VaultModePill(mode: .media, zapsOnly: configService.config.zapsOnlyMode,
+                                  listsDashboard: !showsDashboardButton)
                         .tutorialAnchor(TutorialContent.vaultModes, isActive: vaultShowsMedia)
                         .tutorialAnchor(TutorialContent.vaultRelay, isActive: vaultShowsMedia && !showsDashboardButton)
                 } else {
@@ -247,7 +248,7 @@ struct MediaGalleryView: View {
         .modifier(mediaChangeHandlers)
         .modifier(MagicPasteFromWidget { showMediaHalf(); handlePasteFromClipboard() })
         .modifier(MediaGalleryLiveNotes { scheduleUpdateDisplayData() })
-        .modifier(ShareInboxImport(isRelayReady: relayManager.isRunning && !relayManager.isBooting) { showMediaHalf(); handleUploadFileURLs($0, quality: UploadQuality.current) })
+        .modifier(ShareInboxImport(isRelayReady: relayManager.isRunning && !relayManager.isBooting) { showMediaHalf(); handleUploadFileURLs($0, quality: UploadQuality.current, onStored: SharedUploads.shared.stored) })
         .onReceive(VaultSection.shared.$showsMedia) { vaultShowsMedia = $0 }
         .modifier(mediaSheetsAndPickers)
     }
@@ -377,7 +378,7 @@ struct MediaGalleryView: View {
         .modifier(mediaChangeHandlers)
         .modifier(MagicPasteFromWidget { showMediaHalf(); handlePasteFromClipboard() })
         .modifier(MediaGalleryLiveNotes { scheduleUpdateDisplayData() })
-        .modifier(ShareInboxImport(isRelayReady: relayManager.isRunning && !relayManager.isBooting) { showMediaHalf(); handleUploadFileURLs($0, quality: UploadQuality.current) })
+        .modifier(ShareInboxImport(isRelayReady: relayManager.isRunning && !relayManager.isBooting) { showMediaHalf(); handleUploadFileURLs($0, quality: UploadQuality.current, onStored: SharedUploads.shared.stored) })
         .modifier(mediaSheetsAndPickers)
     }
 
@@ -579,30 +580,13 @@ struct ShareInboxImport: ViewModifier {
 
     #if os(iOS)
     private func importIfReady() {
-        guard isRelayReady, NVShareInbox.hasPending else { return }
-        let claimedDir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("nv-share-claimed", isDirectory: true)
-        removeStaleClaims(in: claimedDir)
-        let urls = NVShareInbox.claimAll(into: claimedDir)
+        guard isRelayReady else { return }
+        let urls = SharedUploads.shared.next { NVShareInbox.claimAll(into: $0) }
         guard !urls.isEmpty else { return }
         upload(urls)
         UNUserNotificationCenter.current().removeDeliveredNotifications(
             withIdentifiers: [NVShareInbox.notificationID]
         )
-    }
-
-    /// `handleUploadFileURLs` copies each file before it uploads and cannot
-    /// say when it is done, so claimed files are cleared on the next import
-    /// once they are an hour old rather than straight away.
-    private func removeStaleClaims(in dir: URL) {
-        let cutoff = Date().addingTimeInterval(-3600)
-        let files = (try? FileManager.default.contentsOfDirectory(
-            at: dir, includingPropertiesForKeys: [.contentModificationDateKey]
-        )) ?? []
-        for file in files {
-            let modified = (try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-            if modified < cutoff { try? FileManager.default.removeItem(at: file) }
-        }
     }
     #endif
 }

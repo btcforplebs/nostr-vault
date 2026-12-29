@@ -81,6 +81,9 @@ final class DevicesPageLogicTests: XCTestCase {
         let row = MeshSyncStatus.Row(npub: "n", name: "Studio", lastLine: "Last synced 5 min ago", state: .upToDate, stateLine: "Up to date")
         XCTAssertEqual(DevicesPageLogic.copyLine(row), "Up to date · copied 5 min ago")
         XCTAssertNil(DevicesPageLogic.copyLine(nil))
+        XCTAssertTrue(DevicesPageLogic.Kind.phone.copies, "a paired phone has Copy now too")
+        XCTAssertFalse(DevicesPageLogic.Kind.browser.copies)
+        XCTAssertTrue(DevicesPageLogic.askLine(.no, name: "Pixel").hasPrefix("Pixel copies from this device"))
     }
 
     func testLinkLine() {

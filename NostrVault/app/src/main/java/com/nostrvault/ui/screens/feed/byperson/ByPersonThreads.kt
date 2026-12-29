@@ -51,6 +51,7 @@ internal fun PersonThreadCard(
     sheets: com.nostrvault.ui.screens.feed.FeedSheetState,
     profiles: Map<String, FeedProfile>,
     openNoteId: String?,
+    openBoxes: com.nostrvault.ui.components.OpenPostBoxes,
     onOpenNoteChange: (String?) -> Unit,
     isExpanded: Boolean,
     onExpandedChange: (Boolean) -> Unit,
@@ -86,9 +87,9 @@ internal fun PersonThreadCard(
         ),
         // iOS: 12pt sides in threaded mode, 12pt between rows (as Following and Hashtags).
         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-        expandedRow = { note, _ ->
+        expandedRow = { note, _ -> openBoxes.Hold(note.id, openNoteId) {
             ByPersonNoteRow(note, feed, sheets, profiles, openNote, onArticleClick, onProfileClick,
                 withCache(onReply), withCache(onQuote), insideCard = true)
-        },
+        } },
     )
 }

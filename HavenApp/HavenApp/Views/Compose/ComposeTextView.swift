@@ -18,9 +18,16 @@ struct ComposeTextView {
     @Binding var isFocused: Bool
     var fontSize: CGFloat
     var minHeight: CGFloat
+    /// The note is going out: typing is refused until it has gone or failed,
+    /// since words typed now would be in neither the post nor a draft. Links
+    /// the app writes in still go through.
+    var isLocked = false
     /// ⌘V with a photo or video on the clipboard (ComposePasteRule): the
     /// composer attaches it. Mac only; iOS binds ⌘V in PastesClipboardImage.
     var onPasteMedia: (() -> Void)? = nil
+    /// Photo or video files pasted from Finder or dropped on the text, one
+    /// provider each. Mac only; without it the text view types their paths.
+    var onMediaFiles: (([NSItemProvider]) -> Void)? = nil
 
     final class Coordinator: NSObject {
         var parent: ComposeTextView
@@ -127,6 +134,10 @@ extension ComposeTextView: UIViewRepresentable {
 }
 
 extension ComposeTextView.Coordinator: UITextViewDelegate {
+    func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
+        !parent.isLocked
+    }
+
     func textViewDidChange(_ textView: UITextView) {
         report(text: textView.text ?? "", selection: textView.selectedRange)
     }
@@ -139,11 +150,31 @@ extension ComposeTextView.Coordinator: UITextViewDelegate {
     func textViewDidEndEditing(_ textView: UITextView) { reportFocus(false) }
 }
 #else
-/// The Mac editor, catching ⌘V when the clipboard holds a photo or video.
+/// The Mac editor, catching ⌘V and a drop that carry a photo or video. A
+/// plain text view types a file's path, the Mac's user name in it.
 final class ComposeNSTextView: NSTextView {
     var onPasteMedia: (() -> Void)?
+    var onMediaFiles: (([NSItemProvider]) -> Void)?
+
+    /// The photo and video files on `board`; empty when it holds anything else.
+    private func mediaFiles(_ board: NSPasteboard) -> [URL] {
+        let files = (board.readObjects(forClasses: [NSURL.self],
+                                       options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
+        return ComposePasteRule.attaches(files: files) ? files : []
+    }
+
+    private func attach(_ files: [URL]) -> Bool {
+        guard let onMediaFiles, !files.isEmpty else { return false }
+        onMediaFiles(files.compactMap { NSItemProvider(contentsOf: $0) })
+        return true
+    }
+
+    override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+        attach(mediaFiles(sender.draggingPasteboard)) || super.performDragOperation(sender)
+    }
 
     override func paste(_ sender: Any?) {
+        if attach(mediaFiles(.general)) { return }
         let types = NSPasteboard.general.types?.map(\.rawValue) ?? []
         if let onPasteMedia, ComposePasteRule.pastesMedia(types: types) {
             onPasteMedia()
@@ -157,6 +188,7 @@ extension ComposeTextView: NSViewRepresentable {
     func makeNSView(context: Context) -> NSTextView {
         let view = ComposeNSTextView()
         view.onPasteMedia = onPasteMedia
+        view.onMediaFiles = onMediaFiles
         view.delegate = context.coordinator
         view.isRichText = false
         view.importsGraphics = false
@@ -178,6 +210,7 @@ extension ComposeTextView: NSViewRepresentable {
         let coordinator = context.coordinator
         coordinator.parent = self
         (view as? ComposeNSTextView)?.onPasteMedia = onPasteMedia
+        (view as? ComposeNSTextView)?.onMediaFiles = onMediaFiles
         if view.font?.pointSize != fontSize { view.font = .systemFont(ofSize: fontSize) }
         if view.string != text {
             coordinator.applying = true
@@ -205,6 +238,10 @@ extension ComposeTextView: NSViewRepresentable {
 }
 
 extension ComposeTextView.Coordinator: NSTextViewDelegate {
+    func textView(_ textView: NSTextView, shouldChangeTextIn affectedCharRange: NSRange, replacementString: String?) -> Bool {
+        !parent.isLocked
+    }
+
     func textDidChange(_ notification: Notification) {
         guard let view = notification.object as? NSTextView else { return }
         report(text: view.string, selection: view.selectedRange())

@@ -44,8 +44,8 @@ final class AudioZapItemTests: XCTestCase {
         XCTAssertEqual(tags[3], ["e", "c0ffee"])
         XCTAssertTrue(tags.contains(["i", "podcast:item:guid:" + episodeGUID]))
         // The comment, not the episode, is what a second tap repeats.
-        XCTAssertNil(item.pendingItem)
-        XCTAssertEqual(ZapPendingGuard.key(noteId: "c0ffee", address: item.pendingItem, pubkey: artist), "e:c0ffee")
+        XCTAssertNil(item.pendingItem(paying: artist))
+        XCTAssertEqual(ZapPendingGuard.key(noteId: "c0ffee", address: item.pendingItem(paying: artist), pubkey: artist), "e:c0ffee")
     }
 
     func testWavlakeSongZapHasNoItemTags() {
@@ -71,11 +71,11 @@ final class AudioZapItemTests: XCTestCase {
     }
 
     func testPendingKeysDifferPerItem() {
-        let a = AudioZapItem(target: .podcast(.episode("one"), hint: nil)).pendingItem
-        let b = AudioZapItem(target: .podcast(.episode("two"), hint: nil)).pendingItem
+        let a = AudioZapItem(target: .podcast(.episode("one"), hint: nil)).pendingItem(paying: artist)
+        let b = AudioZapItem(target: .podcast(.episode("two"), hint: nil)).pendingItem(paying: artist)
         XCTAssertNotEqual(ZapPendingGuard.key(noteId: "", address: a, pubkey: artist),
                           ZapPendingGuard.key(noteId: "", address: b, pubkey: artist))
-        XCTAssertEqual(ZapPendingGuard.key(noteId: "", address: AudioZapItem().pendingItem, pubkey: artist), "p:\(artist)")
+        XCTAssertEqual(ZapPendingGuard.key(noteId: "", address: AudioZapItem().pendingItem(paying: artist), pubkey: artist), "p:\(artist)")
     }
 
     func testPodcasterHexFromFeedNpub() throws {

@@ -22,9 +22,9 @@ class UploadPreflightTest {
         BlossomRefusals.clear(sha)
         BlossomRefusals.record(sha, "https://a.example", 413, "  file too large, max 50 MB ")
         BlossomRefusals.record(sha, "https://b.example", 403, "")
-        assertEquals(mapOf("https://a.example" to "file too large, max 50 MB"), BlossomRefusals.takeReasons(sha))
-        assertEquals(mapOf("https://a.example" to 413, "https://b.example" to 403), BlossomRefusals.take(sha))
-        assertTrue(BlossomRefusals.takeReasons(sha).isEmpty())
+        val taken = BlossomRefusals.take(sha).associate { it.server to (it.status to it.reason) }
+        assertEquals(mapOf("https://a.example" to (413 to "file too large, max 50 MB"), "https://b.example" to (403 to null)), taken)
+        assertTrue(BlossomRefusals.take(sha).isEmpty())
     }
 
     private fun post(status: Int?, reason: String?) = QueuedMediaPost(

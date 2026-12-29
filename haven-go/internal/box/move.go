@@ -66,10 +66,10 @@ func (m *Mover) State() *MoveState {
 }
 
 // ErrMoveBusy is returned while a move runs.
-var ErrMoveBusy = errors.New("a move is already running")
+var ErrMoveBusy = errors.New("Your vault is already moving.")
 
-// ErrMoveOff: NV_MOVE_ROOT is empty, a store owns the disk.
-var ErrMoveOff = errors.New("moving the vault is off on this box: its store manages the disk")
+// ErrMoveOff: NV_MOVE_ROOT is empty: a store owns the disk, or the vault runs in a Flatpak's sandbox.
+var ErrMoveOff = errors.New("This vault can't move: it stays in the folder its app gave it.")
 
 // Off: Move is turned off (empty NV_MOVE_ROOT).
 func (m *Mover) Off() bool { return m.Root == "" }
@@ -80,31 +80,31 @@ func (m *Mover) Validate(target, from string) (string, error) {
 		return "", ErrMoveOff
 	}
 	if target == "" || !filepath.IsAbs(target) {
-		return "", errors.New("path must be an absolute path")
+		return "", errors.New("Give the whole path of the new folder, starting with /.")
 	}
 	target = filepath.Clean(target)
 	root := filepath.Clean(m.Root)
 	if !within(target, root) || target == root {
-		return "", fmt.Errorf("path must be inside %s (where the box's disks are mounted)", root)
+		return "", outsideRoot(root)
 	}
 	if resolved, err := filepath.EvalSymlinks(filepath.Dir(target)); err != nil {
-		return "", fmt.Errorf("parent of %s does not exist", target)
+		return "", fmt.Errorf("There is no folder %s on the box. If it is on a drive, mount that drive first.", filepath.Dir(target))
 	} else if rr, _ := filepath.EvalSymlinks(root); !within(resolved, rr) {
-		return "", fmt.Errorf("path must be inside %s", root)
+		return "", outsideRoot(root)
 	}
 	if target == from || within(target, from) || within(from, target) {
-		return "", errors.New("path overlaps the vault's current place")
+		return "", errors.New("That is where your vault is now, or a folder around or inside it. Pick another one.")
 	}
 	if st, err := os.Lstat(target); err == nil {
 		if !st.IsDir() {
-			return "", errors.New("path exists and is not a folder")
+			return "", fmt.Errorf("%s is a file, not a folder.", target)
 		}
 		entries, err := os.ReadDir(target)
 		if err != nil {
-			return "", fmt.Errorf("cannot read %s: %v", target, err)
+			return "", plainMoveError(err, target)
 		}
 		if len(entries) > 0 {
-			return "", errors.New("path must be an empty or new folder")
+			return "", fmt.Errorf("%s already has files in it. Pick a new or empty folder.", target)
 		}
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return "", err
@@ -132,16 +132,22 @@ func (m *Mover) Begin(target string) (*MoveState, error) {
 	size, err := treeSize(from, onDisk)
 	if err != nil {
 		m.mu.Unlock()
-		return nil, fmt.Errorf("measuring the vault: %v", err)
+		return nil, fmt.Errorf("Couldn't measure your vault: %v", err)
 	}
 	free, err := m.FreeOf(filepath.Dir(to))
 	if err != nil {
 		m.mu.Unlock()
-		return nil, fmt.Errorf("checking free space: %v", err)
+		return nil, fmt.Errorf("Couldn't see how much room %s has: %v", filepath.Dir(to), err)
 	}
 	if free < size+m.Headroom {
 		m.mu.Unlock()
-		return nil, fmt.Errorf("not enough space: the vault is %d bytes, %s has %d free", size, filepath.Dir(to), free)
+		return nil, fmt.Errorf("Not enough space: your vault needs %s, and %s has %s free.",
+			humanBytes(size+m.Headroom), filepath.Dir(to), humanBytes(free))
+	}
+	// Asked before the vault stops for it: a drive that is root's is the usual reason a move can't work.
+	if err := tryWrite(to); err != nil {
+		m.mu.Unlock()
+		return nil, plainMoveError(err, to)
 	}
 	m.busy = true
 	m.state = &MoveState{From: from, To: to, Phase: "stopping", Total: size, Started: time.Now().Unix()}
@@ -160,10 +166,15 @@ func (m *Mover) set(f func(*MoveState)) {
 func (m *Mover) run(from, to string) {
 	fail := func(err error, restartOn string) {
 		log.Printf("box: move to %s failed: %v", to, err)
-		m.set(func(s *MoveState) { s.Phase, s.Error = "failed", err.Error() })
+		said := err.Error()
+		if restartOn != "" {
+			said = plainMoveError(err, to).Error() + " Your vault is still in " + restartOn + "."
+		}
+		m.set(func(s *MoveState) { s.Phase, s.Error = "failed", said })
 		if restartOn != "" {
 			if serr := m.Engine.Start(m.Ctx, restartOn); serr != nil {
 				log.Printf("box: engine restart on %s failed: %v", restartOn, serr)
+				m.set(func(s *MoveState) { s.Error += " It didn't start again there: restart the box." })
 			}
 		}
 		m.finish()
@@ -183,7 +194,7 @@ func (m *Mover) run(from, to string) {
 			m.set(func(s *MoveState) { s.Copied = s.Total })
 			if err := m.switchTo(to); err != nil {
 				if rerr := os.Rename(to, from); rerr != nil {
-					fail(fmt.Errorf("%v; and putting the vault back failed: %v (it is at %s)", err, rerr, to), "")
+					fail(fmt.Errorf("The move didn't finish (%v), and putting your vault back didn't work (%v). Your vault is in %s.", err, rerr, to), "")
 					return
 				}
 				fail(err, from)
@@ -239,7 +250,9 @@ func (m *Mover) switchTo(to string) error {
 func (m *Mover) startOn(to string) {
 	m.set(func(s *MoveState) { s.Phase = "starting" })
 	if err := m.Engine.Start(m.Ctx, to); err != nil {
-		m.set(func(s *MoveState) { s.Phase, s.Error = "failed", "moved, but the vault did not start: "+err.Error() })
+		m.set(func(s *MoveState) {
+			s.Phase, s.Error = "failed", "Your vault moved to "+to+", but it didn't start there: "+err.Error()
+		})
 		m.finish()
 		return
 	}

@@ -40,6 +40,16 @@ enum VaultSearchLogic {
         return groups
     }
 
+    /// Groups one under the other, each newest first, each note once: what
+    /// you wrote, what you reposted, liked or bookmarked, then older ones as
+    /// relays send them. A group that lands later moves no row above it.
+    static func inGroups<T>(_ groups: [[T]], id: (T) -> String, createdAt: (T) -> Date) -> [T] {
+        var seen = Set<String>()
+        return groups.flatMap { group in
+            group.filter { seen.insert(id($0)).inserted }.sorted { createdAt($0) > createdAt($1) }
+        }
+    }
+
     static let articleKind = 30023
     /// NIP-68 pictures, NIP-71 videos (normal and short), and the older
     /// addressable video kinds.
@@ -234,6 +244,19 @@ enum VaultSearchLogic {
             status = .searching
             return true
         }
+
+        /// Your own posts for `query` are here; what you reposted, liked or
+        /// bookmarked is still being read. The search goes on, so the page
+        /// does not say "nothing" yet. False if the field has moved on.
+        mutating func landedOwn(_ query: String) -> Bool {
+            guard query == live, status == .searching else { return false }
+            resultsQuery = query
+            resultsStatus = .searching
+            return true
+        }
+
+        /// The results on screen are your own posts only, with the rest to come.
+        var isReadingTheRest: Bool { status == .searching && !resultsQuery.isEmpty && resultsQuery == live }
 
         /// A search for `query` came back. False, and nothing changes, if
         /// the field no longer holds that query.

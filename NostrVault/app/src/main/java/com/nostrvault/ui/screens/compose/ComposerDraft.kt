@@ -50,6 +50,9 @@ data class ComposerDraft(
     val closing: String? = null,
     /** Unix seconds, for a picked closing time. */
     val customEnd: Long? = null,
+
+    /** The last try at posting it, when no relay is known to have taken it. */
+    val attempt: SendAttempt? = null,
 ) {
     @Serializable
     enum class Kind(val listTitle: String) {
@@ -157,6 +160,20 @@ class ComposerDraftStore(private val directory: File) {
         if (kept.size != list.size) writeLocked(kept, account)
     }
 
+    /** Remembers that the draft was posted, for a composer Android closed meanwhile and restores later ([wasPosted]). */
+    fun markPosted(id: String, account: String) {
+        runCatching {
+            directory.mkdirs()
+            val old = System.currentTimeMillis() - POSTED_KEPT_MS
+            directory.listFiles { f -> f.name.startsWith(POSTED_PREFIX) && f.lastModified() < old }?.forEach { it.delete() }
+            postedFile(id, account).createNewFile()
+        }.onFailure { Log.w(TAG, "Couldn't note a posted draft", it) }
+    }
+
+    fun wasPosted(id: String, account: String): Boolean = postedFile(id, account).exists()
+
+    private fun postedFile(id: String, account: String) = File(directory, "$POSTED_PREFIX${safeKey(account)}_${id.replace('/', '_')}")
+
     /** The draft's saved cover, or null when it has none. */
     fun cover(draft: ComposerDraft, account: String): File? =
         coverFile(draft.id, account).takeIf { draft.hasCover && it.exists() }
@@ -188,6 +205,8 @@ class ComposerDraftStore(private val directory: File) {
     companion object {
         private const val TAG = "ComposerDraftStore"
         const val DIRECTORY = "ComposerDrafts"
+        private const val POSTED_PREFIX = "posted_"
+        private const val POSTED_KEPT_MS = 30L * 86_400_000
 
         fun safeKey(account: String): String = if (account.isEmpty()) "owner" else account.replace('/', '_')
 

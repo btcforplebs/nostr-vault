@@ -66,6 +66,7 @@ window.nvMic = null;
 })();
 </script>"""
 
+m.nv_port.held = lambda *_a: True  # this page stands in for the vault's: no one holds its port (nv_port.py)
 app = m.App()
 app.register(None)  # runs its start-up (tray, actions) as a real launch does
 app.make_window()

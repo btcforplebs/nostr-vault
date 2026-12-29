@@ -8,6 +8,9 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 
 /**
@@ -22,6 +25,12 @@ class NwcBackupService @Inject constructor(
     private val nostrService: NostrService,
     private val amberSignerService: AmberSignerService,
 ) {
+    /** What an account's slot holds after this app last wrote it, and whose it is; every wallet page shows it. */
+    data class Written(val account: String, val status: NwcBackup.Status)
+
+    private val _written = MutableStateFlow<Written?>(null)
+    val written: StateFlow<Written?> = _written.asStateFlow()
+
     /**
      * What [account]'s slot holds. With [askSigner] false the signer is not
      * asked to approve anything: a bunker is not asked at all, and Amber only
@@ -68,12 +77,14 @@ class NwcBackupService @Inject constructor(
         // Encrypted with whichever key was active: still the locked account?
         if (nostrService.activeHexPubkey != lock.hex) return ACCOUNT_CHANGED
         return publish(encrypted, NwcBackup.TAGS, lock)
+            ?: null.also { _written.value = Written(lock.hex, NwcBackup.Status.Saved(plaintext, System.currentTimeMillis() / 1000)) }
     }
 
     /** Takes the saved wallet off [lock]'s account: same slot, empty content. No decryption needed. */
     suspend fun clear(lock: PostingAccount.Lock): String? {
         if (lock.hex.isEmpty() || nostrService.activeHexPubkey != lock.hex) return ACCOUNT_CHANGED
         return publish("", NwcBackup.CLEARED_TAGS, lock)
+            ?: null.also { _written.value = Written(lock.hex, NwcBackup.Status.Empty) }
     }
 
     private suspend fun publish(content: String, tags: List<List<String>>, lock: PostingAccount.Lock): String? {

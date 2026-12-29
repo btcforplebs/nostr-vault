@@ -232,9 +232,11 @@ class AmberSignerService @Inject constructor(
                     Log.w(TAG, "Amber sign_event timed out")
                     null
                 }
-                !result.rejected && result.resultCode == android.app.Activity.RESULT_OK -> result.event
+                // Approved, but with no event: a failure, not a no.
+                !result.rejected && result.resultCode == android.app.Activity.RESULT_OK -> result.event?.takeIf { it.isNotBlank() }
                 else -> {
-                    // The user saw the prompt and did not approve it. Distinct from
+                    // The user declined, or closed Amber without a reply (Back is
+                    // how people cancel too; the two look alike). Distinct from
                     // every other failure here (Amber unreachable, no launcher,
                     // timeout), which callers may retry — an answer of "no" must not
                     // be re-asked.
@@ -498,11 +500,11 @@ class AmberSignerService @Inject constructor(
 /**
  * The signer prompt was shown and the user did not approve it.
  *
- * Subclasses [IllegalStateException] so existing call sites — which already see
- * that type thrown by `NostrService.signEventAsync` when a signer fails — behave
- * exactly as before. Callers that retry a failed signature check for this type
- * and stop, so a declined prompt is never re-shown.
+ * A [NIP46SignError] so everything that stops when a remote signer says no
+ * ([NIP46SignError.personSaidNo]) stops for Amber too, and an
+ * [IllegalStateException] like every other failed signature. Callers that retry
+ * check for it and stop, so a declined prompt is never re-shown.
  */
 class SignerRejectedException(
-    message: String = "Amber signing request was rejected",
-) : IllegalStateException(message)
+    message: String = "Your signer declined the request.",
+) : NIP46SignError(message)

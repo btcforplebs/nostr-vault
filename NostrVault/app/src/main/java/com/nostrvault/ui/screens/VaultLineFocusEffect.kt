@@ -16,7 +16,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterNotNull
 
 /**
- * A tapped notification's landing on the "Vault" list: its line, scrolled to
+ * A tapped notification's landing on the "Recent" list: its line, scrolled to
  * the middle, outlined for 3 s and marked seen, the others left new; a tap on
  * the line opens the post. With no line after [VaultActivityFocus.LINE_WAIT_TRIES]
  * looks the tap goes on to the relay half's Notes / Likes / Zaps, as before.

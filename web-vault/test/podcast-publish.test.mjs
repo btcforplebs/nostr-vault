@@ -113,7 +113,7 @@ test("round trip on a throwaway relay: free before, the show and your list after
   after(() => { relay.close(); pool.close?.([relay.url]) })
   const ctx = { session: { pubkey: me }, account: { relays: { write: [relay.url], read: [] } } }
   const before = await findOwnShow(ctx, { ask: (u, f) => askRelay(u, f, 3000) })
-  assert.deepEqual(before, { show: null, list: null, slot: "free", listKnown: true, silent: [] })
+  assert.deepEqual(before, { show: null, list: null, lists: [], slot: "free", listKnown: true, silent: [], down: [] })
   const publish = async (_c, t) => { const ev = finalizeEvent({ ...t }, sk); await Promise.any(pool.publish([relay.url], ev)); return { event: ev } }
   await publishShow(ctx, form, before, { publish, find: c => findOwnShow(c, { ask: (u, f) => askRelay(u, f, 3000) }) })
   assert.deepEqual(relay.events.map(e => e.kind), [10154, 10064, 10164])

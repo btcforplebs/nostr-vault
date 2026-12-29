@@ -90,7 +90,7 @@ fun PendingPostBanner(pendingPostManager: PendingPostManager) {
                 actionType = type,
                 timeRemaining = timeRemaining,
                 totalSeconds = totalSeconds,
-                onUndo = pendingPostManager::cancel,
+                onUndo = { pendingPostManager.cancel() },
                 onEdit = if (type.canEdit) pendingPostManager::requestEdit else null,
                 onDismiss = pendingPostManager::dismissBanner,
             )

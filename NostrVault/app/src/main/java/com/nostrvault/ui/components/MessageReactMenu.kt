@@ -29,6 +29,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nostrvault.data.local.ReactionPick
+import com.nostrvault.service.DMFileText
 import com.nostrvault.ui.theme.NostrVaultIcons
 import com.nostrvault.ui.theme.PrimaryText
 import com.nostrvault.ui.theme.SecondaryText
@@ -99,10 +100,10 @@ fun MessageReactMenu(
                 onClick = { onDismiss(); onReply() },
             )
         }
-        if (copyText != null) {
+        messageCopyText(copyText)?.let { words ->
             DropdownMenuItem(
                 text = { Text("Copy", color = PrimaryText) },
-                onClick = { clipboard.setText(AnnotatedString(copyText)); onDismiss() },
+                onClick = { clipboard.setText(AnnotatedString(words)); onDismiss() },
             )
         }
         extra()
@@ -120,3 +121,6 @@ fun MessageReactMenu(
 }
 
 private const val QUICK = 6
+
+/** What Copy takes from a message: its words, with a locked file as its name. */
+internal fun messageCopyText(text: String?): String? = text?.let(DMFileText::named)

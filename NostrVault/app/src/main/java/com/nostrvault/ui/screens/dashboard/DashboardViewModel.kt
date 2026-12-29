@@ -655,7 +655,7 @@ class DashboardViewModel @Inject constructor(
 
     // ── Import / Export ─────────────────────────────────────────
 
-    /** The "Vault" list is on screen: every list's own dot clears (iOS #506). */
+    /** The "Recent" list is on screen: every list's own dot clears (iOS #506). */
     fun markAllListsViewed() {
         VaultDots.eventLists.forEach(::markListViewed)
     }

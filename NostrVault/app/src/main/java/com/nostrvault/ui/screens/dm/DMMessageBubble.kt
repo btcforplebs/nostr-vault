@@ -80,6 +80,8 @@ import javax.inject.Inject
 internal fun MessageBubble(
     message: DMMessage,
     isFromMe: Boolean,
+    /** Pictures and videos wait for a tap: the conversation is still a request ([rememberHoldsMedia]). */
+    holdMedia: Boolean = true,
     profiles: Map<String, FeedProfile> = emptyMap(),
     /** In a room, each message from someone else carries their name above it. */
     showSender: Boolean = false,
@@ -113,10 +115,15 @@ internal fun MessageBubble(
     val otherBubbleColor = lightOr(Surface1, if (oled) Color(0xFF14141A) else Color(0xFF292933))
 
     // A photo sent as its Blossom link shows as the photo; tap opens the viewer (iOS #288).
-    val parts = remember(message.content) { DMAttachment.split(message.content, withVideos = true) }
+    val parts = remember(message.content, message.replyTo) {
+        // A reply from another app may start with its parent's code, which the quote above already shows.
+        DMAttachment.split(com.nostrvault.data.model.MessageLinks.withoutReplyCode(message.content, message.replyTo), withVideos = true)
+    }
     val zoomOrigin = remember { MediaZoomSources.newOrigin() }
-    val showText = parts.text.isNotEmpty() || (parts.images.isEmpty() && parts.videos.isEmpty())
-    val media = remember(parts) { parts.images + parts.videos }
+    val showText = parts.text.isNotEmpty() || (parts.images.isEmpty() && parts.videos.isEmpty() && parts.files.isEmpty())
+    val held = rememberHeldMedia(parts.images + parts.videos, holding = holdMedia && !isFromMe)
+    // What the full-screen viewer swipes through: never one still waiting for its tap.
+    val media = held.shown
 
     SwipeToReply(onReply = onReply) {
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
@@ -176,7 +183,12 @@ internal fun MessageBubble(
                             },
                         ),
                 ) {
-                    parts.images.forEachIndexed { index, url ->
+                    parts.images.forEach { url ->
+                        if (held.waits(url)) {
+                            HeldMediaBox("Photo", photoSize) { held.show(url) }
+                            return@forEach
+                        }
+                        val index = media.indexOf(url)
                         // A chat photo: as today; in Low data read up to 5 MB, then a tap box (MediaPolicy).
                         val locked = remember(url) { com.nostrvault.service.DMFile.isFileLink(url) }
                         val photo = com.nostrvault.ui.components.rememberPhotoLoad(url, emptyList(), com.nostrvault.data.model.MediaPolicy.PhotoPurpose.CHAT)
@@ -192,14 +204,31 @@ internal fun MessageBubble(
                                 .clickable { FullScreenMediaRouter.open(media, index, zoomOrigin, minimize = false) },
                         )
                     }
-                    parts.videos.forEachIndexed { index, url ->
-                        val open = { FullScreenMediaRouter.open(media, parts.images.size + index, zoomOrigin, minimize = false) }
+                    parts.videos.forEach { url ->
+                        if (held.waits(url)) {
+                            HeldMediaBox("Video", photoSize) { held.show(url) }
+                            return@forEach
+                        }
+                        val open = { FullScreenMediaRouter.open(media, media.indexOf(url), zoomOrigin, minimize = false) }
                         // A locked video (kind 15) opens here, with its size and progress; a plain link plays in the viewer.
                         if (com.nostrvault.service.DMFile.isFileLink(url)) {
                             DMLockedVideoTile(link = url, size = photoSize, onOpen = open)
                         } else {
                             DMVideoTile(size = photoSize, onClick = open)
                         }
+                    }
+                    // A locked audio file plays; another file says what it is.
+                    parts.files.forEach { link ->
+                        if (com.nostrvault.service.DMFile.label(link) == "Audio") {
+                            Box(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) { com.nostrvault.ui.components.MessageAudioRow(link) }
+                            return@forEach
+                        }
+                        Text(
+                            text = remember(link) { DMAttachment.fileLine(link) },
+                            color = if (isFromMe) OnAccent else PrimaryText,
+                            fontSize = 15.sp,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        )
                     }
                     if (showText) {
                         // Known people's mentions are tappable names (MessageMentions).
@@ -212,6 +241,8 @@ internal fun MessageBubble(
                             color = if (isFromMe) OnAccent else PrimaryText,
                             fontSize = 15.sp,
                             lineHeight = 20.sp,
+                            canPay = !holdMedia,
+                            emoji = message.emoji,
                             modifier = Modifier.padding(
                                 start = 14.dp,
                                 end = 14.dp,

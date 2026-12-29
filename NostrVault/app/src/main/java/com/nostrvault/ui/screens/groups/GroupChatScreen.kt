@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,9 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.combinedClickable
@@ -39,6 +37,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -62,14 +61,17 @@ import com.nostrvault.service.groups.GroupSending
 import com.nostrvault.service.groups.GroupService
 import com.nostrvault.ui.components.AvatarImage
 import com.nostrvault.ui.components.ChatAttachMenu
-import com.nostrvault.ui.screens.dm.DMAttachmentTray
 import com.nostrvault.ui.screens.dm.DMMultiAttach
 import com.nostrvault.ui.screens.dm.DMPastedImage
 import com.nostrvault.ui.components.MessageMentionText
 import com.nostrvault.ui.components.ChatMentionStrip
+import com.nostrvault.ui.components.WrittenAs
 import com.nostrvault.ui.components.MessageMentionQuery
 import com.nostrvault.ui.components.ChatMentionTokens
-import com.nostrvault.ui.components.hideKeyboardOnDragDown
+import com.nostrvault.data.model.ChatOlder
+import com.nostrvault.ui.components.ChatList
+import com.nostrvault.ui.components.ChatRows
+import com.nostrvault.ui.components.rememberChatPlace
 import androidx.compose.ui.text.TextRange
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
@@ -108,6 +110,7 @@ fun GroupChatScreen(
     viewModel: GroupsViewModel = hiltViewModel(),
     webFold: GroupWebFoldViewModel = hiltViewModel(),
 ) {
+    val box: GroupChatBox = androidx.lifecycle.viewmodel.compose.viewModel()
     val entries by viewModel.entries.collectAsState()
     val states by viewModel.states.collectAsState()
     val outgoing by viewModel.outgoing.collectAsState()
@@ -122,16 +125,16 @@ fun GroupChatScreen(
     // A TextFieldState (the only field that takes a pasted photo); its selection tells the @ picker where the caret is.
     val draft = rememberTextFieldState()
     // "@Name" picked into the box -> whose it is; each still in the text becomes nostr:nprofile at Send (ChatMentionTokens).
-    val mentionTokens = remember { androidx.compose.runtime.mutableStateMapOf<String, String>() }
-    var sending by remember { mutableStateOf(false) }
-    var sendError by remember { mutableStateOf<String?>(null) }
+    val mentionTokens = rememberSaveable(saver = GroupChatBox.MentionsSaver) { androidx.compose.runtime.mutableStateMapOf() }
+    var sending by box::sending
+    var sendError by box::sendError
     val scope = rememberCoroutineScope()
     // Admin tools only for someone in the relay-signed 39001 (GroupAdmin).
     val isAdmin = viewModel.canSign && GroupAdminFrames.isAdmin(state?.admins, viewModel.groups.account)
     var deleting by remember { mutableStateOf<GroupMessage?>(null) }
-    // The message the next one replies to (GroupReply): long-press Reply or a swipe left sets it.
-    var replyingTo by remember { mutableStateOf<GroupMessage?>(null) }
-    val listState = rememberLazyListState()
+    var replyingTo by box::replyingTo
+    val place = rememberChatPlace(ref.toString())
+    val olderStates by viewModel.groups.older.states.collectAsState()
     // Messages from outside your web fold behind Reveal (GroupWebFold), one at a time, while the chat is open.
     val trusted by webFold.trusted.collectAsState()
     val blocked by webFold.blocked.collectAsState()
@@ -143,36 +146,27 @@ fun GroupChatScreen(
     // A parent that is still folded is quoted as hidden, never its words.
     fun quote(parentId: String?): Pair<String, String>? = parentId?.let { id ->
         byId[id]?.let { p ->
-            val line = if (foldOf(p) == GroupWebFold.Fold.SHOWN) GroupReply.preview(p.content) else GroupWebFold.QUOTE_LINE
+            val line = if (foldOf(p) == GroupWebFold.Fold.SHOWN) GroupReply.preview(p.content, profiles) else GroupWebFold.QUOTE_LINE
             (if (p.isFromMe) "You" else viewModel.memberName(p.senderPubkey, profiles)) to line
         } ?: ("Earlier message" to "Not loaded")
     }
-    fun scrollTo(parentId: String?) {
-        val i = items.indexOfFirst { it.id == parentId }
-        // +1 for the "top" spacer item.
-        if (i >= 0) scope.launch { listState.animateScrollToItem(i + 1) }
-    }
+    fun scrollTo(parentId: String?) { place.goTo = parentId.takeIf { it in byId } }
 
     LaunchedEffect(Unit) { viewModel.start() }
     GroupChatReading(ref, viewModel.readState)
     // Left, or another account now: the chat closes. Not before the rows first load.
     var wasListed by remember { mutableStateOf(false) }
     LaunchedEffect(listed) { if (listed) wasListed = true else if (wasListed) onBack() }
-    FollowNewestGroupMessage(listState, items)
     // The @ strip offers members by name, so their profiles load when the chat opens (item 2).
     val memberKeys = state?.members.orEmpty().map { it.pubkey }
     LaunchedEffect(memberKeys) { if (memberKeys.isNotEmpty()) viewModel.fetchProfiles(memberKeys) }
 
-    // Up to 10 photos, videos and Vault items per message (GroupMediaSender), uploaded when Send is tapped.
-    val tray = remember { DMAttachmentTray<GroupMediaSender.Item>(GroupMediaSender::discard) }
+    val tray = box.tray
     val attachments by tray.items.collectAsState()
-    var uploadLine by remember { mutableStateOf<String?>(null) }
+    var uploadLine by box::uploadLine
     val context = androidx.compose.ui.platform.LocalContext.current
-    // A send in progress outlives the screen (Back mid-upload used to cancel it and lose the words); its pasted copies go
-    // when it ends.
-    val gone = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
-    val inFlight = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
-    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { gone.set(true); if (!inFlight.get()) tray.discardAll() } }
+    // A send in progress outlives the screen (Back mid-upload used to cancel it and lose the words).
+    androidx.compose.runtime.DisposableEffect(box) { box.onScreen = true; onDispose { box.onScreen = false } }
     fun attach(media: List<GroupMediaSender.Item>) {
         if (tray.add(media, nip04 = false) < media.size) sendError = "A message holds at most ${DMMultiAttach.MAX_ITEMS} photos or videos."
     }
@@ -184,10 +178,35 @@ fun GroupChatScreen(
         }
     }
 
+    // Whose words and photos these are (WrittenAs): kept with the draft when a switch comes while the chat is under another page.
+    var writtenAs by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(Unit) {
+        snapshotFlow { Pair(draft.text.isNotBlank() || attachments.isNotEmpty(), draft.text.length) }.collect { (hasContent, _) ->
+            writtenAs = WrittenAs.next(writtenAs, viewModel.groups.account, hasContent)
+        }
+    }
+    // Words that didn't go out after this chat was left come back to the account that wrote them.
+    val unsent = GroupUnsentText.peek(viewModel.groups.account, ref)
+    LaunchedEffect(unsent) {
+        if (unsent != null && draft.text.isEmpty()) {
+            val account = viewModel.groups.account
+            GroupUnsentText.take(account, ref) ?: return@LaunchedEffect
+            draft.setTextAndPlaceCursorAtEnd(unsent.text)
+            mentionTokens.putAll(unsent.mentions)
+            writtenAs = account
+        }
+    }
+
     fun send() {
         val text = draft.text.toString()
         val picked = attachments
         if ((text.isBlank() && picked.isEmpty()) || sending || !viewModel.canSign) return
+        val account = writtenAs.ifEmpty { viewModel.groups.account }
+        // Written on another account: nothing goes out, and the box keeps it.
+        if (!WrittenAs.mayGo(account, viewModel.groups.account)) {
+            sendError = WrittenAs.NOT_SENT
+            return
+        }
         val tokens = mentionTokens.toMap()
         val parent = replyingTo
         val replyTags = parent?.let { GroupReply.tags(it.id, it.senderPubkey, ref.relayUrl, viewModel.groups.account) }.orEmpty()
@@ -199,26 +218,32 @@ fun GroupChatScreen(
         tray.clearFailures()
         sendError = null
         sending = true
-        inFlight.set(true)
-        val account = viewModel.groups.account
         val appContext = context.applicationContext
         GroupChatSendScope.launch {
             // Every item goes up first; one kind 9 then carries them all. A failure before anything
             // went out gives the words back and keeps the tray; after that the bubble carries it.
             val outcome = GroupMediaSender.send(
                 picked, resolved.content,
-                upload = { GroupMediaSender.upload(context, it, viewModel.blossomService) },
+                upload = {
+                    if (viewModel.groups.account != account) throw IllegalStateException(GroupService.ACCOUNT_CHANGED)
+                    GroupMediaSender.upload(context, it, viewModel.blossomService)
+                },
                 onProgress = { uploadLine = it },
             ) { content, imetas ->
                 // A mention in a group also tags its person (MessageMentionQuery.groupPTags); each item adds its imeta.
                 // Another account by now: never post as it.
-                if (viewModel.groups.account != account) GroupService.ACCOUNT_CHANGED
-                else viewModel.groups.sending.send(content, ref, MessageMentionQuery.groupPTags(resolved.content), imetas + replyTags)
+                viewModel.groups.sending.send(
+                    content, ref, MessageMentionQuery.groupPTags(resolved.content), imetas + replyTags, writtenAs = account,
+                )
             }
-            inFlight.set(false)
-            if (gone.get()) {
+            sending = false
+            // No box on screen to give the words back to: they wait for the chat to be on screen again.
+            if (!outcome.sent && !box.onScreen) {
+                GroupUnsentText.keep(account, ref, text, tokens)
+                android.widget.Toast.makeText(appContext, "Your message with photos didn't send.", android.widget.Toast.LENGTH_LONG).show()
+            }
+            if (box.left) {
                 tray.discardAll()
-                if (!outcome.sent) android.widget.Toast.makeText(appContext, "Your message with photos didn't send.", android.widget.Toast.LENGTH_LONG).show()
                 return@launch
             }
             if (outcome.sent) {
@@ -226,13 +251,13 @@ fun GroupChatScreen(
             } else {
                 outcome.failed.forEach { (id, why) -> tray.markFailed(id, why) }
                 sendError = outcome.sendError
-                if (draft.text.isEmpty()) {
+                if (box.onScreen && draft.text.isEmpty()) {
                     draft.setTextAndPlaceCursorAtEnd(text)
                     mentionTokens.putAll(tokens)
+                    writtenAs = account
                 }
                 if (replyingTo == null) replyingTo = parent
             }
-            sending = false
         }
     }
 
@@ -251,7 +276,7 @@ fun GroupChatScreen(
                 actions = {
                     // Join sits beside ⓘ (it replaced the voice bar).
                     GroupVoiceHeaderButton(ref = ref, onOpenRoom = onVoiceRoom)
-                    IconButton(onClick = onInfo) { Icon(NostrVaultIcons.Info, "Group info", tint = LocalNostrVaultColors.current.primary) }
+                    IconButton(onClick = onInfo) { Icon(NostrVaultIcons.Info, "Group page", tint = LocalNostrVaultColors.current.primary) }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = WindowBackground, titleContentColor = PrimaryText),
             )
@@ -282,84 +307,83 @@ fun GroupChatScreen(
                 blocked = blocked,
                 own = own,
             )
-            LazyColumn(
-                state = listState,
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                // Dragging the chat down lowers the keyboard (item 5).
-                modifier = Modifier.weight(1f).fillMaxWidth().hideKeyboardOnDragDown().padding(horizontal = 14.dp),
-            ) {
-                item(key = "top") { Spacer(Modifier.size(6.dp)) }
-                if (items.isEmpty()) {
-                    item(key = "empty") {
-                        if (state?.loaded != true) {
-                            androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().padding(top = 40.dp), contentAlignment = Alignment.Center) {
-                                CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.dp)
-                            }
-                        } else {
-                            Text(
-                                "No messages yet. Say hello.", color = SecondaryText, fontSize = 14.sp,
-                                textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 40.dp),
-                            )
+            // Opens at the newest message, or at a tapped search result, and stays at the end as new ones come (ChatPlace).
+            ChatList(
+                items = items,
+                rows = GROUP_ROWS,
+                place = place,
+                older = if (state?.loaded == true) olderStates[ref] ?: ChatOlder.MAYBE else ChatOlder.NONE,
+                onOldest = { viewModel.groups.older.load(ref) },
+                onRetryOlder = { viewModel.groups.older.retry(ref) },
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 16.dp),
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                empty = {
+                    if (state?.loaded != true) {
+                        androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().padding(top = 40.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.dp)
                         }
+                    } else {
+                        Text(
+                            "No messages yet. Say hello.", color = SecondaryText, fontSize = 14.sp,
+                            textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 40.dp),
+                        )
+                    }
+                },
+            ) { item ->
+                when (item) {
+                    is GroupChatItem.Message -> if (foldOf(item.message) != GroupWebFold.Fold.SHOWN) {
+                        val m = item.message
+                        val held = foldOf(m)
+                        val parts = remember(m.content, m.media) { GroupChatMedia.parts(m.content, m.media) }
+                        // Only the sender's name is fetched: nothing the message names or shows loads until Reveal.
+                        LaunchedEffect(m.id) { viewModel.fetchProfiles(listOf(m.senderPubkey)) }
+                        GroupFoldedRow(
+                            fold = held,
+                            senderName = viewModel.memberName(m.senderPubkey, profiles),
+                            label = GroupWebFold.label(held, parts.text.isNotEmpty(), parts.images.size, parts.videos.size),
+                            createdAt = m.createdAt,
+                            onReveal = { revealed = revealed + m.id },
+                        )
+                    } else {
+                        val m = item.message
+                        // The sender and anyone the message names, so mentions show as names (item 2).
+                        LaunchedEffect(m.id) { viewModel.fetchProfiles(GroupChatMedia.profilesFor(m)) }
+                        GroupBubble(
+                            text = m.content, emoji = m.emoji, media = m.media, fromMe = m.isFromMe,
+                            sender = if (m.isFromMe) null else m.senderPubkey,
+                            senderName = viewModel.memberName(m.senderPubkey, profiles),
+                            profile = profiles[m.senderPubkey], createdAt = m.createdAt, state = null,
+                            profiles = profiles, onProfileClick = onProfileClick,
+                            chips = chips[m.id].orEmpty(),
+                            me = viewModel.groups.account, onNeedProfiles = { viewModel.fetchProfiles(it) },
+                            onReact = if (viewModel.canSign) { { content, tag ->
+                                // Same emoji as yours takes it back (kind 5); anything else reacts (kind 7).
+                                val mine = MessageReactions.mine(reactions, m.id, viewModel.groups.account, content, ::reactionDisplayEmoji)
+                                scope.launch {
+                                    val why = if (mine != null) viewModel.groups.reacting.remove(ref, mine)
+                                        else viewModel.groups.reacting.react(ref, m, content, tag)
+                                    if (why != null) sendError = why
+                                }
+                            } } else null,
+                            onDelete = if (isAdmin) { { deleting = m } } else null,
+                            quote = quote(m.replyTo),
+                            onQuote = { scrollTo(m.replyTo) },
+                            onReply = if (viewModel.canSign) { { replyingTo = m } } else null,
+                        )
+                    }
+                    is GroupChatItem.Outgoing -> {
+                        val o = item.item
+                        GroupBubble(
+                            text = o.text, fromMe = true, sender = null, senderName = "", profile = null,
+                            createdAt = o.createdAt, state = o.state,
+                            profiles = profiles, onProfileClick = onProfileClick,
+                            onRetry = { viewModel.groups.sending.retry(o.id) },
+                            onRemove = { viewModel.groups.sending.discard(o.id) },
+                            quote = quote(GroupReply.parentId(o.extraTags)),
+                            onQuote = { scrollTo(GroupReply.parentId(o.extraTags)) },
+                        )
                     }
                 }
-                items(items, key = { it.id }) { item ->
-                    when (item) {
-                        is GroupChatItem.Message -> if (foldOf(item.message) != GroupWebFold.Fold.SHOWN) {
-                            val m = item.message
-                            val held = foldOf(m)
-                            val parts = remember(m.content, m.media) { GroupChatMedia.parts(m.content, m.media) }
-                            // Only the sender's name is fetched: nothing the message names or shows loads until Reveal.
-                            LaunchedEffect(m.id) { viewModel.fetchProfiles(listOf(m.senderPubkey)) }
-                            GroupFoldedRow(
-                                fold = held,
-                                senderName = viewModel.memberName(m.senderPubkey, profiles),
-                                label = GroupWebFold.label(held, parts.text.isNotEmpty(), parts.images.size, parts.videos.size),
-                                createdAt = m.createdAt,
-                                onReveal = { revealed = revealed + m.id },
-                            )
-                        } else {
-                            val m = item.message
-                            // The sender and anyone the message names, so mentions show as names (item 2).
-                            LaunchedEffect(m.id) { viewModel.fetchProfiles(GroupChatMedia.profilesFor(m)) }
-                            GroupBubble(
-                                text = m.content, media = m.media, fromMe = m.isFromMe,
-                                sender = if (m.isFromMe) null else m.senderPubkey,
-                                senderName = viewModel.memberName(m.senderPubkey, profiles),
-                                profile = profiles[m.senderPubkey], createdAt = m.createdAt, state = null,
-                                profiles = profiles, onProfileClick = onProfileClick,
-                                chips = chips[m.id].orEmpty(),
-                                me = viewModel.groups.account, onNeedProfiles = { viewModel.fetchProfiles(it) },
-                                onReact = if (viewModel.canSign) { { content, tag ->
-                                    // Same emoji as yours takes it back (kind 5); anything else reacts (kind 7).
-                                    val mine = MessageReactions.mine(reactions, m.id, viewModel.groups.account, content, ::reactionDisplayEmoji)
-                                    scope.launch {
-                                        val why = if (mine != null) viewModel.groups.reacting.remove(ref, mine)
-                                            else viewModel.groups.reacting.react(ref, m, content, tag)
-                                        if (why != null) sendError = why
-                                    }
-                                } } else null,
-                                onDelete = if (isAdmin) { { deleting = m } } else null,
-                                quote = quote(m.replyTo),
-                                onQuote = { scrollTo(m.replyTo) },
-                                onReply = if (viewModel.canSign) { { replyingTo = m } } else null,
-                            )
-                        }
-                        is GroupChatItem.Outgoing -> {
-                            val o = item.item
-                            GroupBubble(
-                                text = o.text, fromMe = true, sender = null, senderName = "", profile = null,
-                                createdAt = o.createdAt, state = o.state,
-                                profiles = profiles, onProfileClick = onProfileClick,
-                                onRetry = { viewModel.groups.sending.retry(o.id) },
-                                onRemove = { viewModel.groups.sending.discard(o.id) },
-                                quote = quote(GroupReply.parentId(o.extraTags)),
-                                onQuote = { scrollTo(GroupReply.parentId(o.extraTags)) },
-                            )
-                        }
-                    }
-                }
-                item(key = "bottom") { Spacer(Modifier.size(6.dp)) }
             }
             // @ names a member of this group (MessageMentionQuery).
             if (viewModel.canSign) ChatMentionStrip(
@@ -379,7 +403,7 @@ fun GroupChatScreen(
             replyingTo?.let { p ->
                 if (viewModel.canSign) GroupReplyBar(
                     name = if (p.isFromMe) "yourself" else viewModel.memberName(p.senderPubkey, profiles),
-                    line = GroupReply.preview(p.content),
+                    line = GroupReply.preview(p.content, profiles),
                     onCancel = { replyingTo = null },
                     modifier = Modifier.background(WindowBackground).padding(horizontal = 14.dp),
                 )
@@ -419,11 +443,16 @@ fun GroupChatScreen(
     }
 }
 
+private val GROUP_ROWS = ChatRows<GroupChatItem>(
+    id = { it.id }, at = { it.createdAt }, mine = { it !is GroupChatItem.Message || it.message.isFromMe },
+)
+
 /** A chat bubble in the DM bubble's shape and colours, with the sender's name over others' messages. */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun GroupBubble(
     text: String,
+    emoji: List<com.nostrvault.service.CustomEmoji> = emptyList(),
     /** The message's `imeta` photos and videos (GroupImeta); none for ours still on the way. */
     media: List<com.nostrvault.data.model.groups.GroupImeta> = emptyList(),
     fromMe: Boolean,
@@ -480,7 +509,7 @@ private fun GroupBubble(
                 else Modifier.background(SecondaryGroupedBg, shape)
             // Known people's mentions are tappable names (MessageMentions). Long press: react or copy.
             if (parts.text.isNotEmpty() || (parts.images.isEmpty() && parts.videos.isEmpty())) MessageMentionText(
-                text = parts.text, profiles = profiles, onProfileClick = onProfileClick,
+                text = parts.text, profiles = profiles, onProfileClick = onProfileClick, canPay = true, emoji = emoji,
                 color = if (fromMe) OnAccent else PrimaryText, fontSize = 15.sp,
                 // Ours still on the way (or not sent) is dimmed, as on Apple.
                 modifier = Modifier.alpha(if (state == null) 1f else 0.6f).clip(shape)

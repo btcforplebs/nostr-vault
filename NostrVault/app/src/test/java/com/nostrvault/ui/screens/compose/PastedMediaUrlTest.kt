@@ -55,4 +55,23 @@ class PastedMediaUrlTest {
         server.enqueue(MockResponse().setResponseCode(404).setBody("<h1>gone</h1>"))
         assertEquals("HTTP 404", runCatching { PastedMediaUrl.download("http://media.example:${server.port}/a.jpg", file, client) }.exceptionOrNull()?.message)
     }
+
+    private fun why(max: Long = 100, path: String = "a.jpg") = runCatching {
+        PastedMediaUrl.download("http://media.example:${server.port}/$path", file, client, max)
+    }.exceptionOrNull()?.message
+
+    @Test fun aPageIsNotAttachedAsAPhoto() {
+        server.enqueue(MockResponse().setBody("<h1>hi</h1>").setHeader("Content-Type", "text/html; charset=utf-8"))
+        assertEquals("that link isn't a photo or video", why())
+    }
+
+    @Test fun aFileThatNeverEndsIsCutOff() {
+        server.enqueue(MockResponse().setBody("x".repeat(101)).setHeader("Content-Type", "image/jpeg"))
+        assertEquals("the file is too big", why())
+    }
+
+    @Test fun aServerThatDoesNotNameTheTypeGoesByTheLink() {
+        server.enqueue(MockResponse().setBody("mp4").setHeader("Content-Type", "application/octet-stream"))
+        assertEquals("video/mp4", PastedMediaUrl.download("http://media.example:${server.port}/a.mp4", file, client))
+    }
 }

@@ -12,21 +12,6 @@ import com.nostrvault.service.BlossomService.Companion.TAG
 import com.nostrvault.service.BlossomService.UploadSource
 
     /**
-     * A waiting post's attachment: the outside servers, else the home vault
-     * (which may be the only host). What `MediaPostQueue` calls on a retry.
-     */
-    suspend fun BlossomService.hostWaitingBlob(
-        sha256: String,
-        contentType: String,
-        /** The waiting post's account: it signs the upload, and only the owner's posts may use the home vault. */
-        signAs: com.nostrvault.data.model.PostingAccount.Lock? = null,
-    ): String? =
-        hostLocalBlob(sha256, contentType, signAs = signAs)
-            ?: (if (signAs == null || signAs.hex.equals(nostrService.ownerHexPubkey, ignoreCase = true))
-                (hostedViaHomeVault(sha256, contentType, configStore.config.value.activeBlossomMirrors) as? BlossomService.PostUploadOutcome.Hosted)?.url
-            else null)
-
-    /**
      * Send a blob that is already in this device's relay to the outside
      * servers, returning the URL of the first that accepts it. What
      * `MediaPostQueue` calls when it retries a waiting post. One pass only —

@@ -114,11 +114,10 @@ fun ProfileScreen(
     val followsMe by viewModel.followsMe.collectAsState()
     val isBlocked by viewModel.isBlocked.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
-    val isLoadingOlder by viewModel.isLoadingOlder.collectAsState()
+    val listEnd by viewModel.listEnd.collectAsState()
     val hasMoreNotes by viewModel.hasMoreNotes.collectAsState()
     val hasMoreTagged by viewModel.hasMoreTagged.collectAsState()
-    val canPageOlderNotes by viewModel.canPageOlderNotes.collectAsState()
-    val canPageOlderTagged by viewModel.canPageOlderTagged.collectAsState()
+    val canPageOlder by viewModel.canPageOlder.collectAsState()
     val followCounts by viewModel.followCounts.collectAsState()
     // States, not values: each card reads only its own profiles (rememberCardProfiles).
     val profilesState = viewModel.profiles.collectAsState()
@@ -189,6 +188,10 @@ fun ProfileScreen(
         } else emptyList()
     }
     val listState = rememberLazyListState()
+    // Newer posts may go in above the ones shown early only while nobody is reading further down.
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset <= 10 }.collect(viewModel::setReaderAtTop)
+    }
     // Re-tapping the Profile tab: back to the top, and fetched fresh, the
     // iPhone's way to refresh your own profile (iOS MyProfileView).
     if (isTab) {
@@ -544,18 +547,16 @@ fun ProfileScreen(
             } else if (filteredNotes.isEmpty()) {
                 val section = selectedSection
                 item(key = "empty-${section.name}") {
-                    val canPageOlder = when {
-                        section == ProfileSection.TAGGED -> canPageOlderTagged
-                        section.isNoteList -> canPageOlderNotes
-                        else -> false
-                    }
                     ProfileEmptySection(
                         section = section,
                         opening = isLoading,
-                        pagingNow = isLoadingOlder,
+                        pagingNow = listEnd.first == ProfileListEnd.LOADING,
                         canPageOlder = canPageOlder,
+                        noAnswer = listEnd.first == ProfileListEnd.NO_ANSWER,
+                        turn = listEnd.second,
                         onAutoPage = { viewModel.autoPageEmptyTab(section) },
-                        onLookFurther = { viewModel.loadOlder(section) },
+                        onLookFurther = { viewModel.retryOlder(section) },
+                        onRetry = { viewModel.retryOlder(section) },
                     )
                 }
             } else if (selectedSection == ProfileSection.MEDIA) {
@@ -639,16 +640,10 @@ fun ProfileScreen(
                 }
             }
 
-            // ── Infinite-scroll sentinel ─────────────────────────────
-            val hasMore = if (selectedSection == ProfileSection.TAGGED) hasMoreTagged else hasMoreNotes
-            if (selectedSection.isNoteList && !isLoading && filteredNotes.isNotEmpty() && hasMore) {
-                item(key = "load-more-${selectedSection.name}-${filteredNotes.size}") {
-                    LaunchedEffect(Unit) { viewModel.loadOlder() }
-                    if (isLoadingOlder) {
-                        CenteredSpinner(colors.primary)
-                    } else {
-                        Spacer(Modifier.height(24.dp))
-                    }
+            // ── The end of the list ──────────────────────────────────
+            if (selectedSection.isNoteList && filteredNotes.isNotEmpty()) {
+                item(key = "list-end-${selectedSection.name}") {
+                    ProfileListFooter(listEnd.first, listEnd.second, onLoad = { viewModel.loadOlder() }, onRetry = { viewModel.retryOlder() })
                 }
             }
 

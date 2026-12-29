@@ -136,6 +136,8 @@ internal fun TrustGlobe(
     onNeedProfiles: (List<String>) -> Unit = {},
     /** Your own globe on the WOT tab: the rings past your circle ([GlobeOuterRings]). */
     showsOuterRings: Boolean = false,
+    /** The WOT tab's globe: whoever is live on your web has a ring ([WotLiveLens]). */
+    showsLiveRings: Boolean = false,
 ) {
     val phone = LocalConfiguration.current.smallestScreenWidthDp < 600
     // Kept on the WOT tab, so coming back finds the globe as it was left.
@@ -233,6 +235,17 @@ internal fun TrustGlobe(
         scene.load(latest, me, author, currentFollows, currentHaze, currentCloseHaze, currentRingFaces,
             currentLayerFaces, currentLayer)
     }
+
+    val rankCopy = if (showsLiveRings) rememberRankCopy() else null
+    val liveRings = if (showsLiveRings) rememberWotLiveRings(active, loadKey to rankCopy) {
+        // Everyone on your web, at every hop.
+        HashSet(currentFollows).apply {
+            add(me); addAll(currentHaze); addAll(currentRingFaces); addAll(currentLayerFaces)
+            currentFrame?.let { addAll(it.ring); addAll(it.bridges) }
+            rankCopy?.let { addAll(it.people.keys) }
+        }
+    } else emptyMap()
+    LaunchedEffect(liveRings) { scene.setLive(liveRings) }
 
     val faceKeys = scene.faceKeys
     val glowBlurred = !lite && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
@@ -377,7 +390,8 @@ internal fun TrustGlobe(
                             pubkey = key,
                             size = PICTURE_DP.dp,
                             displayName = profile?.bestName,
-                            modifier = Modifier.border(4.dp, tint, CircleShape),
+                            modifier = scene.live.rings[key]?.let { Modifier.wotLiveRing(it) } ?: Modifier.border(4.dp, tint, CircleShape),
+                            liveRing = !showsLiveRings,
                         )
                     }
                 }
@@ -412,7 +426,7 @@ internal fun TrustGlobe(
         }
         // A picked hop's sphere over the nested globe, turned by the same camera.
         outer?.let {
-            GlobeHopSphereLayer(scene, it, layer, phone, lite, profiles, focus, onNeedProfiles)
+            GlobeHopSphereLayer(scene, it, layer, phone, lite, profiles, focus, liveRings, onNeedProfiles)
             GlobeChainLayer(scene, sphereChain, chainBorn, focus, glowBlurred)
         }
     }

@@ -10,6 +10,7 @@ import com.nostrvault.data.local.CredentialStore
 import com.nostrvault.data.model.FeedProfile
 import com.nostrvault.relay.HavenBridge
 import com.nostrvault.relay.HavenConfig
+import com.nostrvault.service.AccountRemover
 import com.nostrvault.service.NIP46Service
 import com.nostrvault.service.NIP49Service
 import com.nostrvault.setup.IdentityInput
@@ -28,6 +29,7 @@ class AccountSettingsViewModel @Inject constructor(
     private val configStore: ConfigStore,
     private val credentialStore: CredentialStore,
     private val nostrService: NostrService,
+    private val remover: AccountRemover,
 ) : ViewModel() {
     val config: StateFlow<HavenConfig> = configStore.config
     val profiles: StateFlow<Map<String, FeedProfile>> = nostrService.profiles
@@ -52,7 +54,7 @@ class AccountSettingsViewModel @Inject constructor(
 
     fun switchTo(npub: String) = viewModelScope.launch { configStore.switchActiveAccount(npub) }
 
-    private val adder = AccountAdder(configStore, credentialStore, onAdded = ::accountAdded)
+    private val adder = AccountAdder(configStore, credentialStore, beforeNewKey = remover::keepKey, onAdded = ::accountAdded)
 
     private fun accountAdded(npub: String) {
         ensureProfiles(listOf(npub))
@@ -98,6 +100,8 @@ class AccountSettingsViewModel @Inject constructor(
             configStore.update { it.copy(ownerHexKey = skHex, ownerNcryptsec = encrypted) }
             credentialStore.storeKeychainPassword(password = password, npub = npub)
         } else {
+            // A removal of this account that is still running can't take the new key.
+            if (!remover.keepKey(npub)) return AccountAdder.KEY_NOT_SAVED
             credentialStore.storeCredentialHexKey(skHex, npub)
         }
         credentialStore.saveNsec(skHex, pkHex)
@@ -182,16 +186,10 @@ class AccountSettingsViewModel @Inject constructor(
 
     fun setSigningMode(npub: String, mode: String) = configStore.setSigningMode(npub, mode)
 
-    /** Removes the account and, as the confirm says and iOS does, the key stored for it. */
+    /** Removes the account and, as the confirm says and iOS does, the key stored for it. Its messages go with it. */
     fun removeAccount(npub: String) = viewModelScope.launch {
         if (npub == config.value.ownerNpub) return@launch
-        val hex = hexFor(npub)
-        configStore.removeAccount(npub)
-        credentialStore.deleteCredentialHexKey(npub)
-        if (hex.isNotEmpty()) credentialStore.deleteNsec(hex)
-        // The profiles it opened, kept on disk for quick reopening, go with it.
-        if (hex.isNotEmpty()) withContext(Dispatchers.IO) { com.nostrvault.data.local.ProfilePageCache.shared.forget(hex) }
-        configStore.accountKeysChanged()
+        remover.remove(npub)
         _keysChanged.value++
     }
 

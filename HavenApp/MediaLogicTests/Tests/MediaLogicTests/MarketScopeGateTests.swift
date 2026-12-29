@@ -22,7 +22,7 @@ final class MarketScopeGateTests: XCTestCase {
         XCTAssertTrue(service.contains("MarketScopeGate.request(toGlobal: newScope == .global"))
         XCTAssertTrue(service.contains("MarketScopeGate.opensOnGlobal ? .global : .following"))
         let grid = try String(contentsOf: root.appendingPathComponent("Views/Feed/FeedView+ModeFeeds.swift"), encoding: .utf8)
-        XCTAssertTrue(grid.contains("isPresented: $marketplaceService.globalWarningPending"))
+        XCTAssertTrue(grid.contains("isPresented: Binding(get: { marketplaceService.globalWarningPending }"))
         XCTAssertTrue(grid.contains("marketplaceService.confirmGlobal()"))
     }
 }

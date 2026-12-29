@@ -4,14 +4,16 @@ import WidgetKit
 #endif
 
 extension ConfigService {
-    /// Removes one account from this device (Delete Account on its page, or
-    /// a swipe in the list): its key, its signer, every per-account setting
-    /// and the cache files named after it, then pushes the smaller blocked list to the relay.
-    /// Both remove paths in Settings › Accounts call this, so neither can
-    /// leave the account's blocks behind (see `removeAccountEntries`).
+    /// Removes one account from this device: its key, its signer, every
+    /// per-account setting and the cache files named after it, then pushes the
+    /// smaller blocked list to the relay (see `removeAccountEntries`).
+    /// Only `DeleteAccountView` calls this, once DELETE is typed: it asks nothing.
     func removeAccount(npub raw: String) {
         let npub = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !npub.isEmpty, npub != config.ownerNpub else { return }
+        // First: killed anywhere after this, the next launch finishes the job.
+        removals.notes.add(npub)
+        let secrets = config.ownSecrets(of: npub)
         config.whitelistedNpubs.removeAll { $0.trimmingCharacters(in: .whitespacesAndNewlines) == npub }
         removeBunkerConfig(forNpub: npub)
         // Switch away only after the bunker config is gone: removeBunkerConfig
@@ -29,10 +31,11 @@ extension ConfigService {
         removeCredential(forNpub: npub)
         config.removeAccountEntries(npub: npub)
         save()
-        // Its caches and settings too (Delete Account sends nothing to relays).
-        if let hex = Bech32.decode(npub)?.hexString {
-            AppDataWipe.forgetAccount(hex: hex, npub: npub, appSupport: relayDataDir.deletingLastPathComponent())
+        finishRemoval(npub, secrets: secrets) { hex, done in
+            // Named after part of the key, so the sweep of its files does not match them.
+            DMService.shared.forgetMessages(of: [hex], keeping: self.allAccountHexes, then: done)
         }
+        keepWebFilesGone(npub)
         syncBlacklistToRelay()
         NotificationCenter.default.post(name: NSNotification.Name("BlockedAccountsUpdated"), object: nil)
     }

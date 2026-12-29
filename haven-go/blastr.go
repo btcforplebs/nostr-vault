@@ -20,6 +20,7 @@ type blastResult struct {
 	accepted int
 	rejected int // answered OK false: sending the same note again gets the same answer
 	failed   int // no answer (offline, timeout, dropped socket): worth retrying later
+	unsigned int // of those, the owner's that got no sign-in for want of the Never Connect list
 }
 
 type publishOutcome int
@@ -28,6 +29,7 @@ const (
 	publishFailed publishOutcome = iota
 	publishAccepted
 	publishRejected
+	publishUnsigned
 )
 
 // isRejection reports whether a publish error is the relay's own OK false.
@@ -40,7 +42,10 @@ func isRejection(err error) bool {
 	}
 	// NIP-01 prefixes that say "not now" rather than "never": a relay
 	// error, a rate limit, or a relay that wants AUTH first.
-	for _, transient := range []string{"error:", "rate-limited:", "auth-required:"} {
+	if nostr.IsAuthRequired(reason) {
+		return false
+	}
+	for _, transient := range []string{"error:", "rate-limited:"} {
 		if strings.HasPrefix(reason, transient) {
 			return false
 		}
@@ -50,7 +55,7 @@ func isRejection(err error) bool {
 
 // blast publishes ev to every blastr relay and reports how they answered.
 func blast(ctx context.Context, ev *nostr.Event) blastResult {
-	var accepted, rejected, failed atomic.Int32
+	var accepted, rejected, failed, unsigned atomic.Int32
 	var wg sync.WaitGroup
 	timeout := time.Second * time.Duration(config.BlastrTimeoutSeconds)
 	const maxRetries = 2
@@ -70,6 +75,9 @@ func blast(ctx context.Context, ev *nostr.Event) blastResult {
 				accepted.Add(1)
 			case publishRejected:
 				rejected.Add(1)
+			case publishUnsigned:
+				failed.Add(1)
+				unsigned.Add(1)
 			default:
 				failed.Add(1)
 			}
@@ -77,7 +85,7 @@ func blast(ctx context.Context, ev *nostr.Event) blastResult {
 	}
 
 	wg.Wait()
-	res := blastResult{accepted: int(accepted.Load()), rejected: int(rejected.Load()), failed: int(failed.Load())}
+	res := blastResult{accepted: int(accepted.Load()), rejected: int(rejected.Load()), failed: int(failed.Load()), unsigned: int(unsigned.Load())}
 	slog.Info("🔫 blasted event", "id", ev.ID, "kind", ev.Kind, "relays", res.accepted, "rejected", res.rejected, "failed", res.failed)
 	return res
 }
@@ -100,6 +108,7 @@ func publishWithRetry(ctx context.Context, relayURL string, ev *nostr.Event, tim
 			return true
 		}
 	}
+	known := neverConnect.isKnown()
 	for attempt := 0; attempt <= maxRetries; attempt++ {
 		pubCtx, cancel := context.WithTimeout(ctx, timeout)
 		// Another of the owner's devices stores it without blasting it again.
@@ -118,11 +127,14 @@ func publishWithRetry(ctx context.Context, relayURL string, ev *nostr.Event, tim
 		if err == nil {
 			return publishAccepted
 		}
-		if strings.HasPrefix(err.Error(), "msg: auth-required:") {
+		if nostr.IsAuthRequired(err.Error()) {
 			// The connection already signed in once, or can't (not the
 			// owner's relay, no owner key): sending again now gets the same
 			// answer. Not a rejection, so the note stays queued for later.
 			slog.Debug("🔑 relay wants sign-in, not retrying now", "relay", relayURL, "id", ev.ID, "reason", err)
+			if _, own := relaySignInOwnKey(ctx, relayURL); own && !known && relaySignInKey.Load() != nil {
+				return publishUnsigned
+			}
 			return publishFailed
 		}
 		if isRejection(err) {

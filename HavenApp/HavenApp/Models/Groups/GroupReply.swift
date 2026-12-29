@@ -24,10 +24,10 @@ enum GroupReply {
     }
 
     /// The parent's first line, short, for the strip on a reply and the bar over the box.
-    static func preview(_ text: String, limit: Int = 80) -> String {
-        let split = DMAttachment.split(text, withVideos: true)
-        let line = split.text.split(separator: "\n").first.map(String.init)?.trimmingCharacters(in: .whitespaces) ?? ""
-        if line.isEmpty { return split.videos.isEmpty ? (split.images.isEmpty ? "" : "Photo") : "Video" }
+    /// Its own `replyTo` drops a parent's code from its start; `names` are those already known (MessagePreview).
+    static func preview(_ text: String, limit: Int = 80, replyTo: String? = nil, names: [String: String] = [:]) -> String {
+        let words = MessagePreview.text(text, replyTo: replyTo, names: names)
+        let line = words.split(separator: "\n").first.map(String.init)?.trimmingCharacters(in: .whitespaces) ?? ""
         return line.count > limit ? String(line.prefix(limit)) + "…" : line
     }
 

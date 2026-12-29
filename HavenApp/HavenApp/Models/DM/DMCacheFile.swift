@@ -14,20 +14,40 @@ enum DMCacheFile {
         try JSONEncoder().encode(conversations)
     }
 
-    /// nil when the file is missing or unreadable; never throws at the caller.
+    /// nil when it is not a chat file; never throws at the caller.
     static func decode(_ data: Data) -> [DMConversation]? {
         try? JSONDecoder().decode([DMConversation].self, from: data)
     }
 
-    /// Reads the cache at `url`. A file that is there but will not decode is
-    /// moved aside (`asideURL`) rather than left for the next save to
-    /// overwrite: the history in it may still be recoverable by hand.
-    static func read(_ url: URL, now: Date = Date(),
-                     fileManager: FileManager = .default) -> [DMConversation] {
-        guard let data = try? Data(contentsOf: url) else { return [] }
-        if let conversations = decode(data) { return conversations }
-        try? fileManager.moveItem(at: url, to: asideURL(for: url, at: now))
-        return []
+    enum Loaded {
+        case missing
+        case chats([DMConversation])
+        /// There, but it can't be read (yet): the phone hasn't been unlocked
+        /// since it started, say. Not empty: nothing may be saved over it.
+        case unreadable
+        /// Damaged, and now out of the way of the next save (`asideURL`).
+        case setAside
+    }
+
+    /// Reads the cache at `url`. One that won't decode is moved aside: the
+    /// history in it may still be recoverable by hand. `beforeSettingAside`
+    /// runs first, so a kill in between only repeats it.
+    static func load(_ url: URL, now: Date = Date(), fileManager: FileManager = .default,
+                     beforeSettingAside: () -> Void = {}) -> Loaded {
+        let data: Data
+        do {
+            data = try Data(contentsOf: url)
+        } catch {
+            return (error as? CocoaError)?.code == .fileReadNoSuchFile ? .missing : .unreadable
+        }
+        if let conversations = decode(data) { return .chats(conversations) }
+        beforeSettingAside()
+        do {
+            try fileManager.moveItem(at: url, to: asideURL(for: url, at: now))
+            return .setAside
+        } catch {
+            return .unreadable
+        }
     }
 
     /// `dm_cache_<key>.json` → `dm_cache_<key>.unreadable-<unix time>.json`,
@@ -44,8 +64,10 @@ enum DMCacheFile {
     /// Unread is added only for messages the cache did not already hold — a
     /// re-delivered message is not new, so it cannot come back unread.
     static func merge(loaded: [DMConversation], live: [DMConversation]) -> [DMConversation] {
-        guard !live.isEmpty else { return loaded }
         var result = loaded
+        // Saved by a build that kept same-second messages as they arrived.
+        for i in result.indices { DMMessageOrder.settleTies(&result[i].messages) }
+        guard !live.isEmpty else { return result }
         var index = Dictionary(uniqueKeysWithValues: loaded.enumerated().map { ($1.id, $0) })
         for conversation in live {
             guard let at = index[conversation.id] else {
@@ -60,7 +82,7 @@ enum DMCacheFile {
                 messages.append(message)
                 if !message.isFromMe { newIncoming += 1 }
             }
-            messages.sort { $0.timestamp < $1.timestamp }
+            messages.sort(by: DMMessageOrder.isBefore)
             result[at].messages = messages
             result[at].unreadCount += min(conversation.unreadCount, newIncoming)
         }
@@ -82,6 +104,8 @@ final class DMCacheWriter: @unchecked Sendable {
     private var pending: [URL: Encode] = [:]
     private var order: [URL] = []
     private var flushScheduled = false
+    /// Accounts deleted from this device (`DMAccountFiles.key`): nothing more is written for them.
+    private var deleted: Set<String> = []
 
     init(delay: TimeInterval = 1.0, write: @escaping Write) {
         self.delay = delay
@@ -92,6 +116,7 @@ final class DMCacheWriter: @unchecked Sendable {
     /// snapshot, so a save for the account just left still lands in its file.
     func schedule(_ url: URL, encode: @escaping Encode) {
         queue.async {
+            guard !self.isDeleted(url) else { return }
             if self.pending.updateValue(encode, forKey: url) == nil {
                 self.order.append(url)
             }
@@ -119,6 +144,27 @@ final class DMCacheWriter: @unchecked Sendable {
             self.flushPending()
             work()
         }
+    }
+
+    /// Delete Account: drops the saves of `keys`' files still waiting, runs
+    /// `delete`, and refuses later ones, so a message that was being opened
+    /// (or the account switch that follows) can't write them again.
+    func forget(_ keys: Set<String>, delete: @escaping @Sendable () -> Void) {
+        queue.async {
+            self.deleted.formUnion(keys)
+            self.order.removeAll(where: self.isDeleted)
+            self.pending = self.pending.filter { !self.isDeleted($0.key) }
+            delete()
+        }
+    }
+
+    /// The account is on this device (again): its files are written.
+    func allow(_ key: String) {
+        queue.async { self.deleted.remove(key) }
+    }
+
+    private func isDeleted(_ url: URL) -> Bool {
+        DMAccountFiles.key(file: url.lastPathComponent).map(deleted.contains) ?? false
     }
 
     private func flushPending() {

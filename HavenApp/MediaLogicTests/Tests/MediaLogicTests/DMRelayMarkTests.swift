@@ -35,6 +35,22 @@ final class DMRelayMarkTests: XCTestCase {
         XCTAssertEqual(mark("wss://one", .wraps), 0)
     }
 
+    /// The catch-up never asks a feed relay that isn't in your lists: a chat
+    /// must not say "older messages may be missing" because of that.
+    func testReadInFullDoesNotNeedTheSentCopyCatchUp() {
+        func full() -> Bool { DMRelayMark.isReadInFull(account: "a", relay: "wss://one", in: defaults, now: 10_000) }
+        save(5_000, .sentCopies)
+        XCTAssertFalse(full())
+        save(5_000, .wraps)
+        XCTAssertFalse(full(), "kind 4 is still to be read")
+        save(5_000, .nip04)
+        XCTAssertTrue(full())
+        defaults.removePersistentDomain(forName: suite)
+        save(5_000, .wraps)
+        save(5_000, .nip04)
+        XCTAssertTrue(full(), "no catch-up")
+    }
+
     func testAMarkNeverMovesBack() {
         save(5_000)
         save(4_000)
@@ -71,6 +87,12 @@ final class DMRelayMarkTests: XCTestCase {
         XCTAssertEqual(defaults.integer(forKey: DMCatchUp.key(account: "a")), 5_000)
     }
 
+    /// Those were also saved after only the newest 500: each relay is read in full once more.
+    func testTheFirstMarksPerRelayAreNotUsed() {
+        defaults.set(["wss://one": 5_000], forKey: "\(DMCatchUp.key(account: "a")).relays.wraps")
+        XCTAssertEqual(mark(), 0)
+    }
+
     func testNoMarkReadsEverything() {
         XCTAssertNil(DMRelayMark.since(.wraps, mark: 0))
         XCTAssertNil(DMRelayMark.since(.nip04, mark: 0))
@@ -80,5 +102,25 @@ final class DMRelayMarkTests: XCTestCase {
     func testWrapsAreReadFromTwoDaysBeforeTheMark() {
         XCTAssertEqual(DMRelayMark.since(.nip04, mark: 1_000_000), 1_000_000 - 3_600)
         XCTAssertEqual(DMRelayMark.since(.wraps, mark: 1_000_000), 1_000_000 - 3_600 - 172_800)
+    }
+
+    /// The saved chats were lost: every relay is read in full, this account's only.
+    func testForgetAllClearsEveryMarkOfOneAccount() throws {
+        let name = "forget-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        for account in ["me", "other"] {
+            for kind in DMRelayMark.Kind.allCases { DMRelayMark.save(100, kind, account: account, relay: "wss://r", in: defaults) }
+            defaults.set(100, forKey: DMCatchUp.key(account: account))
+            defaults.set(true, forKey: DMRelayMark.sentCopiesDoneKey(account: account))
+        }
+        DMRelayMark.forgetAll(account: "me", in: defaults)
+        for kind in DMRelayMark.Kind.allCases {
+            XCTAssertEqual(DMRelayMark.mark(kind, account: "me", relay: "wss://r", in: defaults), 0)
+            XCTAssertEqual(DMRelayMark.mark(kind, account: "other", relay: "wss://r", in: defaults), 100)
+        }
+        XCTAssertEqual(defaults.integer(forKey: DMCatchUp.key(account: "me")), 0)
+        XCTAssertFalse(defaults.bool(forKey: DMRelayMark.sentCopiesDoneKey(account: "me")))
+        XCTAssertTrue(defaults.bool(forKey: DMRelayMark.sentCopiesDoneKey(account: "other")))
     }
 }

@@ -1,0 +1,13 @@
+# Nostr Vault for Linux, native: runs only while the drive with the vault on it isn't connected (nostr-vault-prepare
+# failed over that): looks every 5 s, and starts the vault once the drive is back. Stopping the vault stops this too.
+[Unit]
+Description=Nostr Vault: wait for the vault's drive
+Documentation=https://github.com/btcforplebs/nostr-vault/tree/master/linux
+PartOf=nostr-vault.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+ExecStart=/usr/lib/nostr-vault/drive wait
+# A vault stopped on purpose no longer starts by itself: the window must not say so.
+ExecStopPost=/bin/rm -f /run/nostr-vault-drive-missing

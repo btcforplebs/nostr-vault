@@ -129,15 +129,7 @@ final class FipsNodeStreamProxy: @unchecked Sendable {
     /// milliseconds, `patience` for a silent port, about 13 s at worst for a
     /// dead one that won't open.
     func revive() -> Revival {
-        // With no listener of ours (`.lost` before) there is nothing to test.
-        if isOpen {
-            switch dial(for: patience) {
-            case .seen(let after): return after > 2 ? .slow : .healthy
-            case .untested: return .untested
-            case .unseen: return .silent
-            case .refused: break
-            }
-        }
+        if let alive = test() { return alive }
         for wait in [0, 0.1, 0.3] where !isStopped {
             Thread.sleep(forTimeInterval: wait)
             closeListener()
@@ -149,13 +141,26 @@ final class FipsNodeStreamProxy: @unchecked Sendable {
         return .lost
     }
 
+    /// `revive`'s test alone, nothing is opened or closed: `healthy`, `slow`,
+    /// `untested`, `silent`, or nil for a dead port. One call at a time.
+    func test() -> Revival? {
+        // With no listener of ours (`.lost` before) there is nothing to test.
+        guard isOpen else { return nil }
+        switch dial(for: patience) {
+        case .seen(let after): return after > 2 ? .slow : .healthy
+        case .untested: return .untested
+        case .unseen: return .silent
+        case .refused: return nil
+        }
+    }
+
     /// A new proxy to the same place and of the same kind, with its own port
     /// and token.
     func replacement() -> FipsNodeStreamProxy { FipsNodeStreamProxy(patience: patience, vault: vault, way: way) }
 
     /// Closes the listener and waits until its port is free. Connections
     /// already open are left alone.
-    private func closeListener() {
+    func closeListener() {
         lock.lock()
         let old = listening
         listening = nil
@@ -221,6 +226,9 @@ final class FipsNodeStreamProxy: @unchecked Sendable {
 
     /// Has a listener: false after `stop` or a `.lost` port.
     var isOpen: Bool { lock.lock(); defer { lock.unlock() }; return listening != nil }
+
+    /// Some connection through it is still open.
+    var hasConnections: Bool { lock.lock(); defer { lock.unlock() }; return !live.isEmpty }
 
     private var isStopped: Bool { lock.lock(); defer { lock.unlock() }; return stopped }
 

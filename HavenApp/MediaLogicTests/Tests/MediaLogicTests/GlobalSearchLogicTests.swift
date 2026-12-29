@@ -10,11 +10,11 @@ final class GlobalSearchLogicTests: XCTestCase {
             "wss://nostr.wine",
             "wss://search.nos.today",
             "wss://relay.vertexlab.io",
-            "wss://profiles.nostrver.se",
-            "wss://index.hzrd149.com"
+            "wss://profiles.nostrver.se"
         ])
         XCTAssertFalse(SearchRelayDefaults.relays.contains { $0.contains("nostr.band") })
         XCTAssertFalse(SearchRelayDefaults.relays.contains { $0.contains("noswhere") })
+        XCTAssertFalse(SearchRelayDefaults.relays.contains { $0.contains("hzrd149") })
     }
 
     func testNeverStoredMeansDefaultsButStoredEmptyIsHonoured() {

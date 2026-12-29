@@ -39,6 +39,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import com.nostrvault.service.FollowListCopies
 import com.nostrvault.service.ListBackupService
 import com.nostrvault.service.ListHistory
 import com.nostrvault.ui.theme.NostrVaultIcons
@@ -49,25 +50,27 @@ import com.nostrvault.ui.theme.WindowBackground
 
 /**
  * List backups: every list the vault keeps old versions of for the active
- * account, one row each; a row opens its versions (ListVersionsPage).
+ * account, one row each; a row opens its versions (ListVersionsPage). The
+ * follows page also has the copies saved on this phone, so its row is always
+ * here. [startAt]: open that list's page at once (the dashboard's "Follow list
+ * saved"), and leave from it.
  * Twin of iOS `ListBackupView`.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ListBackupScreen(onBack: () -> Unit, viewModel: ListBackupViewModel = hiltViewModel()) {
+fun ListBackupScreen(onBack: () -> Unit, startAt: ListHistory.Key? = null, viewModel: ListBackupViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsState()
     val groups by viewModel.groups.collectAsState()
     val account by viewModel.account.collectAsState()
-    var open by remember { mutableStateOf<ListHistory.Key?>(null) }
-    LaunchedEffect(account) {
-        open = null
-        viewModel.load()
-    }
+    val copies by viewModel.copies.collectAsState()
+    var open by remember(account) { mutableStateOf(startAt) }
+    LaunchedEffect(account) { viewModel.load() }
 
     val opened = open
     if (opened != null) {
-        BackHandler { open = null }
-        ListVersionsPage(key = opened, viewModel = viewModel, onBack = { open = null })
+        val close = { if (opened == startAt) onBack() else open = null }
+        BackHandler(onBack = close)
+        ListVersionsPage(key = opened, viewModel = viewModel, onBack = close)
         return
     }
 
@@ -96,33 +99,36 @@ fun ListBackupScreen(onBack: () -> Unit, viewModel: ListBackupViewModel = hiltVi
                     when (state) {
                         ListBackupService.State.UNAVAILABLE ->
                             Text("Your vault didn't answer. Make sure it is running, then open this page again.", color = SecondaryText)
+                        ListBackupService.State.EXTERNAL -> Text(ListVersionText.EXTERNAL_RELAY, color = SecondaryText)
                         ListBackupService.State.LOADED ->
                             Text("No list versions kept yet. They are kept from the next time a list changes.", color = SecondaryText)
-                        else -> Row(verticalAlignment = Alignment.CenterVertically) {
-                            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                            Spacer(Modifier.width(8.dp))
-                            Text("Reading your vault…", color = SecondaryText)
-                        }
+                        else -> ReadingVault()
                     }
                 }
-            } else {
-                items(groups.keys.sorted(), key = { "${it.kind}:${it.d}" }) { key ->
-                    val versions = groups[key].orEmpty()
-                    ListRow(onClick = { open = key }) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(ListBackupFormat.title(key), color = PrimaryText, fontSize = 16.sp)
-                            if (viewModel.wiped(versions)) {
-                                Spacer(Modifier.width(6.dp))
-                                Icon(Icons.Filled.Warning, contentDescription = "Wiped", tint = Color(0xFFFF9500), modifier = Modifier.size(16.dp))
-                            }
+            }
+            items(FollowListCopies.keys(groups.keys), key = { "${it.kind}:${it.d}" }) { key ->
+                val versions = groups[key].orEmpty()
+                ListRow(onClick = { open = key }) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(ListBackupFormat.title(key), color = PrimaryText, fontSize = 16.sp)
+                        if (viewModel.wiped(versions)) {
+                            Spacer(Modifier.width(6.dp))
+                            Icon(Icons.Filled.Warning, contentDescription = "Wiped", tint = Color(0xFFFF9500), modifier = Modifier.size(16.dp))
                         }
-                        val last = versions.firstOrNull()?.let { ", last changed ${ListBackupFormat.date(it.createdAt)}" }.orEmpty()
-                        Text("${versions.size} ${if (versions.size == 1) "version" else "versions"}$last", color = SecondaryText, fontSize = 13.sp)
                     }
+                    val saved = if (key == FollowListCopies.key) copies.count { it.pubkey == account } else 0
+                    Text(ListVersionText.rowDetail(versions, saved, ListBackupFormat::date), color = SecondaryText, fontSize = 13.sp)
                 }
             }
         }
     }
+}
+
+@Composable
+internal fun ReadingVault() = Row(verticalAlignment = Alignment.CenterVertically) {
+    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+    Spacer(Modifier.width(8.dp))
+    Text("Reading your vault…", color = SecondaryText)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

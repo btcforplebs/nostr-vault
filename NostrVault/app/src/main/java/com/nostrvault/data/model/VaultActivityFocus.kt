@@ -1,7 +1,7 @@
 package com.nostrvault.data.model
 
 /**
- * Where a tapped notification lands on the Vault tab's "Vault" list: its own
+ * Where a tapped notification lands on the Vault tab's "Recent" list: its own
  * line (a reply, mention, quote or zap with words) or the folded line for the
  * post a like, repost or zap is about, outlined and marked seen, with the post
  * one more tap away (Logen 2026-12-07). With no such line the tap keeps the

@@ -15,8 +15,8 @@ function captionHeight(b, w, h) {
   return drawCaption(measurer, b, w, h, { placeholder: "TAP TO TYPE", draw: false })
 }
 
-/** `template` (templates.js), `onBack()`, `onAttach(file)`. */
-export function MemeEditor({ template, onBack, onAttach }) {
+/** `template` (templates.js), `onBack()`, `onAttach(file)`, `onWritten(yes)`: whether there are captions to lose. */
+export function MemeEditor({ template, onBack, onAttach, onWritten = () => {} }) {
   const [pic, setPic] = useState(null)
   const [err, setErr] = useState("")
   const [boxes, setBoxes] = useState([])
@@ -127,10 +127,14 @@ export function MemeEditor({ template, onBack, onAttach }) {
     else if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); remove() }
   }
 
+  useEffect(() => { onWritten(hasText(boxes)) }, [boxes])
+  // Left while the picture was being made: it isn't attached any more.
+  const here = useRef(true)
+  useEffect(() => { here.current = true; return () => { here.current = false } }, [])
   const attach = async () => {
     if (!pic || busy) return
     setBusy(true); setErr(""); setPlaying(false)
-    try { onAttach(await (pic.animated ? exportGif(pic, boxes) : exportPng(pic, boxes))) }
+    try { const made = await (pic.animated ? exportGif(pic, boxes) : exportPng(pic, boxes)); if (here.current) onAttach(made) }
     catch (e) { setErr(String(e?.message ?? "Couldn't make the picture. Try again.")) }
     finally { setBusy(false) }
   }

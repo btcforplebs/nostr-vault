@@ -6,6 +6,7 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import com.nostrvault.data.local.ConfigStore
 import com.nostrvault.data.podcast.PodcastNostrShowLoader
+import com.nostrvault.data.podcast.PodcastShowEdit
 import com.nostrvault.data.podcast.ShowDraftStore
 import com.nostrvault.data.podcast.ShowKeyBackup
 import com.nostrvault.data.podcast.ShowKeyStore
@@ -69,6 +70,27 @@ class PodcastPublishViewModel @Inject constructor(
     }
 
     /**
+     * The show an editor opens: as its relays have it now, with an unfinished edit on top. Null when that can't be
+     * told, so an edit never starts from a guess or an old copy: too few of its relays answered, or a show that is out
+     * wasn't found.
+     */
+    suspend fun openShow(show: String): PodcastShowEdit.Opened? {
+        val o = owner
+        val read = publisher.readShow(show) ?: return null
+        val draft = drafts.draft(show, o)
+        val from = drafts.from(show, o)
+        if (read.event == null) {
+            val isOut = from?.isOut == true || loader.show(show)?.title != null
+            // Only a draft that says so, or every one of its relays, means it was never out.
+            val neverOut = if (draft != null && from != null) read.mostAnswered else read.known
+            if (isOut || read.ahead || !neverOut) return null
+        } else if (!read.known) {
+            return null
+        }
+        return PodcastShowEdit.open(read.event?.let(PodcastPublisher::discovered), draft?.let(PodcastShowEdit::fields), from)
+    }
+
+    /**
      * Every show key backup on this phone's and the Desktop Vaults' `/private`, saved here (Tron M1/M3 on #3141).
      * Returns a line for the page.
      */
@@ -116,7 +138,11 @@ class PodcastPublishViewModel @Inject constructor(
         val bitmap = runCatching {
             context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
         }.getOrNull() ?: return@withContext null
-        val scaled = scaleDown(bitmap, 3000)
+        // The new JPEG drops the orientation tag, so the pixels are turned instead.
+        val rotation = runCatching {
+            context.contentResolver.openInputStream(uri)?.use { androidx.exifinterface.media.ExifInterface(it).rotationDegrees }
+        }.getOrNull() ?: 0
+        val scaled = com.nostrvault.service.media.uprightForJpeg(bitmap, rotation, 3000)
         val file = File(context.cacheDir, "audio-publish/cover-${UUID.randomUUID()}.jpg").apply { parentFile?.mkdirs() }
         try {
             file.outputStream().use { scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, it) }
@@ -132,12 +158,5 @@ class PodcastPublishViewModel @Inject constructor(
         } finally {
             file.delete()
         }
-    }
-
-    private fun scaleDown(b: android.graphics.Bitmap, max: Int): android.graphics.Bitmap {
-        val big = maxOf(b.width, b.height)
-        if (big <= max) return b
-        val f = max.toFloat() / big
-        return android.graphics.Bitmap.createScaledBitmap(b, (b.width * f).toInt(), (b.height * f).toInt(), true)
     }
 }

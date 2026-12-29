@@ -25,6 +25,10 @@ extension BlossomService {
             let status = (response as? HTTPURLResponse)?.statusCode ?? -1
             if (200...201).contains(status) {
                 if let url = BlossomUploadReply.hostedURL(body: body, server: base, sha256: sha256, onDeviceRelay: false) {
+                    guard await HostedFileCheck().keeps(url) else {
+                        appLog("mirror to \(server) — it said it stored \(sha256.prefix(8)), but \(url.absoluteString) isn't there; counted as failed", level: "WARN")
+                        return .failed
+                    }
                     return .hosted(url)
                 }
                 return .failed

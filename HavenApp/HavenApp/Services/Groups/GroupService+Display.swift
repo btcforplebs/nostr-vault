@@ -32,6 +32,8 @@ extension GroupService {
     func chatItems(_ ref: GroupRef) -> [GroupChatItem] {
         let sent = (states[ref]?.timeline.messages ?? []).map { GroupChatItem.message($0) }
         let mine = outgoing.values.filter { $0.ref == ref }.map { GroupChatItem.outgoing($0) }
+        // The timeline is in order already.
+        guard !mine.isEmpty else { return sent }
         return (sent + mine).sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }
     }
 }
@@ -45,6 +47,19 @@ enum GroupChatItem: Identifiable, Equatable {
         switch self {
         case .message(let m): return m.id
         case .outgoing(let o): return o.id
+        }
+    }
+
+    /// Ours still on its way, or not sent.
+    var outgoingID: String? {
+        if case .outgoing(let o) = self { return o.id }
+        return nil
+    }
+
+    var isFromMe: Bool {
+        switch self {
+        case .message(let m): return m.isFromMe
+        case .outgoing: return true
         }
     }
 

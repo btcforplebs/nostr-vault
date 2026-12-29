@@ -21,8 +21,14 @@ export function watchLeaving(win) {
 }
 if (typeof window !== "undefined" && window.addEventListener) watchLeaving(window)
 
-/** Guards `win` (the window; a fake in the tests) for one page. Returns { leave(to), stop() }. */
-export function guardLeave(win, { isDirty, ask }) {
+/** For `stays`: the address being opened is a new page on top (a tab, a link), not Back, Forward or a swipe. A form that
+ *  is kept meanwhile isn't lost by it: Back finds it as it was. */
+export const opensOver = (win = globalThis) => depthOf(win) == null
+
+/** Guards `win` (the window; a fake in the tests) for one page. `stays(to)`: that address is still the same page, so it
+ *  isn't leaving. `closing()`: whether closing the tab loses something, when that isn't `isDirty`.
+ *  Returns { leave(to), stop() }. */
+export function guardLeave(win, { isDirty, ask, stays = () => false, closing = isDirty }) {
   watchLeaving(win)
   let at = win.location.href
   let atDepth = depthOf(win)
@@ -30,7 +36,7 @@ export function guardLeave(win, { isDirty, ask }) {
   const guard = {
     onHash(e) {
       const to = win.location.href
-      if (free || !isDirty() || to === at) {
+      if (free || !isDirty() || to === at || stays(to)) {
         // nav-depth numbers a new entry after this listener, so its number is read once the event is done.
         free = false; at = to; atDepth = depthOf(win)
         win.setTimeout(() => { if (win.location.href === at) atDepth = depthOf(win) }, 0)
@@ -46,7 +52,7 @@ export function guardLeave(win, { isDirty, ask }) {
       else win.history.replaceState(win.history.state, "", at)
       ask(to)
     },
-    onUnload(e) { if (isDirty()) { e.preventDefault(); e.returnValue = "" } },
+    onUnload(e) { if (closing()) { e.preventDefault(); e.returnValue = "" } },
   }
   guards.set(win, guard)
   return {

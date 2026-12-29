@@ -49,13 +49,13 @@ struct GroupInboxSection: View {
             ForEach(groups.entries, id: \.ref) { entry in
                 let unread = seen.isUnread(entry.ref, account: groups.account, groups: groups)
                 let muting = mutes.current(entry.ref, account: groups.account)
+                let row = GroupRow(entry: entry, groups: groups, unread: unread, muting: muting,
+                                   onPicture: { GroupPreviewInbox.shared.open(GroupLink(ref: entry.ref), fromList: true) })
                 Group {
                     if selectable {
-                        GroupRow(entry: entry, groups: groups, unread: unread, muting: muting).tag(Self.tag(entry.ref))
+                        row.tag(Self.tag(entry.ref))
                     } else {
-                        NavigationLink(destination: GroupChatView(ref: entry.ref)) {
-                            GroupRow(entry: entry, groups: groups, unread: unread, muting: muting)
-                        }
+                        NavigationLink(destination: GroupChatView(ref: entry.ref)) { row }
                     }
                 }
                 .contextMenu {
@@ -68,6 +68,7 @@ struct GroupInboxSection: View {
                 .listRowSeparator(.hidden)
             }
         }
+        GroupRelaysSection(groups: groups)
     }
 }
 
@@ -108,6 +109,10 @@ struct GroupRow: View {
     /// This group's notification setting (`GroupMuteStore`): a quiet group's
     /// dot is grey and its name carries a bell-slash (or @ for Mentions only).
     var muting: GroupMuteRule.Setting = .on
+    /// A search hit's matched words, shown instead of the last message.
+    var match: String? = nil
+    /// A tap on the picture (the group's page); nil leaves it part of the row.
+    var onPicture: (() -> Void)? = nil
     @EnvironmentObject var nostrService: NostrService
 
     private var quiet: Bool { GroupMuteRule.isQuiet(muting, now: GroupMuteStore.now) }
@@ -117,16 +122,14 @@ struct GroupRow: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            GroupPicture(url: state?.info?.pictureURL, size: 52)
-                .overlay(alignment: .topTrailing) {
-                    if unread {
-                        Circle()
-                            .fill(quiet ? Color.secondary : Color.havenPurple)
-                            .frame(width: 14, height: 14)
-                            .overlay(Circle().stroke(Color.platformSecondaryGroupedBackground, lineWidth: 2))
-                            .offset(x: 2, y: -1)
-                    }
-                }
+            if let onPicture {
+                // Borderless: the row's own tap still opens the chat.
+                Button(action: onPicture) { picture.contentShape(Circle()) }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("Group page")
+            } else {
+                picture
+            }
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 6) {
                     Text(GroupService.displayName(entry, state: state))
@@ -157,9 +160,24 @@ struct GroupRow: View {
         .accessibilityElement(children: .combine)
     }
 
+    private var picture: some View {
+        GroupPicture(url: state?.info?.pictureURL, size: 52)
+            .overlay(alignment: .topTrailing) {
+                if unread {
+                    Circle()
+                        .fill(quiet ? Color.secondary : Color.havenPurple)
+                        .frame(width: 14, height: 14)
+                        .overlay(Circle().stroke(Color.platformSecondaryGroupedBackground, lineWidth: 2))
+                        .offset(x: 2, y: -1)
+                }
+            }
+    }
+
     @ViewBuilder
     private var subtitle: some View {
-        if let problem = groups.problem(for: entry.ref) {
+        if let match {
+            Text(CleanMode.shown(match)).foregroundColor(.secondary)
+        } else if let problem = groups.problem(for: entry.ref) {
             Label(problem, systemImage: "exclamationmark.triangle.fill")
                 .foregroundColor(.orange)
         } else if let last {
@@ -180,7 +198,7 @@ struct GroupRow: View {
         let fold = GroupWebFold.fold(id: m.id, sender: m.senderPubkey, fromMe: m.isFromMe, content: m.content,
                                      replyTo: m.replyTo, in: FeedService.shared.feedGate, me: groups.account,
                                      revealed: [])
-        guard fold != .shown else { return Self.preview(m.content, profiles: nostrService.profiles) }
+        guard fold != .shown else { return Self.preview(m, profiles: nostrService.profiles) }
         let parts = DMAttachment.split(m.content, withVideos: true, types: m.mediaTypes)
         return GroupWebFold.outsideLine(fold, content: m.content, hasText: !parts.text.isEmpty,
                                         photos: parts.images.count, videos: parts.videos.count)
@@ -191,6 +209,8 @@ struct GroupRow: View {
 struct GroupPicture: View {
     let url: URL?
     let size: CGFloat
+    /// The mark when there is no picture.
+    var mark = "person.3.fill"
 
     var body: some View {
         Group {
@@ -200,7 +220,7 @@ struct GroupPicture: View {
             } else {
                 ZStack {
                     Color.havenPurple.opacity(0.12)
-                    Image(systemName: "person.3.fill")
+                    Image(systemName: mark)
                         .font(.appSystem(size: size * 0.32, weight: .semibold))
                         .foregroundColor(.accentText)
                 }
@@ -213,11 +233,8 @@ struct GroupPicture: View {
 }
 
 extension GroupRow {
-    /// The row's last message: names for mentions, and "Photo" for a photo with no words (GroupPhoto).
-    static func preview(_ content: String, profiles: [String: FeedProfile]) -> String {
-        let split = DMAttachment.split(content)
-        let words = split.images.isEmpty ? content : split.text
-        if words.isEmpty { return String(localized: "Photo") }
-        return MessageMentions.plain(words, names: MessageMentions.known(in: words, profiles: profiles))
+    /// The row's last message in words (MessagePreview): names for mentions, "Photo" for a photo with none.
+    static func preview(_ m: GroupMessage, profiles: [String: FeedProfile]) -> String {
+        MessagePreview.text(m.content, replyTo: m.replyTo, types: m.mediaTypes, profiles: profiles)
     }
 }

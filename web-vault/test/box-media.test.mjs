@@ -39,7 +39,7 @@ test("a public link is kept as the source; a box link swaps to a public server t
 test("Copy to servers: the box's file goes to a public server by mirror from a public copy", async () => {
   const blob = { sha256: H("b"), url: `${BOXO}/${H("b")}.jpg`, type: "image/jpeg", servers: [BOXO, A] }
   const asked = []
-  const r = await copyToServers(blob, [BOXO, A, B], { ctx, fetch: async (url, opt) => { asked.push([url, JSON.parse(opt.body).url]); return res(200, { sha256: H("b") }) }, upload: () => assert.fail("uploaded") })
+  const r = await copyToServers(blob, [BOXO, A, B], { ctx, fetch: async (url, opt) => { if (opt.method === "GET") return res(200); asked.push([url, JSON.parse(opt.body).url]); return res(200, { sha256: H("b") }) }, upload: () => assert.fail("uploaded") })
   assert.deepEqual(asked, [[`${B}/mirror`, `${A}/${H("b")}.jpg`]])
   assert.deepEqual(r, [{ server: B, ok: true, message: "" }])
 })

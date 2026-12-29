@@ -145,9 +145,10 @@ extension ComposeView {
                         Image(systemName: "camera.macro")
                             .font(.appSystem(size: 17, weight: .semibold))
                             .frame(width: 20, height: 20)
-                            .footerCircle(dimmed: false)
+                            .footerCircle(dimmed: isAttachmentLimitReached)
                     }
                     .buttonStyle(.plain)
+                    .disabled(isAttachmentLimitReached)
                     .help("Pick from your media")
                     .accessibilityLabel("Your media")
                 }
@@ -197,6 +198,7 @@ extension ComposeView {
     private var uploadsStatusText: String {
         let open = note.unfinishedUploads
         let pct = Int(note.unfinishedProgress * 100)
+        if note.picks.open > 0 { return "Loading your media..." }
         if open == 0 { return "Finishing uploads..." }
         if let progress = note.compressingProgress { return "Compressing video… \(Int(progress * 100))%" }
         return open == 1 ? "Finishing 1 upload - \(pct)%..." : "Finishing \(open) uploads - \(pct)%..."

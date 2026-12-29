@@ -36,6 +36,7 @@ type listChange struct {
 	why       []reason
 	entries   []string // hidden (copies.hideAll), in order
 	lightning map[string]string
+	early     bool // listCopy.Early
 }
 
 func (a *account) compare(ev *nostr.Event, now time.Time) *listChange {
@@ -52,9 +53,16 @@ func (a *account) compare(ev *nostr.Event, now time.Time) *listChange {
 		ask(reason{Code: "profile_unclear"})
 	}
 	old := a.copies.Lists[ev.Kind]
-	if old == nil {
+	first := old == nil
+	if first {
 		old = &listCopy{Entries: map[string]int64{}}
-		if !a.copies.isNew(now) {
+	}
+	if first || old.Early {
+		// Dated before the key was made, it can't replace a list saved since.
+		// Not when that is still to come: the clock was ahead then.
+		older := a.copies.MadeAt != 0 && a.copies.MadeAt <= now.Unix() && int64(ev.CreatedAt) < a.copies.MadeAt
+		c.early = older && !a.copies.isNew(now)
+		if !a.copies.isNew(now) && !older {
 			ask(reason{Code: "list_first", Now: len(c.entries)})
 		}
 	}

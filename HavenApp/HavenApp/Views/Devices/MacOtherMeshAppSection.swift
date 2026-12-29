@@ -9,6 +9,20 @@ import SwiftUI
 struct MacOtherMeshAppSection: View {
     @ObservedObject var detection: FIPSDetectionService
     @EnvironmentObject var configService: ConfigService
+    @FocusState private var typing: Bool
+    /// The typed address as last published, so leaving the field unchanged
+    /// publishes nothing.
+    @State private var publishedNpub: String?
+
+    /// A finished address goes into the public list; half of one doesn't.
+    private func publishTyped() {
+        let config = configService.config
+        let typed = config.fipsCustomNpub.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard typed != publishedNpub, typed.isEmpty || NpubValidation.typedNpub(typed) != nil else { return }
+        publishedNpub = typed
+        guard config.fipsPublishEnabled else { return }
+        NostrService.shared.publishServerList(fipsDetectedNpub: detection.detectedNpub)
+    }
 
     var body: some View {
         Section {
@@ -64,6 +78,11 @@ struct MacOtherMeshAppSection: View {
                 .autocorrectionDisabled()
                 .textFieldStyle(.roundedBorder)
                 .font(.appSystem(size: 12, design: .monospaced))
+                .focused($typing)
+                .onAppear { publishedNpub = configService.config.fipsCustomNpub.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .onSubmit { publishTyped() }
+                .onChange(of: typing) { _, now in if !now { publishTyped() } }
+                .onDisappear { publishTyped() }
             }
         } header: {
             Text("Another connection app")

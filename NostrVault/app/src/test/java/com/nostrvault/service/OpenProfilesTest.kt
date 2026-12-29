@@ -45,6 +45,9 @@ class OpenProfileEmitTest {
         io.mockk.every { nostr._profiles } returns kotlinx.coroutines.flow.MutableStateFlow(emptyMap())
         io.mockk.every { nostr.profileRepository } returns com.nostrvault.data.local.ProfileRepository
         io.mockk.every { nostr.scope } returns scope
+        // A save to disk counts as queued already, so none starts: on this mock it throws, and fails a later runTest test.
+        io.mockk.every { nostr.profileSaveJob } returns kotlinx.coroutines.Job()
+        io.mockk.every { nostr.lastProfileSaveTime } returns Long.MAX_VALUE
         io.mockk.every { nostr.pendingProfileUpdates } returns mutableSetOf()
         io.mockk.every { nostr.profileUpdateLock } returns java.util.concurrent.locks.ReentrantLock()
         io.mockk.every { nostr._profileUpdates } returns kotlinx.coroutines.flow.MutableSharedFlow()

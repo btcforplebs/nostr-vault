@@ -27,7 +27,7 @@ const { typedGroup } = await import("../src/components/GroupJoinSheet.jsx")
 const { typedRelay } = await import("../src/components/GroupCreateSheet.jsx")
 // The admin screens load (their imports resolve).
 await import("../src/components/GroupAdminTools.jsx")
-await import("../src/components/GroupInfo.jsx")
+await import("../src/screens/groups/GroupManage.jsx")
 await import("../src/screens/GroupChatScreen.jsx")
 
 const ref = groupRef("wss://gang.nostrvault.app", "abc123def456").ref

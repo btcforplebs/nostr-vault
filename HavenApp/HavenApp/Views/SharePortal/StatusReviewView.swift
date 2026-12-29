@@ -45,7 +45,7 @@ struct StatusReviewView: View {
     private func publish() {
         publishing = true
         error = nil
-        Task {
+        SharePortalInbox.shared.work.start(intent.id) {
             do {
                 try await UserStatusPublisher.publish(text: text, url: url, lasting: seconds, for: intent)
                 close()

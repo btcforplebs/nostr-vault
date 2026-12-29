@@ -6,6 +6,7 @@ import { OutsideFold } from "../components/OutsideFold.jsx"
 import { PersonRow } from "../components/PersonRow.jsx"
 import { NO_FILTER, WHO, WHEN } from "../net/search.js"
 import { SkeletonList, Spinner } from "../components/Loading.jsx"
+import { inYourVault, openVaultSearch } from "../net/vault-search-open.js"
 
 const SEARCHING = "Searching…"
 const ANTENNA = "M12 12v9M8.5 8.5a5 5 0 0 1 7 0M5.6 5.6a9 9 0 0 1 12.8 0M12 12h.01"
@@ -34,31 +35,44 @@ export function SearchTabs({ tab, setTab, filter, setFilter, caption }) {
 }
 
 /** Everything under the field once something is typed. `onProfile(pubkey)` is what a person row does. */
-export function SearchResults({ text, found, sources, finished, filter, setFilter, caption, shown, tab, setTab, onProfile }) {
-  const count = shown && { users: shown.people.length, notes: shown.notes.length, hashtags: shown.hashtags.length, links: shown.links.length }
+export function SearchResults({ text, found, sources, finished, slow, mine, setFilter, caption, shown, tab, setTab, onProfile }) {
+  const count = shown && { users: shown.people.length + shown.bioPeople.length, notes: shown.notes.length, hashtags: shown.hashtags.length, links: shown.links.length }
   // People and notes from outside your web, folded under one line below the results (net/outside-fold.js).
-  const outsideShown = shown ? (tab === "all" || tab === "users" ? shown.outsidePeople.length : 0) + (tab === "all" || tab === "notes" ? shown.outsideNotes.length : 0) : 0
-  const any = count && (Object.values(count).some(Boolean) || shown.outsidePeople.length + shown.outsideNotes.length > 0)
+  const outsideShown = shown ? (tab === "all" || tab === "users" ? shown.outsidePeople.length + shown.outsideBioPeople.length : 0) + (tab === "all" || tab === "notes" ? shown.outsideNotes.length : 0) : 0
+  const any = count && (Object.values(count).some(Boolean) || shown.outsidePeople.length + shown.outsideBioPeople.length + shown.outsideNotes.length > 0)
   const show = id => (tab === "all" || tab === id) && count[id] > 0
   const filteredOut = found && !found.direct && (found.people.length || found.notes.length)
+  const person = pk => <PersonRow key={pk} pubkey={pk} onClick={onProfile && (() => onProfile(pk))} />
+  // People whose names match come first; the ones whose bio alone has the words come after the notes (net/search.js).
+  const bio = shown?.bioPeople.length > 0 && (tab === "all" || tab === "users") && <>
+    <div class="section-label">In their bio</div>
+    {(tab === "all" ? shown.bioPeople.slice(0, ALL_TAB_PEOPLE) : shown.bioPeople).map(person)}
+    {tab === "all" && shown.bioPeople.length > ALL_TAB_PEOPLE && <button type="button" class="link see-all" onClick={() => setTab("users")}>See all {count.users} users</button>}
+  </>
+  const waiting = !finished && !slow && !any
   return <>
     {text.trim() && found && !found.direct && caption && <div class="vault-search-head section-label"><span>{caption}</span><button type="button" class="link" onClick={() => setFilter(NO_FILTER)}>Clear filter</button></div>}
     {text.trim() && sources.length > 0 && <SourceStrip sources={sources} />}
-    {!finished && !any && <SkeletonList count={5} rowClass="person-row" label={SEARCHING} />}
+    {!any && mine?.count > 0 && <button type="button" class="settings-row search-in-vault" onClick={() => openVaultSearch(text)}>
+      <span class="settings-title">{inYourVault(mine)}</span><span class="muted small">See them</span>
+    </button>}
+    {!finished && slow && !any && <div class="empty" role="status"><p>Nothing found so far</p><p>Slower servers are still answering.</p></div>}
+    {waiting && <SkeletonList count={5} rowClass="person-row" label={SEARCHING} />}
     {shown && !any && finished && <div class="empty">
       <p>No results found</p>
       {caption && filteredOut && <button type="button" class="small" onClick={() => setFilter(NO_FILTER)}>Clear filter</button>}
     </div>}
     {shown && any && <>
-      {show("users") && <>
+      {show("users") && shown.people.length > 0 && <>
         <div class="section-label">Users</div>
-        {(tab === "all" ? shown.people.slice(0, ALL_TAB_PEOPLE) : shown.people).map(pk => <PersonRow key={pk} pubkey={pk} onClick={onProfile && (() => onProfile(pk))} />)}
-        {tab === "all" && shown.people.length > ALL_TAB_PEOPLE && <button type="button" class="link see-all" onClick={() => setTab("users")}>See all {shown.people.length} users</button>}
+        {(tab === "all" ? shown.people.slice(0, ALL_TAB_PEOPLE) : shown.people).map(person)}
+        {tab === "all" && shown.people.length > ALL_TAB_PEOPLE && <button type="button" class="link see-all" onClick={() => setTab("users")}>See all {count.users} users</button>}
       </>}
       {show("notes") && <>
         <div class="section-label">Notes</div>
         {shown.notes.map(n => <NoteCard key={n.id} event={n} />)}
       </>}
+      {bio}
       {show("hashtags") && <>
         <div class="section-label">Hashtags</div>
         <div class="chips">{shown.hashtags.map(t => <a key={t} class="chip" href={`#/feed?tag=${encodeURIComponent(t)}`}>#{t}</a>)}</div>
@@ -70,8 +84,9 @@ export function SearchResults({ text, found, sources, finished, filter, setFilte
         </a>)}
       </>}
       <OutsideFold count={outsideShown} resetKey={`${text.trim()}|${tab}`}>
-        {(tab === "all" || tab === "users") && shown.outsidePeople.map(pk => <PersonRow key={pk} pubkey={pk} onClick={onProfile && (() => onProfile(pk))} />)}
+        {(tab === "all" || tab === "users") && shown.outsidePeople.map(person)}
         {(tab === "all" || tab === "notes") && shown.outsideNotes.map(n => <NoteCard key={n.id} event={n} />)}
+        {(tab === "all" || tab === "users") && shown.outsideBioPeople.map(person)}
       </OutsideFold>
       {tab !== "all" && !count[tab] && !outsideShown && <div class="empty">
         <p>No {TABS.find(t => t.id === tab).label.toLowerCase()} matched “{text.trim()}”</p>

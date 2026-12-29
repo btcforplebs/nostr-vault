@@ -11,7 +11,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
 import java.util.concurrent.CopyOnWriteArrayList
@@ -72,7 +72,7 @@ class LiveChatReadCapTest {
         service.join(stream)
         waitFor("read sockets") { service.readSocketCount >= 4 }
         // No read socket is open here, so the send stands on the feed relays' OKs.
-        assertTrue(service.send(stream, "hi"))
+        assertNull(service.send(stream, "hi"))
         assertEquals(feed.toSet(), published.toSet())
     }
 

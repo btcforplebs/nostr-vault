@@ -60,6 +60,7 @@ extern void RequestCatchUpC(void);
 extern void SetMeshServingC(int on);
 extern void RequestMacSyncCheckC(void);
 extern void SetAppForegroundC(int on);
+extern void SetCopyFilesC(int take, int give);
 extern void TrimMemoryC(void);
 extern int ReloadRelayListsC(void);
 extern void UpdateBlacklistC(const char* npubsJSON);
@@ -726,6 +727,12 @@ Java_com_nostrvault_relay_HavenBridge_copySyncNotesOnly(JNIEnv *env, jobject thi
     return rc;
 }
 
+// Which files a catch-up may move (haven-go copyv2_files_cshared.go).
+JNIEXPORT void JNICALL
+Java_com_nostrvault_relay_HavenBridge_setCopyFiles(JNIEnv *env, jobject thiz, jboolean take, jboolean give) {
+    SetCopyFilesC(take ? 1 : 0, give ? 1 : 0);
+}
+
 // One rank pull, no first copy (haven-go copyv2_rank_only.go).
 JNIEXPORT jint JNICALL
 Java_com_nostrvault_relay_HavenBridge_rankPull(JNIEnv *env, jobject thiz, jstring peer, jstring base, jstring startAuth) {
@@ -820,6 +827,21 @@ Java_com_nostrvault_relay_VaultStatusBridge_statusFrom(JNIEnv *env, jobject thiz
     REL_CSTR(env, base, cBase);
     REL_CSTR(env, peer, cPeer);
     return goStringToJstring(env, answer);
+}
+
+// WellKnownRelaysBridge: "check well-known relays for messages" (extra_relays_cshared.go).
+extern char* WellKnownRelaysC(void);
+extern int SetWellKnownRelaysC(int on);
+
+JNIEXPORT jstring JNICALL
+Java_com_nostrvault_relay_WellKnownRelaysBridge_readNative(JNIEnv *env, jobject thiz) {
+    return goStringToJstring(env, WellKnownRelaysC());
+}
+
+// true when saved.
+JNIEXPORT jboolean JNICALL
+Java_com_nostrvault_relay_WellKnownRelaysBridge_setNative(JNIEnv *env, jobject thiz, jboolean on) {
+    return SetWellKnownRelaysC(on ? 1 : 0) == 0 ? JNI_TRUE : JNI_FALSE;
 }
 
 // ---- Engine load calls (lane D-L; haven-go relay_loads_cshared.go) ----

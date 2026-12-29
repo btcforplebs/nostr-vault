@@ -124,7 +124,7 @@ struct MediaPostReviewView: View {
         error = nil
         step = .uploading(done: 0, of: intent.files.count)
         let title = title, caption = caption
-        Task {
+        SharePortalInbox.shared.work.start(intent.id) {
             do {
                 try await MediaPostShareHandler.publish(intent, title: title, caption: caption, lockedTo: lock) { step = $0 }
                 close()

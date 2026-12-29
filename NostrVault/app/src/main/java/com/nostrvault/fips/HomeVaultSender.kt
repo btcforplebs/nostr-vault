@@ -128,7 +128,8 @@ class HomeVaultSender @Inject constructor(
         queue.size + ownFiles.size + (macQueueRoot.listFiles()?.filter { it.isDirectory }?.sumOf { macQueue(it.name).size } ?: 0)
 
     /**
-     * Blobs a note was published for while only the home vault had them.
+     * Blobs a note was published for while only the home vault had them
+     * (queued by older versions only: a post now waits for a public server).
      * Each is pushed to the public servers until one takes it.
      */
     private val publicCopies = HomeVaultQueue(File(context.filesDir, "home_vault_public_copies"))
@@ -161,7 +162,7 @@ class HomeVaultSender @Inject constructor(
         .build()
 
     /**
-     * For [ensureOnVault], with the composer waiting: a whole-call limit,
+     * For a send someone is waiting on (MeshMirrorSend.kt): a whole-call limit,
      * since a coroutine timeout cannot interrupt a blocking `execute()`.
      */
     internal val ensureClient = client.newBuilder().callTimeout(ENSURE_CALL_TIMEOUT_S, TimeUnit.SECONDS).build()
@@ -187,79 +188,6 @@ class HomeVaultSender @Inject constructor(
         publish()
         if (_state.value.waiting > 0) scheduleRetry()
         if (publicCopies.size > 0) schedulePublicCopies()
-    }
-
-    /**
-     * Make sure the home vault has [sha256] now: send that one blob, or ask
-     * the vault for it. Called while the owner is posting, so it may prompt
-     * the signer. Each call is bounded by [ensureClient]'s whole-call limit.
-     */
-    suspend fun ensureOnVault(sha256: String): Boolean {
-        val npub = activeVault ?: return false
-        // The composer is waiting: a background pass already holding the
-        // lock (minutes, with a long queue) means "not now", and the post
-        // waits as it would have without a home vault.
-        if (withTimeoutOrNull(ENSURE_LOCK_WAIT_MS) { drainLock.lock() } == null) {
-            Log.w(TAG, "home vault busy; not confirming ${sha256.take(8)} for this post")
-            return false
-        }
-        return try {
-            // One signed "get" for this blob on this vault, before the retries: it covers every check below.
-            val check = checkAuth(sha256, npub)
-            // Right after launch or a network change the mesh link to the
-            // vault is still coming up and the first tries are reset: keep
-            // trying for a while rather than fall back on the first one.
-            val deadline = System.currentTimeMillis() + ENSURE_LINK_WAIT_MS
-            var confirmed: Boolean? = null
-            while (confirmed == null) {
-                confirmed = try {
-                    confirmOnce(npub, sha256, check)
-                } catch (e: IOException) {
-                    FipsMediaRouter.forget(npub)
-                    if (System.currentTimeMillis() + ENSURE_RETRY_MS > deadline) throw e
-                    Log.i(TAG, "home vault: ${sha256.take(8)} not confirmed yet (${e.message}); retrying")
-                    delay(ENSURE_RETRY_MS)
-                    null
-                }
-            }
-            confirmed
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: Throwable) {
-            Log.w(TAG, "home vault: could not confirm ${sha256.take(8)}: ${e.message}")
-            false
-        } finally {
-            drainLock.unlock()
-            publish()
-        }
-    }
-
-    private suspend fun confirmOnce(npub: String, sha256: String, check: String?): Boolean {
-        val base = FipsMediaRouter.ingressBase(npub) ?: return false
-        val item = queue.items().firstOrNull { it.key == sha256 && it.type == HomeVaultQueue.TYPE_BLOB }
-        if (item != null) {
-            val outcome = sendBlob(base, item, queue, npub, ensureClient, check)
-            record(item, outcome, npub, System.currentTimeMillis(), queue, DeviceRole.HOME_VAULT)
-            return outcome == HomeVaultSend.SENT
-        }
-        return ensureClient.newCall(VaultCheck.request(base, sha256, check)).execute().use { it.isSuccessful }
-    }
-
-    /**
-     * Keep pushing [sha256] to [server], the one the published note names,
-     * until it has it. False when the queue is full: then the note must not
-     * be published under that URL.
-     */
-    fun needsPublicCopy(sha256: String, contentType: String, server: String): Boolean {
-        val queued = try {
-            publicCopies.addPublicCopy(sha256, safeType(contentType), server)
-        } catch (e: Exception) {
-            Log.w(TAG, "public copy of ${sha256.take(8)} not queued: ${e.message}")
-            false
-        }
-        if (queued) schedulePublicCopies()
-        publish()
-        return queued
     }
 
     /**
@@ -429,11 +357,9 @@ class HomeVaultSender @Inject constructor(
         }
     }
 
-    /** Also send this blob to the home vault, copied from [source]. */
     /**
      * Also send this blob to the home vault, copied from [source]. Queued
-     * only: the upload calls [drainSoon] once it is done, so a background
-     * pass is not holding the lock while the post asks [ensureOnVault].
+     * only: the upload calls [drainSoon] once it is done.
      */
     fun offerBlob(sha256: String, contentType: String, source: File) =
         offer(sha256, contentType, source.length()) { source.copyTo(it, overwrite = true) }
@@ -630,13 +556,12 @@ class HomeVaultSender @Inject constructor(
         queue: HomeVaultQueue,
         receiver: String,
         http: OkHttpClient = client,
-        check: String? = null,
     ): HomeVaultSend {
         val sha = item.key
         val file = queue.blobFile(sha)
         // Already there (sent before a crash, or uploaded on the kiosk itself).
         // Mesh sends are signed by this device's mesh key only, never the account key (Logen, 2026-11-19: fail closed).
-        http.newCall(VaultCheck.request(base, sha, check ?: checkAuth(sha, receiver))).execute().use {
+        http.newCall(VaultCheck.request(base, sha, checkAuth(sha, receiver))).execute().use {
             if (it.isSuccessful) return HomeVaultSend.SENT
         }
         if (!file.exists()) return HomeVaultSend.REJECTED
@@ -863,8 +788,5 @@ class HomeVaultSender @Inject constructor(
         const val REACH_CHECK_MS = 10_000L
         const val EVENT_OK_TIMEOUT_MS = 15_000L
         const val ENSURE_CALL_TIMEOUT_S = 45L
-        const val ENSURE_LOCK_WAIT_MS = 10_000L
-        const val ENSURE_LINK_WAIT_MS = 30_000L
-        const val ENSURE_RETRY_MS = 3_000L
     }
 }

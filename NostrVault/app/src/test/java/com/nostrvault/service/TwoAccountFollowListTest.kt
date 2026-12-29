@@ -119,13 +119,13 @@ class TwoAccountFollowListTest {
 
     @Test
     fun `following on account A publishes only A's follows`() {
-        feed.restoreContactList(listOf(listOf("p", x)), "")
+        feed._hasAttemptedContactLoad.value = true
+        feed.contactListConfirmed = true
+        assertTrue(feed.followUser(x).isSuccess)
         coVerify(timeout = 5_000) { feed.nostrService.postEvent(any(), any()) }
         assertEquals(listOf(x), publishedFollows())
         assertEquals(listOf(x), feed.followedPubkeys.value)
 
-        feed._hasAttemptedContactLoad.value = true
-        feed.contactListConfirmed = true
         Thread.sleep(1_100) // the next list needs a later created_at (C3)
         assertTrue(feed.followUser(y).isSuccess)
         coVerify(timeout = 5_000, exactly = 2) { feed.nostrService.postEvent(any(), any()) }
@@ -134,13 +134,14 @@ class TwoAccountFollowListTest {
 
     @Test
     fun `unfollowing on account A never adds B or A`() {
-        feed.restoreContactList(listOf(listOf("p", x), listOf("p", y)), "")
-        coVerify(timeout = 5_000) { feed.nostrService.postEvent(any(), any()) }
         feed._hasAttemptedContactLoad.value = true
         feed.contactListConfirmed = true
-        Thread.sleep(1_100)
-        assertTrue(feed.unfollowUser(x).isSuccess)
+        assertTrue(feed.followUser(x).isSuccess)
+        coVerify(timeout = 5_000) { feed.nostrService.postEvent(any(), any()) }
+        assertTrue(feed.followUser(y).isSuccess)
         coVerify(timeout = 5_000, exactly = 2) { feed.nostrService.postEvent(any(), any()) }
+        assertTrue(feed.unfollowUser(x).isSuccess)
+        coVerify(timeout = 5_000, exactly = 3) { feed.nostrService.postEvent(any(), any()) }
         assertEquals(listOf(y), publishedFollows())
     }
 

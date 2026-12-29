@@ -79,4 +79,9 @@ final class LiveNowTests: XCTestCase {
     func testPanelIdMatchesTheWeb() {
         XCTAssertEqual(LiveNow.panelId, "live-now")
     }
+
+    func testTheWoTButtonSaysNobodyOnlyOnceItHasLooked() {
+        XCTAssertEqual(LiveNow.nobodyLine(hasLooked: true), "Nobody's live right now")
+        XCTAssertEqual(LiveNow.nobodyLine(hasLooked: false), "Checking who's live…")
+    }
 }

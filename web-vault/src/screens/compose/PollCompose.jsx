@@ -11,6 +11,8 @@ import { Dialog } from "../../components/Moderation.jsx"
 import { PostResult } from "./PostResult.jsx"
 import { ComposeKinds } from "./ComposeKinds.jsx"
 import { forgetIfSent, idbDrafts } from "./drafts.js"
+import { stoppable } from "./stoppable-signer.js"
+import { goBack } from "../../components/nav-depth.js"
 import { CLOSING, MAX_OPTIONS, MIN_OPTIONS, POLL_KIND, buildPoll, closingHint, emptyPoll, hasPoll, localInput, pollComplete, pollDraftOf, pollHint, pollRelaysFor } from "./poll.js"
 
 const DRAFT_KEY = "poll"
@@ -22,6 +24,7 @@ export function PollCompose({ ctx }) {
   const [result, setResult] = useState(null)
   const [err, setErr] = useState("")
   const [leaving, setLeaving] = useState(false)
+  const run = useRef(null) // the send under way: Cancel's Discard or Save Draft stops it while the signer still has it
   const [, tick] = useState(0) // a custom closing time can pass while the form is open
   useEffect(() => { const t = setInterval(() => tick(n => n + 1), 30e3); return () => clearInterval(t) }, [])
 
@@ -64,27 +67,29 @@ export function PollCompose({ ctx }) {
     e?.preventDefault()
     if (!canPost) return
     setErr(""); setResult(null); setBusy(true)
+    const signer = run.current = stoppable(ctx.signer)
     try {
       // From the Relays feed: the poll goes to, and asks for votes on, its relays only (net/publish-only.js).
       const onlyTo = composeRelays(undefined, ctx.session.pubkey)
       const write = ctx.account.relays.write
       const relays = onlyTo ?? pollRelaysFor(write)
       const { content, tags } = buildPoll(d, relays)
-      const sent = onlyTo ? await publishOnly(ctx.vault, ctx.signer, ctx.session.pubkey, POLL_KIND, content, onlyTo, tags)
-        : await publishKind(ctx.vault, ctx.signer, ctx.session.pubkey, POLL_KIND, content, uniq([...write, ...relays]), tags)
+      const sent = onlyTo ? await publishOnly(ctx.vault, signer, ctx.session.pubkey, POLL_KIND, content, onlyTo, tags)
+        : await publishKind(ctx.vault, signer, ctx.session.pubkey, POLL_KIND, content, uniq([...write, ...relays]), tags)
       setResult(sent)
       // Sent: the form and its draft are cleared (drafts.js forgetIfSent). No relay took it: the poll stays, to try again.
       if (await forgetIfSent(sent, { stopSaving: () => setLoaded(false), clear: () => setD(emptyPoll()), saving, drafts: drafts.current, key: DRAFT_KEY })) setLoaded(true)
       else setErr("Not sent to any relay. Your poll is still here: try again.")
-    } catch (e) { setErr(String(e?.message ?? e)) } finally { setBusy(false) }
+    } catch (e) { if (!signer.stopped()) setErr(String(e?.message ?? e)) } finally { setBusy(false); run.current = null }
   }
-  const cancel = () => (hasPoll(d) ? setLeaving(true) : history.back())
+  const cancel = () => (hasPoll(d) ? setLeaving(true) : goBack())
   const discard = async () => {
+    run.current?.stop()
     await saving.current
     await drafts.current.delete(DRAFT_KEY).catch(() => {})
     setLoaded(false) // so the cleared form isn't saved back over it
     setD(emptyPoll()); setLeaving(false)
-    history.back()
+    goBack()
   }
 
   const label = busy ? (ctx.signer.method === "nip46" ? "Waiting for your signer…" : "Posting…") : "Post"
@@ -156,7 +161,7 @@ export function PollCompose({ ctx }) {
           <h3>Save this poll as a draft?</h3>
           <p class="muted small">Drafts stay in this browser.</p>
           <div class="mod-row compose-leave">
-            <button type="button" class="primary" onClick={() => { setLeaving(false); history.back() }}>Save Draft</button>
+            <button type="button" class="primary" onClick={() => { run.current?.stop(); setLeaving(false); goBack() }}>Save Draft</button>
             <button type="button" class="danger" onClick={discard}>Discard</button>
             <button type="button" onClick={() => setLeaving(false)}>Keep Editing</button>
           </div>

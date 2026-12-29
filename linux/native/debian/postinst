@@ -31,6 +31,7 @@ if [ "$1" = configure ]; then
   if [ -d /run/systemd/system ]; then
     systemctl daemon-reload
     if grep -q '^NV_OWNER=npub1' /etc/nostr-vault/vault.env 2>/dev/null; then
+      /usr/lib/nostr-vault/hold-port || true
       systemctl enable -q nostr-vault.service nostr-vault-mesh.service || true
       systemctl restart nostr-vault-prepare.service nostr-vault.service nostr-vault-mesh.service || true
     else

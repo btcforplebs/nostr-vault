@@ -50,6 +50,7 @@ class ComposeNoteCloseCleanupTest {
     private val queue = mockk<com.nostrvault.service.MediaPostQueue>(relaxed = true)
     private val pending = mockk<PendingPostManager>(relaxed = true)
     private val nostr = mockk<NostrService>(relaxed = true)
+    private val drafts = mockk<DraftService>(relaxed = true)
     private val me = com.nostrvault.data.model.PostingAccount.Lock("npub1me", "f".repeat(64))
     private val fresh = QueuedMediaPost.Media(sha256 = "a".repeat(64), mimeType = "image/jpeg", url = "https://m.example/${"a".repeat(64)}.jpg")
 
@@ -82,7 +83,6 @@ class ComposeNoteCloseCleanupTest {
         val config = mockk<ConfigStore>(relaxed = true)
         every { config.config } returns MutableStateFlow(HavenConfig())
         every { config.activeAccountHexPubkey } returns MutableStateFlow("f".repeat(64))
-        val drafts = mockk<DraftService>(relaxed = true)
         every { drafts.drafts } returns MutableStateFlow(emptyList<Draft>())
         val resolver = mockk<ContentResolver>(relaxed = true)
         every { resolver.getType(any()) } returns "image/jpeg"
@@ -155,6 +155,21 @@ class ComposeNoteCloseCleanupTest {
         vm.close()
         Thread.sleep(300)
         coVerify(exactly = 0) { blossom.deleteFromServers(any(), any(), any()) }
+    }
+
+    /** Declined in Amber: the text stays, its draft was saved first, and the message says who said no. */
+    @Test fun aPostDeclinedInAmberKeepsTheTextAndSaysSo() {
+        coEvery { nostr.signEventAsync(any(), any(), any(), any(), any(), any(), any(), any()) } throws com.nostrvault.service.SignerRejectedException()
+        val vm = viewModel()
+        vm.onContentChanged("Blue skies", "Blue skies".length)
+        var published = false
+        vm.publish { published = true }
+        assertTrue(!published)
+        assertEquals("Blue skies", vm.content.value)
+        assertEquals("Not Posted: Your signer declined the request. Your note is still here and saved as a draft.", vm.error.value)
+        io.mockk.verify { drafts.saveDraft(match { it.content == "Blue skies" }, false) }
+        io.mockk.verify(exactly = 0) { drafts.deleteSentDraft(any(), any()) }
+        io.mockk.verify(exactly = 0) { pending.startPost(any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) }
     }
 
     /** A read-only account can sign nothing: Post says so plainly and signs nothing. */
@@ -240,5 +255,33 @@ class ComposeNoteCloseCleanupTest {
         assertTrue("queued", queued.isCaptured)
         assertTrue("B's note body still has the owner's link: ${queued.captured.body}", !queued.captured.body.contains(ownerUrl))
         assertTrue(queued.captured.media.all { it.url == null })
+    }
+
+    /** A photo with no words: leaving asks, and the saved draft has the photo's link, which then stays on the servers. */
+    @Test fun aSavedDraftKeepsItsPhoto() {
+        val vm = viewModel()
+        vm.addAttachments(listOf(mockk<Uri>(relaxed = true)), caret = 0)
+        runBlocking { vm.uploads.await(vm.attachments.value, me) }
+        assertTrue("leaving with a photo asks", vm.shouldAskToSaveDraft())
+        assertEquals(null, vm.leftOutOfDraft())
+        val saved = io.mockk.slot<Draft>()
+        every { drafts.saveDraft(capture(saved), any()) } answers { firstArg() }
+        vm.saveDraftNow()
+        assertTrue("the draft has the photo", saved.isCaptured && saved.captured.content.contains(fresh.url!!))
+        vm.close()
+        Thread.sleep(300)
+        coVerify(exactly = 0) { blossom.deleteFromServers(any(), any(), any()) }
+    }
+
+    /** A photo that never got a link can't be in a draft, and the question says so. */
+    @Test fun aPhotoStillUploadingIsNamedAsLeftOut() {
+        val vm = viewModel().apply { uploadSend = { _, _, _, _ -> kotlinx.coroutines.awaitCancellation() } }
+        vm.addAttachments(listOf(mockk<Uri>(relaxed = true)), caret = 0)
+        assertTrue(vm.shouldAskToSaveDraft())
+        assertTrue(!vm.draftHasSomething())
+        assertTrue(vm.leftOutOfDraft()!!.contains("nothing to save"))
+        vm.onContentChanged("Two words", 9)
+        assertTrue(vm.draftHasSomething())
+        assertTrue(vm.leftOutOfDraft()!!.startsWith("One photo or video"))
     }
 }

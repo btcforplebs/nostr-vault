@@ -20,23 +20,17 @@ fun normalizeExternalRelayURL(raw: String): String? =
 fun normalizeExternalBlossomURL(raw: String): String? =
     normalizeExternalURL(raw, secure = "https://", plain = "http://")
 
-private val IPV4_LITERAL = Regex("^(\\d{1,3})\\.(\\d{1,3})\\.\\d{1,3}\\.\\d{1,3}$")
-
 /**
  * Whether [url] points at this phone or a private network: loopback, the
- * RFC 1918 ranges, Tailscale's 100.64/10, `.local` and `.ts.net` names. A
- * link to such a host only opens for its owner, so it must never be the
- * only link a post carries. Hostnames are matched as IP literals, so
- * `10.example.com` is public.
+ * private and link-local ranges, Tailscale's 100.64/10, home-network names
+ * (`.local`, `.lan`, `.ts.net`, one with no dot) and mesh names (`.fips`). A
+ * URL whose host can't be read counts as one too. A link to such a host only
+ * opens for its owner, so it must never be the only link a post carries.
+ * Numbers count only as a whole address, so `10.example.com` is public.
  */
 fun isPrivateNetworkURL(url: String): Boolean {
-    val host = runCatching { java.net.URI(url).host }.getOrNull()?.lowercase()?.trim('[', ']') ?: return false
-    if (host == "localhost" || host == "::1" || host.endsWith(".local") || host.endsWith(".ts.net")) return true
-    val m = IPV4_LITERAL.matchEntire(host) ?: return false
-    val a = m.groupValues[1].toInt()
-    val b = m.groupValues[2].toInt()
-    return a == 127 || a == 10 || (a == 192 && b == 168) || (a == 172 && b in 16..31) ||
-        (a == 100 && b in 64..127)
+    val host = runCatching { java.net.URI(url).host }.getOrNull()?.lowercase()?.trimEnd('.') ?: return true
+    return host == "fips" || host.endsWith(".fips") || DMInbox.isPrivateNetworkHost(host)
 }
 
 private fun normalizeExternalURL(raw: String, secure: String, plain: String): String? {

@@ -34,5 +34,11 @@ class DMInboxSearchTest {
         assertEquals(listOf("a"), ids(" friday "))
     }
 
+    @Test fun `a chat found by its words opens at the newest message with them`() {
+        val dan = conv("d", "beach?", "no", "the Beach then", "ok")
+        assertEquals("d-2", DMInboxSearch.messageFound(dan, " beach "))
+        assertEquals("found by name only", null, DMInboxSearch.messageFound(alice, "smith"))
+    }
+
     @Test fun `a person with no profile and no matching text is left out`() = assertEquals(emptyList<String>(), ids("carol"))
 }

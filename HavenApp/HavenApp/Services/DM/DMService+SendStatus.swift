@@ -90,20 +90,27 @@ extension DMService {
     func resendFailed(_ messageId: String, in conversation: String) async {
         guard let c = conversations.firstIndex(where: { $0.id == conversation }),
               let message = conversations[c].messages.first(where: { $0.id == messageId }),
-              canResend(message) else { return }
+              canResend(message), resending.insert(messageId).inserted else { return }
+        defer { resending.remove(messageId) }
         let send = resends[messageId] ?? { [weak self] in
             try await self?.sendDM(content: message.content, to: conversation, useNIP04: message.isNIP04)
         }
         do {
             try await send()
-            removeFailed(messageId, in: conversation)
+            dropFailed(messageId, in: conversation)
         } catch {
             setSendState(messageId, in: conversation, state: .failed, failure: "Not sent: \(error.localizedDescription)")
         }
     }
 
-    /// Remove: takes a not-sent message out of the thread.
+    /// Remove: takes a not-sent message out of the thread. Not while a Try
+    /// again is sending it: it would go out after you removed it.
     func removeFailed(_ messageId: String, in conversation: String) {
+        guard !resending.contains(messageId) else { return }
+        dropFailed(messageId, in: conversation)
+    }
+
+    private func dropFailed(_ messageId: String, in conversation: String) {
         resends.removeValue(forKey: messageId)
         guard let c = conversations.firstIndex(where: { $0.id == conversation }) else { return }
         let before = conversations[c].messages.count
