@@ -47,6 +47,12 @@ class DockLayout private constructor(val shown: List<DockScreen>) {
     /** The screen the app opens on: Feed, or the dock's first when Feed is out. */
     val start: DockScreen get() = if (DockScreen.FEED in shown) DockScreen.FEED else shown.first()
 
+    /**
+     * Settings opens from the Profile page and Profile's hold menu. With Profile
+     * out of the dock, the Vault page's menu has App settings instead.
+     */
+    val needsSettingsInVault: Boolean get() = DockScreen.PROFILE !in shown
+
     fun adding(screen: DockScreen): DockLayout = if (isFull) this else of(shown + screen)
 
     fun removing(screen: DockScreen): DockLayout = if (canRemove(screen)) of(shown - screen) else this

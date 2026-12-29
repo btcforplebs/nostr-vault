@@ -5,6 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
@@ -69,5 +70,22 @@ class MotionStageTest {
         val hold = MotionHold<List<Int>>()
         val rows = listOf(1)
         repeat(2) { assertSame(rows, hold.show(rows) { error("read") }) }
+    }
+
+    @Test fun `the frame clock ticks while awake, then sleeps until woken`() {
+        val awake = androidx.compose.runtime.mutableStateOf(true)
+        val frames = androidx.compose.runtime.BroadcastFrameClock()
+        var wakes = 0
+        var ticks = 0
+        val clock = CoroutineScope(Dispatchers.Unconfined + Job() + frames)
+        clock.launch { runFrameClock({ awake.value }, { wakes++ }, { 0L }) { ticks++; if (ticks == 3) awake.value = false } }
+        repeat(5) { frames.sendFrame(it * 16_000_000L) }
+        assertEquals(3, ticks)
+        assertFalse("asleep, it asks for no frames", frames.hasAwaiters)
+        awake.value = true
+        androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+        assertTrue(frames.hasAwaiters)
+        assertEquals(2, wakes)
+        clock.cancel()
     }
 }

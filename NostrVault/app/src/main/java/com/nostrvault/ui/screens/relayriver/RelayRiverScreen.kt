@@ -1,11 +1,6 @@
 package com.nostrvault.ui.screens.relayriver
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -36,8 +31,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -78,11 +71,10 @@ import com.nostrvault.ui.navigation.DockHoldRow
 import com.nostrvault.ui.navigation.DockMenuPopup
 import com.nostrvault.ui.navigation.FloatingNavBarInset
 import com.nostrvault.ui.theme.Motion
+import com.nostrvault.ui.theme.MotionCard
 import com.nostrvault.ui.theme.NostrVaultIcons
 import com.nostrvault.ui.theme.PrimaryText
-import kotlin.math.max
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
+import com.nostrvault.ui.theme.runFrameClock
 
 /**
  * Between frames with no finger on it: under two frames of a 60 Hz screen, so
@@ -127,14 +119,7 @@ fun RelayRiverScreen(viewModel: RelayRiverViewModel = hiltViewModel()) {
     LaunchedEffect(running) {
         if (!running) return@LaunchedEffect
         scene.touch()
-        while (true) {
-            snapshotFlow { scene.awake }.first { it }
-            scene.resume()
-            while (scene.awake) {
-                val started = withFrameNanos { scene.tick(it / 1e9); it }
-                if (!scene.quick) delay(max(0L, IDLE_FRAME_MS - (System.nanoTime() - started) / 1_000_000))
-            }
-        }
+        runFrameClock({ scene.awake }, scene::resume, { if (scene.quick) 0 else IDLE_FRAME_MS }, scene::tick)
     }
 
     val pick = { to: RiverPick? -> picked = to; scene.touch() }
@@ -144,20 +129,12 @@ fun RelayRiverScreen(viewModel: RelayRiverViewModel = hiltViewModel()) {
     Box(Modifier.fillMaxSize().background(SpaceBase).background(SpaceBrush).onSizeChanged { size = it.toSize() }) {
         River(scene, map, loaded != null, picked, onPick = pick, onGo = go)
         PlaceMenu(scene.place, map, onGo = go, modifier = Modifier.statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp))
-        val words = picked?.let { RiverCardWords.of(it, map) }
-        // Kept through the close animation.
-        var last by remember { mutableStateOf<RiverCardWords?>(null) }
-        if (words != null) last = words
-        AnimatedVisibility(
-            visible = words != null,
-            enter = fadeIn(Motion.control()) + slideInVertically(Motion.control()) { it / 2 },
-            exit = fadeOut(Motion.control()) + slideOutVertically(Motion.control()) { it / 2 },
-            modifier = Modifier
+        MotionCard(
+            picked?.let { RiverCardWords.of(it, map) },
+            Modifier
                 .align(Alignment.BottomCenter)
                 .padding(start = 16.dp, end = 16.dp, bottom = FloatingNavBarInset.height.value + 12.dp),
-        ) {
-            last?.let { RiverCard(it, onClose = { pick(null) }) }
-        }
+        ) { RiverCard(it, onClose = { pick(null) }) }
     }
 }
 
