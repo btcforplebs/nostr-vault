@@ -89,7 +89,7 @@ class FipsLinkCharactersTest {
             start()
         }
         try {
-            val fetcher = MeshSiteFetcher({ MeshSiteIngress.Ready("http://127.0.0.1:${door.port}/tok") })
+            val fetcher = MeshSiteFetcher({ _, _ -> MeshSiteIngress.Ready("http://127.0.0.1:${door.port}/tok") })
             val reply = fetcher.fetch(npub, "http://$npub.fips/a?x|{y}", "GET", isMain = false) as MeshSiteFetcher.Reply.Body
             assertEquals("ok", reply.stream.reader().readText())
             assertEquals("/tok/a?x|{y}", door.takeRequest().path)

@@ -20,9 +20,9 @@ import javax.net.SocketFactory
  * How the in-app browser reaches a `.fips` site on a port other than 80: through FIPS Node's tunnel, to the
  * site's own fd address (iOS/Mac: MeshPortRoute.swift + FipsURL.hasMeshRoute; the tunnel itself: [MeshTunnel]).
  *
- * The mesh door in the app serves port 80 only. Another port needs FIPS Node (the separate VPN app), whose
- * tunnel routes fd00::/8. The address is the one the npub derives (`fd` + the first 15 bytes of
- * SHA-256(pubkey)), so it is never taken from a resolver. The request keeps the site's name (in `Host` too) and its
+ * A port other than 80 goes through FIPS Node (the separate VPN app) while its tunnel is up, which routes
+ * fd00::/8; without one, through the app's own mesh door ([MeshSiteFetcher]). The address is the one the npub
+ * derives (`fd` + the first 15 bytes of SHA-256(pubkey)), so it is never taken from a resolver. The request keeps the site's name (in `Host` too) and its
  * socket goes to that literal address ([client]), bound to FIPS Node's own network: with the tunnel gone the dial
  * fails, it never takes another VPN or the LAN.
  *
@@ -192,7 +192,7 @@ object MeshPortRoute {
         }
     }
 
-    /** No tunnel: every port but 80 says it needs FIPS Node. */
+    /** No tunnel: every port is read through the door. */
     object None : MeshSiteFetcher.PortRoute {
         override fun tunnel(): SocketFactory? = null
         override fun address(npub: String): InetAddress? = null

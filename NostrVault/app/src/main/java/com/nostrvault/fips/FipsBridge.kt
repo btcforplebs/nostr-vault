@@ -103,10 +103,13 @@ object FipsBridge {
      * too. Any npub works; one the node did not start with is added as a peer.
      * The token keeps other apps on the phone out: never log the URL.
      * Blocks up to 10 s: call it off the main thread.
+     *
+     * Another [port] of the npub has its own URL and token. It must come from an address the app checked. A
+     * request may ask to be told when it never left ([MeshSiteFetcher.ATTEMPT]).
      */
-    fun ingress(npub: String): FipsIngress {
+    fun ingress(npub: String, port: Int = FipsUrl.MESH_PORT): FipsIngress {
         if (!isAvailable) return FipsIngress(error = ERR_UNAVAILABLE)
-        val result = nativeIngress(npub) ?: return FipsIngress(error = ERR_START)
+        val result = (if (port == FipsUrl.MESH_PORT) nativeIngress(npub) else nativeIngressPort(npub, port)) ?: return FipsIngress(error = ERR_START)
         return result.toIntOrNull()?.let { FipsIngress(error = it) } ?: FipsIngress(url = result)
     }
 
@@ -165,6 +168,7 @@ object FipsBridge {
     private external fun nativeUnexport(): Int
     // The URL, or the negative code as text.
     private external fun nativeIngress(npub: String): String?
+    private external fun nativeIngressPort(npub: String, port: Int): String?
     // The result JSON, or the negative code as text.
     private external fun nativeRelayPush(relayNpub: String, eventsJson: String, timeoutMs: Int): String?
     private external fun nativeStop()

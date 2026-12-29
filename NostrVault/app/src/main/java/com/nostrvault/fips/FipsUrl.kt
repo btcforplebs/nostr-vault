@@ -13,10 +13,10 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
  * through `NvFipsIngress` (the door), so root-relative links resolve against the site. iOS shows the same
  * page under its own `nvfips://` scheme instead, because WKWebView can't intercept http. A `.fips` URL must
  * never reach DNS: there it would only leak the npub and load whatever a resolver answered (FipsHostGuard).
- * A port other than 80 is read through FIPS Node's tunnel at the site's own fd address ([MeshPortRoute]).
+ * A port other than 80 is read through a FIPS app's tunnel when one is up ([MeshPortRoute]), else through its own door.
  */
 object FipsUrl {
-    /** The port the mesh door serves (fips-v2 `MESH_PORT`). Other ports go through FIPS Node ([MeshPortRoute]). */
+    /** The web's own port, left out of a site's address (fips-v2 `MESH_PORT`). */
     const val MESH_PORT = 80
 
     private val npubRegex = Regex("^npub1[02-9ac-hj-np-z]{58}$")
@@ -142,13 +142,13 @@ object FipsUrl {
 
     /**
      * The loopback door request for a site URL: `<base><path>?<query>`, where `base` is the engine's
-     * `http://127.0.0.1:<port>/<token>`. The fragment stays in the page. Null when either is not one.
+     * `http://127.0.0.1:<port>/<token>` for that site's npub and port. The fragment stays in the page. Null when
+     * either is not one.
      */
     fun doorUrl(base: String, site: String): String? {
         val b = split(base) ?: return null
         if (b.scheme != "http" || (b.host != "127.0.0.1" && b.host != "[::1]")) return null
         val s = split(siteUrl(site) ?: return null) ?: return null
-        if (portOf(site) != MESH_PORT) return null
         val root = base.trimEnd('/')
         return root + s.path + (s.query?.let { "?$it" } ?: "")
     }
@@ -278,7 +278,7 @@ object FipsUrl {
     // Every request the page makes (WebViewClient.shouldInterceptRequest)
 
     sealed interface Request {
-        /** Read it over the mesh from [npub]: the door for port 80, FIPS Node's tunnel for another ([site]'s port). */
+        /** Read it over the mesh from [npub]: a FIPS app's tunnel for a port other than 80 when one is up, else the door to [site]'s port. */
         data class Mesh(val npub: String, val site: String) : Request
         /** Answer with nothing: it must not reach the network. */
         data object Block : Request

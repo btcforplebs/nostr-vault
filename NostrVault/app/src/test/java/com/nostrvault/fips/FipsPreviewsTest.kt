@@ -64,8 +64,8 @@ class FipsPreviewsTest {
         unmockkAll()
     }
 
-    private fun previews(door: (String) -> MeshSiteIngress = { MeshSiteIngress.Ready("http://127.0.0.1:${server.port}/tok3n") }) =
-        FipsPreviews({ doors += it; door(it) }, CoroutineScope(Dispatchers.Unconfined), { decoded++; picture }) { d, client ->
+    private fun previews(door: (String, Int) -> MeshSiteIngress = { _, _ -> MeshSiteIngress.Ready("http://127.0.0.1:${server.port}/tok3n") }) =
+        FipsPreviews({ n, port -> doors += n; door(n, port) }, CoroutineScope(Dispatchers.Unconfined), { decoded++; picture }) { d, client ->
             MeshSiteFetcher(d, treeWaitMs = 100, treePollMs = 20, client = client, retryWindowMs = 100, retryPauseMs = 20)
         }
 
@@ -175,14 +175,14 @@ class FipsPreviewsTest {
         pages["/blog"] = html("<title>Back</title>")
         assertEquals("Back", (p.tap() as State.Loaded).page.title)
         for (none in listOf(MeshSiteIngress.EngineOff, MeshSiteIngress.NoSeeds, MeshSiteIngress.NotReady, MeshSiteIngress.Failed)) {
-            assertEquals("$none", State.Unreached, previews { none }.tap())
+            assertEquals("$none", State.Unreached, previews { _, _ -> none }.tap())
         }
     }
 
     @Test fun theMeshSwitchOffIsSaidAndTryingAgainAsksAgain() {
         pages["/blog"] = html("<title>T</title>")
         var on = false
-        val p = previews { if (on) MeshSiteIngress.Ready("http://127.0.0.1:${server.port}/tok3n") else MeshSiteIngress.MeshOff }
+        val p = previews { _, _ -> if (on) MeshSiteIngress.Ready("http://127.0.0.1:${server.port}/tok3n") else MeshSiteIngress.MeshOff }
         assertEquals(State.MeshOff, p.tap())
         assertEquals(0, server.requestCount)
         on = true
@@ -197,13 +197,13 @@ class FipsPreviewsTest {
         assertTrue(doors.isEmpty() && p.states.value.isEmpty())
         // Off while the door is being opened: the page is never asked for.
         var allowed = true
-        val q = previews { allowed = false; MeshSiteIngress.Ready("http://127.0.0.1:${server.port}/tok3n") }
+        val q = previews { _, _ -> allowed = false; MeshSiteIngress.Ready("http://127.0.0.1:${server.port}/tok3n") }
         q.load(site, true) { allowed }
         assertEquals(0, server.requestCount)
         assertNull("the card waits for a tap again", q.states.value[site])
         // Off while the mesh is still finding its way: no door is asked for again.
         doors.clear(); allowed = true
-        val waiting = previews { allowed = false; MeshSiteIngress.NotReady }
+        val waiting = previews { _, _ -> allowed = false; MeshSiteIngress.NotReady }
         waiting.load(site, true) { allowed }
         assertEquals(1, doors.size)
         // Off once the page is in: its picture is not.

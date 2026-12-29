@@ -47,7 +47,7 @@ class FipsUrlTest {
     }
 
     @Test fun onlyTheDoorsPortAndNpubHostsMap() {
-        assertEquals("another port is kept: FIPS Node's tunnel reads it", "http://$npub.fips:8080/a?b#c", FipsUrl.siteUrl("https://$npub.fips:8080/a?b#c"))
+        assertEquals("another port is kept", "http://$npub.fips:8080/a?b#c", FipsUrl.siteUrl("https://$npub.fips:8080/a?b#c"))
         assertEquals(8080, FipsUrl.portOf("http://$npub.fips:8080/"))
         assertEquals(80, FipsUrl.portOf("http://$npub.fips/"))
         assertNull("port 0 is no port", FipsUrl.siteUrl("http://$npub.fips:0/"))
@@ -67,7 +67,7 @@ class FipsUrlTest {
         assertNull(FipsUrl.doorUrl(base, "http://example.com/"))
         assertEquals("$npub.fips", FipsUrl.hostHeader("http://$npub.fips/a"))
         assertEquals("$npub.fips:8080", FipsUrl.hostHeader("http://$npub.fips:8080/a"))
-        assertNull("the door has no other port", FipsUrl.doorUrl(base, "http://$npub.fips:8080/"))
+        assertEquals("another port's door is another base, asked the same way", "$base/a", FipsUrl.doorUrl(base, "http://$npub.fips:8080/a"))
     }
 
     @Test fun redirectsStayOnTheMeshOrLeaveItOpenly() {

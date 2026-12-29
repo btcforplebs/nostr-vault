@@ -39,10 +39,10 @@ interface FipsPreviewsEntryPoint {
  */
 @Singleton
 class FipsPreviews internal constructor(
-    private val door: (String) -> MeshSiteIngress,
+    private val door: (String, Int) -> MeshSiteIngress,
     private val scope: CoroutineScope,
     private val decode: (ByteArray) -> ImageBitmap?,
-    private val fetcher: (door: (String) -> MeshSiteIngress, client: OkHttpClient) -> MeshSiteFetcher,
+    private val fetcher: (door: (String, Int) -> MeshSiteIngress, client: OkHttpClient) -> MeshSiteFetcher,
 ) {
     @Inject constructor(door: MeshSiteDoor) : this(
         door::ingress,
@@ -99,7 +99,7 @@ class FipsPreviews internal constructor(
             if (!allowed()) throw IOException("link previews are off")
             chain.proceed(chain.request()).also { answered = true }
         }.build()
-        val mesh = fetcher({ n -> (if (allowed()) door(n) else MeshSiteIngress.Failed).also { ingress = it } }, client)
+        val mesh = fetcher({ n, port -> (if (allowed()) door(n, port) else MeshSiteIngress.Failed).also { ingress = it } }, client)
 
         // Asked as a part of its page, so a redirect is only followed on the same site, and none is a page to show.
         val reply = mesh.fetch(npub, site, "GET", isMain = false, accept = "text/html,application/xhtml+xml")
