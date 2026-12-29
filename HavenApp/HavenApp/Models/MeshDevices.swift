@@ -334,6 +334,16 @@ enum MeshDevicesLogic {
         ]
     }
 
+    /// A Mac with no other device listed, while it shows a `.fips` page: it
+    /// reads through the public seeds and nothing else. No ad, no answer to
+    /// anyone's offer (`read_anyone` with no `own_devices`), no strangers'
+    /// port, no LAN address, a random UDP port. Nil with a device listed:
+    /// the Mac's own engine (`macEngineOptions`) runs then.
+    static func macPageEngineOptions(devices: [MeshDevice], ownNpub: String?) -> [String: Any]? {
+        guard ownDevices(devices, ownNpub: ownNpub).isEmpty else { return nil }
+        return ["read_anyone": true, "relays": defaultFinderRelays, "public_seeds": true, "no_advert": true]
+    }
+
     /// The engine's `own_devices`: My Devices without this device, each once.
     static func ownDevices(_ devices: [MeshDevice], ownNpub: String?) -> [String] {
         var npubs: [String] = []

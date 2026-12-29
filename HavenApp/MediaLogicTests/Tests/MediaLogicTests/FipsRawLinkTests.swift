@@ -104,7 +104,7 @@ final class FipsRawLinkTests: XCTestCase {
 
     private func browser(_ server: CountingServer) async throws -> (BrowserPageView, InAppBrowserNavigation) {
         asked = []; doors = []
-        let handler = FipsSchemeHandler(ingress: { [weak self] npub in
+        let handler = FipsSchemeHandler(ingress: { [weak self] npub, _ in
             self?.doors.append(npub)
             return .ready(URL(string: "http://127.0.0.1:\(server.port)")!)
         }, route: { _, _ in .builtIn }, lookUp: { _ in [] })

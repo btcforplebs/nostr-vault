@@ -181,6 +181,19 @@ final class MeshDevicesTests: XCTestCase {
         XCTAssertEqual(config.meshDevices, [])
     }
 
+    // MARK: macPageEngineOptions
+
+    /// A Mac with no device listed reads pages and nothing else.
+    func testThePageEngineReadsAndSharesNothing() throws {
+        let opts = try XCTUnwrap(MeshDevicesLogic.macPageEngineOptions(devices: [], ownNpub: nil))
+        XCTAssertEqual(Set(opts.keys), ["read_anyone", "relays", "public_seeds", "no_advert"],
+                       "no own_devices, strangers_port, peers, lan or udp_port")
+        for key in ["read_anyone", "public_seeds", "no_advert"] { XCTAssertEqual(opts[key] as? Bool, true, key) }
+        let me = "npub1690jjwlmcpj0up5qtacx05sxl86ec5d6tflpyhjxr25hqenl7pls9keeq0"
+        XCTAssertNotNil(MeshDevicesLogic.macPageEngineOptions(devices: [MeshDevice(npub: me, name: "Me", role: .mac)], ownNpub: me), "only itself listed")
+        XCTAssertNil(MeshDevicesLogic.macPageEngineOptions(devices: [MeshDevice(npub: me, name: "Phone", role: .phone)], ownNpub: nil))
+    }
+
     // MARK: macEngineOptions
 
     func testTheMacEngineIsOpenToMyDevicesOnly() throws {

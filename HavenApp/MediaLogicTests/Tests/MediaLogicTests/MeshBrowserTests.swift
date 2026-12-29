@@ -17,7 +17,7 @@ final class MeshBrowserTests: XCTestCase {
 
     private func handler(_ route: MeshPageRoute, server: CountingServer, doors: @escaping (String) -> Void = { _ in },
                          lookups: @escaping () -> Void = {}) -> FipsSchemeHandler {
-        let h = FipsSchemeHandler(ingress: { npub in
+        let h = FipsSchemeHandler(ingress: { npub, _ in
             doors(npub)
             return .ready(URL(string: "http://127.0.0.1:\(server.port)")!)
         }, route: { _, _ in route }, lookUp: { npub in
@@ -84,6 +84,69 @@ final class MeshBrowserTests: XCTestCase {
         XCTAssertEqual(server.paths, ["/do"], "the token never reaches the site")
     }
 
+    // MARK: The built-in node on another port
+
+    func testTheBuiltInNodeOpensAnotherPortThroughItsOwnDoor() async throws {
+        let server = try CountingServer { _ in CountingServer.page("hi") }
+        var doors: [String] = []
+        let h = FipsSchemeHandler(ingress: { npub, port in
+            doors.append("\(npub == self.siteA):\(port)")
+            return .ready(URL(string: "http://127.0.0.1:\(server.port)/door\(port)")!)
+        }, route: { _, _ in .builtIn }, lookUp: { _ in XCTFail("no lookup"); return [] })
+        for (address, path) in [("\(siteA)/a", "/door80/a"), ("\(siteA):8080/a", "/door8080/a"), ("\(siteA):8080/b", "/door8080/b")] {
+            let page = FakeSchemeTask(url("nvfips://\(address)"))
+            await ask(h, page)
+            XCTAssertEqual(page.text, "hi")
+            XCTAssertEqual(server.paths.last, path)
+        }
+        XCTAssertEqual(doors, ["true:80", "true:8080"], "one door per port, kept")
+        XCTAssertEqual(server.attempts[0], "", "port 80 is read as before")
+        XCTAssertEqual(server.attempts[1].count, 32)
+        XCTAssertNotEqual(server.attempts[1], server.attempts[2], "fresh each time")
+        // A page can't read another port of its own site.
+        let image = FakeSchemeTask(url("nvfips://\(siteA):8081/x.png"), page: url("nvfips://\(siteA):8080/a"))
+        await ask(h, image)
+        XCTAssertNotNil(image.error)
+        XCTAssertEqual(doors.count, 2)
+    }
+
+    func testTheBuiltInNodeAsksAgainOnlyWhenTheRequestNeverLeft() async throws {
+        var asked = 0
+        let slow = try CountingServer { _ in
+            asked += 1
+            return asked == 1 ? CountingServer.neverLeft : CountingServer.page("hi")
+        }
+        let page = FakeSchemeTask(url("nvfips://\(siteA):8080/do"))
+        await ask(handler(.builtIn, server: slow), page)
+        XCTAssertEqual(page.text, "hi")
+        XCTAssertEqual(slow.paths, ["/do", "/do"])
+
+        // Dropped after it was sent: once only.
+        let dropped = try CountingServer { _ in nil }
+        let gone = FakeSchemeTask(url("nvfips://\(siteA):8080/do"))
+        await ask(handler(.builtIn, server: dropped), gone)
+        XCTAssertTrue(gone.text.contains("reach this site"))
+        try await Task.sleep(nanoseconds: 2_500_000_000)
+        XCTAssertEqual(dropped.paths, ["/do"])
+
+        // A site that makes the answer up can't know the value: its own page.
+        let faker = try CountingServer { _ in CountingServer.neverLeft.replacingOccurrences(of: "{attempt}", with: "guess") }
+        let shown = FakeSchemeTask(url("nvfips://\(siteA):8080/do"))
+        await ask(handler(.builtIn, server: faker), shown)
+        try await Task.sleep(nanoseconds: 2_500_000_000)
+        XCTAssertEqual(faker.paths, ["/do"])
+    }
+
+    func testFipsNodeNeverGetsTheAttemptHeader() async throws {
+        let base = FipsNodeRouteLogic.ingressBase(meshNpub: siteA, boundNodes: [:], useDNS: false)!
+        let viewer = url("nvfips://\(siteA):8080/do")
+        let viaNode = try XCTUnwrap(FipsSchemeHandler.request(for: viewer, base: base, doorPort: 8080, method: "GET"))
+        XCTAssertEqual(viaNode.url?.port, 8080)
+        XCTAssertNil(viaNode.value(forHTTPHeaderField: MeshSiteIngress.attemptHeader))
+        let direct = try XCTUnwrap(FipsSchemeHandler.portRequest(for: viewer, address: FipsNodeRouteLogic.fipsAddress(npub: siteA)!, method: "GET"))
+        XCTAssertNil(direct.value(forHTTPHeaderField: MeshSiteIngress.attemptHeader))
+    }
+
     func testPort80IsStillAskedAgain() async throws {
         var asked = 0
         let server = try CountingServer { _ in
@@ -112,7 +175,7 @@ final class MeshBrowserTests: XCTestCase {
             let server = try CountingServer { _ in CountingServer.page("hi") }
             var doors: [String] = []
             let paired: Set<String> = [siteA]
-            let h = FipsSchemeHandler(ingress: { npub in
+            let h = FipsSchemeHandler(ingress: { npub, _ in
                 doors.append(npub)
                 return .ready(URL(string: "http://127.0.0.1:\(server.port)")!)
             }, route: { npub, port in
@@ -133,7 +196,7 @@ final class MeshBrowserTests: XCTestCase {
     /// timed out, during the pause before the next one.
     func testASlowConnectionNeverSendsTwice() async throws {
         let server = LateServer()
-        let h = FipsSchemeHandler(ingress: { _ in .failed }, route: { _, _ in .fipsNode },
+        let h = FipsSchemeHandler(ingress: { _, _ in .failed }, route: { _, _ in .fipsNode },
                                   lookUp: { [FipsNodeRouteLogic.fipsAddress(npub: $0)!] })
         h.tunnelRequest = { viewer, _, _ in
             var r = URLRequest(url: URL(string: "http://127.0.0.1:\(server.port)\(viewer.path)")!)
@@ -152,7 +215,7 @@ final class MeshBrowserTests: XCTestCase {
     func testFipsNodeInstalledMidLoadStopsTheBuiltInNode() async throws {
         var installed = false
         let server = try CountingServer { _ in installed = true; return nil }
-        let h = FipsSchemeHandler(ingress: { _ in .ready(URL(string: "http://127.0.0.1:\(server.port)")!) },
+        let h = FipsSchemeHandler(ingress: { _, _ in .ready(URL(string: "http://127.0.0.1:\(server.port)")!) },
                                   route: { _, _ in installed ? .blocked(.turnOnFipsNode) : .builtIn }, lookUp: { _ in [] })
         let page = FakeSchemeTask(url("nvfips://\(siteA)/"))
         h.webView(WKWebView(), start: page)
@@ -168,7 +231,7 @@ final class MeshBrowserTests: XCTestCase {
     func testFipsNodeInstalledWhileTheDoorOpensStopsTheBuiltInNode() async throws {
         let server = try CountingServer { _ in CountingServer.page("hi") }
         var installed = false, asks = 0
-        let h = FipsSchemeHandler(ingress: { _ in
+        let h = FipsSchemeHandler(ingress: { _, _ in
             asks += 1
             installed = true
             return asks == 1 ? .notReady : .ready(URL(string: "http://127.0.0.1:\(server.port)")!)
@@ -183,7 +246,7 @@ final class MeshBrowserTests: XCTestCase {
     func testAnImageAsksForTheRouteAfresh() async throws {
         let server = try CountingServer { _ in CountingServer.page("hi") }
         var route = MeshPageRoute.builtIn
-        let h = FipsSchemeHandler(ingress: { _ in .ready(URL(string: "http://127.0.0.1:\(server.port)")!) },
+        let h = FipsSchemeHandler(ingress: { _, _ in .ready(URL(string: "http://127.0.0.1:\(server.port)")!) },
                                   route: { _, _ in route }, lookUp: { _ in [] })
         await ask(h, FakeSchemeTask(url("nvfips://\(siteA)/")))
         route = .blocked(.turnOnFipsNode)

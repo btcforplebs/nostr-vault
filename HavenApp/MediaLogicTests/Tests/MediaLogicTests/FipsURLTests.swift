@@ -56,13 +56,15 @@ final class FipsURLTests: XCTestCase {
         XCTAssertEqual(FipsURL.hostHeader(forViewer: viewer), "\(real).fips:4881")
         XCTAssertEqual(FipsURL.navigation(to: site, isMainFrame: true, fromMesh: true), .load(viewer))
         XCTAssertEqual(FipsURL.typedURL("\(real).fips:4881/fips/"), site)
-        // FIPS Node's tunnel carries the port; the engine's loopback door can't.
+        // FIPS Node's tunnel carries any port; an engine door only its own.
         let node = FipsNodeRouteLogic.ingressBase(meshNpub: real, boundNodes: [:], useDNS: false)!
-        XCTAssertTrue(FipsURL.reachesPort(base: node, forViewer: viewer))
         XCTAssertEqual(FipsURL.ingressURL(base: node, forViewer: viewer)?.port, 4881)
         XCTAssertEqual(FipsURL.ingressURL(base: node, forViewer: viewer)?.path, "/fips")
-        XCTAssertFalse(FipsURL.reachesPort(base: base, forViewer: viewer))
-        XCTAssertNil(FipsURL.ingressURL(base: base, forViewer: viewer))
+        XCTAssertNil(FipsURL.ingressURL(base: base, forViewer: viewer), "port 80's door")
+        XCTAssertNil(FipsURL.ingressURL(base: base, doorPort: 8080, forViewer: viewer), "another port's door")
+        XCTAssertEqual(FipsURL.ingressURL(base: base, doorPort: 4881, forViewer: viewer)?.absoluteString,
+                       "http://127.0.0.1:41234/abcdef0123456789/fips/", "the door's own loopback port stays")
+        XCTAssertNil(FipsURL.ingressURL(base: base, doorPort: 4881, forViewer: url("nvfips://\(real)/")))
         // Still mesh-only: never the internet, never a non-npub .fips host.
         XCTAssertEqual(FipsURL.route(url("http://site.fips:4881/"), inApp: true), .refusedFips)
         XCTAssertEqual(FipsURL.route(url("http://example.com:4881/"), inApp: true), .web(url("http://example.com:4881/")))
