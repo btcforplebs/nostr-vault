@@ -22,9 +22,9 @@ rustPlatform.buildRustPackage {
   cargoLock = {
     lockFile = ../../linux/mesh/Cargo.lock;
     outputHashes = {
-      # btcforplebs/fips nv/master-2026-12-22 at 771e1b53 (combined f3813230 = upstream v0.6.0 + our fixes, + NV patches A, B, D, F, H, J): the same rev fips-v2-android and web-relay-vault pin.
+      # btcforplebs/fips nv/master-2026-12-29 at 7b420b85 (combined f3813230 = upstream v0.6.0 + our fixes, + NV patches A, B, D, F, H, J, K): the same rev fips-v2-android and web-relay-vault pin.
       # One hash covers both crates of that repo (fips-mesh, fips-core).
-      "fips-mesh-0.6.0" = "sha256-zMG20JD1fbtafFqADp6YVX4XO2JBH2qRv+rtDlu4wfk=";
+      "fips-mesh-0.6.0" = "sha256-7fy1chaOUA6jjf5tJovQ2Palxn65XlL2FVrJcQROcic=";
     };
   };
 

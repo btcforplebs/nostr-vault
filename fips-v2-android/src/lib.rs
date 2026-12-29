@@ -1124,6 +1124,23 @@ mod tests {
         assert!(!serde_json::from_str::<StartOptions>("{}").unwrap().no_advert);
     }
 
+    /// With no ad, the engine also posts no kind 10050 relay list until a peer
+    /// that uses Nostr is configured or added (fork patch K). The public seeds
+    /// must not count as one, or the Mac's page-only engine and an unpaired
+    /// iPhone would post it again. One device brings it back.
+    #[test]
+    fn public_seeds_alone_leave_the_relay_list_unposted() {
+        let phone = Identity::generate().npub();
+        let nostr_peers = |own_devices: Vec<String>| {
+            let opts = StartOptions { own_devices, read_anyone: true, public_seeds: true, no_advert: true, ..Default::default() };
+            let config = mesh_config(&config_yaml(&opts).unwrap()).unwrap();
+            assert!(!config.peers.is_empty(), "the seeds are configured");
+            config.peers.iter().filter(|p| p.uses_nostr()).map(|p| p.npub.clone()).collect::<Vec<_>>()
+        };
+        assert!(nostr_peers(vec![]).is_empty());
+        assert_eq!(nostr_peers(vec![phone.clone()]), vec![phone]);
+    }
+
     /// Every app config pins the UDP MTU: 1357 on iOS and the Mac (FIPS
     /// Node's), 1280 on Android so phones on narrow carrier paths keep
     /// today's packet size.
