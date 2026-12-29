@@ -74,11 +74,17 @@ pub extern "C" fn NvFipsUnexport() -> i32 {
 /// code and `*url_out` left alone.
 #[unsafe(no_mangle)]
 pub extern "C" fn NvFipsIngress(npub: *const c_char, url_out: *mut *mut c_char) -> i32 {
+    NvFipsIngressPort(npub, MESH_PORT, url_out)
+}
+
+/// `NvFipsIngress` to any port of `npub`; port 0 is `ERR_CONFIG`.
+#[unsafe(no_mangle)]
+pub extern "C" fn NvFipsIngressPort(npub: *const c_char, port: u16, url_out: *mut *mut c_char) -> i32 {
     if url_out.is_null() {
         return ERR_CONFIG;
     }
     let Some(npub) = arg(npub) else { return ERR_BAD_NPUB };
-    match guarded(Err(ERR_START), move || ingress(&npub)) {
+    match guarded(Err(ERR_START), move || ingress(&npub, port)) {
         Ok(url) => {
             // SAFETY: checked non-null above; the caller owns the slot.
             unsafe { *url_out = out(url) };

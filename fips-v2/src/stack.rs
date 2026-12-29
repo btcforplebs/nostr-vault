@@ -70,6 +70,8 @@ impl Reader {
 struct Connect {
     listener: TcpListener,
     peer: Ipv6Addr,
+    /// The port dialed on `peer`.
+    to: u16,
     /// `None` splices whatever connects (the probe's explicit --listen).
     token: Option<Token>,
 }
@@ -115,8 +117,9 @@ pub struct Control {
     serve_applied: AtomicU64,
     /// Connect listeners not yet picked up by the stack.
     new_connects: Mutex<Vec<Connect>>,
-    /// Listener per peer, so a second ask for the same peer reuses it.
-    connect_ports: Mutex<HashMap<Ipv6Addr, Reader>>,
+    /// Listener per peer and mesh port, so a second ask for the same one
+    /// reuses it. Each has its own token: a door reaches one port only.
+    connect_ports: Mutex<HashMap<(Ipv6Addr, u16), Reader>>,
     /// Loopback ports whose listener the stack should drop (`close_connect`).
     closed_connects: Mutex<Vec<u16>>,
     stop: AtomicBool,
@@ -164,36 +167,38 @@ impl Control {
         (*serve, self.serve_gen.load(Ordering::SeqCst))
     }
 
-    /// Splice connections accepted on `listener` to `peer`:MESH_PORT. With a
+    /// Splice connections accepted on `listener` to `peer`:`to`. With a
     /// token, only HTTP requests whose path starts with it are spliced.
-    pub fn add_connect(&self, listener: TcpListener, peer: Ipv6Addr, token: Option<Token>) -> Result<Reader> {
+    pub fn add_connect(&self, listener: TcpListener, peer: Ipv6Addr, to: u16, token: Option<Token>) -> Result<Reader> {
         listener.set_nonblocking(true)?;
         let reader = Reader { port: listener.local_addr()?.port(), token };
-        self.connect_ports.lock().unwrap().insert(peer, reader);
-        self.new_connects.lock().unwrap().push(Connect { listener, peer, token });
+        self.connect_ports.lock().unwrap().insert((peer, to), reader);
+        self.new_connects.lock().unwrap().push(Connect { listener, peer, to, token });
         Ok(reader)
     }
 
-    /// A loopback listener that reaches `peer`:MESH_PORT, opening one (with a
+    /// A loopback listener that reaches `peer`:`to`, opening one (with a
     /// fresh token) if needed.
-    pub fn connect_port(&self, peer: Ipv6Addr) -> Result<Reader> {
-        if let Some(reader) = self.connect_ports.lock().unwrap().get(&peer) {
+    pub fn connect_port(&self, peer: Ipv6Addr, to: u16) -> Result<Reader> {
+        if let Some(reader) = self.connect_ports.lock().unwrap().get(&(peer, to)) {
             return Ok(*reader);
         }
         let listener = TcpListener::bind(("127.0.0.1", 0)).context("bind loopback")?;
-        self.add_connect(listener, peer, Some(new_token()?))
+        self.add_connect(listener, peer, to, Some(new_token()?))
     }
 
-    /// Stop listening for `peer`. Connections already spliced keep running;
-    /// a later `connect_port` opens a fresh listener.
-    pub fn close_connect(&self, peer: Ipv6Addr) {
-        if let Some(reader) = self.connect_ports.lock().unwrap().remove(&peer) {
+    /// Stop listening for `peer`:`to`; its other ports stay open. Connections
+    /// already spliced keep running; a later `connect_port` opens a fresh
+    /// listener.
+    pub fn close_connect(&self, peer: Ipv6Addr, to: u16) {
+        if let Some(reader) = self.connect_ports.lock().unwrap().remove(&(peer, to)) {
             self.closed_connects.lock().unwrap().push(reader.port);
         }
     }
 
-    pub fn connect_ports(&self) -> Vec<(Ipv6Addr, u16)> {
-        self.connect_ports.lock().unwrap().iter().map(|(a, r)| (*a, r.port)).collect()
+    /// Each open listener: the peer, the mesh port it reaches, its loopback port.
+    pub fn connect_ports(&self) -> Vec<(Ipv6Addr, u16, u16)> {
+        self.connect_ports.lock().unwrap().iter().map(|((a, to), r)| (*a, *to, r.port)).collect()
     }
 
     pub fn socket_count(&self) -> u64 {
@@ -213,7 +218,7 @@ impl Control {
         let mut pending = self.new_connects.lock().unwrap();
         let waiting: Vec<u16> =
             pending.iter().filter_map(|c| c.listener.local_addr().ok().map(|a| a.port())).collect();
-        self.connect_ports.lock().unwrap().retain(|peer, reader| {
+        self.connect_ports.lock().unwrap().retain(|&(peer, to), reader| {
             if waiting.contains(&reader.port) {
                 return true;
             }
@@ -221,7 +226,7 @@ impl Control {
             if listener.set_nonblocking(true).is_err() {
                 return false;
             }
-            pending.push(Connect { listener, peer: *peer, token: reader.token });
+            pending.push(Connect { listener, peer, to, token: reader.token });
             true
         });
     }
@@ -327,6 +332,9 @@ struct Splice {
     /// local -> mesh bytes read before the splice existed (a checked request
     /// head), sent ahead of anything else.
     head: Vec<u8>,
+    /// Set while nothing has crossed the mesh either way, for a request that
+    /// asked to be told (`ATTEMPT`).
+    attempt: Option<String>,
     local_eof: bool,
     local_shut: bool,
     /// The visitor, for a served splice (its caps are counted per address).
@@ -343,6 +351,7 @@ impl Splice {
             kind,
             pending: Vec::new(),
             head: Vec::new(),
+            attempt: None,
             local_eof: false,
             local_shut: false,
             remote: None,
@@ -355,6 +364,7 @@ impl Splice {
 struct Gate {
     stream: TcpStream,
     peer: Ipv6Addr,
+    to: u16,
     token: Token,
     /// The listener it came through, for its budget and its close.
     port: u16,
@@ -379,11 +389,45 @@ const HEAD_TIMEOUT: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 5 
 const GATES_PER_LISTENER: usize = 8;
 const GATES_MAX: usize = 64;
 
+/// A request header, `X-Nvfips-Attempt: <1 to 64 letters or digits>`: the
+/// client wants to know when its request never left, so it can ask again
+/// without the site getting it twice. The door takes it out, so the site
+/// never sees the value, and if no connection to the peer carried a byte it
+/// answers `504` with `X-Nvfips-Not-Connected: <the same value>`. Any other
+/// end (a reset, an answer without that value) may have reached the site.
+/// Without the header a failed connect is a reset, as ever.
+const ATTEMPT: &str = "x-nvfips-attempt";
+
+fn header_is(line: &[u8], name: &str) -> bool {
+    line.split(|&b| b == b':').next().is_some_and(|k| k.trim_ascii().eq_ignore_ascii_case(name.as_bytes()))
+}
+
+/// The `ATTEMPT` value of a complete request head. None when it is missing,
+/// malformed or given twice.
+fn attempt_of(buf: &[u8]) -> Option<String> {
+    let end = buf.windows(4).position(|w| w == b"\r\n\r\n")?;
+    let mut found = buf[..end].split(|&b| b == b'\n').skip(1).filter(|l| header_is(l, ATTEMPT));
+    let line = found.next()?;
+    let value = line.splitn(2, |&b| b == b':').nth(1)?.trim_ascii();
+    let fine = (1..=64).contains(&value.len()) && value.iter().all(u8::is_ascii_alphanumeric);
+    (fine && found.next().is_none()).then(|| String::from_utf8_lossy(value).into_owned())
+}
+
+/// Tell the local client its request never left. Small enough for an empty
+/// socket buffer; if it fails the client sees a closed connection.
+fn say_not_connected(mut stream: &TcpStream, attempt: &str) {
+    let reply = format!(
+        "HTTP/1.1 504 Not Connected\r\nX-Nvfips-Not-Connected: {attempt}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+    );
+    let _ = stream.write_all(reply.as_bytes());
+    let _ = stream.shutdown(std::net::Shutdown::Write);
+}
+
 /// What goes to the mesh for `buf`: `None` until the head is complete,
 /// `Some(Err)` to refuse, `Some(Ok(bytes))` to splice. The request line must
 /// be `<method> /<token>[/...|?...] <version>`; the token is removed from the
 /// path. Every request gets `Connection: close` (its own Connection and
-/// Keep-Alive headers dropped), so a reused connection cannot send a second
+/// Keep-Alive headers dropped, and any `ATTEMPT`), so a reused connection cannot send a second
 /// request past the check. The one exception is a WebSocket upgrade
 /// (`Upgrade: websocket` and `Connection: ...upgrade...`), left as is, since
 /// no HTTP follows its 101. The end of the head is searched from `from`.
@@ -419,24 +463,24 @@ fn check_head(buf: &[u8], from: usize, token: &Token) -> Option<std::result::Res
         Some(_) => return Some(Err("wrong token")),
     };
     let headers: Vec<&[u8]> = lines.collect();
-    let name_is = |h: &[u8], n: &str| {
-        h.split(|&b| b == b':').next().is_some_and(|k| k.trim_ascii().eq_ignore_ascii_case(n.as_bytes()))
-    };
     // The value, split on commas, has `want` as one of its tokens.
     let lists = |h: &[u8], want: &str| {
         h.splitn(2, |&b| b == b':')
             .nth(1)
             .is_some_and(|v| v.split(|&b| b == b',').any(|t| t.trim_ascii().eq_ignore_ascii_case(want.as_bytes())))
     };
-    let upgrade = headers.iter().any(|h| name_is(h, "upgrade") && lists(h, "websocket"))
-        && headers.iter().any(|h| name_is(h, "connection") && lists(h, "upgrade"));
+    let upgrade = headers.iter().any(|h| header_is(h, "upgrade") && lists(h, "websocket"))
+        && headers.iter().any(|h| header_is(h, "connection") && lists(h, "upgrade"));
     let mut out = Vec::with_capacity(buf.len() + 19);
     let line: [&[u8]; 6] = [method, b" ", &path, b" ", version, b"\r\n"];
     for part in line {
         out.extend_from_slice(part);
     }
     for h in headers {
-        if !upgrade && (name_is(h, "connection") || name_is(h, "keep-alive")) {
+        if header_is(h, ATTEMPT) {
+            continue;
+        }
+        if !upgrade && (header_is(h, "connection") || header_is(h, "keep-alive")) {
             continue;
         }
         out.extend_from_slice(h);
@@ -494,7 +538,7 @@ pub fn run(
         Mode::Connect { listen, peer } => {
             let l = TcpListener::bind(listen).with_context(|| format!("bind {listen}"))?;
             println!("listening on {listen} -> peer [..]:{MESH_PORT}");
-            ctl.add_connect(l, peer, None)?;
+            ctl.add_connect(l, peer, MESH_PORT, None)?;
         }
     }
     run_with(my_addr, mtu, to_mesh, from_mesh, &ctl)
@@ -694,19 +738,23 @@ fn run_once(dev: &mut ChannelDevice, my_addr: Ipv6Addr, ctl: &Control) -> Result
             }
         }
 
-        // Dial `peer` for a local stream; `head` goes to the mesh first.
-        let mut dial = |stream: TcpStream, peer: Ipv6Addr, head: Vec<u8>, sockets: &mut SocketSet<'static>| {
+        // Dial `peer`:`port` for a local stream; `head` goes to the mesh first.
+        let mut dial = |stream: TcpStream, (peer, port): (Ipv6Addr, u16), head: Vec<u8>, attempt: Option<String>, sockets: &mut SocketSet<'static>| {
             let mut s = new_socket();
             s.set_timeout(Some(CONNECT_TIMEOUT.into()));
             next_port = if next_port == u16::MAX { 49152 } else { next_port + 1 };
-            let to = (IpAddress::Ipv6(peer), MESH_PORT);
+            let to = (IpAddress::Ipv6(peer), port);
             if let Err(e) = s.connect(iface.context(), to, next_port) {
-                eprintln!("mesh connect [{peer}]: {e}");
+                eprintln!("mesh connect [{peer}]:{port}: {e}");
+                if let Some(a) = &attempt {
+                    say_not_connected(&stream, a);
+                }
                 return;
             }
             c.read_total.fetch_add(1, Ordering::Relaxed);
             let mut sp = Splice::new(sockets.add(s), stream, Kind::Read);
             sp.head = head;
+            sp.attempt = attempt;
             splices.push(sp);
         };
 
@@ -723,10 +771,10 @@ fn run_once(dev: &mut ChannelDevice, my_addr: Ipv6Addr, ctl: &Control) -> Result
                     continue;
                 }
                 busy = true;
-                let peer = conn.peer;
+                let (peer, to) = (conn.peer, conn.to);
                 let Some(token) = conn.token else {
-                    println!("local accept {from} -> mesh [{peer}]:{MESH_PORT}");
-                    dial(stream, peer, Vec::new(), &mut sockets);
+                    println!("local accept {from} -> mesh [{peer}]:{to}");
+                    dial(stream, (peer, to), Vec::new(), None, &mut sockets);
                     continue;
                 };
                 let Ok(port) = conn.listener.local_addr().map(|a| a.port()) else { continue };
@@ -752,7 +800,7 @@ fn run_once(dev: &mut ChannelDevice, my_addr: Ipv6Addr, ctl: &Control) -> Result
                     None => {}
                 }
                 let until = std::time::Instant::now() + HEAD_TIMEOUT;
-                gates.push(Gate { stream, peer, token, port, buf: Vec::new(), scanned: 0, pumped: false, until });
+                gates.push(Gate { stream, peer, to, token, port, buf: Vec::new(), scanned: 0, pumped: false, until });
             }
         }
 
@@ -783,8 +831,9 @@ fn run_once(dev: &mut ChannelDevice, my_addr: Ipv6Addr, ctl: &Control) -> Result
                     let g = gates.remove(i);
                     match v {
                         Ok(head) => {
-                            println!("local read -> mesh [{}]:{MESH_PORT}", g.peer);
-                            dial(g.stream, g.peer, head, &mut sockets);
+                            println!("local read -> mesh [{}]:{}", g.peer, g.to);
+                            let attempt = attempt_of(&g.buf);
+                            dial(g.stream, (g.peer, g.to), head, attempt, &mut sockets);
                         }
                         // Never log the head: it holds the token.
                         Err(why) => eprintln!("local read refused: {why}"),
@@ -813,6 +862,9 @@ fn run_once(dev: &mut ChannelDevice, my_addr: Ipv6Addr, ctl: &Control) -> Result
                 sp.pending.extend_from_slice(&buf[..n]);
                 rx.fetch_add(n as u64, Ordering::Relaxed);
                 busy |= n > 0;
+                if n > 0 {
+                    sp.attempt = None;
+                }
             }
             if !sp.pending.is_empty() {
                 match sp.stream.write(&sp.pending) {
@@ -835,6 +887,9 @@ fn run_once(dev: &mut ChannelDevice, my_addr: Ipv6Addr, ctl: &Control) -> Result
                 && let Ok(n) = s.send_slice(&sp.head)
             {
                 sp.head.drain(..n);
+                if n > 0 {
+                    sp.attempt = None;
+                }
                 tx.fetch_add(n as u64, Ordering::Relaxed);
                 sent += n as u64;
                 busy |= n > 0;
@@ -887,7 +942,9 @@ fn run_once(dev: &mut ChannelDevice, my_addr: Ipv6Addr, ctl: &Control) -> Result
             let ended = matches!(s.state(), tcp::State::Closed | tcp::State::TimeWait);
             let done = ended && !s.can_recv() && sp.pending.is_empty();
             if done {
-                if !sp.local_shut {
+                if let Some(a) = &sp.attempt {
+                    say_not_connected(&sp.stream, a);
+                } else if !sp.local_shut {
                     // Closed without the peer's FIN (RST or timeout): reset the
                     // local client so a cut-off body is an error, not a clean EOF.
                     let _ = socket2::SockRef::from(&sp.stream).set_linger(Some(Duration::ZERO));
@@ -993,6 +1050,16 @@ mod tests {
         ] {
             assert!(matches!(check(&bad), Some(Err(_))), "refused: {bad:?}");
         }
+        // The attempt marker is the door's own: read here, never sent on.
+        let marked = |v: &str| format!("GET /{tok}/a HTTP/1.1\r\nx-NVFIPS-attempt: {v}\r\nHost: x\r\n\r\nX-Nvfips-Attempt: body");
+        assert_eq!(attempt_of(marked("abc123").as_bytes()).as_deref(), Some("abc123"));
+        for v in ["abc123", "", "a b", "a\r\nX-Nvfips-Attempt: b"] {
+            assert_eq!(check(&marked(v)), Some(Ok("GET /a HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\nX-Nvfips-Attempt: body".into())), "{v:?}");
+        }
+        for v in ["", "a b", "a-b", &"a".repeat(65), "a\r\nX-Nvfips-Attempt: b"] {
+            assert_eq!(attempt_of(marked(v).as_bytes()), None, "{v:?}");
+        }
+        assert_eq!(attempt_of(b"GET / HTTP/1.1\r\nHost: x\r\n\r\nX-Nvfips-Attempt: a"), None, "the body is not a header");
         let long = format!("GET /{tok} HTTP/1.1\r\nX: {}", "a".repeat(HEAD_MAX));
         assert_eq!(check(&long), Some(Err("head too long")), "no end in sight");
     }
@@ -1144,7 +1211,7 @@ mod tests {
         let me: Ipv6Addr = "fd00::1".parse().unwrap();
         let peer: Ipv6Addr = "fd00::2".parse().unwrap();
         let thread = std::thread::spawn(move || run_with(me, 1280, to_mesh, from_mesh, &c));
-        let before = ctl.connect_port(peer).unwrap();
+        let before = ctl.connect_port(peer, MESH_PORT).unwrap();
         let syn_out = |out: &mut tokio::sync::mpsc::Receiver<Vec<u8>>| {
             let end = std::time::Instant::now() + Duration::from_secs(5);
             while std::time::Instant::now() < end {
@@ -1168,7 +1235,7 @@ mod tests {
         ctl.panic_next.store(true, Ordering::SeqCst);
         std::thread::sleep(Duration::from_millis(300));
         assert!(!thread.is_finished(), "the stack thread lives on");
-        let after = ctl.connect_port(peer).unwrap();
+        let after = ctl.connect_port(peer, MESH_PORT).unwrap();
         assert_eq!((after.port, after.token), (before.port, before.token), "the same base URL");
         while out.try_recv().is_ok() {}
         let _b = dial(after.port);
