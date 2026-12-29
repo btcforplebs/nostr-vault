@@ -2,6 +2,7 @@
 // LongFormMetadata and MarkdownParser (Models/LongFormContent.swift), FeedFilterEngine.dedupeAddressable,
 // VaultNoteScope.isRecipe and NostrWebLink.longForm (Models/NostrWebLink.swift).
 import { decode } from "nostr-tools/nip19"
+import { meshHost } from "../net/mesh-host.js"
 import { naddrOf } from "./naddr.js"
 
 export const LONG_FORM_KIND = 30023
@@ -169,9 +170,11 @@ export function parseInline(text) {
     else if (m[3] !== undefined) out.push({ type: "code", text: m[3] })
     else if (m[5] !== undefined) {
       const url = httpUrl(m[5])
-      out.push(url ? { type: "link", text: m[4] || url, url } : { type: "text", text: m[4] || m[5] })
+      // A .fips link is text, its address shown (net/mesh-host.js).
+      if (url && meshHost(url)) out.push({ type: "text", text: m[4] && m[4] !== m[5] ? `${m[4]} (${m[5]})` : m[5] })
+      else out.push(url ? { type: "link", text: m[4] || url, url } : { type: "text", text: m[4] || m[5] })
     } else if (m[7] !== undefined) out.push({ type: "em", text: m[7] })
-    else out.push({ type: "link", text: m[8], url: m[8] })
+    else out.push(meshHost(m[8]) ? { type: "text", text: m[8] } : { type: "link", text: m[8], url: m[8] })
     at = re.lastIndex
   }
   if (at < text.length) out.push({ type: "text", text: text.slice(at) })

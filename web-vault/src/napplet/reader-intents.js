@@ -45,6 +45,7 @@ export const COMPOSE_SENT = "nv.compose.sent"
 /** Compose posted and the Send Delay counts down (hide the sheet so the pill's Undo can be reached), or it was undone
  *  (show it again, text intact). */
 export const COMPOSE_WAITING = "nv.compose.waiting", COMPOSE_UNDONE = "nv.compose.undone"
+import { meshHost } from "../net/mesh-host.js"
 import { READER_DTAG as READER } from "./first-party-list.js"
 import { mediaViewOf } from "./media-view.js"
 import { CARD_KINDS } from "./kind-cards.js"
@@ -57,7 +58,7 @@ export function linkTarget(raw) {
   if (typeof raw !== "string" || raw.length > 2048) return null
   let u
   try { u = new URL(raw) } catch { return null }
-  if ((u.protocol !== "https:" && u.protocol !== "http:") || u.username || u.password) return null
+  if ((u.protocol !== "https:" && u.protocol !== "http:") || u.username || u.password || meshHost(u.href)) return null
   return u.href
 }
 

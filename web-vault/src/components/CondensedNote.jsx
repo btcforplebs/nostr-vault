@@ -13,6 +13,7 @@ import { repostHiddenText } from "./HiddenPost.jsx"
 import { Badges } from "./Badges.jsx"
 import { ago } from "./time.js"
 import { mediaType, mediaUrls, tileNote } from "../net/media.js"
+import { meshHost } from "../net/mesh-host.js"
 import { imageItem } from "../net/note-media.js"
 import { MediaImage } from "./MediaImage.jsx"
 import { PHOTO_CAP_BYTES, useSmallSrc } from "./small-image.js"
@@ -30,7 +31,8 @@ import { canonicalId } from "../net/group-ref.js"
 const URL_RE = /https?:\/\/[^\s<>"]+|nostrvault:\/\/group\?[^\s<>"]+/gi
 const NOSTR_RE = /nostr:(npub|nprofile|note|nevent|naddr)1[a-z0-9]+/gi
 
-/** The text as one plain paragraph: links and media URLs out (media shows as the thumbnail), nostr: refs shortened. */
+/** The text as one plain paragraph: links and media URLs out (media shows as the thumbnail), nostr: refs shortened. A
+ *  .fips link stays in it as text (net/mesh-host.js). */
 export function plainText(content) {
   return textParts(content).map(p => typeof p === "string" ? p : "@…").join("").replace(/\s+/g, " ").trim()
 }
@@ -38,7 +40,7 @@ export function plainText(content) {
 /** The plain paragraph as strings and { pubkey } for each @mention, so a line can show the name (the iPhone's
  *  resolveMentionsPlainText). Quoted notes and links drop out: the header's quote mark and the link chip say so. */
 export function textParts(content) {
-  const text = String(content ?? "").replace(URL_RE, "").replace(/\s+/g, " ").trim()
+  const text = String(content ?? "").replace(URL_RE, u => meshHost(u) ? u : "").replace(/\s+/g, " ").trim()
   const parts = []
   let at = 0
   for (const m of text.matchAll(NOSTR_RE)) {
@@ -66,7 +68,7 @@ function mentionPubkey(ref) {
 /** Links in the text that aren't media, once each: the condensed stand-in for link cards. */
 export function linkUrls(note) {
   const urls = (String(note.content ?? "").match(URL_RE) ?? []).map(u => u.replace(/[.,;:!?)]+$/, ""))
-  return [...new Set(urls)].filter(u => /^https?:/i.test(u) && !mediaType(u) && !postGroupLink(u, groupRefOptions()))
+  return [...new Set(urls)].filter(u => /^https?:/i.test(u) && !mediaType(u) && !meshHost(u) && !postGroupLink(u, groupRefOptions()))
 }
 
 export const domainOf = url => { try { return new URL(url).hostname.replace(/^www\./, "") } catch { return url } }

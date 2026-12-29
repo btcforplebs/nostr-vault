@@ -8,13 +8,14 @@
 // a page to find it from. Pure, and small: every feed card asks (NoteText).
 //
 // boost: { showGuid, itemGuid, pageUrl, track, showTitle, label, showOnly } (null where the note doesn't say)
+import { meshHost } from "../../net/mesh-host.js"
 import { podcastIdFromValue } from "./podcast-id.js"
 
 const BOOST_TOPICS = new Set(["boost", "boostagram", "value4value"])
 const IMAGE = /\.(png|jpe?g|gif|webp|avif)$/i
 
 function httpsUrl(s) {
-  try { const u = new URL(String(s ?? "").trim()); return u.protocol === "https:" && u.hostname ? u.href : null } catch { return null }
+  try { const u = new URL(String(s ?? "").trim()); return u.protocol === "https:" && u.hostname && !meshHost(u.href) ? u.href : null } catch { return null }
 }
 const pathOf = s => { try { return new URL(s).pathname } catch { return s } }
 

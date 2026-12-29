@@ -8,6 +8,7 @@ import { decode, neventEncode, naddrEncode, npubEncode } from "nostr-tools/nip19
 import { buildThread, flattenThread, replyRefs } from "../src/net/thread.js"
 import { displayTitle, longFormMeta, parseInline, parseMarkdown, plainText, LONG_FORM_KIND } from "../src/readers/longform.js"
 import { mediaType } from "../src/net/media.js"
+import { meshHost } from "../src/net/mesh-host.js"
 import { readSno, SNO_KIND } from "../src/readers/sno.js"
 
 export const SITE = "https://nostrvault.app"
@@ -74,6 +75,7 @@ export function noteParts(content, tags = []) {
     if (m[1]) {
       const url = m[1].replace(/[.,;:!?)]+$/, "")
       at = m.index + url.length
+      if (meshHost(url)) { parts.push({ type: "text", text: url }); continue } // a .fips link stays text (mesh-host.js)
       const type = mediaType(url)
       if (type && httpsUrl(url)) addMedia(httpsUrl(url), type)
       else parts.push({ type: "link", url })
@@ -89,7 +91,7 @@ export function noteParts(content, tags = []) {
   // NIP-92 imeta urls the text didn't carry.
   for (const t of tags) if (t[0] === "imeta") for (const p of t.slice(1)) if (typeof p === "string" && p.startsWith("url ")) {
     const url = httpsUrl(p.slice(4)), type = url && mediaType(url)
-    if (type) addMedia(url, type)
+    if (type && !meshHost(url)) addMedia(url, type)
   }
   // Trim the whitespace a stripped media link leaves at the end.
   while (parts.length && parts.at(-1).type === "text" && !parts.at(-1).text.trim()) parts.pop()
@@ -238,7 +240,7 @@ function highlightHtml(ev) {
   } else if (e) {
     source = `<a class="hl-source" href="/thread/${esc(neventEncode({ id: e }))}">From a post</a>`
   } else if (r) {
-    source = `<a class="hl-source" href="${esc(r)}" rel="nofollow ugc noopener">From ${esc(r.replace(/^https?:\/\//, "").split("/")[0])}</a>`
+    source = meshHost(r) ? `<span class="hl-source">From ${esc(r)}</span>` : `<a class="hl-source" href="${esc(r)}" rel="nofollow ugc noopener">From ${esc(r.replace(/^https?:\/\//, "").split("/")[0])}</a>`
   }
   return `${comment ? `<div class="text">${esc(comment)}</div>` : ""}<div class="hl-label">Highlighted</div><blockquote class="hl">${esc(passage)}</blockquote>${source}`
 }

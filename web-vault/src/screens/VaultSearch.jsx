@@ -7,6 +7,7 @@ import { ArticleCard } from "../components/ArticleCard.jsx"
 import { useBlocks } from "../components/useBlocks.js"
 import { DEFAULT_RELAYS, pool, uniq } from "../net/pool.js"
 import { ARTICLE_KIND, SECTIONS, sectionsOf, terms } from "../net/vault-search.js"
+import { meshHost } from "../net/mesh-host.js"
 import { VAULT_FIND, takeVaultSearch } from "../net/vault-search-open.js"
 import { vaultSearchSession } from "../net/vault-search-session.js"
 import { storesOf } from "../net/vault-other-accounts.js"
@@ -159,7 +160,8 @@ export function Row({ kind, item }) {
     case "hashtags": return <a class="settings-row vault-search-row" href={hashtagHref(item)}><span class="settings-title">#{item}</span></a>
     case "links": return (
       <div class="settings-row vault-search-row">
-        <a class="settings-title" href={item.url} target="_blank" rel="noopener noreferrer" title={item.url}>{item.title}</a>
+        {meshHost(item.url) ? <span class="settings-title" title={item.url}>{item.title}</span> // plain text, as in a note
+          : <a class="settings-title" href={item.url} target="_blank" rel="noopener noreferrer" title={item.url}>{item.title}</a>}
         <a class="small" href={`#/thread/${item.noteId}`}>Note</a>
       </div>
     )
