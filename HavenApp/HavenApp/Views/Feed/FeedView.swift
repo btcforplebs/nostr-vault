@@ -42,6 +42,9 @@ struct FeedView: View {
     var allMenuModes: [FeedMenuEntry] { FeedMenuEntry.menuOrder(feedMenuOrder) }
     /// The picker's By person choice (Following grouped by author).
     @AppStorage(ByPersonStore.onKey) var byPersonOn = false
+    /// The person open in By person, for the New Posts pill's number
+    /// (`byPersonFeedView` keeps it).
+    @State var byPersonOpen: String?
     @State var showingNoteId: String?
     @State var showingProfileKey: IdentifiableString?
     var fillGuide: FillYourVaultCoordinator { .shared }

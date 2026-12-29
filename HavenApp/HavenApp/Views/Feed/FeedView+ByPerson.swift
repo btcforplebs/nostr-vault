@@ -32,6 +32,7 @@ extension FeedView {
         // FeedActions itself; without it every button (like, repost, zap,
         // menu) ran the empty default and did nothing.
         .environment(\.feedActions, feedActionsValue)
+        .onReceive(ByPersonStore.shared.$openPubkey) { byPersonOpen = $0 }
     }
 
     /// The person view is uncovered: no note pushed on top (iOS) or open

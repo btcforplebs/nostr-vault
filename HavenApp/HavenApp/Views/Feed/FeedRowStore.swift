@@ -11,7 +11,18 @@ import SwiftUI
 @MainActor
 final class FeedRowStore: ObservableObject {
     @Published var rows: [String: FeedNoteRowData] = [:]
-    @Published var threads: [FeedThread<FeedNote>] = []
+    @Published var threads: [FeedThread<FeedNote>] = [] {
+        didSet { knownCardIds = nil }
+    }
+    /// The posts the thread cards hold, for the New Posts pill's number.
+    /// Built when asked for, once per grouping.
+    var cardIds: Set<String> {
+        if let knownCardIds { return knownCardIds }
+        let ids = NewPostsCount.cardIds(threads)
+        knownCardIds = ids
+        return ids
+    }
+    private var knownCardIds: Set<String>?
     /// Popular rank per note id; see `updatePopularRanks`.
     @Published var popularRanks: [String: Int] = [:]
     /// Bumped by every thread rebuild, so an off-main grouping that a newer

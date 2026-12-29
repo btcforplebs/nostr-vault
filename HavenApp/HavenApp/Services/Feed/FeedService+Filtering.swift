@@ -67,19 +67,25 @@ extension FeedService {
         refreshVisiblePendingCount(gate: gate)
     }
 
-    /// Re-counts `visiblePendingCount` through the current feed's filter.
+    /// Re-counts `visiblePendingCount` and `waitingPosts` through the current feed's filter.
     /// Runs when the pending list changes and on every recompute, which is
     /// where the filter's inputs (mode, trust graph, blocked, settings) land.
     func refreshVisiblePendingCount(gate: WebGate.Web? = nil) {
-        let count: Int
-        if pendingNotes.isEmpty {
-            count = 0
-        } else {
+        var visible: [FeedNote] = [], waiting: [FeedNote] = []
+        if !pendingNotes.isEmpty {
             let gate = gate ?? feedGate
-            count = feedMode == .media ? mediaFiltered(pendingNotes, gate: gate).count
-                : feedFiltered(pendingNotes, gate: gate).count
+            visible = feedMode == .media ? mediaFiltered(pendingNotes, gate: gate) : feedFiltered(pendingNotes, gate: gate)
+            waiting = NewPostsCount.waiting(
+                pending: pendingNotes, visible: visible, mode: feedMode, shown: filteredNotes,
+                isHeld: { noteIndex[$0] != nil },
+                wordMuted: { fresh in
+                    MutedWordRows.wordMutedIds(fresh, gate: gate, authorOf: { self.findNote(id: $0)?.pubkey },
+                                               noteOf: { self.findNote(id: $0) })
+                },
+                wholeFeed: { feedFiltered(OrderedMerge.inserting(pendingNotes, into: notes, by: Self.newestFirst), gate: gate) })
         }
-        if count != visiblePendingCount { visiblePendingCount = count }
+        if visible.count != visiblePendingCount { visiblePendingCount = visible.count }
+        if waiting.map(\.id) != waitingPosts.map(\.id) { waitingPosts = waiting }
     }
 
     /// The current feed's filter over `list`, through the gate.

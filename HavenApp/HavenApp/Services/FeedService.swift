@@ -135,7 +135,11 @@ class FeedService: ObservableObject {
     @Published var pendingNotes: [FeedNote] = [] {
         didSet { refreshVisiblePendingCount() }
     }
-    /// How many of `pendingNotes` the current feed would actually show. The
+    /// The `pendingNotes` a tap on the New Posts pill would add to the open
+    /// feed (`NewPostsCount`). The pill counts these, per view.
+    @Published var waitingPosts: [FeedNote] = []
+    /// How many of `pendingNotes` pass the current feed's filter: what
+    /// Auto-load goes by. The
     /// raw list is unfiltered: in Global with the Web of Trust on, most of it
     /// is outsiders the filter drops, so counting it raw put "12 New Posts"
     /// on a button that revealed nothing. Same rule as Android's
