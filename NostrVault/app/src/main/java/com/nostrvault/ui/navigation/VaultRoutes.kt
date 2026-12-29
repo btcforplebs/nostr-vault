@@ -23,6 +23,7 @@ internal fun NavGraphBuilder.vaultRoutes(
 
     // ── Vault ─────────────────────────────────────────────
     composable(Screen.Dashboard.route) {
+        DockScreenBack(navController, DockScreen.VAULT)
         VaultBack(feedService)
         NoteSplitPane(navController, "Pick a note from the relay to read it here.") { open ->
         VaultTabScreen(

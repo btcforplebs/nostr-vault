@@ -46,15 +46,9 @@ import kotlinx.coroutines.flow.StateFlow
 internal fun <T> tabMotion(): FiniteAnimationSpec<T> = Motion.toggle()
 internal fun <T> pushMotion(): FiniteAnimationSpec<T> = Motion.fade()
 
-/** The five bottom-nav destinations. Navigating between any two of these is a
+/** Every screen the dock can hold, in it or not. Navigating between any two of these is a
  *  lateral "tab switch" (fade-through) rather than a hierarchical push. */
-private val TOP_LEVEL_ROUTES = setOf(
-    Screen.Feed.route,
-    Screen.DMInbox.route,
-    PROFILE_TAB_ROUTE,
-    Screen.Dashboard.route,
-    Screen.WOT.route,
-)
+private val TOP_LEVEL_ROUTES = DockScreen.entries.map { it.route }.toSet()
 
 /**
  * Where the bottom bar shows: the tabs, and the screens iOS pushes inside a
@@ -137,10 +131,10 @@ fun NostrVaultNavHost(
     val backStack by navController.currentBackStack.collectAsState()
     val selectedTab = selectedTabRoute(backStack.map { it.destination.route })
 
-    // The trust globe stays dark in every mode, so the app draws dark while it
+    // The trust globe and the relay river stay dark in every mode, so the app draws dark while one
     // is on top (AppPalette.overGlobe). Written here, during composition, so
     // the theme flips in the same frame the globe appears.
-    val onGlobe = currentRoute == Screen.WOT.route
+    val onGlobe = currentRoute == Screen.WOT.route || currentRoute == Screen.RelayRiver.route
     if (AppPalette.overGlobe != onGlobe) AppPalette.overGlobe = onGlobe
     DisposableEffect(Unit) { onDispose { AppPalette.overGlobe = false } }
 
@@ -206,10 +200,11 @@ fun NostrVaultNavHost(
             }
         }
     }
-    // The account picture's hold menu: an account, one of its three settings rows, or the Mesh browser.
+    // The account picture's hold menu: an account, one of its four settings rows, or the Mesh browser.
     fun pickFromAccountMenu(id: String) {
         when (id) {
             AccountTabPicker.APP_SETTINGS -> navController.navigate(Screen.Settings.route) { launchSingleTop = true }
+            AccountTabPicker.DOCK_SETTINGS -> navController.navigate(Screen.DockSettings.route) { launchSingleTop = true }
             AccountTabPicker.MESH_SETTINGS -> navController.navigate(Screen.Devices.route) { launchSingleTop = true }
             AccountTabPicker.RELAY_SETTINGS -> navController.navigate(Screen.Relays.route) { launchSingleTop = true }
             AccountTabPicker.MESH_BROWSER -> com.nostrvault.ui.screens.browser.InAppBrowser.openMeshBrowser(context)
@@ -263,6 +258,7 @@ fun NostrVaultNavHost(
     val tutorialOffPage = !tutorialShowsOn(activeTutorial, selectedTab)
     LaunchedEffect(tutorialOffPage) { com.nostrvault.tutorials.TutorialCenter.offPage.value = tutorialOffPage }
 
+    DockStartEffect(navController, isSetupComplete)
     PendingDeepLinkEffect(isSetupComplete, configStore, feedService, navController)
     WotOpenEffect(navController)
 

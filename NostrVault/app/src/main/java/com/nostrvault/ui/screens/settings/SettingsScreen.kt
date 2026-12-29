@@ -9,6 +9,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PowerSettingsNew
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -164,6 +165,7 @@ val SETTINGS_GROUPS: List<SettingsGroup> = listOf(
         SettingsRow("Feed", NostrVaultIcons.SettingsFeed, SettingsTile.Pink, Screen.FeedSettings),
         SettingsRow("Appearance", NostrVaultIcons.Appearance, SettingsTile.Purple, Screen.AppearanceSettings),
         SettingsRow("Media & Cache", NostrVaultIcons.SettingsMedia, SettingsTile.Indigo, Screen.MediaSettings),
+        SettingsRow("Dock settings", Icons.Filled.Tune, SettingsTile.Blue, Screen.DockSettings),
     )),
     SettingsGroup("Notifications", listOf(
         SettingsRow("Notifications", NostrVaultIcons.Notifications, SettingsTile.Red, Screen.NotificationSettings),

@@ -21,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -78,7 +79,8 @@ import com.nostrvault.ui.theme.ZapOrange
 
 /**
  * Floating pill-shaped bottom navigation bar matching the iOS tab structure.
- * Tab order: Feed | Search | Profile (center, avatar) | WoT | Vault
+ * The tabs and their order are the user's ([DockLayout]); as shipped:
+ * Feed | Messages | Profile (center, avatar) | WoT | Vault
  *
  * Profile tab shows user avatar with a colored ring and supports
  * long-press to trigger account switching.
@@ -97,26 +99,6 @@ import com.nostrvault.ui.theme.ZapOrange
 object FloatingNavBarInset {
     val height: MutableState<Dp> = mutableStateOf(0.dp)
 }
-
-data class BottomNavItem(
-    val screen: Screen,
-    val label: String,
-    val icon: ImageVector,
-)
-
-val bottomNavItems = listOf(
-    BottomNavItem(Screen.Feed, "Feed", NostrVaultIcons.TabFeed),
-    // Messages in Search's old slot (Logen 2026-12-02): the DM inbox and Requests.
-    // Searching everyone is the WoT page's search; your own stuff, the Vault's.
-    BottomNavItem(Screen.DMInbox, "Messages", NostrVaultIcons.Messages),
-    BottomNavItem(Screen.Profile, "Profile", NostrVaultIcons.Profile), // center
-    // WOT before Vault, as on iOS (#446). Nothing reads these by position:
-    // routes pick the screen, so the order is only what the bar shows.
-    BottomNavItem(Screen.WOT, "WoT", NostrVaultIcons.TabWoT),
-    // Media and Relay in one (iOS #443); the route keeps the Relay tab's name,
-    // so notification routing still lands here.
-    BottomNavItem(Screen.Dashboard, "Vault", NostrVaultIcons.TabVault),
-)
 
 @Composable
 fun BottomNavBar(
@@ -155,6 +137,7 @@ fun BottomNavBar(
 ) {
     val colors = LocalNostrVaultColors.current
     val isOled = LocalOledMode.current
+    val dock = DockLayoutStore.get(androidx.compose.ui.platform.LocalContext.current).layout
 
     Box(
         modifier = Modifier
@@ -178,6 +161,7 @@ fun BottomNavBar(
                 // No accent wash: the iOS capsule is plain glass.
                 Box(Modifier.glassPillBackground(isOled = isOled, accentColor = Color.Transparent, opaque = true))
                 FoldTaps(blockedWhenFolded = true, progress = { progress() }) { ExpandedNavRow(
+                    screens = dock.shown,
                     currentRoute = currentRoute,
                     primaryColor = colors.primary,
                     isOwner = isOwner,
@@ -273,6 +257,7 @@ private class PillWindow(private val insetX: Float, private val top: Float) : Sh
 
 @Composable
 private fun ExpandedNavRow(
+    screens: List<DockScreen>,
     currentRoute: String?,
     primaryColor: Color,
     isOwner: Boolean,
@@ -300,15 +285,11 @@ private fun ExpandedNavRow(
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        for (item in bottomNavItems) {
-            val isProfileTab = item.screen == Screen.Profile
-            val selected = if (isProfileTab) {
-                // Only the tab: a pushed profile (someone else's, or yours
-                // opened from a note) leaves it unselected, so a tap goes home.
-                currentRoute == PROFILE_TAB_ROUTE
-            } else {
-                currentRoute == item.screen.route
-            }
+        for (item in screens) key(item) {
+            val isProfileTab = item == DockScreen.PROFILE
+            // The Profile tab's own route: a pushed profile (someone else's, or yours
+            // opened from a note) leaves it unselected, so a tap goes home.
+            val selected = currentRoute == item.route
 
             if (isProfileTab) {
                 ProfileTab(
