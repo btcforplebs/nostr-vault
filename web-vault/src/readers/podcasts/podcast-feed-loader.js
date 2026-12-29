@@ -6,7 +6,7 @@
 // https page. A feed that can't be read for either reason is "web": the page says plainly that this show can't load
 // on the web. Episodes play straight from their enclosure (an <audio> element needs no CORS), so a feed that loads
 // plays; Blossom-native (Nostr) shows always do.
-import { meshHost } from "../../net/mesh-host.js"
+import { meshAway } from "../../net/mesh-host.js"
 import { pool, uniq } from "../../net/pool.js"
 import { parseFeed, MAX_FEED_CHARS } from "./podcast-feed.js"
 import { KIND, nostrEpisode } from "./podcast-discovery-index.js"
@@ -40,7 +40,7 @@ export const showState = ref => held.get(showKey(ref)) ?? null
 /** The URL the browser may ask for: an http feed from an https page is tried over https (mixed content is blocked). */
 export function fetchableUrl(url, pageProtocol = globalThis.location?.protocol) {
   const u = httpUrl(url)
-  if (!u || meshHost(u)) return null
+  if (!u || meshAway(u)) return null
   return pageProtocol === "https:" && /^http:/i.test(u) ? "https:" + u.slice(5) : u
 }
 

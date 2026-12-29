@@ -13,7 +13,7 @@ import { naddrOf } from "./naddr.js"
 import { LAST_DATE } from "./longform.js"
 import { zapSats } from "../net/notifications.js"
 import { mediaType } from "../net/media.js"
-import { meshHost } from "../net/mesh-host.js"
+import { meshAway } from "../net/mesh-host.js"
 import { CHAT_KIND, LIVE_KIND, STREAM_RELAY } from "./live.js"
 
 export const MAX_MEDIA = 4
@@ -83,7 +83,7 @@ export function chatRows(evs, address, hidden = new Set(), max = 200, publishers
 }
 
 /** A link the chat shows as a picture, GIF or video. A .fips one stays text (net/mesh-host.js). */
-export const mediaUrl = word => (/^https?:\/\/\S+$/.test(word) && mediaType(word) && !meshHost(word) ? word : null)
+export const mediaUrl = word => (/^https?:\/\/\S+$/.test(word) && mediaType(word) && !meshAway(word) ? word : null)
 
 /** A message's text and its media links, in the order written, once each, MAX_MEDIA at most: the rest stay in the
  *  text. Each line is split on its own, so a link on its own line doesn't glue the words around it. -> { text, media } */

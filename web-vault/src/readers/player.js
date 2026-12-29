@@ -4,7 +4,7 @@
 // repeat (off / all / one) and stop work as the iPhone's toggleShuffle, cycleRepeat and stop. A live stream can be
 // minimized into it too (the iPhone's playLive): its sound plays here, through hls.js where the browser needs it. So
 // can a note's, Vault or DM video (playVideo): its sound carries on from where it was, once, with seeking.
-import { meshHost } from "../net/mesh-host.js"
+import { meshAway } from "../net/mesh-host.js"
 import { rememberRecent, trackArtist } from "./wavlake.js"
 import { attachHls, playMode } from "./hls.js"
 import { holdBlob, releaseBlob } from "./blob-hold.js"
@@ -82,7 +82,7 @@ function load(index, from = 0) {
   stopHls?.(); stopHls = null
   hlsGaveUp = false
   // A .fips file is never asked for: its name would go to DNS (net/mesh-host.js).
-  if (meshHost(t.mediaUrl)) {
+  if (meshAway(t.mediaUrl)) {
     a.pause(); a.removeAttribute?.("src"); a.load?.()
     loadFailed = true
     set({ playing: false, error: loadErrorText(t) })
@@ -115,7 +115,7 @@ function load(index, from = 0) {
 /** The phone's lock screen and the desktop's media keys (Media Session), as the iPhone's lock-screen controls. */
 function nowPlaying(t, ms = globalThis.navigator?.mediaSession) {
   if (!ms || typeof MediaMetadata === "undefined") return
-  ms.metadata = new MediaMetadata({ title: t.title, artist: t.artist, album: t.albumTitle ?? "", artwork: t.art && !meshHost(t.art) ? [{ src: t.art }] : [] })
+  ms.metadata = new MediaMetadata({ title: t.title, artist: t.artist, album: t.albumTitle ?? "", artwork: t.art && !meshAway(t.art) ? [{ src: t.art }] : [] })
   // Play plays and Pause pauses: a toggle under the Play key would start a paused song over whatever else is on.
   for (const [action, f] of [["play", play], ["pause", pause], ["nexttrack", next], ["previoustrack", previous]]) {
     try { ms.setActionHandler(action, f) } catch {}

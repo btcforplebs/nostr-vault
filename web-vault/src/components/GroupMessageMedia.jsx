@@ -6,7 +6,7 @@
 import { NoteText } from "./NoteText.jsx"
 import { mediaType } from "../net/media.js"
 import { splitTrailingMedia } from "../net/group-photo.js"
-import { meshHost } from "../net/mesh-host.js"
+import { meshAway } from "../net/mesh-host.js"
 import { useGroupAttachStyles } from "./group-attach-styles.js"
 import { EngineVideo } from "./EngineVideo.jsx"
 import { EnginePhoto } from "./EnginePhoto.jsx"
@@ -15,7 +15,7 @@ import { EnginePhoto } from "./EnginePhoto.jsx"
 export function groupMessageMedia(text, open) {
   if (!open) return null
   const { words, media } = splitTrailingMedia(text)
-  const drawn = media.filter(u => !meshHost(u) && mediaType(u))
+  const drawn = media.filter(u => !meshAway(u) && mediaType(u))
   return drawn.length === media.length && media.length ? { words, media } : null
 }
 

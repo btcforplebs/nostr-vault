@@ -85,5 +85,5 @@ test("live chat, the Reader's links and the shared post page", () => {
 
 test("link cards, profile websites, sign-in pages, files and podcast pages ask the same rule", () => {
   for (const f of ["components/LinkCard", "components/ProfileHeader", "components/AuthPrompt", "screens/BlossomGallery", "readers/podcasts/PodcastEpisodePage", "readers/podcasts/PodcastShowPage"])
-    assert.match(readFileSync(new URL(`../src/${f}.jsx`, import.meta.url), "utf8"), /meshHost\([^)]+\)( \?|\) return| &&)/, f)
+    assert.match(readFileSync(new URL(`../src/${f}.jsx`, import.meta.url), "utf8"), /mesh(Host|Away)\([^)]+\)( \?|\) return| &&)/, f)
 })

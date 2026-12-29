@@ -6,7 +6,7 @@
 // It also drops any .fips address (net/mesh-host.js) a link would open or a picture, video or sound would load by
 // itself: the browser would send the name, and the npub in it, to DNS. The page's own address is left alone.
 // Imported first by boot.jsx, so it is in place before anything draws. Test: test/security-sinks.test.mjs.
-import { meshHost } from "../net/mesh-host.js"
+import { meshAway } from "../net/mesh-host.js"
 import { options } from "preact"
 
 // The scheme as a browser reads it: leading spaces and control characters, and tabs and newlines anywhere, ignored.
@@ -23,10 +23,7 @@ const URL_PROPS = { a: ["href"], area: ["href"], iframe: ["src"], embed: ["src"]
 
 const LOADS = ["src", "poster"]
 const MESH_PROPS = { a: ["href"], area: ["href"], img: LOADS, video: LOADS, audio: LOADS, source: LOADS, iframe: LOADS }
-const awayMesh = (v) => {
-  if (typeof v !== "string" || !/\.fips/i.test(v) || !meshHost(v)) return false
-  try { return new URL(v).host !== globalThis.location?.host } catch { return true }
-}
+const awayMesh = (v) => typeof v === "string" && /\.fips/i.test(v) && meshAway(v) // the quick look first: this runs for every element
 
 /** Drops a vnode's .fips addresses (exported for the test). Returns the props it dropped. */
 export function scrubMesh(vnode) {

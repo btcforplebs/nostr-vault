@@ -1,7 +1,7 @@
 // A long-form body drawn from parseMarkdown's blocks (the iPhone's MarkdownBodyView). Everything is built as
 // elements from parsed text, never as HTML, so nothing in an article can run in the page. A tap on an image opens it
 // full screen on its own (MarkdownBodyView onImageTap -> the media viewer with just that URL).
-import { meshHost } from "../net/mesh-host.js"
+import { meshAway } from "../net/mesh-host.js"
 import { useState } from "preact/hooks"
 import { MediaLightbox } from "../components/MediaLightbox.jsx"
 import { imageItem } from "../net/note-media.js"
@@ -34,7 +34,7 @@ export function Markdown({ body }) {
 }
 
 /** An article image, a button that opens it full screen. A .fips one is its address as text, never loaded (net/mesh-host.js). */
-export const MdImage = ({ url }) => meshHost(url) ? <p>{url}</p> : <ArticleImage url={url} />
+export const MdImage = ({ url }) => meshAway(url) ? <p>{url}</p> : <ArticleImage url={url} />
 
 function ArticleImage({ url }) {
   const [open, setOpen] = useState(false)

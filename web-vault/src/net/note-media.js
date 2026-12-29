@@ -2,7 +2,7 @@
 // its NIP-92 imeta urls not already there, each once. NoteText draws them under the text (NoteMedia) and leaves the
 // links out of it, as NostrContentFormatter strips mediaURLs.
 import { mediaType } from "./media.js"
-import { meshHost } from "./mesh-host.js"
+import { meshAway } from "./mesh-host.js"
 
 // Nostr web clients serve a page, not a file, at /<64-hex> (SupportedMediaFormats.webPageHosts).
 const WEB_PAGE_HOSTS = new Set([
@@ -46,7 +46,7 @@ export function imetaMedia(tags) {
   for (const t of tags ?? []) {
     if (t?.[0] !== "imeta") continue
     const f = imetaFields(t)
-    if (!/^https?:\/\//i.test(f.url ?? "") || meshHost(f.url) || out.has(f.url)) continue
+    if (!/^https?:\/\//i.test(f.url ?? "") || meshAway(f.url) || out.has(f.url)) continue
     const type = imetaType(f.url, f.m)
     if (!type) continue
     const [, w, h] = /^(\d+)x(\d+)$/.exec(f.dim ?? "") ?? []
@@ -77,7 +77,7 @@ export function noteMedia(links, tags) {
   const meta = imetaMedia(tags), seen = new Set(), out = []
   const add = m => { if (!seen.has(m.url)) { seen.add(m.url); out.push(m) } }
   for (const url of links) {
-    if (meshHost(url)) continue // a .fips link stays text (mesh-host.js)
+    if (meshAway(url)) continue // a .fips link stays text (mesh-host.js)
     const m = meta.get(url), type = m?.type || mediaType(url)
     if (type) add(m ?? { url, type })
   }

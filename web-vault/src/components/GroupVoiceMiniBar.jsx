@@ -7,7 +7,7 @@
 // the app signs out (this bar unmounts with the signed-in app). Pure parts: net/voice-minimise.js.
 // Its circle (voice room plan §6) shows whoever is talking (speakerPick), else the group's picture; a speaker outside
 // your web gets the group's picture too (voiceFaceShown). The mic state is a badge on the circle.
-import { meshHost } from "../net/mesh-host.js"
+import { meshAway } from "../net/mesh-host.js"
 import { useEffect, useRef, useState } from "preact/hooks"
 import { currentRoom, leaveVoiceRoomUnlessAccount, onVoiceRoom, voiceRoomState } from "../net/groups-voice.js"
 import { askRoomOpen, miniBarLine, miniBarStatus, roomChatHash, voiceFaceShown } from "../net/voice-minimise.js"
@@ -88,7 +88,7 @@ function useTick(subscribe) {
 export function GroupDisc({ name = "", picture = "", size = 28 }) {
   const [broken, setBroken] = useState("")
   const style = { width: size, height: size }
-  if (picture && broken !== picture && !meshHost(picture)) return <img class="group-voice-disc" style={style} src={picture} alt="" onError={() => setBroken(picture)} />
+  if (picture && broken !== picture && !meshAway(picture)) return <img class="group-voice-disc" style={style} src={picture} alt="" onError={() => setBroken(picture)} />
   return <span class="group-voice-disc group-voice-disc-letter" style={{ ...style, fontSize: Math.round(size * 0.45) }}>{(name.trim()[0] ?? "#").toUpperCase()}</span>
 }
 
@@ -96,7 +96,7 @@ export function GroupDisc({ name = "", picture = "", size = 28 }) {
 function FadeFace({ src, fallback }) {
   const [shown, setShown] = useState(src)
   useEffect(() => {
-    if (!src || meshHost(src)) { setShown(null); return }
+    if (!src || meshAway(src)) { setShown(null); return }
     if (src === shown) return
     let live = true
     const img = new Image()
@@ -146,7 +146,7 @@ export function GroupVoiceMiniBar({ ctx, account }) {
   const pick = talkers?.pick ?? { shown: null }
   const trust = { me: account, follows: ctx?.account?.follows ?? [], trusted, blocked, blocksLoaded: loaded === true }
   // Warm the pictures of the people in the room this page may show, so a swap draws at once.
-  const warm = line ? (room.here ?? []).filter(pk => pk !== account && voiceFaceShown(pk, trust)).map(pk => getProfile(pk)?.picture).filter(src => src && !meshHost(src)) : []
+  const warm = line ? (room.here ?? []).filter(pk => pk !== account && voiceFaceShown(pk, trust)).map(pk => getProfile(pk)?.picture).filter(src => src && !meshAway(src)) : []
   useEffect(() => { for (const src of warm) { const i = new Image(); i.src = src } }, [warm.join(" ")])
   const hold = useHoldToReact(!!line?.mic && !line.connecting && room?.phase === "live", () => { askRoomOpen(line.key); location.hash = roomChatHash(room.ref) })
   if (!line) return null

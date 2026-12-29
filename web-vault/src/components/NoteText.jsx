@@ -13,7 +13,7 @@ import { groupPageHash, postGroupLink } from "../net/group-link.js"
 import { groupRefOptions } from "../net/groups.js"
 import { splitHashtags } from "../net/hashtags.js"
 import { mediaType } from "../net/media.js"
-import { meshHost } from "../net/mesh-host.js"
+import { meshAway, meshHost } from "../net/mesh-host.js"
 import { noteMedia } from "../net/note-media.js"
 import { NoteMedia } from "./NoteMedia.jsx"
 import { inlineMarks } from "../net/inline-md.js"
@@ -115,7 +115,7 @@ export function NoteText(props) {
         if (/^blossom:/i.test(s)) { const b = parseBlossomUri(s); return b ? <BlossomMedia key={i} b={b} author={author} images={images} dm={dm} /> : <span key={i}>{s}</span> }
         // A .fips link left in the text (a DM, or images off) stays plain text: as an <img>, <video> or <a> it would
         // send the name to DNS.
-        if (meshHost(s)) return <span key={i}>{s}</span>
+        if (meshHost(s) && (meshAway(s) || !mediaType(s))) return <span key={i}>{s}</span>
         const type = mediaType(s)
         // Through the media engine's rules (Low data: a 5 MB cap; videos a still until tapped): EnginePhoto, EngineVideo.
         if (type === "image") return images ? <EnginePhoto key={i} url={s} class="note-media" /> : <TapImage key={i} src={s} dm={dm} />

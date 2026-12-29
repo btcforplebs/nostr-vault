@@ -4,7 +4,7 @@
 // never goes stale). The next visit draws it from there with no network. Anything that can't be made small (a server
 // without CORS, a format the browser can't decode, no Cache Storage) gets null, and the tile shows the original as before.
 // Blossom has no thumbnail endpoint (BUD-01 serves the file itself), so there is no server copy to ask for.
-import { meshHost } from "./mesh-host.js"
+import { meshAway } from "./mesh-host.js"
 
 /** Long side of a kept copy in pixels: a grid tile is ~130 CSS px, so 320 is sharp on a 2x-3x screen. */
 export const THUMB_PX = 320
@@ -70,7 +70,7 @@ export function thumbStore({ cacheStorage = globalThis.caches, fetchFn = (...a) 
 
   return {
     get(blob) {
-      if (!cacheStorage || blob?.kind !== "photo" || !blob.sha256 || !blob.url || meshHost(blob.url)) return Promise.resolve(null)
+      if (!cacheStorage || blob?.kind !== "photo" || !blob.sha256 || !blob.url || meshAway(blob.url)) return Promise.resolve(null)
       if (!loading.has(blob.sha256)) {
         const p = make(blob).catch(() => null)
         loading.set(blob.sha256, p)

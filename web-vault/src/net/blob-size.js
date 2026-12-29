@@ -3,7 +3,7 @@
 // a Blossom file's size never changes for a given hash. Only a real size is kept; a failed or sizeless answer is
 // asked again next time. Twins: Apple Models/MediaSizeCache.swift + Services/MediaCache/MediaSizeLookup.swift,
 // Android service/blossom/BlobSizeLookup.kt.
-import { meshHost } from "./mesh-host.js"
+import { meshAway } from "./mesh-host.js"
 
 const KEY = "nv-blob-sizes"
 /** Hashes kept (localStorage is small and shared); the oldest are asked again. */
@@ -39,7 +39,7 @@ export function blobSizes({ storage = globalThis.localStorage, fetch = globalThi
 
   async function size(sha, url) {
     const key = String(sha ?? "").toLowerCase()
-    if (!HEX64.test(key) || !/^https?:\/\//i.test(url ?? "") || meshHost(url)) return null
+    if (!HEX64.test(key) || !/^https?:\/\//i.test(url ?? "") || meshAway(url)) return null
     const have = cached(key)
     if (have) return have
     if (inFlight.has(key)) return inFlight.get(key)

@@ -2,7 +2,7 @@
 // LongFormMetadata and MarkdownParser (Models/LongFormContent.swift), FeedFilterEngine.dedupeAddressable,
 // VaultNoteScope.isRecipe and NostrWebLink.longForm (Models/NostrWebLink.swift).
 import { decode } from "nostr-tools/nip19"
-import { meshHost } from "../net/mesh-host.js"
+import { meshAway, meshHost } from "../net/mesh-host.js"
 import { naddrOf } from "./naddr.js"
 
 export const LONG_FORM_KIND = 30023
@@ -16,7 +16,7 @@ const first = (tags, name) => {
 }
 const httpUrl = s => { try { const u = new URL(s); return /^https?:$/.test(u.protocol) ? u.href : null } catch { return null } }
 
-const webOnly = url => (url && meshHost(url) ? null : url) // a .fips picture would load by itself (net/mesh-host.js)
+const webOnly = url => (url && meshAway(url) ? null : url) // a .fips picture would load by itself (net/mesh-host.js)
 
 /** Tag-derived metadata: { title, summary, identifier, image, publishedAt, topics }. `published_at` may carry a
  *  fractional part, so it is read as a number, not an integer. */

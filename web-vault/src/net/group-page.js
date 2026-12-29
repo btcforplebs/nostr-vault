@@ -8,7 +8,7 @@ import { hasFilePart } from "./dm-file.js"
 import { postGroupLink } from "./group-link.js"
 import { groupKey } from "./group-ref.js"
 import { mediaType } from "./media.js"
-import { meshHost } from "./mesh-host.js"
+import { meshAway, meshHost } from "./mesh-host.js"
 
 export const ACTIVITY_ROWS = 3, MEDIA_CELLS = 6, LINK_ROWS = 3, FOLLOW_ROWS = 3
 
@@ -46,12 +46,12 @@ export function messageParts(m) {
   const types = imetaTypes(m?.tags), media = new Map(), links = new Set()
   for (const raw of String(m?.text ?? "").match(LINK) ?? []) {
     const url = raw.replace(/[.,;:!?)\]]+$/, "")
-    if (meshHost(url) || hasFilePart(url)) continue
+    if (meshAway(url) || hasFilePart(url)) continue
     const type = types.get(url) || mediaType(url)
     if (type) media.set(url, type)
-    else if (!BLOB.test(pathOf(url)) && pathOf(url) && !postGroupLink(url)) links.add(url)
+    else if (!meshHost(url) && !BLOB.test(pathOf(url)) && pathOf(url) && !postGroupLink(url)) links.add(url)
   }
-  for (const [url, type] of types) if (type && /^https:\/\//i.test(url) && !meshHost(url)) media.set(url, type)
+  for (const [url, type] of types) if (type && /^https:\/\//i.test(url) && !meshAway(url)) media.set(url, type)
   return { media: [...media].map(([url, type]) => ({ url, type })), links: [...links] }
 }
 

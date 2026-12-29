@@ -13,7 +13,7 @@ import { repostHiddenText } from "./HiddenPost.jsx"
 import { Badges } from "./Badges.jsx"
 import { ago } from "./time.js"
 import { mediaType, mediaUrls, tileNote } from "../net/media.js"
-import { meshHost } from "../net/mesh-host.js"
+import { meshAway, meshHost } from "../net/mesh-host.js"
 import { imageItem } from "../net/note-media.js"
 import { MediaImage } from "./MediaImage.jsx"
 import { PHOTO_CAP_BYTES, useSmallSrc } from "./small-image.js"
@@ -40,7 +40,7 @@ export function plainText(content) {
 /** The plain paragraph as strings and { pubkey } for each @mention, so a line can show the name (the iPhone's
  *  resolveMentionsPlainText). Quoted notes and links drop out: the header's quote mark and the link chip say so. */
 export function textParts(content) {
-  const text = String(content ?? "").replace(URL_RE, u => meshHost(u) ? u : "").replace(/\s+/g, " ").trim()
+  const text = String(content ?? "").replace(URL_RE, u => meshHost(u) && (meshAway(u) || !mediaType(u)) ? u : "").replace(/\s+/g, " ").trim()
   const parts = []
   let at = 0
   for (const m of text.matchAll(NOSTR_RE)) {

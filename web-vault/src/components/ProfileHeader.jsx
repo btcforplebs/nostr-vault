@@ -10,7 +10,7 @@ import { FollowListPopup } from "./FollowListPopup.jsx"
 import { followersLabel } from "./outside-web.js"
 import { MediaLightbox } from "./MediaLightbox.jsx"
 import { imageItem } from "../net/note-media.js"
-import { meshHost } from "../net/mesh-host.js"
+import { meshAway, meshHost } from "../net/mesh-host.js"
 import { liteMedia } from "../net/lite-media.js"
 import { decorPlan } from "../net/media-policy.js" // Low data: no banner / link-card image
 import { NoteText } from "./NoteText.jsx"
@@ -56,11 +56,11 @@ export function ProfileHeader({ ctx = null, pubkey, follows, followsList = null,
   const copy = (what, text) => navigator.clipboard?.writeText(text).then(() => { setCopied(what); setTimeout(() => setCopied(c => (c === what ? "" : c)), 2000) }).catch(() => {})
   return (
     <header class="profile-header">
-      <div class="banner">{p?.banner && !meshHost(p.banner) && badBanner !== p.banner && decorPlan({ lowData: liteMedia() }) !== "none" && (
+      <div class="banner">{p?.banner && !meshAway(p.banner) && badBanner !== p.banner && decorPlan({ lowData: liteMedia() }) !== "none" && (
         <button type="button" class="banner-open" aria-label="Open the banner full size" onClick={() => setFull(p.banner)}><img src={p.banner} alt="" onError={() => setBadBanner(p.banner)} /></button>
       )}</div>
       <div class="profile-id">
-        {p?.picture && !meshHost(p.picture)
+        {p?.picture && !meshAway(p.picture)
           ? <button type="button" class="avatar-open" aria-label="Open the picture full size" onClick={() => setFull(p.picture)}><Avatar pubkey={pubkey} size={72} ring /></button>
           : <Avatar pubkey={pubkey} size={72} ring />}
         <div class="profile-names">
