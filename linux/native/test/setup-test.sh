@@ -106,6 +106,17 @@ D=/usr/lib/nostr-vault/drive
 start() { sh $D check 2>&1 && NV_DATA_DIR=$(env NV_DATA_DIR) sh $N/lib/prepare 2>&1 && sh $D note; } # as nostr-vault-prepare.service
 clean; rm -rf /var/lib/nostr-vault; try >/dev/null; is "a fresh vault on the system drive starts" "$(start; echo $?)" 0
 rm -rf /var/lib/nostr-vault; is "and still does when its folder was emptied" "$(start; echo $?)" 0
+for l in "# /var was on /dev/sda5 during installation" "#UUID=1 /var/lib ext4 defaults 0 2" "UUID=1 /var/lib/nostr-vault-old ext4 noauto 0 0"; do
+  try >/dev/null; rm -rf /var/lib/nostr-vault; printf '%s\n' "$l" >/etc/fstab; is "fstab: $l" "$(start; echo $?)" 0; done
+cat $T/fstab >/etc/fstab 2>/dev/null || : >/etc/fstab
+# Moved with Storage > Move vault: box/state.json says where. The place may even be one the vault's user could make.
+mkdir -p /var/lib/nostr-vault/box /mnt/moved; chown nvvault: /mnt/moved; J=/var/lib/nostr-vault/box/state.json
+printf '{"vaultDir":"/mnt/moved/vault"}' >$J; r=$(start); says "a moved vault, its drive away" "$r" "the one with the folder /mnt/moved/vault"
+is "that is all it says, and nothing is made" "$(echo "$r" | wc -l | tr -d ' ') $(ls -A /mnt/moved)" "1 "
+says "setup says it too" "$(sh "$S" 2>&1 | tail -1)" "/mnt/moved/vault"
+mkdir "/mnt/moved/vault"; is "its drive back" "$(start; echo $?)" 0
+for j in '{"vaultDir":""}' '{}' 'x' '{"vaultDir":"gone"}' '{"vaultDir":"/mnt/a\u0026b/vault"}' ''; do printf '%s' "$j" >$J; is "box/state.json '$j' stops nothing" "$(start; echo $?)" 0; done
+rm $J; ln -s /etc/shadow $J; is "nor does a link there" "$(start; echo $?)" 0; rm $J; mkfifo $J; is "nor a pipe" "$(timeout 20 sh $D check; echo $?)" 0; rm $J
 mkdir -p /mnt/ssd /mnt/far
 if mount -t tmpfs nvst /mnt/ssd 2>/dev/null; then
   V=/mnt/ssd/nostr-vault; try --data $V >/dev/null; is "a new vault on a drive starts" "$(start; echo $?)" 0

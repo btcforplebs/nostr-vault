@@ -82,9 +82,10 @@ with the reason when typed: a folder in someone's home, a USB drive that opens o
 (`/media/<user>`, `/run/media/<user>`: mount it in `/mnt` instead), a read-only drive, and a drive whose format keeps no
 owner (exFAT, NTFS, FAT).
 
-Setup and each start note the vault's drive in `/etc/nostr-vault/data-drive`. A start without that drive makes nothing in
-its place: the vault stays stopped, the window and the log say which drive is missing, and it starts by itself once the
-drive is back (`lib/drive`). A vault you moved to another drive yourself: `sudo nostr-vault-setup --new-ok`.
+Setup and each start note the vault's drive in `/etc/nostr-vault/data-drive`. A start without that drive makes nothing
+in its place: the vault stays stopped, the window and the log say which drive is missing, and it starts by itself once
+the drive is back (`lib/drive`). The same goes for a vault moved with Storage › Move vault. A vault you copied to
+another drive yourself: `sudo nostr-vault-setup --new-ok`.
 
 ## Pairing and the mesh
 
