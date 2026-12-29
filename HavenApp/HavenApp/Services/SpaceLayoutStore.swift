@@ -11,7 +11,7 @@ final class SpaceLayoutStore: ObservableObject {
 
     /// The sections the iPad rail has, in the format's default order.
     /// Messages took Search's place (Logen 2026-12-02).
-    static let railSections = ["feed", "messages", "profile", "wot", "vault"]
+    static let railSections = ["feed", "messages", "profile", "wot", "relays", "vault"]
     /// Your space's panels on the iPad, in the default order. Same ids as the web's panels.js.
     /// Live now is gone (Logen 2026-12-02); a saved "live-now" entry is kept
     /// untouched for the web, but not drawn here.

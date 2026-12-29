@@ -105,16 +105,16 @@ extension MenuBarView {
     static func pageReadsNarrow(_ tab: Tab) -> Bool {
         switch tab {
         case .feed, .messages, .profile: return true
-        case .notes, .media, .emoji, .relay, .settings, .wot: return false
+        case .notes, .media, .emoji, .relay, .settings, .wot, .relays: return false
         }
     }
 
     /// "Your space" stays off the pages it would only repeat (Relay) or
-    /// squeeze (the media grid, Settings' own two columns, the globe).
+    /// squeeze (the media grid, Settings' own two columns, the globe, the river).
     static func pageShowsSpace(_ tab: Tab) -> Bool {
         switch tab {
         case .feed, .messages, .profile, .notes: return true
-        case .media, .emoji, .relay, .settings, .wot: return false
+        case .media, .emoji, .relay, .settings, .wot, .relays: return false
         }
     }
 }

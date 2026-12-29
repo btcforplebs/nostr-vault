@@ -302,8 +302,9 @@ struct MenuBarIconLabel: View {
 /// window had focus. ⌘, is the Settings scene's own App-menu item.
 struct MacAppCommands: Commands {
     private static let goItems: [(title: String, tab: MenuBarView.Tab, key: KeyEquivalent)] = [
-        // The rail's order (MacRail), so ⌘1–5 count down it; ⌘6 and ⌘7 are
-        // pages of the one Vault (MacVaultFold), on the keys they always had.
+        // ⌘1–5 count down the rail (MacRail), past Relays, which came later
+        // and took ⌘8; ⌘6 and ⌘7 are pages of the one Vault (MacVaultFold).
+        // Each keeps the key it always had.
         ("Feed", .feed, "1"),
         ("Messages", .messages, "2"),
         ("Profile", .profile, "3"),
@@ -311,6 +312,7 @@ struct MacAppCommands: Commands {
         ("Vault", .notes, "5"),
         ("Vault Media", .media, "6"),
         (VaultDashboard.title, .relay, "7"),
+        ("Relays", .relays, "8"),
     ]
 
     var body: some Commands {
