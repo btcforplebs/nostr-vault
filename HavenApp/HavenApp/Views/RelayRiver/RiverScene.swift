@@ -43,9 +43,11 @@ final class RiverScene: ObservableObject {
         guard map != self.map || width != layout.width else { return }
         // Devices and groups coming and going must not move the relays' notes.
         let keeps = map.sources == self.map.sources && width == layout.width
-        if width != layout.width { camera.center.x += (width - layout.width) / 2 }
+        let sameWidth = width == layout.width
+        if !sameWidth { camera.center.x += (width - layout.width) / 2 }
+        let seats = sameWidth ? Dictionary(zip(self.map.sources.map(\.id), layout.sources), uniquingKeysWith: { a, _ in a }) : [:]
         self.map = map
-        layout = RiverLayout(map, width: width)
+        layout = RiverLayout(map, width: width, seats: seats)
         if !keeps {
             flights = []
             waiting = []

@@ -24,6 +24,21 @@ final class RelayRiverTests: XCTestCase {
         XCTAssertTrue(layout.outflow.isEmpty)
     }
 
+    /// Follows' lists arrive over seconds and change the order.
+    func testARelayKeepsItsSeatAsMoreComeIn() {
+        let few = map(.init(read: ["wss://a.example.com", "wss://b.example.com"]))
+        let before = RiverLayout(few, width: 402)
+        let seats = Dictionary(uniqueKeysWithValues: zip(few.sources.map(\.id), before.sources))
+        let posts = Dictionary(uniqueKeysWithValues: (0..<40).map { ("p\($0)", ["wss://b.example.com", "wss://r\($0 % 20).example.com"]) })
+        let many = map(.init(read: ["wss://a.example.com", "wss://b.example.com", "wss://r3.example.com"]),
+                       follows: posts.keys.sorted(), posts: posts)
+        let after = RiverLayout(many, width: 402, seats: seats)
+        XCTAssertEqual(after.sources.count, 22)
+        for (i, source) in many.sources.enumerated() where seats[source.id] != nil {
+            XCTAssertEqual(after.sources[i], seats[source.id])
+        }
+    }
+
     /// The first frame is drawn before the first read: a spot with nothing
     /// behind it stopped the app.
     func testEverySpotHasSomethingBehindIt() {

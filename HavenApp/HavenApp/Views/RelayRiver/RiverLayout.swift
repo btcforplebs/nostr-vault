@@ -3,8 +3,7 @@ import Foundation
 
 /// Where everything on the river sits. The world is 874 high and as wide as
 /// the screen's shape makes it, so an iPad or a Mac fills its width. Each
-/// relay's and person's spot comes from its key, like a star on the globe:
-/// the same relay is in the same place every time.
+/// relay's and person's spot comes from its key, like a star on the globe.
 /// Pure, so `MediaLogicTests` checks it.
 struct RiverLayout {
     /// One thin line of a relay's stream, always in the direction notes go.
@@ -80,11 +79,13 @@ struct RiverLayout {
         return min(1700, max(402, height * size.width / size.height))
     }
 
-    init(_ map: RiverMap, width: CGFloat) {
+    /// `seats`: where relays already are, by id. They stay there while more
+    /// lists come in and the order changes.
+    init(_ map: RiverMap, width: CGFloat, seats: [String: CGPoint] = [:]) {
         self.width = width
         placeDevices(map.devices.count)
         placeGroups(map.groups.count)
-        placeSources(map.sources)
+        placeSources(map.sources, seats)
         placeOutlets(map.outlets.count)
         runIn(map.sources)
         runOut(map.outlets)
@@ -139,21 +140,24 @@ struct RiverLayout {
         core.x + 24 * sin((y - 345) / 78) * Self.smooth(0, 90, abs(y - 345))
     }
 
-    private mutating func placeSources(_ list: [RiverMap.Source]) {
+    private mutating func placeSources(_ list: [RiverMap.Source], _ seats: [String: CGPoint]) {
+        var taken = list.compactMap { seats[$0.id] }
         for (i, source) in list.enumerated() {
             var random = Seeded(source.id)
             // The relays worth a name keep clear of the edges and the top bar.
             let named = i < 10
+            if let seat = seats[source.id] { sources.append(seat); continue }
             let xs = named ? 58...(width - 58) : -24...(width + 24)
             let ys: ClosedRange<CGFloat> = named ? 132...300 : -60...306
             var best = CGPoint(x: width / 2, y: 0), far: CGFloat = -1
             for _ in 0..<14 {
                 let p = CGPoint(x: random.next(in: xs), y: random.next(in: ys))
                 if p.y > 70, abs(p.x - bend(p.y)) < (named ? 52 : 26) + max(0, p.y - 120) * 0.12 { continue }
-                let clear = sources.map { Self.distance($0, p) }.min() ?? 1000
+                let clear = taken.map { Self.distance($0, p) }.min() ?? 1000
                 if clear > far { far = clear; best = p }
             }
             sources.append(best)
+            taken.append(best)
         }
     }
 
