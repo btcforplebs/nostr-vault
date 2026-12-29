@@ -3,12 +3,13 @@
 Your vault on a Linux machine: a Raspberry Pi 4/5, a mini PC, a home server or a desktop, arm64 or x86-64.
 It runs natively, like the Mac app: system services that start on boot and, on a desktop, a window and a tray icon
 (`native/README.md`). You reach it on your local network (and over the mesh). Nothing opens a
-port on your router, and the box never holds your secret key.
+port on your router, and the vault never gets your secret key. A key you make or bring in stays in the app's window on
+that computer, locked with your password; with a signer app it stays in that app.
 
 ## Install
 
 Download the package for your system and machine from the
-[releases](https://github.com/btcforplebs/nostr-vault/releases) (the Linux beta is a pre-release), check it against
+[releases](https://github.com/btcforplebs/nostr-vault/releases) (the Linux ones end in `-linux`), check it against
 the release's `SHA256SUMS` (`sha256sum -c --ignore-missing SHA256SUMS`), then install it and set the owner:
 
 ```sh
@@ -21,8 +22,8 @@ sudo nostr-vault-setup --owner npub1… --data /mnt/ssd/nostr-vault
 
 `nostr-vault-setup` takes your **npub** (only that account can manage the vault; nobody can claim it by visiting
 first), `--data` for where the vault lives (a USB SSD lasts much longer than an SD card) and `--port`
-(23355, or the next free one when you leave it out). It starts the vault and prints its port: open
-`http://<machine>:23355/`, e.g. `http://192.168.1.20:23355/`. On a machine with no screen, add
+(23355, or the next free one when you leave it out). It starts the vault and prints its address to open, e.g.
+`http://192.168.1.20:23355/`. On a machine with no screen, add
 `--no-install-recommends` to apt so it skips the window's libraries. The Flatpak (`flatpak/README.md`) is for
 desktops and has no mesh.
 
@@ -32,11 +33,40 @@ asks the same questions.
 On a computer on the same network, open that address, sign in with a Nostr browser extension, and approve the box in
 **My Devices** (as with the Mac app). On a phone, use the Nostr Vault app: run `sudo nostr-vault-setup --pair` on the
 box and scan its code. A phone's browser can only look around there: signer apps and bunker links need `https`, and the
-page is plain `http`. The box makes its own device key on first start; it never sees your nsec.
+page is plain `http`. The box makes its own device key on first start; that one isn't your account's key.
 
 To update, install the newer package the same way: your vault's data, owner and port stay (a vault from before new ones
 started on 23355 keeps 8080). A different `--data`
-folder starts an empty vault there; to move a vault, use **Storage › Move vault** in the app.
+folder starts an empty vault there; to move a vault, use **Storage › Move vault** in the app (below).
+
+### Other devices can't open it: the firewall
+
+If the page opens on the box but not from another computer or a phone, the box's firewall is closed. Open the vault's
+port (`sudo nostr-vault-setup --show` names it, here 23355):
+
+```sh
+sudo ufw allow 23355/tcp                                                         # Ubuntu, Debian, when ufw is on
+sudo firewall-cmd --permanent --add-port=23355/tcp && sudo firewall-cmd --reload   # Fedora, when firewalld is on
+```
+
+This lets in your own network. Don't forward the port on your router.
+
+### Move the vault to another drive
+
+**Storage › Move vault to…** copies the vault to a drive mounted in `/mnt`, checks the copy, and starts from there. A
+drive your desktop opened by itself (in `/media` or `/run/media`) opens only for you, so mount it in `/mnt` first. It
+has to be formatted as ext4 or another Linux format, not exFAT, FAT or NTFS.
+
+```sh
+lsblk -f                                   # find the drive, here /dev/sda1, and its UUID
+sudo mkdir -p /mnt/ssd
+echo 'UUID=<its UUID> /mnt/ssd ext4 defaults,nofail 0 2' | sudo tee -a /etc/fstab   # there again after a restart
+sudo mount /mnt/ssd
+sudo mkdir /mnt/ssd/nostr-vault
+sudo chown nvvault: /mnt/ssd/nostr-vault   # the vault runs as this user
+```
+
+Then type `/mnt/ssd/nostr-vault` in the app. If a move fails, the page says why, and your vault goes on where it was.
 
 ## Day to day (native)
 
@@ -48,6 +78,26 @@ folder starts an empty vault there; to move a vault, use **Storage › Move vaul
 | Add a phone | `sudo nostr-vault-setup --pair`: scan the code with the phone (Vault Mesh › Add a device), check the four words on both |
 | Devices | `sudo nostr-vault-setup --devices`; remove one with `sudo nostr-vault-setup --unpair npub1…` |
 | Update | install the newer package (data, owner and port stay) |
+
+## Uninstall
+
+```sh
+sudo apt remove nostr-vault      # Debian, Ubuntu, Raspberry Pi OS (apt purge also removes its settings)
+sudo dnf remove nostr-vault      # Fedora
+sudo pacman -R nostr-vault       # Arch
+apk del nostr-vault              # Alpine, as root
+flatpak uninstall app.nostrvault.Desktop   # adding --delete-data deletes the vault too
+```
+
+None of them deletes your vault, except the Flatpak's `--delete-data`. The package lists what stays as it goes, and
+`sudo nostr-vault-setup --stays` shows it before:
+
+- **Your vault:** `/var/lib/nostr-vault`, or the folder you picked, and the one you moved it to.
+- **Its settings:** `/etc/nostr-vault`, and `/etc/systemd/system/nostr-vault*.d`. Installing it again picks up both.
+- **Two system users:** `nvvault` and `nvmesh`. On Alpine also the logs in `/var/log/nostr-vault`.
+- **The window's own files**, in each person's home folder: `.local/share/nostr-vault-desktop`,
+  `.config/nostr-vault-desktop` and `.cache/nostr-vault-desktop`. If you keep your key in the app, it is in the first
+  one: save a copy of your key before you delete that folder.
 
 ## The Docker box (not for users)
 

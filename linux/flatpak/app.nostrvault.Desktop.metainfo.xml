@@ -15,7 +15,8 @@
       reach it on the vault's port.
     </p>
     <p>
-      The vault never holds your Nostr secret key. Signing in is done the same way as in any browser.
+      The vault never gets your Nostr secret key. A key you make or bring in stays in the app on this computer, locked
+      with your password; with a signer app it stays in that app.
     </p>
   </description>
   <launchable type="desktop-id">app.nostrvault.Desktop.desktop</launchable>

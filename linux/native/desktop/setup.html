@@ -124,30 +124,25 @@
   const gb = b => b >= 1e12 ? (b / 1e12).toFixed(1) + " TB free" : Math.round(b / 1e9) + " GB free"
   const npubOk = s => /^npub1[02-9ac-hj-np-z]{58}$/.test(s)
 
+  // Called again (by the app) when the reason changes while the page is open.
+  window.nvWaiting = state => {
+    const failed = state.state === "failed" || state.state === "inactive"
+    const say = (title, text, dot, ...buttons) => {
+      $("wtitle").textContent = title; $("wtext").textContent = text; $("wdot").className = "dot " + dot
+      for (const id of ["reload", "start", "logs"]) $(id).hidden = !buttons.includes(id)
+    }
+    if (state.state === "crashed") say("The window stopped drawing", "The page crashed. Your vault is still running.", "failed", "reload")
+    else if (state.drive) say("Your vault's drive is missing", state.drive[0].toUpperCase() + state.drive.slice(1), "failed", "logs")
+    else if (state.state === "taken") say("Your vault can't open its page", "Another program on this computer is using port " + state.port + ". Close it, and the window opens your vault.", "failed", "logs")
+    else if (state.full) say("Your vault's drive is full", "There is no room left on the drive with " + state.full + ", so your vault can't run. Delete or move some other files on that drive. "
+      + (failed ? "Then start your vault again." : "Your vault then starts by itself."), "failed", ...(failed ? ["start", "logs"] : ["logs"]))
+    else if (failed) say("Your vault isn't running", state.state === "failed" ? "It stopped with an error." : "It's stopped.", state.state, "start", "logs")
+    else say("Your vault is starting", "This takes a few seconds. The window opens it when it's ready.", "")
+  }
+
   if (state.page === "waiting") {
     $("waiting").hidden = false
-    const failed = state.state === "failed" || state.state === "inactive"
-    if (state.state === "crashed") {
-      $("wtitle").textContent = "The window stopped drawing"
-      $("wtext").textContent = "The page crashed. Your vault is still running."
-      $("wdot").className = "dot failed"
-      $("reload").hidden = false
-    } else if (state.drive) {
-      $("wtitle").textContent = "Your vault's drive is missing"
-      $("wtext").textContent = state.drive[0].toUpperCase() + state.drive.slice(1)
-      $("wdot").className = "dot failed"
-      $("logs").hidden = false
-    } else if (state.state === "taken") {
-      $("wtitle").textContent = "Your vault can't open its page"
-      $("wtext").textContent = "Another program on this computer is using port " + state.port + ". Close it, and the window opens your vault."
-      $("wdot").className = "dot failed"
-      $("logs").hidden = false
-    } else if (failed) {
-      $("wtitle").textContent = "Your vault isn't running"
-      $("wtext").textContent = state.state === "failed" ? "It stopped with an error." : "It's stopped."
-      $("wdot").className = "dot " + state.state
-      $("start").hidden = false; $("logs").hidden = false
-    }
+    window.nvWaiting(state)
     $("reload").onclick = () => post({ do: "reload" })
     $("start").onclick = () => post({ do: "start" })
     $("logs").onclick = () => post({ do: "logs" })

@@ -132,8 +132,10 @@ test("Move vault to…: asks for a folder, sends it, says what the box answered"
 
 test("Update: says updates are manual, never 'started', no rollback promise (audit K2)", async () => {
   const el = await mount()
-  fire(button(el, "Check for update and install"), "click"); await tick(30)
-  assert.match(el.textContent, /Updates are manual for now\. On the box, install the newer package from https:\/\/github\.com\/btcforplebs\/nostr-vault\/releases/)
+  fire(button(el, "Update Nostr Vault"), "click"); await tick(30)
+  assert.match(el.textContent, /To update, open the releases page and find the newest one whose name ends in -linux/)
+  assert.match(el.textContent, /sudo apt install \.\/the-file\.deb/)
+  assert.equal(all(el).find(n => n.localName === "a" && n.textContent === "releases page").attributes.href, "https://github.com/btcforplebs/nostr-vault/releases")
   assert.ok(!/Update started|go back to it|goes back/.test(el.textContent), el.textContent)
   render(null, el)
 })
@@ -156,7 +158,7 @@ for (const [store, words] of [["startos", "the StartOS Marketplace"], ["umbrel",
     const el = await mount(mockBox({ store }))
     assert.ok(!button(el, "Move vault to…"), "no Move on a store box")
     assert.match(el.textContent, /app store manages its disk/)
-    assert.ok(!button(el, "Check for update and install"), "no update button: the store updates it")
+    assert.ok(!button(el, "Update Nostr Vault"), "no update button: the store updates it")
     assert.ok(el.textContent.includes(`Updates come from ${words}: update Nostr Vault there.`), el.textContent)
     assert.ok(!/install the newer package/.test(el.textContent))
     render(null, el)
@@ -167,9 +169,9 @@ test("an update answered managed names the store, even when status had no update
   const box = mockBox({ store: "umbrel" })
   const fetchImpl = async (url, init) => url.endsWith("/status") ? new Response(JSON.stringify({ version: "1.0.0" }), { status: 200 }) : box(url, init)
   const el = await mount(fetchImpl)
-  fire(button(el, "Check for update and install"), "click"); await tick(30)
+  fire(button(el, "Update Nostr Vault"), "click"); await tick(30)
   assert.match(el.textContent, /Update Nostr Vault from the Umbrel App Store\./)
-  assert.ok(!/Updates are manual for now\. On the box/.test(el.textContent))
+  assert.ok(!/To update, open the/.test(el.textContent))
   render(null, el)
 })
 
@@ -209,4 +211,34 @@ test("Advanced in box mode: the box's uptime and version, and it runs on the box
   const unknown = AdvancedSection({ box: null })
   const vals = [unknown.props.children].flat(3).filter(Boolean).flatMap(v => [v.props.children].flat(3)).filter(v => v?.props?.title).map(v => v.props.value)
   assert.deepEqual(vals, ["—", "—", "Your box"], "unknown reads —")
+})
+
+test("a move shows how far it is, then how it ended; Move vault to… is away meanwhile", async () => {
+  const move = { from: "/data/vault", to: "/mnt/ssd/nostr-vault", phase: "copying", copiedBytes: 3.1e9, totalBytes: 12e9, startedAt: 1 }
+  const el = await mount(mockBox({ more: { move } }))
+  assert.match(el.textContent, /Copying your vault to \/mnt\/ssd\/nostr-vault/)
+  assert.match(el.textContent, /3\.1 GB of 12\.0 GB/)
+  assert.ok(!button(el, "Move vault to…"))
+  const now = Math.floor(Date.now() / 1000)
+  const bad = await mount(mockBox({ more: { move: { ...move, phase: "failed", error: "The drive with /mnt/ssd/nostr-vault filled up. Your vault is still in /data/vault.", finishedAt: now } } }))
+  assert.match(bad.textContent, /The move didn't work\. The drive with \/mnt\/ssd\/nostr-vault filled up\. Your vault is still in \/data\/vault\./)
+  assert.ok(button(bad, "Move vault to…"), "it can be tried again")
+  const done = await mount(mockBox({ more: { move: { ...move, phase: "done", finishedAt: now } } }))
+  assert.match(done.textContent, /Your vault moved to \/mnt\/ssd\/nostr-vault\./)
+  const old = await mount(mockBox({ more: { move: { ...move, phase: "done", finishedAt: now - 2 * 86400 } } }))
+  assert.doesNotMatch(old.textContent, /Your vault moved/)
+})
+
+test("a red bar says what it means; one that isn't red says nothing", async () => {
+  assert.doesNotMatch((await mount()).textContent, /almost full/)
+  const el = await mount(mockBox({ more: { disk: { used: 95, total: 100 } } }))
+  assert.match(el.textContent, /This drive is almost full\. When it's full, your vault stops working\./)
+  assert.doesNotMatch(el.textContent, /memory is almost full/)
+})
+
+test("the Flatpak has no Move, and says why without naming a store", async () => {
+  const el = await mount(mockBox({ flatpak: true }))
+  assert.ok(!button(el, "Move vault to…"))
+  assert.match(el.textContent, /it stays in the folder its app gave it/)
+  assert.doesNotMatch(el.textContent, /app store/)
 })

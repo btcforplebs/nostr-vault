@@ -99,6 +99,36 @@ class Setup(unittest.TestCase):
                 f.write("the drive\n")
             self.assertEqual(n.drive_missing(d + "/m"), "the drive")
 
+    def test_full_drive(self):
+        import types
+        import nv_local as n
+
+        def free(mb):
+            return lambda _at: types.SimpleNamespace(f_bavail=mb, f_frsize=1024 * 1024)
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(n.drive_full(d, d + "/no", free(500)), "")
+            self.assertEqual(n.drive_full(d + "/not/yet", d + "/no", free(3)), d + "/not/yet")
+            with open(d + "/f", "w") as f:
+                f.write("/\n")
+            self.assertEqual(n.drive_full(d, d + "/f", free(3)), "/")
+            self.assertEqual(n.drive_full(d, d + "/f", free(500)), "", "room was made since")
+            self.assertEqual(n.drive_full(None, d + "/no", free(3)), "")
+
+    def test_setup_that_did_not_work(self):
+        import nv_local as n
+        cmd = ["/usr/bin/nostr-vault-setup", "--owner", "npub1x", "--data", "/mnt/My Disk/nostr-vault"]
+        by_hand = "sudo /usr/bin/nostr-vault-setup --owner npub1x --data '/mnt/My Disk/nostr-vault'"
+        self.assertEqual(n.setup_failed(126, "Error executing command as another user: Request dismissed\n", cmd),
+                         "The password window was closed, so nothing was changed. Press Start my vault to try again.")
+        for code, out in ((None, "No such file"), (127, "Error creating textual authentication agent: /dev/tty\n")):
+            said = n.setup_failed(code, out, cmd)
+            self.assertTrue(said.startswith("This desktop has no password window") and said.endswith(by_hand), said)
+        self.assertIn("wasn't accepted", n.setup_failed(127, "Error executing command as another user: Not authorized\n", cmd))
+        self.assertEqual(n.setup_failed(1, "Jan 1 havend: x\nnostr-vault-setup: the vault didn't start: a. b\nodd\n", cmd), "The vault didn't start: a. b")
+        self.assertIn(by_hand, n.setup_failed(1, "Job for x failed.\n", cmd))
+        self.assertIn("log", n.start_failed(1, "Job for x failed", ["systemctl", "start", "nostr-vault.service"]))
+        self.assertNotIn("Start my vault", n.start_failed(126, "", ["systemctl"]))
+
     def test_setups_list(self):
         import nv_drives as n
         with tempfile.TemporaryDirectory() as d:

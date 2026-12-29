@@ -84,19 +84,29 @@ owner (exFAT, NTFS, FAT).
 
 Setup and each start note the vault's drive in `/etc/nostr-vault/data-drive`. A start without that drive makes nothing
 in its place: the vault stays stopped, the window and the log say which drive is missing, and it starts by itself once
-the drive is back (`lib/drive`). The same goes for a vault moved with Storage › Move vault. A vault you copied to
-another drive yourself: `sudo nostr-vault-setup --new-ok`.
+the drive is back (`lib/drive`). The same goes for a vault moved with Storage › Move vault: its drive is noted when the
+vault stops and at each start, so an old empty folder in the drive's place is never opened as the vault. A vault you
+copied to another drive yourself: `sudo nostr-vault-setup --new-ok`.
+
+A drive with less than 50 MB left: the window says the drive is full, and where (`/run/nostr-vault-drive-full`).
+
+### When setup fails
+
+The vault has a minute to answer, or three when it runs and is only slow; one that keeps stopping is given up on sooner.
+Then setup says why in a sentence
+and puts back what was there: the old settings, or, on a first setup, none, with nothing left running. The next try can
+use another place. Files in the vault's folders are never touched.
 
 ## Pairing and the mesh
 
-As on the Mac and the container: the box makes its own mesh key on first start (never the owner's key; no nsec of
-the owner's is on the machine), the owner adds the box's npub on the phone (My Devices › Add a device: scan, or
+As on the Mac and the container: the box makes its own mesh key on first start (never the owner's key; the vault and
+the mesh never get the owner's), the owner adds the box's npub on the phone (My Devices › Add a device: scan, or
 the tray's **Copy box npub**), and havend lets in the devices the owner's 10063 lists. Strangers reach only the
 capped mesh door. Nothing publishes the home IP: only own devices get answers to traversal offers.
 
 ## Update
 
-`apt install` a newer `.deb` (or the newer package for dnf, pacman, apk). The app's **Update** button says the same: havend runs no
+`apt install` a newer `.deb` (or the newer package for dnf, pacman, apk). The app's **Update Nostr Vault** says the same: havend runs no
 update itself here (no `NV_UPDATE_HOOK`). An in-app updater needs a release signing key first (the sha256 in the
 manifest comes from the same release as the file, so it catches a broken download, not a forged one).
 

@@ -241,7 +241,7 @@ class App(Gtk.Application):
         self.status_item = None
         self.env = read_env()
         self.page = None  # "vault", "setup" or "waiting": what the window shows
-        self.pending_route = None
+        self.pending_route = self.waiting = None  # (waiting: what the waiting page says, nv_local.why_waiting)
         self.setup_running = False
         self.root_running = 0  # run_root's pkexec runs still going (its failure notice needs this process)
         self.restart_timer = 0  # restart_as_tray's timer, while one runs (GLib source id)
@@ -368,18 +368,23 @@ class App(Gtk.Application):
 
         def work():
             env = read_env()
-            return env, (self.status_line(env) if tray else None), (want_answer and answers(vault_port(env)))
+            port, line = vault_port(env), self.status_line(env) if tray else None
+            up = want_answer and answers(port)
+            return env, line, up, nv_local.why_waiting(env, port, service_state, bool(fp)) if want_answer and not up else None
 
         def done(result):
             self.ticking = False
-            env, line, up = result
+            env, line, up, why = result
             self.env = env
             if line is not None and self.status_item is not None:
                 self.status_item.set_label(line)
             if up and self.page == "waiting" and not self.crashed:
                 self.load_vault(self.pending_route)
+            elif why and self.page == "waiting" and not self.crashed and why != self.waiting:  # its drive filled up, say
+                self.waiting = why
+                self.js("nvWaiting", why)
 
-        self.in_thread(work, done, (self.env, None, False))
+        self.in_thread(work, done, (self.env, None, False, None))
         return True
 
     def in_thread(self, work, done, failed):
@@ -688,9 +693,8 @@ class App(Gtk.Application):
         if crashed:
             self.crash_page_at = time.monotonic()
         port = vault_port(self.env)
-        state = "crashed" if crashed else "taken" if nv_port.taken(port, bool(fp)) else service_state()
-        drive = "" if fp or crashed else nv_local.drive_missing()
-        self.load_local("setup.html", {"page": "waiting", "state": state, "port": port, "drive": drive})
+        self.waiting = {"state": "crashed"} if crashed else nv_local.why_waiting(self.env, port, service_state, bool(fp))
+        self.load_local("setup.html", {"page": "waiting", **self.waiting})
 
     # ---- web view policies
 
@@ -775,7 +779,7 @@ class App(Gtk.Application):
         title.set_markup("<span size='x-large' weight='bold'>The window stopped drawing</span>")
         body = Gtk.Label(label="Its page crashed again as soon as it came back, so the window has stopped loading it.\n"
                                "Your vault keeps running. You can open it in a browser at " + self.origin() + "/\n"
-                               "If this keeps happening, quit Nostr Vault from its tray icon and open it again.")
+                               "If this keeps happening, press Ctrl+Q to quit Nostr Vault, then open it again.")
         body.set_justify(Gtk.Justification.CENTER)
         body.set_line_wrap(True)
         button = Gtk.Button(label="Reload")
@@ -885,7 +889,7 @@ class App(Gtk.Application):
         if what == "setup" and self.page == "setup" and not self.setup_running:
             self.run_setup(str(msg.get("owner", "")), str(msg.get("data", "")), str(msg.get("port", "")), bool(msg.get("sdOk")))
         elif what == "start":
-            self.run_root(["systemctl", "start", "nostr-vault.service"], "Couldn't start the vault")
+            self.run_root(["systemctl", "start", "nostr-vault.service"], "Couldn't start your vault")
         elif what == "logs":
             nv_local.show_log(self.notify)
 
@@ -929,7 +933,7 @@ class App(Gtk.Application):
         if port:
             argv += ["--port", port]
         self.setup_running = True
-        self.spawn(argv, self.setup_done)
+        self.spawn(argv, lambda ok, out, code: self.setup_done(ok, out if ok else nv_local.setup_failed(code, out, argv[1:])))
 
     def setup_done(self, ok, out):
         self.setup_running = False
@@ -938,31 +942,30 @@ class App(Gtk.Application):
             self.js("nvSetupResult", {"ok": True, "text": out.strip().splitlines()[-1] if out.strip() else ""})
             GLib.timeout_add(900, lambda: (self.view is not None and self.load_vault(None), False)[1])
         else:
-            text = out.strip().splitlines()[-1] if out.strip() else "Setup was cancelled."
-            self.js("nvSetupResult", {"ok": False, "text": text.replace("nostr-vault-setup: ", "")})
+            self.js("nvSetupResult", {"ok": False, "text": out})
 
     def run_root(self, argv, failed):
-        def done(ok, out):
+        def done(ok, out, code):
             self.root_running -= 1
             if not ok:
-                self.notify(failed, out.strip()[-200:])
+                self.notify(failed, nv_local.start_failed(code, out, argv))
         self.root_running += 1
         self.spawn(["pkexec"] + argv, done)
 
-    def spawn(self, argv, done):
+    def spawn(self, argv, done):  # done(worked, output, exit code: None when it couldn't be run)
         try:
             p = Gio.Subprocess.new(argv, Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_MERGE)
         except GLib.Error as e:
-            done(False, e.message)
+            done(False, e.message, None)
             return
 
         def finished(proc, res):
             try:
                 _ok, out, _err = proc.communicate_utf8_finish(res)
             except GLib.Error as e:
-                done(False, e.message)
+                done(False, e.message, -1)
                 return
-            done(proc.get_successful(), out or "")
+            done(proc.get_successful(), out or "", proc.get_exit_status() if proc.get_if_exited() else -1)
 
         p.communicate_utf8_async(None, None, finished)
 

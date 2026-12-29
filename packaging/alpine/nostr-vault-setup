@@ -7,6 +7,7 @@
 #   nostr-vault-setup --pair      add a phone: shows a code to scan, then asks you to check four words
 #   nostr-vault-setup --devices   the devices this box lets in
 #   nostr-vault-setup --unpair npub1…   remove one of them
+#   nostr-vault-setup --stays     what removing the package leaves on this machine, and where
 # It writes /etc/nostr-vault/vault.env (no secrets in it: an npub and paths), adds the vault and its mesh to the
 # default runlevel (so they start on boot) and starts them.
 set -eu
@@ -34,6 +35,25 @@ listening() { # listening <port>: something listens on TCP <port> here
   else netstat -ltn 2>/dev/null | awk '{print $4}' | grep -Eq "[:.]$1\$"; fi
 }
 
+moved_to() { # where Storage > Move vault put the vault, when it did (as linux/native/lib/drive reads it)
+  f=$(old NV_DATA_DIR); f=${f:-$DEFAULT_DATA}/box/state.json
+  [ -f "$f" ] && [ ! -L "$f" ] && [ -r "$f" ] || return 0
+  head -c 5000 "$f" | sed -n 's/^{"vaultDir":"\(\/[^"\\[:cntrl:]]*\)"}$/\1/p'
+}
+stays() { # the package's pre-deinstall prints this too
+  d=$(old NV_DATA_DIR) m=$(moved_to)
+  echo "Removing Nostr Vault deletes none of your files. These stay on this machine:"
+  if [ -r "$ENV" ]; then
+    echo "  Your vault (notes, messages, photos): ${d:-$DEFAULT_DATA}${m:+ and $m}"
+    echo "  Its settings: $ETC"
+  fi
+  echo "  Its logs: /var/log/nostr-vault"
+  echo "  Its two system users: nvvault and nvmesh"
+}
+address() { # this machine's address on the network, not a container's or a VPN's. Prints nothing when it has none
+  ip -4 -o addr show scope global 2>/dev/null | awk '$2 !~ /^(docker|br-|veth|virbr|lxc|lxd|podman|cni|tun|tap|wg|tailscale|nvpn|fips)/ { sub(/\/.*/, "", $4); print $4; exit }'
+}
+
 local_vault() { # local_vault <pair|devices|unpair> [npub]: ask the running vault, as root; no setting is read or changed
   [ "$(id -u)" = 0 ] || die "run as root (doas nostr-vault-setup …)"
   [ -r "$ENV" ] || die "this box isn't set up yet; first: nostr-vault-setup --owner npub1…"
@@ -42,19 +62,26 @@ local_vault() { # local_vault <pair|devices|unpair> [npub]: ask the running vaul
 
 owner="" data="" port="" sd_ok=0 new_ok=0
 while [ $# -gt 0 ]; do
+  case "$1" in --owner|--data|--port) [ $# -ge 2 ] || die "$1 needs a value after it (see --help)" ;; esac
   case "$1" in
     --owner) owner=${2:-}; shift 2 ;;
     --data) data=${2:-}; shift 2 ;;
     --port) port=${2:-}; shift 2 ;;
     --sd-ok) sd_ok=1; shift ;;
     --new-ok) new_ok=1; shift ;;
-    --show) [ -r "$ENV" ] && grep -E '^NV_(OWNER|DATA_DIR|PORT)=' "$ENV"; exit 0 ;;
+    --show)
+      if [ -r "$ENV" ]; then
+        grep -E '^NV_(OWNER|DATA_DIR|PORT)=' "$ENV" || true
+        m=$(moved_to); [ -z "$m" ] || echo "MOVED_TO=$m"
+      fi
+      exit 0 ;;
+    --stays) stays; exit 0 ;;
     --suggest) suggest; exit 0 ;;
     # Before the settings below: these must never rewrite vault.env or restart the vault.
     --pair) local_vault pair ;;
     --devices) local_vault devices ;;
     --unpair) [ -n "${2:-}" ] || die "--unpair needs the device's npub (--devices shows them)"; local_vault unpair "$2" ;;
-    -h|--help) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) awk 'NR > 1 { if (!/^#/) exit; sub(/^# ?/, ""); print }' "$0"; exit 0 ;;
     *) die "unknown option $1 (see --help)" ;;
   esac
 done
@@ -68,7 +95,10 @@ printf '%s' "$owner" | grep -Eq '^npub1[02-9ac-hj-np-z]{58}$' || die "--owner mu
 data=${data:-$(old NV_DATA_DIR)}; data=${data:-$DEFAULT_DATA}; data=${data%/}
 case "$data" in /*) ;; *) die "--data must be a full path, starting with /" ;; esac
 case "$data" in *[!A-Za-z0-9._/@+-]*) die "--data may only have letters, digits and . _ / @ + - in it" ;; esac
-case "$data" in /|/bin*|/boot*|/dev*|/etc*|/lib*|/proc*|/run*|/sbin*|/sys*|/usr*|/tmp*) die "$data is a system folder; pick another place" ;; esac
+case "$data" in
+  /|/bin|/boot|/dev|/etc|/lib|/proc|/run|/sbin|/sys|/usr|/tmp|\
+  /bin/*|/boot/*|/dev/*|/etc/*|/lib/*|/proc/*|/run/*|/sbin/*|/sys/*|/usr/*|/tmp/*) die "$data is a system folder; pick another place" ;;
+esac
 case "$data" in */./*|*/../*|*/.|*/..) die "--data must not have . or .. in it" ;; esac
 [ -L "$data" ] && die "$data is a symlink; give the real path"
 [ -e "$data" ] && [ ! -d "$data" ] && die "$data is a file, not a folder"
@@ -83,7 +113,12 @@ case "$(df -P "$at" | awk 'NR == 2 { print $1 }')" in
   /dev/mmcblk*) [ "$sd_ok" = 1 ] || die "$data is on an SD card, which a vault wears out (a USB SSD is much better); add --sd-ok to use it anyway" ;;
 esac
 was=$(old NV_DATA_DIR)
-if [ -n "$was" ] && [ "$was" != "$data" ] && [ -n "$(ls -A "$was" 2>/dev/null)" ] && [ "$new_ok" != 1 ]; then
+# (A vault does start on a drive like that, and then can't save anything.)
+if [ "$data" != "$was" ] && [ "$(df -P -k "$at" | awk 'NR == 2 { print ($4 < 51200) }')" = 1 ]; then
+  die "the drive with $data is full. Nothing was changed. Make room there, or pick another place"
+fi
+# (Only a vault that has run has box/ or vault/. A setup that failed leaves mesh/ alone, and that is no vault to keep.)
+if [ -n "$was" ] && [ "$was" != "$data" ] && { [ -d "$was/box" ] || [ -d "$was/vault" ]; } && [ "$new_ok" != 1 ]; then
   die "your vault's data is in $was; $data would start an empty vault ($was stays as it is). Add --new-ok for that, or use Storage > Move vault in the app to move it"
 fi
 
@@ -92,13 +127,45 @@ port=${port:-$(old NV_PORT)}; port=${port:-8080}
 if ! printf '%s' "$port" | grep -Eq '^[0-9]+$' || [ "$port" -lt 1024 ] || [ "$port" -gt 65534 ]; then die "--port must be 1024 to 65534"; fi
 if [ "$port" = 3355 ] || [ "$port" = 3354 ]; then die "port 3355 is the engine's"; fi
 door=$((port + 1))
-if ! rc-service -q nostr-vault status 2>/dev/null; then
-  for p in "$port" "$door" 3355; do
-    listening "$p" && die "port $p is in use on this machine (netstat -ltnp shows by what)"
-  done
+# A running vault's own ports are no obstacle; a new one is checked like on a first setup.
+mine="" ran=0
+if rc-service -q nostr-vault status 2>/dev/null; then
+  ran=1; has=$(old NV_PORT); has=${has:-8080}; has_door=$(old NV_MESH_DOOR_PORT)
+  mine=" $has ${has_door:-$((has + 1))} 3355 "
 fi
+for p in "$port" "$door" 3355; do
+  case "$mine" in *" $p "*) continue ;; esac
+  if listening "$p"; then
+    if [ "$p" = "$port" ]; then die "port $p is already used by another program on this machine (netstat -ltnp shows which). Pick another with --port"
+    elif [ "$p" = "$door" ]; then die "the vault also needs port $p, the one after $port, and another program uses it (netstat -ltnp shows which). Pick another with --port"
+    else die "the vault also needs port 3355, and another program uses it (netstat -ltnp shows which). Close that program first"; fi
+  fi
+done
 
 install -d -m 755 "$ETC"
+# Until the vault answers, whatever ends this puts everything back as it was: the settings, or, with no vault here
+# before, no settings and nothing running. Files in the vault's folders are never touched.
+tmp="" before="" changed=0
+stop_all() { rc-service -q nostr-vault-mesh stop; rc-service -q nostr-vault stop; }
+undo() {
+  if [ -n "$before" ] && cmp -s "$before" "$ENV"; then return; fi # nothing to put back: a slow vault goes on starting
+  stop_all
+  if [ -n "$before" ]; then
+    mv -f "$before" "$ENV"
+    [ "$ran" = 0 ] || { rc-service -q nostr-vault start; rc-service -q nostr-vault-mesh start; }
+  else
+    rc-update -q del nostr-vault-mesh default; rc-update -q del nostr-vault default
+    rm -f "$ENV"
+  fi
+}
+end() {
+  rc=$?; set +e; trap '' HUP INT TERM
+  if [ "$changed" = 1 ]; then undo >/dev/null 2>&1; fi
+  rm -f ${tmp:+"$tmp"} ${before:+"$before"}
+  exit "$rc"
+}
+trap end EXIT; trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM
+rm -f "$ETC"/.vault.env.??????
 tmp=$(mktemp "$ETC/.vault.env.XXXXXX")
 {
   echo "# Nostr Vault: written by nostr-vault-setup (run it again to change these)."
@@ -109,23 +176,37 @@ tmp=$(mktemp "$ETC/.vault.env.XXXXXX")
   echo "HAVEN_MESH_PLAIN_PORT=$door"
   if [ -r "$ENV" ]; then grep -vE '^(#|NV_OWNER=|NV_DATA_DIR=|NV_PORT=|NV_MESH_DOOR_PORT=|HAVEN_MESH_PLAIN_PORT=)' "$ENV" | grep . || true; fi
 } >"$tmp"
-chmod 644 "$tmp" && mv -f "$tmp" "$ENV"
+chmod 644 "$tmp"
+if [ -r "$ENV" ]; then before=$(mktemp "$ETC/.vault.env.XXXXXX"); cp -p "$ENV" "$before"; fi
+if [ -n "$before" ]; then again="Your settings are back as they were."; else again="Nothing is set up yet, so you can try again, also with another place or port."; fi
+changed=1
+mv -f "$tmp" "$ENV"
+didnt_start() {
+  room=$(df -P -k "$at" 2>/dev/null | awk 'NR == 2 { print $4 }')
+  if [ "${room:-99999}" -lt 51200 ]; then echo "the drive with $data is full"
+  else echo "it didn't answer on port $port, and its log says why (/var/log/nostr-vault/vault.log)"; fi
+}
+failed() { tail -n 20 /var/log/nostr-vault/vault.log >&2 2>/dev/null || true; die "the vault didn't start: $(didnt_start). $again"; }
 
 # On boot (the default runlevel), and now. Restarting the vault stops the mesh first (it needs the vault), so the
 # data dir is set up with both stopped.
 rc-update -q add nostr-vault default
 rc-update -q add nostr-vault-mesh default
 rc-service -q nostr-vault-mesh stop 2>/dev/null || true
-rc-service -q nostr-vault restart
-rc-service -q nostr-vault-mesh start
+rc-service -q nostr-vault restart || failed
+rc-service -q nostr-vault-mesh start || failed
 
-i=0
+i=0 pid=""
 until [ "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/" 2>/dev/null || true)" != 000 ]; do
   i=$((i + 1))
-  if [ $i -gt 60 ]; then
-    tail -n 20 /var/log/nostr-vault/vault.log >&2 2>/dev/null || true
-    die "the vault didn't answer on port $port (/var/log/nostr-vault/vault.log shows why)"
+  # One that has run all along is slow, not broken (an old computer, a big vault): it gets three minutes.
+  [ $i != 20 ] || pid=$(pgrep -x havend || true)
+  if [ $i -gt 60 ] && { [ $i -gt 180 ] || [ -z "$pid" ] || [ "$(pgrep -x havend || true)" != "$pid" ]; }; then
+    failed
   fi
   sleep 1
 done
+changed=0
+at=$(address)
+echo "Open your vault at http://${at:-<this machine>}:$port/ from a computer or phone on your network."
 echo "ok: the vault is running on port $port, data in $data, owner $owner"

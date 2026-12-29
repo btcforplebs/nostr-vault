@@ -1,4 +1,4 @@
-// Box screen, Update: the running version and Check for update, or the app store that updates the box. `state`: the
+// Box screen, Update: the running version and how to update, or the app store that updates the box. `state`: the
 // status call's { value } | { error }.
 import { useState } from "preact/hooks"
 import { Part, Row } from "./Parts.jsx"
@@ -25,7 +25,8 @@ function Update({ api, version, store: given }) {
     try {
       const r = await api.update()
       const store = r.managed ? STORES[r.via] ?? given : null
-      setMsg({ ok: true, text: r.managed ? `Update Nostr Vault from ${store ?? "the app store that installed it"}.` : !r.started || r.via === "file" ? `Updates are manual for now. On the box, install the newer package from ${RELEASES}` : r.to ? `Updating ${r.from || version} to ${r.to}.` : "Update started." })
+      if (!r.managed && (!r.started || r.via === "file")) setMsg({ ok: true, manual: true })
+      else setMsg({ ok: true, text: r.managed ? `Update Nostr Vault from ${store ?? "the app store that installed it"}.` : r.to ? `Updating ${r.from || version} to ${r.to}.` : "Update started." })
     } catch (e) { setMsg({ ok: false, text: String(e?.message ?? e) }) }
     setBusy(false)
   }
@@ -34,10 +35,21 @@ function Update({ api, version, store: given }) {
       <Row label="Running" value={version ? `Version ${version}` : "—"} />
       {given ? <p class="muted small box-pad">Updates come from {given}: update Nostr Vault there.</p>
         : <>
-          <button type="button" class="settings-row box-action" disabled={busy} aria-busy={busy || undefined} onClick={run}>{busy ? "Asking the box…" : "Check for update and install"}</button>
-          <p class="muted small box-pad">Updates are manual for now: install the newer package on the box. There is no automatic way back to the old version yet.</p>
+          <button type="button" class="settings-row box-action" disabled={busy} aria-busy={busy || undefined} onClick={run}>{busy ? "Asking the box…" : "Update Nostr Vault"}</button>
+          <p class="muted small box-pad">The box doesn't look for updates or install them by itself yet.</p>
         </>}
-      {msg && <p class={`small box-pad ${msg.ok ? "muted" : "error"}`} role={msg.ok ? "status" : "alert"}>{msg.text}</p>}
+      {msg?.manual && <div class="small box-pad muted" role="status">
+        <p>To update, open the <a href={RELEASES} target="_blank" rel="noopener noreferrer">releases page</a> and find the newest one whose name ends in -linux. If its number is higher than the version above, download the file for your system and install it on the box, the same way you installed Nostr Vault:</p>
+        <ul>
+          <li>Debian, Ubuntu, Raspberry Pi OS: <code>sudo apt install ./the-file.deb</code></li>
+          <li>Fedora: <code>sudo dnf install ./the-file.rpm</code></li>
+          <li>Arch: <code>sudo pacman -U ./the-file.pkg.tar.zst</code></li>
+          <li>Alpine, as root: <code>apk add --allow-untrusted ./the-file.apk</code></li>
+          <li>Flatpak: <code>flatpak install ./the-file.flatpak</code></li>
+        </ul>
+        <p>Your vault, its owner and its port stay as they are.</p>
+      </div>}
+      {msg?.text && <p class={`small box-pad ${msg.ok ? "muted" : "error"}`} role={msg.ok ? "status" : "alert"}>{msg.text}</p>}
     </div>
   )
 }

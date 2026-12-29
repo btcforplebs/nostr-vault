@@ -34,6 +34,8 @@ EnvironmentFile=-/etc/nostr-vault/secrets.env
 # tries until the drive is back.)
 ExecStartPre=+/usr/lib/nostr-vault/drive check
 ExecStart=/usr/lib/nostr-vault/havend
+# A vault moved to another drive since it started: remember that drive, so a start without it is noticed.
+ExecStopPost=-+/usr/lib/nostr-vault/drive stopped
 Restart=always
 RestartSec=2
 # A small board has other jobs (as the container's limits).

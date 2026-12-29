@@ -8,9 +8,11 @@
 //   POST update   -> { started, manual, managed, via, from, to }       manual: nothing on the box can update it;
 //                    havend: started only with NV_UPDATE_HOOK set       the owner installs the newer package
 //                    managed: a store updates the box, via "startos" or "umbrel" (NV_UPDATE_VIA)
-//   status and storage carry move_off: true when Move is off (a store owns the disk, empty NV_MOVE_ROOT), and
+//   status and storage carry move_off: true when Move is off (a store owns the disk, or a Flatpak: empty NV_MOVE_ROOT), and
 //   status carries update_via (the store) when one updates the box
-//   POST move     { path } -> { ok, path, message }
+//   POST move     { path } -> { ok, path, message }                    then status.move: { from, to, phase, copiedBytes,
+//                    totalBytes, error, startedAt, finishedAt }   phase: stopping, copying, verifying, switching,
+//                    starting, done, failed; finishedAt is missing while it runs
 // A missing field reads as unknown, never as 0.
 import { getToken } from "nostr-tools/nip98"
 import { boxApiBase } from "./mode.js"

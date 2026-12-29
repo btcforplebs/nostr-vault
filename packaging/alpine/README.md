@@ -20,7 +20,8 @@ nostr-vault-setup --owner npub1…                     # starts it now and on ev
 Settings: `/etc/nostr-vault/vault.env` (`NV_OWNER`, `NV_DATA_DIR`, `NV_PORT`, …; read as shell `KEY=value` lines) and
 `/etc/nostr-vault/secrets.env` (0600, the vault's only). Logs: `/var/log/nostr-vault/vault.log` and `mesh.log`.
 Stop or start: `rc-service nostr-vault stop` (the mesh stops with it). Removing the apk stops both and takes them
-off the default runlevel; the data dir and `/etc/nostr-vault` stay.
+off the default runlevel, and lists what stays: the data dir, `/etc/nostr-vault`, the logs and the two users
+(`nostr-vault-setup --stays` shows it before).
 
 Not the same as the `.deb`: OpenRC has no `ProtectSystem` sandbox or memory caps, so the services run as their own
 users with no capabilities, but without the systemd units' read-only system around them.
@@ -37,5 +38,5 @@ box build in `web-vault/dist`:
 docker run --rm -v "$PWD:/src" -w /src alpine:3.22 packaging/alpine/build.sh /src/web-vault/dist /src/out-apk
 ```
 
-The apk is signed with a throwaway key made in the build: nothing here is published. A release needs its own
-signing key (its `.rsa.pub` for `/etc/apk/keys`).
+CI publishes nothing itself; a Linux release carries both apks. They are signed with a throwaway key made in the build,
+which is why a release's apk installs with `--allow-untrusted`: check it against the release's `SHA256SUMS` first.

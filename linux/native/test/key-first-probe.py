@@ -155,7 +155,7 @@ def spawn(argv, done):
         with open(answer, encoding="utf-8") as f:
             code, _, out = f.read().partition("\n")
         os.unlink(answer)
-        done(code == "0", out)
+        done(code == "0", out, int(code))
         return False
     GLib.timeout_add(200, look)
 

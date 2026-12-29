@@ -70,15 +70,16 @@ Homepage: https://github.com/btcforplebs/nostr-vault
 Section: net
 Priority: optional
 Depends: libc6 (>= $glibc), libgcc-s1, libnftnl11, libmnl0, libdbus-1-3, systemd, curl, ca-certificates, passwd
-Recommends: python3, python3-gi, python3-gi-cairo, gir1.2-gtk-3.0, gir1.2-webkit2-4.1 | gir1.2-webkit2-4.0, pkexec | policykit-1, gir1.2-ayatanaappindicator3-0.1 | gir1.2-appindicator3-0.1
+Recommends: python3, python3-gi, python3-gi-cairo, gir1.2-gtk-3.0, gir1.2-webkit2-4.1 | gir1.2-webkit2-4.0, pkexec | policykit-1, gir1.2-ayatanaappindicator3-0.1 | gir1.2-appindicator3-0.1, gir1.2-secret-1
 Installed-Size: $(du -sk "$pkg" | cut -f1)
 Description: your own Nostr vault on this machine
  The vault (relay, Blossom media and the web app) and its FIPS mesh, run as
  system services that start on boot. Phones and computers on the network open
  it at http://<this machine>:23355/ (setup says which port it took); your own
  devices also reach it over the mesh. On a desktop it adds a window and a tray
- icon. The machine never holds your secret key: the mesh has its own key, kept
- from the vault.
+ icon. The vault never gets your secret key. A key you make or bring in stays
+ in the app's window on that computer, locked with your password; with a signer
+ app it stays in that app. The mesh has its own key, kept from the vault.
 CTL
 mkdir -p "$out"
 dpkg-deb --root-owner-group -Zxz --build "$pkg" "$out/nostr-vault_${version}_${arch}.deb" >/dev/null
