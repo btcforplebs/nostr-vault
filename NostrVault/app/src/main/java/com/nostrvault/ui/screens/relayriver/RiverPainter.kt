@@ -23,6 +23,8 @@ import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.sp
 import com.nostrvault.ui.components.GlobeAccent
 import com.nostrvault.ui.components.GlobeLabel
@@ -276,12 +278,15 @@ internal class RiverPainter(private val text: TextMeasurer) {
             taken += Rect(p, r)
         }
         val zoom = scene.camera.zoom
+        // One column a side has the space beside it free for longer names.
+        val oneColumn = spots.indices.all { it % 2 == 1 || spots[it].center.x == spots[0].center.x }
         spots.forEachIndexed { i, spot ->
             val p = screen(spot.center)
             val r = spot.radius * scale
             val group = scene.map.groups[i]
             label(group.name, if (zoom > 1.9f) group.members?.let { RiverMap.count(it.size, "person", "people") } else null,
-                p.x, p.y + r + 4 * dp, if (zoom > 1.6f) 14f else 11.5f, limit = r * 4.2f)
+                p.x, p.y + r + 4 * dp, if (zoom > 1.6f) 14f else 11.5f,
+                limit = if (oneColumn) max(100 * dp, r * 4.2f) else r * 3.5f, shortens = true)
         }
     }
 
@@ -340,10 +345,10 @@ internal class RiverPainter(private val text: TextMeasurer) {
         }
     }
 
-    private fun DrawScope.measure(words: String, points: Float, weight: FontWeight): TextLayoutResult = text.measure(
+    private fun DrawScope.measure(words: String, points: Float, weight: FontWeight, widest: Int = Constraints.Infinity): TextLayoutResult = text.measure(
         words,
         TextStyle(color = GlobeLabel, fontSize = points.sp, fontWeight = weight, shadow = Shadow(Color.Black, blurRadius = 4 * dp)),
-        softWrap = false, maxLines = 1,
+        softWrap = false, maxLines = 1, overflow = TextOverflow.Ellipsis, constraints = Constraints(maxWidth = widest),
     )
 
     /**
@@ -352,10 +357,11 @@ internal class RiverPainter(private val text: TextMeasurer) {
      */
     private fun DrawScope.label(
         words: String, detail: String?, at: Float, y: Float, points: Float, limit: Float = 170 * dp, opacity: Float = 1f,
-        must: Boolean = false, backed: Boolean = false, above: Boolean = false,
+        must: Boolean = false, backed: Boolean = false, above: Boolean = false, shortens: Boolean = false,
     ) {
         if (y > size.height || (y < topBar && !must)) return
-        val name = measure(if (words.length > 26) words.take(25) + "…" else words, points, FontWeight.SemiBold)
+        val name = measure(if (words.length > 26) words.take(25) + "…" else words, points, FontWeight.SemiBold,
+            if (shortens) max(limit, 64 * dp).toInt() else Constraints.Infinity)
         if (name.size.width > max(limit, 64 * dp) && !must) return
         val under = detail?.let { measure(it, points - 2, FontWeight.Normal) }
         val width = max(name.size.width, under?.size?.width ?: 0).toFloat()
