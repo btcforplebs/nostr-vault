@@ -8,6 +8,7 @@
 #   nostr-vault-setup --pair      add a phone: shows a code to scan, then asks you to check four words
 #   nostr-vault-setup --devices   the devices this box lets in
 #   nostr-vault-setup --unpair npub1…   remove one of them
+#   nostr-vault-setup --stays     what removing the package leaves on this computer, and where
 # It writes /etc/nostr-vault/vault.env (no secrets in it: an npub and paths), lets the vault write to the data dir,
 # and enables the vault and its mesh (so they start on boot) and starts them.
 set -eu
@@ -80,7 +81,9 @@ bad_name() { # bad_name <path>: why this can't be the vault's folder, by its nam
   case "$d/" in *" /"*|*"/ "*) echo "--data can't have a folder whose name starts or ends with a space"; return ;; esac
   case "$d" in
     /run/media/*/*/*) ;; # USB drives, on Fedora and Arch
-    /|/bin*|/boot*|/dev*|/etc*|/lib*|/proc*|/run*|/sbin*|/sys*|/usr*|/tmp*) echo "$d is a system folder; pick another place"; return ;;
+    /|/bin|/boot|/dev|/etc|/lib|/lib32|/lib64|/libx32|/proc|/run|/sbin|/sys|/usr|/tmp|\
+    /bin/*|/boot/*|/dev/*|/etc/*|/lib/*|/lib32/*|/lib64/*|/libx32/*|/proc/*|/run/*|/sbin/*|/sys/*|/usr/*|/tmp/*)
+      echo "$d is a system folder; pick another place"; return ;;
   esac
   case "$d" in */./*|*/../*|*/.|*/..) echo "--data must not have . or .. in it"; return ;; esac
   [ ! -L "$d" ] || { echo "$d is a symlink; give the real path"; return; }
@@ -128,6 +131,24 @@ suggest() { # the window's pick: the first that isn't an SD card
   printf '%s\n' "$s"
 }
 
+moved_to() { if [ -x "$DRIVE" ]; then "$DRIVE" moved 2>/dev/null || true; fi; } # where Storage > Move vault put the vault (root sees it)
+stays() { # the package's prerm prints this too, so it is the same on every system
+  d=$(old NV_DATA_DIR) m=$(moved_to)
+  echo "Removing Nostr Vault deletes none of your files. These stay on this computer:"
+  if [ -r "$ENV" ]; then
+    echo "  Your vault (notes, messages, photos): ${d:-$DEFAULT_DATA}${m:+ and $m}"
+    echo "  Its settings: $ETC and /etc/systemd/system/nostr-vault*.d"
+  fi
+  if command -v dpkg >/dev/null; then echo "  Its start at login: /etc/xdg/autostart/nostr-vault-tray.desktop (apt purge removes this and the settings)"; fi
+  echo "  Its two system users: nvvault and nvmesh"
+  echo "  The window's own files, in each person's home folder: .local/share/nostr-vault-desktop,"
+  echo "    .config/nostr-vault-desktop and .cache/nostr-vault-desktop. If you keep your key in the app, it is in the"
+  echo "    first one: save a copy of your key before you delete that folder."
+}
+address() { # this machine's address on the network, not a container's or a VPN's. Prints nothing when it has none
+  ip -4 -o addr show scope global 2>/dev/null | awk '$2 !~ /^(docker|br-|veth|virbr|lxc|lxd|podman|cni|tun|tap|wg|tailscale|nvpn|fips)/ { sub(/\/.*/, "", $4); print $4; exit }'
+}
+
 local_vault() { # local_vault <pair|devices|unpair> [npub]: ask the running vault, as root; no setting is read or changed
   [ "$(id -u)" = 0 ] || die "run as root (sudo nostr-vault-setup …)"
   [ -r "$ENV" ] || die "this box isn't set up yet; first: nostr-vault-setup --owner npub1…"
@@ -136,20 +157,27 @@ local_vault() { # local_vault <pair|devices|unpair> [npub]: ask the running vaul
 
 owner="" data="" port="" sd_ok=0 new_ok=0
 while [ $# -gt 0 ]; do
+  case "$1" in --owner|--data|--port) [ $# -ge 2 ] || die "$1 needs a value after it (see --help)" ;; esac
   case "$1" in
     --owner) owner=${2:-}; shift 2 ;;
     --data) data=${2:-}; shift 2 ;;
     --port) port=${2:-}; shift 2 ;;
     --sd-ok) sd_ok=1; shift ;;
     --new-ok) new_ok=1; shift ;;
-    --show) [ -r "$ENV" ] && grep -E '^NV_(OWNER|DATA_DIR|PORT)=' "$ENV"; exit 0 ;;
+    --show)
+      if [ -r "$ENV" ]; then
+        grep -E '^NV_(OWNER|DATA_DIR|PORT)=' "$ENV" || true
+        m=$(moved_to); [ -z "$m" ] || echo "MOVED_TO=$m"
+      fi
+      exit 0 ;;
+    --stays) stays; exit 0 ;;
     --suggest) suggest; exit 0 ;;
     --places) places; exit 0 ;;
     # Before the settings below: these must never rewrite vault.env or restart the vault.
     --pair) local_vault pair ;;
     --devices) local_vault devices ;;
     --unpair) [ -n "${2:-}" ] || die "--unpair needs the device's npub (--devices shows them)"; local_vault unpair "$2" ;;
-    -h|--help) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) awk 'NR > 1 { if (!/^#/) exit; sub(/^# ?/, ""); print }' "$0"; exit 0 ;;
     *) die "unknown option $1 (see --help)" ;;
   esac
 done
@@ -172,7 +200,12 @@ at=$(nearest "$data")
 case "$(df -P "$at" | awk 'NR == 2 { print $1 }')" in
   /dev/mmcblk*) [ "$sd_ok" = 1 ] || die "$data is on an SD card, which a vault wears out (a USB SSD is much better); add --sd-ok to use it anyway" ;;
 esac
-if [ -n "$was" ] && [ "$was" != "$data" ] && [ -n "$(ls -A "$was" 2>/dev/null)" ] && [ "$new_ok" != 1 ]; then
+# (A vault does start on a drive like that, and then can't save anything.)
+if [ "$data" != "$was" ] && [ "$(df -P -k "$at" | awk 'NR == 2 { print ($4 < 51200) }')" = 1 ]; then
+  die "the drive with $data is full. Nothing was changed. Make room there, or pick another place"
+fi
+# (Only a vault that has run has box/ or vault/. A setup that failed leaves mesh/ alone, and that is no vault to keep.)
+if [ -n "$was" ] && [ "$was" != "$data" ] && { [ -d "$was/box" ] || [ -d "$was/vault" ]; } && [ "$new_ok" != 1 ]; then
   die "your vault's data is in $was; $data would start an empty vault ($was stays as it is). Add --new-ok for that, or use Storage > Move vault in the app to move it"
 fi
 
@@ -220,10 +253,52 @@ if [ -z "$engine" ]; then engine=$(next_free 3355 "$port" "$door") || exit 1
 elif ! free "$engine"; then die "port $engine, which your vault's engine uses, is taken by another program on this computer (ss -ltnp shows which). Close that program first"; fi
 
 install -d -m 755 "$ETC"
-# The copies made on the way to a new vault.env go however this ends, and so do an earlier run's that was killed.
-tmp="" before=""
-tidy() { rm -f ${tmp:+"$tmp"} ${before:+"$before"}; }
-trap tidy EXIT; trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM
+# Until the vault answers, whatever ends this puts everything back as it was: the settings, or, with no vault here
+# before, no settings and nothing running. So a first setup that fails can be tried again with another place, and
+# nothing goes on restarting behind it. Files in the vault's folders are never touched.
+NOTE=$ETC/data-drive
+tmp="" before="" note="" changed=0 ran=0
+UNITS="nostr-vault-mesh.service nostr-vault.service nostr-vault-drive.service nostr-vault-prepare.service"
+drop_ins() { # drop_ins [data dir]: the services may write only their own folders; a data dir elsewhere is added to each one's list
+  for unit in nostr-vault nostr-vault-mesh; do
+    d=/etc/systemd/system/$unit.service.d
+    if [ -z "${1:-}" ] || [ "$1" = "$DEFAULT_DATA" ]; then rm -f "$d/data-dir.conf"; continue; fi
+    mkdir -p "$d"
+    sub=$1; [ "$unit" = nostr-vault-mesh ] && sub=$1/mesh
+    {
+      echo "# Written by nostr-vault-setup: the data dir is $1."
+      echo "[Service]"
+      echo "ReadWritePaths=\"$sub\""
+      case "$1" in /home/*|/root/*) echo "ProtectHome=read-only" ;; esac
+    } >"$d/data-dir.conf"
+  done
+}
+undo() {
+  # The same settings as before: there is nothing to put back, and a vault that is only slow goes on starting.
+  if [ -n "$before" ] && cmp -s "$before" "$ENV"; then return; fi
+  # shellcheck disable=SC2086 # a list
+  systemctl stop $UNITS
+  if [ -n "$before" ]; then
+    mv -f "$before" "$ENV"
+    if [ -n "$note" ]; then mv -f "$note" "$NOTE"; else rm -f "$NOTE"; fi
+    drop_ins "$was"
+    /usr/lib/nostr-vault/hold-port; systemctl daemon-reload
+    [ "$ran" = 0 ] || systemctl start --no-block nostr-vault.service nostr-vault-mesh.service
+  else
+    systemctl disable nostr-vault.service nostr-vault-mesh.service
+    systemctl disable --now nostr-vault-port.socket; systemctl stop nostr-vault-port.service
+    rm -f "$ENV" "$NOTE" /etc/systemd/system/nostr-vault-port.socket.d/port.conf
+    drop_ins
+    systemctl daemon-reload
+  fi
+}
+end() {
+  rc=$?; set +e; trap '' HUP INT TERM
+  if [ "$changed" = 1 ]; then undo >/dev/null 2>&1; fi
+  rm -f ${tmp:+"$tmp"} ${before:+"$before"} ${note:+"$note"}
+  exit "$rc"
+}
+trap end EXIT; trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM
 rm -f "$ETC"/.vault.env.??????
 tmp=$(mktemp "$ETC/.vault.env.XXXXXX")
 {
@@ -239,44 +314,43 @@ tmp=$(mktemp "$ETC/.vault.env.XXXXXX")
 } >"$tmp"
 chmod 644 "$tmp"
 if [ -r "$ENV" ]; then before=$(mktemp "$ETC/.vault.env.XXXXXX"); cp -p "$ENV" "$before"; fi
-ran=0; if systemctl -q is-active nostr-vault.service 2>/dev/null; then ran=1; fi
+if [ -r "$NOTE" ]; then note=$(mktemp "$ETC/.vault.env.XXXXXX"); cp -p "$NOTE" "$note"; fi
+# (A vault that keeps failing is "activating" most of the time.)
+if systemctl -q is-active nostr-vault.service 2>/dev/null || [ "$(systemctl is-active nostr-vault.service 2>/dev/null || true)" = activating ]; then ran=1; fi
+if [ -n "$before" ]; then again="Your settings are back as they were."; else again="Nothing is set up yet, so you can try again, also with another place or port."; fi
+changed=1
 mv -f "$tmp" "$ENV"
-if ! /usr/lib/nostr-vault/hold-port; then
-  # Someone took it since the check above: the vault goes on as it was.
-  if [ -n "$before" ]; then
-    mv -f "$before" "$ENV"; /usr/lib/nostr-vault/hold-port || true
-    [ "$ran" = 0 ] || systemctl start nostr-vault.service nostr-vault-mesh.service || true
-  else rm -f "$ENV"; fi # no vault yet: the next try is a new one again, and may pick another port
-  die "couldn't take port $port for the vault"
-fi
-tidy; before=""
+# (Someone may have taken it since the check above.)
+/usr/lib/nostr-vault/hold-port || die "couldn't take port $port for the vault. $again"
 new_folder "$data"
 "$DRIVE" new # which drive the vault is on, so a start without that drive is noticed
-# The services may write only their own folders; a data dir elsewhere is added to each one's list.
-for unit in nostr-vault nostr-vault-mesh; do
-  d=/etc/systemd/system/$unit.service.d
-  if [ "$data" = "$DEFAULT_DATA" ]; then rm -f "$d/data-dir.conf"; continue; fi
-  mkdir -p "$d"
-  sub=$data; [ "$unit" = nostr-vault-mesh ] && sub=$data/mesh
-  {
-    echo "# Written by nostr-vault-setup: the data dir is $data."
-    echo "[Service]"
-    echo "ReadWritePaths=\"$sub\""
-    case "$data" in /home/*|/root/*) echo "ProtectHome=read-only" ;; esac
-  } >"$d/data-dir.conf"
-done
+drop_ins "$data"
+
+since=$(date +%s)
+journal() { journalctl -u "$1" --since "@$since" -o cat --no-pager 2>/dev/null || true; }
+didnt_start() { # why the vault didn't start, in a sentence
+  room=$(df -P -k "$(nearest "$data")" 2>/dev/null | awk 'NR == 2 { print $4 }')
+  prepared=$(journal nostr-vault-prepare.service | sed -n 's/^prepare: //p' | tail -1)
+  if [ "${room:-99999}" -lt 51200 ]; then echo "the drive with $data is full"
+  elif [ -s /run/nostr-vault-drive-missing ]; then sed 's/\. Your vault stays stopped.*//' /run/nostr-vault-drive-missing
+  elif [ -n "$prepared" ]; then echo "$prepared"
+  elif journal nostr-vault.service | grep -qi 'permission denied'; then echo "the vault's own user can't write in $data"
+  else echo "it didn't answer on port $port, and its log says why (journalctl -u nostr-vault)"; fi
+}
+failed() { journal nostr-vault.service | tail -20 >&2; die "the vault didn't start: $(didnt_start). $again"; }
 
 systemctl daemon-reload
 systemctl enable -q nostr-vault.service nostr-vault-mesh.service
-systemctl restart nostr-vault-prepare.service nostr-vault.service nostr-vault-mesh.service
+systemctl restart nostr-vault-prepare.service nostr-vault.service nostr-vault-mesh.service || failed
 
-i=0
 until [ "$(curl -s -m 2 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/" 2>/dev/null || true)" != 000 ]; do
-  i=$((i + 1))
-  if [ $i -gt 60 ]; then
-    journalctl -u nostr-vault.service -n 20 --no-pager >&2 || true
-    die "the vault didn't answer on port $port (journalctl -u nostr-vault shows why)"
-  fi
+  # One that keeps stopping won't come up. One that runs and never stopped is slow, not broken (an old computer, a big
+  # vault): it gets three minutes.
+  stops=$(systemctl show -P NRestarts nostr-vault.service 2>/dev/null || true) took=$(($(date +%s) - since))
+  if [ "${stops:-0}" -ge 8 ] || [ $took -gt 180 ] || { [ $took -gt 60 ] && [ "$stops" != 0 ]; }; then failed; fi
   sleep 1
 done
+changed=0
+at=$(address)
+echo "Open your vault at http://${at:-<this machine>}:$port/ from a computer or phone on your network, or at http://127.0.0.1:$port/ on this one."
 echo "ok: the vault is running on port $port, data in $data, owner $owner"

@@ -4,27 +4,34 @@
 #   drive check   0 when it is there (or the vault is on the system drive); else says which drive is missing, and 1
 #   drive note    after a start: remember which drive the vault is on (a vault from before this version gets it here)
 #   drive new     from nostr-vault-setup, before a vault's first start: its folder may still be made
+#   drive stopped after the vault stopped: the same as note, but only while its drives are there. A vault that was moved
+#                 since the last start is noted here, so the next start knows its drive
+#   drive moved   the place Storage > Move vault put the vault, if it did
 #   drive wait    nostr-vault-drive.service: until the drive is back, then start the vault
 set -eu
 ENV=/etc/nostr-vault/vault.env
 NOTE=/etc/nostr-vault/data-drive
 MISSING=/run/nostr-vault-drive-missing # what the window shows (nv_local.py)
+FULL=/run/nostr-vault-drive-full # the place whose drive has no room left, for the window too
 DEFAULT_DATA=/var/lib/nostr-vault
 
 val() { if [ -r "$2" ]; then sed -n "s/^$1=//p" "$2" | tail -1; fi; } # val <key> <file>
 data=$(val NV_DATA_DIR "$ENV" | sed 's/^"\(.*\)"$/\1/'); data=${data:-$DEFAULT_DATA}; data=${data%/}
 
 vault_there() { [ -d "$data/mesh" ] || [ -d "$data/box" ] || [ -d "$data/vault" ]; }
+# The computer's own mounts (process 1's). Started by nostr-vault.service this script sees that service's view, where
+# every folder the vault may write to looks like a drive of its own.
+mounts() { findmnt -N 1 "$@" 2>/dev/null; }
 # A drive systemd mounts when someone looks shows up as "autofs" until it really is there.
-mounted() { findmnt -n -o FSTYPE -M "$1" 2>/dev/null | grep -qvx autofs; }
+mounted() { mounts -n -o FSTYPE -M "$1" | grep -qvx autofs; }
 # Storage > Move vault puts the vault itself in another place and leaves the rest here. That place, when it is gone: the
 # engine would make it again, empty, wherever it may. The vault's user can write this file, so nothing but a path
 # written the way havend writes it counts (SaveVaultDir, haven-go/internal/box/move.go), and all we do is look there.
-moved_away() {
+moved_to() {
   f=$data/box/state.json
   [ -f "$f" ] && [ ! -L "$f" ] || return 0
   to=$(head -c 5000 "$f" | sed -n 's/^{"vaultDir":"\(\/[^"\\[:cntrl:]]*\)"}$/\1/p')
-  if [ -n "$to" ] && [ ! -d "$to" ]; then printf '%s' "$to"; fi
+  printf '%s' "$to"
 }
 unmounted_in_fstab() { # the place in /etc/fstab that the vault's folder is under, when nothing is mounted there
   [ -r /etc/fstab ] || return 0
@@ -55,35 +62,58 @@ check() { # sets $why
     fi
   fi
   if [ -z "$why" ]; then
-    at=$(moved_away)
-    if [ -n "$at" ]; then why="the drive with your vault isn't connected: the one with the folder $at, where you moved your vault. $back"; fi
+    # Where it was moved to. A folder there isn't enough: one from before this version, made when the drive was away,
+    # is an empty vault. Only a drive we saw it on ourselves counts, so a vault moved anywhere else always starts.
+    to=$(moved_to) at="" label=""
+    if [ -n "$to" ] && [ "$(val MOVED "$NOTE")" = "$to" ]; then at=$(val MOVED_MOUNT "$NOTE") label=$(val MOVED_LABEL "$NOTE"); fi
+    if [ -n "$to" ]; then [ -e "$to/." ] || true; fi
+    if [ -n "$at" ] && [ "$at" != / ] && ! mounted "$at"; then
+      why="the drive with your vault isn't connected: ${label:+\"$label\", }the one at $at, where you moved your vault. $back"
+      if [ -d "$to" ]; then own="There is a folder $to without that drive. If you put your vault there yourself, run: sudo nostr-vault-setup --new-ok"; fi
+    elif [ -n "$to" ] && [ ! -d "$to" ]; then
+      why="the drive with your vault isn't connected: the one with the folder $to, where you moved your vault. $back"
+    fi
   elif vault_there; then own="There is a vault in $data without that drive. If you moved it there yourself, run: sudo nostr-vault-setup --new-ok"; fi
   [ -z "$why" ]
 }
 
+on() { # on <folder>: sets $m and $label, the drive it is on
+  at=$1; while [ ! -e "$at" ]; do at=$(dirname "$at"); done
+  m=$(mounts -n -o TARGET -T "$at" | tail -1)
+  label=$(mounts -n -o LABEL -T "$at" | tail -1 | tr -d '[:cntrl:]"')
+}
 note() { # note <0|1>: whether the vault has started there
-  at=$data; while [ ! -e "$at" ]; do at=$(dirname "$at"); done
-  m=$(findmnt -n -o TARGET -T "$at" 2>/dev/null | tail -1); [ -n "$m" ] || return 0
-  label=$(findmnt -n -o LABEL -T "$at" 2>/dev/null | tail -1 | tr -d '[:cntrl:]"')
+  on "$data"; [ -n "$m" ] || return 0
   now=$(printf '# Nostr Vault: the drive the vault is on (/usr/lib/nostr-vault/drive writes this).\nDIR=%s\nMOUNT=%s\nLABEL=%s\nSTARTED=%s' "$data" "$m" "$label" "$1")
+  to=$(moved_to)
+  if [ -n "$to" ] && [ -d "$to" ]; then on "$to"; now=$(printf '%s\nMOVED=%s\nMOVED_MOUNT=%s\nMOVED_LABEL=%s' "$now" "$to" "$m" "$label"); fi
   [ "$now" != "$(cat "$NOTE" 2>/dev/null || true)" ] || return 0
   printf '%s\n' "$now" >"$NOTE.new"; chmod 644 "$NOTE.new"; mv -f "$NOTE.new" "$NOTE"
+}
+full() { # never stops a start: a vault may well run with little room
+  out=""
+  for d in "$data" "$(moved_to)"; do
+    if [ -n "$d" ] && [ -d "$d" ] && [ "$(df -P -k "$d" 2>/dev/null | awk 'NR == 2 { print ($4 < 51200) }')" = 1 ]; then on "$d"; out=${m:-$d}; fi
+  done
+  if [ -n "$out" ]; then printf '%s\n' "$out" >"$FULL.new" && chmod 644 "$FULL.new" && mv -f "$FULL.new" "$FULL"; else rm -f "$FULL"; fi
 }
 
 tell() { printf '%s\n' "$why" >"$MISSING.new"; chmod 644 "$MISSING.new"; mv -f "$MISSING.new" "$MISSING"; }
 
 case "${1:-}" in
   check)
-    if check; then rm -f "$MISSING"; exit 0; fi
+    if check; then rm -f "$MISSING"; full || true; exit 0; fi
     tell; echo "$why" >&2
     [ -z "$own" ] || echo "$own" >&2
     exit 1 ;;
   note) if vault_there; then note 1; fi ;;
+  stopped) if check && vault_there; then note 1; fi ;;
+  moved) moved_to ;;
   new) if vault_there; then note 1; else note 0; fi ;;
   wait)
     if check; then [ -e "$MISSING" ] || exit 0; else tell; fi # (there, and nothing said: the start failed over something else)
     until check; do sleep 5; done
     echo "the drive with your vault is back: starting the vault"
     exec systemctl start --no-block nostr-vault.service ;;
-  *) echo "usage: drive check|note|new|wait" >&2; exit 2 ;;
+  *) echo "usage: drive check|note|new|stopped|moved|wait" >&2; exit 2 ;;
 esac

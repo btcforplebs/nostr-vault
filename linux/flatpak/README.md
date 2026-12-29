@@ -17,7 +17,8 @@ stays for Pis and servers that run the vault at boot.
   GNOME), the vault runs as a background app, and opening the app shows the window. Closing the window never stops it.
   Quit is in the tray and on Ctrl+Q.
 - **No mesh yet.** The mesh key must stay apart from the vault, and that part is reviewed on its own before it ships.
-- **Not on Flathub.** CI makes a `.flatpak` bundle per arch as a run artifact. Nothing is published.
+- **Not on Flathub.** CI makes a `.flatpak` bundle per arch as a run artifact and publishes nothing itself;
+  a Linux release carries both files. To update, install the newer one the same way.
 
 ## Build
 

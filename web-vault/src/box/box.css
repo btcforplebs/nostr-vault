@@ -9,6 +9,8 @@
 .box-meter { flex-basis: 100%; height: 6px; border-radius: 3px; background: var(--hair, rgba(127, 127, 127, 0.25)); overflow: hidden; }
 .box-meter > span { display: block; height: 100%; background: var(--accent, #0a84ff); }
 .box-meter > span.full { background: #ff453a; }
+.box-meter-full { flex-basis: 100%; }
+.box-form pre { margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .box-action { width: 100%; border: 0; border-radius: 0; background: none; color: var(--accent, #0a84ff); font: inherit; text-align: left; cursor: pointer; }
 .box-action[disabled] { opacity: 0.6; cursor: default; }
 .box-form { padding: 10px 16px; display: grid; gap: 10px; }

@@ -3,8 +3,9 @@
 const GB = 1e9
 const npub = c => `npub1${c.repeat(58)}`
 
-/** `store`: "startos" or "umbrel" for a box a store installed (NV_UPDATE_VIA, empty NV_MOVE_ROOT). */
-export function mockBox({ now = () => Date.now(), store } = {}) {
+/** `more`: what status says on top of this, such as a `move` or a fuller disk. `flatpak`: Move is off with no store.
+ *  `store`: "startos" or "umbrel" for a box a store installed (NV_UPDATE_VIA, empty NV_MOVE_ROOT). */
+export function mockBox({ now = () => Date.now(), store, flatpak, more = {} } = {}) {
   const state = {
     version: "1.0.0", started: now() - 3 * 86400e3 - 4 * 3600e3,
     path: "/data", used: 18.4 * GB, total: 512 * GB,
@@ -21,9 +22,9 @@ export function mockBox({ now = () => Date.now(), store } = {}) {
       version: state.version, uptime: Math.floor((now() - state.started) / 1000),
       mem: { used: 0.9 * GB, total: 4 * GB }, disk: { used: state.used, total: state.total },
       mesh: { up: true, npub: npub("z"), peers: 3 },
-      ...(store && { update_via: store, move_off: true }),
+      ...(store && { update_via: store, move_off: true }), ...(flatpak && { move_off: true }), ...more,
     })
-    if (method === "GET" && name === "storage") return answer(200, { path: state.path, used: state.used, free: state.total - state.used, total: state.total, ...(store && { move_off: true }) })
+    if (method === "GET" && name === "storage") return answer(200, { path: state.path, used: state.used, free: state.total - state.used, total: state.total, ...((store || flatpak) && { move_off: true }) })
     if (method === "GET" && name === "devices") return answer(200, { box: { npub: npub("z"), name: "Box", approved: true }, devices: state.devices, paired: true })
     if (method === "POST" && name === "devices/remove") {
       const { npub: n } = JSON.parse(body ?? "{}")

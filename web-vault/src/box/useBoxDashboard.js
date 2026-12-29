@@ -5,9 +5,11 @@ import { useEffect, useMemo, useState } from "preact/hooks"
 import { BOX } from "./mode.js"
 import { boxApi } from "./api.js"
 import { syncApi } from "./api-sync.js"
+import { isMoving } from "./sections/MoveProgress.jsx"
 
 export const BOX_PARTS = ["status", "storage", "devices", "contents", "connections", "logs", "vaultStatus"]
 const POLL_MS = 30_000
+const MOVE_POLL_MS = 5_000 // while the vault moves to another drive
 
 /** `on`: box mode (tests pass true); `api`: a boxApi (tests and the harness pass one over a mock).
  *  `sync`: a syncApi; a mock box (given api) with none has no sync rows.
@@ -25,6 +27,12 @@ export function useBoxDashboard(ctx, { on = BOX, api: given, sync: givenSync } =
     const t = setInterval(() => { for (const p of ["status", "connections", "logs", "vaultStatus"]) load(p) }, POLL_MS)
     return () => clearInterval(t)
   }, [api])
+  const moving = isMoving(data.status?.value?.move)
+  useEffect(() => {
+    if (!api || !moving) return
+    const t = setInterval(() => load("status"), MOVE_POLL_MS)
+    return () => clearInterval(t)
+  }, [api, moving])
   return api ? { api, sync, data, load, look } : null
 }
 

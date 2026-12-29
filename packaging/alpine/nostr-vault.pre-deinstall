@@ -4,4 +4,5 @@ rc-service -q nostr-vault-mesh stop 2>/dev/null || true
 rc-service -q nostr-vault stop 2>/dev/null || true
 rc-update -q del nostr-vault-mesh default 2>/dev/null || true
 rc-update -q del nostr-vault default 2>/dev/null || true
+/usr/bin/nostr-vault-setup --stays 2>/dev/null || true
 exit 0

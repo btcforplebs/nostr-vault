@@ -290,8 +290,8 @@ class Supervisor:
             "NV_NEWS_FILE": os.path.join(env["NV_DATA_DIR"], "news.json"),  # nv_alerts.py reads it
         }.items():
             launcher.setenv(k, v, True)
-        for k in ("NV_UPDATE_HOOK", "NV_MOVE_ROOT"):  # updates come from Flatpak; no moving out of the sandbox in v1
-            launcher.unsetenv(k)
+        launcher.unsetenv("NV_UPDATE_HOOK")  # updates come from Flatpak
+        launcher.setenv("NV_MOVE_ROOT", "", True)  # no moving out of the sandbox: set and empty hides Move vault
         fd = os.open(log, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_CLOEXEC, 0o600)
         launcher.take_stdout_fd(fd)
         launcher.take_fd(os.dup(self.port.fileno()), 3)

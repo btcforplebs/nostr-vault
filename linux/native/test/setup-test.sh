@@ -101,6 +101,39 @@ old "NV_PORT=8080
 "; touch $T/active; hold 8080 8081 3355; sh "$S" >/dev/null 2>&1; is "running: its own ports are no obstacle" "$(ports)" "8080 8081 8081 "
 sh "$S" --port 8081 >/dev/null 2>&1; let_go; rm $T/active; is "moved onto its own door's port" "$(ports)" "8081 8082 8082 "
 
+echo "== words, and a setup that fails"
+r=$(sh "$S" --help); says "--help" "$r" "--stays"; case "$r" in *"set -eu"*) no "--help shows the script" ;; *) ok "--help shows no script" ;; esac
+for o in --data --port --owner; do says "$o with nothing after it" "$(sh "$S" $o 2>&1)" "$o needs a value after it"; done
+clean; printf '#!/bin/sh\necho "2: docker0    inet 172.17.0.1/16 scope global docker0"\necho "3: eth0    inet 192.168.1.20/24 brd 192.168.1.255 scope global eth0"\n' >$B/ip; chmod 755 $B/ip
+says "it says the address" "$(sh "$S" --owner $NPUB | head -1)" "http://192.168.1.20:23355/"; printf '#!/bin/sh\n' >$B/ip; clean; says "or how it looks" "$(sh "$S" --owner $NPUB | head -1)" "http://<this machine>:23355/"; rm $B/ip
+for d in /usrdata/v /library/v /binder/v /developer/v; do says "$d is no system folder" "$(try --data $d)" "ok: the vault"; done
+for d in /usr/v /lib64/v /bin/v /tmp/v /run/v; do says "$d is one" "$(try --data $d)" "is a system folder"; done
+# The vault never answers: curl gets nothing, sleep doesn't wait, the services say what they were asked.
+mv $B/curl $T/curl; mv $B/systemctl $T/systemctl; printf '#!/bin/sh\nprintf 000\n' >$B/curl; printf '#!/bin/sh\n' >$B/sleep; printf '#!/bin/sh\n' >$B/journalctl
+printf '#!/bin/sh\necho "$*" >>%s/asked\ncase "$*" in *is-active*) exit 3 ;; "show -P NRestarts"*) echo "${RESTARTS:-9}" ;; esac\n' $T >$B/systemctl; chmod 755 $B/*
+left() { ls -A /etc/nostr-vault; ls /etc/systemd/system/nostr-vault*.d 2>/dev/null | grep conf; }
+rm -f $T/asked; says "a first setup that fails" "$(try --data /srv/first/v)" "Nothing is set up yet, so you can try again, also with another place or port."
+is "leaves no settings" "$(left)" ""
+is "and nothing running, now or at boot" "$(grep -c -e '^stop nostr-vault-mesh.service nostr-vault.service nostr-vault-drive.service' -e '^disable nostr-vault.service' -e '^disable --now nostr-vault-port.socket' $T/asked)" 3
+mkdir -p /srv/first/v/mesh; mv $B/curl $T/no; cp $T/curl $B/curl; says "the next try takes another place" "$(sh "$S" --owner $NPUB --data /srv/second/v 2>&1 | tail -1)" "data in /srv/second/v"
+was=$(cat /etc/nostr-vault/vault.env /etc/nostr-vault/data-drive /etc/systemd/system/nostr-vault.service.d/data-dir.conf); mv $T/no $B/curl
+says "a change that fails" "$(sh "$S" --data /srv/third/v --port 9100 2>&1 | tail -1)" "Your settings are back as they were."
+is "puts everything back" "$(cat /etc/nostr-vault/vault.env /etc/nostr-vault/data-drive /etc/systemd/system/nostr-vault.service.d/data-dir.conf)" "$was"; is "and keeps no copies" "$(left | grep -c '^\.')" 0
+rm $T/asked; sh "$S" >/dev/null 2>&1; is "the same settings again: a slow vault is left to start" "$(grep -c '^stop' $T/asked)" 0
+# From before this version: vault.env names a folder that never held a vault, only the mesh/ that prepare made.
+cp $T/curl $B/curl; old "NV_PORT=8080
+"; sed -i 's|^NV_DATA_DIR=.*|NV_DATA_DIR=/srv/first/v|' /etc/nostr-vault/vault.env; says "after an older version's failed setup" "$(sh "$S" --data /srv/second/v 2>&1 | tail -1)" "data in /srv/second/v"
+mkdir -p /srv/second/v/box; says "a real vault still isn't left by mistake" "$(sh "$S" --data /srv/third/v 2>&1 | tail -1)" "Add --new-ok"
+printf '#!/bin/sh\nprintf 000\n' >$B/curl; drives "/dev/sda1 5 1 10 99% /"; printf '#!/bin/sh\nprintf "h\\n/dev/root0 9 9 10 99%%%% /\\n"\n' >$B/df
+says "a full drive" "$(try --data /srv/third/v)" "the drive with /srv/third/v is full"; rm $B/df
+printf '#!/bin/sh\necho "prepare: /srv/third/v is a symlink; give the real path"\n' >$B/journalctl; says "what prepare said" "$(try --data /srv/third/v)" "didn't start: /srv/third/v is a symlink"
+(sleep 1; sh "$S" --owner $NPUB --data /srv/third/v >/dev/null 2>&1) & rm $B/sleep $B/journalctl; wait; is "stopped with everything back" "$(left)" ""
+clean; RESTARTS=0 sh "$S" --owner $NPUB --data /srv/third/v >/dev/null 2>&1 & w=$!; for i in $(seq 1 50); do [ -e /etc/nostr-vault/vault.env ] && break; sleep 0.1; done; sleep 1; kill $w; wait $w; is "ended half way" "$? $(left)" "143 "
+mv $T/curl $B/curl; mv $T/systemctl $B/systemctl; rm -f $T/asked
+mkdir -p /var/lib/nostr-vault/box; try >/dev/null; r=$(sh "$S" --stays); says "what stays" "$r" "photos): /var/lib/nostr-vault"; case "$r" in *" and /mnt"*) no "a place it isn't in" ;; *) ok "and no other place" ;; esac
+printf '{"vaultDir":"/mnt/ssd/vault"}' >/var/lib/nostr-vault/box/state.json; says "a moved vault: what stays" "$(sh "$S" --stays)" "/var/lib/nostr-vault and /mnt/ssd/vault"; is "a moved vault: --show" "$(sh "$S" --show | tail -1)" "MOVED_TO=/mnt/ssd/vault"
+r=$(sh "$N/debian/postrm" purge); says "purge" "$r" "left in /var/lib/nostr-vault"; is "purge deletes no vault" "$(ls /var/lib/nostr-vault/box)" state.json; rm -rf /var/lib/nostr-vault
+
 echo "== a drive that isn't connected"
 D=/usr/lib/nostr-vault/drive
 start() { sh $D check 2>&1 && NV_DATA_DIR=$(env NV_DATA_DIR) sh $N/lib/prepare 2>&1 && sh $D note; } # as nostr-vault-prepare.service
@@ -133,6 +166,22 @@ if mount -t tmpfs nvst /mnt/ssd 2>/dev/null; then
   printf 'UUID=1 /mnt/ssd ext4 nofail 0 0\n' >/etc/fstab; says "and with the drive in fstab" "$(start | head -1)" "the one at /mnt/ssd"; cat $T/fstab >/etc/fstab 2>/dev/null || : >/etc/fstab
   (sleep 2; mount -t tmpfs nvst3 /mnt/ssd; mkdir -p $V/mesh) & printf '#!/bin/sh\necho "$*" >>%s/asked\n' $T >$B/systemctl
   sh $D wait >/dev/null; is "waiting for it, then the vault is started" "$(cat $T/asked)" "start --no-block nostr-vault.service"; umount /mnt/ssd
+  # Moved to a drive, once opened empty without it by an older version: that folder is still under the drive's place.
+  rm -f $T/asked; printf '#!/bin/sh\ncase "$*" in *is-active*) false ;; esac\n' >$B/systemctl; clean; rm -rf /var/lib/nostr-vault /mnt/ssd/*; mkdir -p /mnt/ssd/vault/db /var/lib/nostr-vault/box /var/lib/nostr-vault/mesh; chown -R nvvault: /mnt/ssd/vault /var/lib/nostr-vault; chown nvmesh: /var/lib/nostr-vault/mesh
+  try >/dev/null; mount -t tmpfs nvst /mnt/ssd; mkdir /mnt/ssd/vault; printf '{"vaultDir":"/mnt/ssd/vault"}' >$J
+  sh $D stopped; is "moved while it ran: its drive is known once it stops" "$(sed -n 's/^MOVED_MOUNT=//p' /etc/nostr-vault/data-drive)" /mnt/ssd
+  is "it starts with its drive" "$(start; echo $?)" 0; umount /mnt/ssd
+  r=$(start); says "without it, the old empty folder isn't opened" "$r" "the one at /mnt/ssd, where you moved your vault"; says "and there is a way out" "$r" "nostr-vault-setup --new-ok"
+  sh $D stopped; is "a stop without the drive forgets nothing" "$(sed -n 's/^MOVED_MOUNT=//p' /etc/nostr-vault/data-drive)" /mnt/ssd
+  mount -t tmpfs nvst /mnt/ssd; mkdir /mnt/ssd/vault; is "its drive back" "$(start; echo $?)" 0; umount /mnt/ssd
+  says "really moved there by hand" "$(sh "$S" --new-ok 2>&1 | tail -1)" "ok: the vault"; is "then it starts, and goes on starting" "$(start; echo $?; start; echo $?)" "0
+0"
+  # Never in the way of a healthy moved vault: no note yet (updated from an older version), or on the system drive.
+  rm /etc/nostr-vault/data-drive; is "no note yet" "$(start; echo $?)" 0; is "a place on the system drive" "$(sed -n 's/^MOVED_MOUNT=//p' /etc/nostr-vault/data-drive; start; echo $?)" "/
+0"
+  mkdir -p /mnt/other/vault; mount -t tmpfs nvst /mnt/ssd; mkdir /mnt/ssd/vault; sh $D note; umount /mnt/ssd; printf '{"vaultDir":"/mnt/other/vault"}' >$J; is "moved again, and the first drive is gone" "$(start; echo $?)" 0
+  mount -t tmpfs -o size=1m nvst /mnt/other; mkdir /mnt/other/vault; is "a full drive stops no start" "$(start; echo $?)" 0; is "but it is said which" "$(cat /run/nostr-vault-drive-full)" /mnt/other
+  umount /mnt/other; mkdir -p /mnt/other/vault; sh $D new; sh $D check; is "and no more once there is room" "$(ls /run/nostr-vault-drive-full 2>/dev/null)" ""; rm -rf $J /mnt/ssd/vault
   # Formats that keep no owner, and read-only drives, as findmnt names them.
   mount -t tmpfs -o ro nvst /mnt/far && says "a read-only drive" "$(try --data /mnt/far/v)" "read-only"; umount /mnt/far
 else echo "NOTE: no mounts here (no SYS_ADMIN), so the drive checks are left out"; fi
