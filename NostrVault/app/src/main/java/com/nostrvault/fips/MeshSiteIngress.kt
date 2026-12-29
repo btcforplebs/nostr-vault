@@ -1,7 +1,7 @@
 package com.nostrvault.fips
 
 /**
- * One ask for a loopback door to an npub's port 80 (`NvFipsIngress`), with the reason when there is none, so the
+ * One ask for a loopback door to one port of an npub (`NvFipsIngressPort`), with the reason when there is none, so the
  * in-app browser can say which (iOS/Mac: Models/MeshSiteIngress.swift).
  */
 sealed interface MeshSiteIngress {

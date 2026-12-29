@@ -42,22 +42,25 @@ class MeshPortRouteTest {
     }
 
     @Test fun aTunnelThatGoesBeforeTheDialSendsNothing() {
-        val title = FipsUrl.htmlEscaped(MeshPage.OtherPort.title)
+        val meshOff = FipsUrl.htmlEscaped(MeshPage.MeshOffOtherPort.detail)
         val server = MockWebServer().apply { start(ip("127.0.0.1"), 0) }
         try {
             server.enqueue(MockResponse().setBody("no"))
+            var doors = 0
             val url = "http://$npub.fips:${server.port}/"
-            fun read(route: FakeRoute) = (MeshSiteFetcher({ error("port 80 only") }, retryWindowMs = 200, retryPauseMs = 50, portRoute = route)
+            fun read(route: FakeRoute) = (MeshSiteFetcher({ _, _ -> doors++; MeshSiteIngress.MeshOff }, retryWindowMs = 200, retryPauseMs = 50, portRoute = route)
                 .fetch(npub, url, "GET", isMain = true) as Reply.Page).html
             // Up when the request starts, gone once the node has been told about the npub.
             val gone = FakeRoute(ip("127.0.0.1"))
             gone.onAddress = { gone.sockets = null }
-            assertTrue(read(gone).contains(title))
+            assertTrue("the door is the way then", read(gone).contains(meshOff))
+            assertEquals(1, doors)
             assertEquals(listOf(npub), gone.asked)
             // Gone after the last look: a socket bound to the dead network can't be made, and no other kind is.
             val dead = FakeRoute(ip("127.0.0.1"), DeadNetwork)
             assertTrue(read(dead).contains(FipsUrl.htmlEscaped(MeshPage.OtherPortSilent.title)))
             assertTrue("a fresh look each time", dead.forgot > 0)
+            assertEquals("a tunnel that is up is the only way", 1, doors)
             assertEquals("the site was never dialed another way", 0, server.requestCount)
         } finally {
             server.shutdown()
@@ -155,7 +158,7 @@ class MeshPortRouteTest {
             server.enqueue(MockResponse().setBody("<h1>8080</h1>").setHeader("Content-Type", "text/html"))
             // The stand-in route answers loopback for the npub, where the server listens.
             val route = FakeRoute(ip("127.0.0.1"))
-            val f = MeshSiteFetcher({ error("port 80 only") }, retryWindowMs = 300, retryPauseMs = 50, portRoute = route)
+            val f = MeshSiteFetcher({ _, _ -> error("the tunnel is up") }, retryWindowMs = 300, retryPauseMs = 50, portRoute = route)
             val site = "http://$npub.fips:${server.port}/fips/?a=1#frag"
             val reply = f.fetch(npub, site, "GET", isMain = true) as Reply.Body
             val req = server.takeRequest(2, TimeUnit.SECONDS)!!
@@ -169,21 +172,15 @@ class MeshPortRouteTest {
         }
     }
 
-    @Test fun withoutATunnelItSaysThePortNeedsFipsNodeAndWithOneThatNothingAnswered() {
-        val title = FipsUrl.htmlEscaped(MeshPage.OtherPort.title)
-        val none = MeshSiteFetcher({ error("port 80 only") }, portRoute = FakeRoute(ip("127.0.0.1"), sockets = null))
-        val page = none.fetch(npub, "http://$npub.fips:8080/", "GET", isMain = true) as Reply.Page
-        assertTrue(page.html.contains(title))
-        assertEquals(Reply.Fail, none.fetch(npub, "http://$npub.fips:8080/a.css", "GET", isMain = false))
-
+    @Test fun aTunnelThatDoesNotAnswerSaysSoAndNothingIsSentTwice() {
         val server = MockWebServer().apply { start(ip("127.0.0.1"), 0) }
         try {
             repeat(20) { server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START)) }
             val route = FakeRoute(ip("127.0.0.1"))
-            val f = MeshSiteFetcher({ error("port 80 only") }, retryWindowMs = 300, retryPauseMs = 50, portRoute = route)
+            val f = MeshSiteFetcher({ _, _ -> error("the tunnel is up") }, retryWindowMs = 300, retryPauseMs = 50, portRoute = route)
             val down = f.fetch(npub, "http://$npub.fips:${server.port}/", "GET", isMain = true) as Reply.Page
             assertTrue(down.html.contains(FipsUrl.htmlEscaped(MeshPage.OtherPortSilent.title)))
-            assertFalse("FIPS Node is on: nobody is told to turn it on", down.html.contains("turn FIPS on"))
+            assertFalse("the FIPS app is on: nobody is told to turn it on", down.html.contains("turn FIPS on"))
             assertEquals("it may have been sent: never again", 1, server.requestCount)
             assertEquals("the next ask tells the node afresh", 1, route.forgot)
         } finally {

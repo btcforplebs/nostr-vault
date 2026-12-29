@@ -2,29 +2,33 @@ package com.nostrvault.fips
 
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.net.InetAddress
 import java.net.Proxy
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 import javax.net.SocketFactory
 
 /**
- * Reads one request of a `<npub>.fips` page through the mesh door to that npub's port 80 (`NvFipsIngress`,
- * read-anyone through the seeds, mesh key only), with `Host: <npub>.fips` (iOS/Mac: FipsSchemeHandler).
+ * Reads one request of a `<npub>.fips` page through the mesh door to that npub and port (`NvFipsIngressPort`,
+ * read-anyone through the seeds, mesh key only), with `Host: <npub>.fips[:port]` (iOS/Mac: FipsSchemeHandler).
  *
- * A port other than 80 is read through FIPS Node's tunnel at the site's own fd address instead ([portRoute],
- * [MeshPortRoute]), only while a tunnel holds a FIPS address.
+ * A port other than 80 is read through a FIPS app's tunnel at the site's own fd address instead ([portRoute],
+ * [MeshPortRoute]) while one is up. There a GET may do something, so it is only sent again when it surely never
+ * left: the door says so ([ATTEMPT]).
  *
  * Nothing here touches the system's DNS: the sockets go to the loopback door or to an fd literal. Each page is capped in bytes, each request
  * in time. A mesh that is up but has no tree parent yet is waited for ([onStatus] says so), then answered as
  * "mesh not ready" instead of a run of silent resets. Runs on WebView's intercept threads: it blocks.
  */
 class MeshSiteFetcher(
-    private val door: (String) -> MeshSiteIngress,
+    /** The door to an npub and a port. The port is the one in the address the app checked ([FipsUrl.request]). */
+    private val door: (String, Int) -> MeshSiteIngress,
     private val treeWaitMs: Long = TREE_WAIT_MS,
     private val treePollMs: Long = TREE_POLL_MS,
     private val client: OkHttpClient = defaultClient,
@@ -32,7 +36,7 @@ class MeshSiteFetcher(
     private val retryPauseMs: Long = RETRY_PAUSE_MS,
     private val portRoute: PortRoute = MeshPortRoute.None,
 ) {
-    /** The way to a site on a port other than 80: FIPS Node's tunnel. Live: [MeshPortRoute.Live]. Without one, none. */
+    /** A FIPS app's tunnel, for a site on a port other than 80. Live: [MeshPortRoute.Live]. Without one, the door. */
     interface PortRoute {
         /** Sockets through FIPS Node's own tunnel as it is right now, or null while it isn't up ([MeshTunnel]). */
         fun tunnel(): SocketFactory?
@@ -62,7 +66,8 @@ class MeshSiteFetcher(
     /** "Waiting for the mesh…" while a page waits for the tree; null when done. */
     @Volatile var onStatus: (String?) -> Unit = {}
 
-    private val bases = ConcurrentHashMap<String, String>()
+    /** Door URL bases by npub and port: each port has its own token. */
+    private val bases = ConcurrentHashMap<Pair<String, Int>, String>()
     private val pageBytes = AtomicLong(0)
 
     /**
@@ -91,22 +96,23 @@ class MeshSiteFetcher(
         val firstAsk = System.currentTimeMillis()
         while (redirects <= MAX_REDIRECTS) {
             val port = FipsUrl.portOf(target)
-            val viaNode = port != FipsUrl.MESH_PORT
-            var call = client
-            val once = if (viaNode) SentOnce() else null
+            val otherPort = port != FipsUrl.MESH_PORT
+            val viaNode = otherPort && portRoute.tunnel() != null
+            val once = if (otherPort) SentOnce() else null
+            var call = if (once != null) SentOnce.watched(client, once) else client
+            // The door answers with this value when the request never left; the site never sees it.
+            val attempt = if (otherPort && !viaNode) UUID.randomUUID().toString().replace("-", "") else null
             val url = if (viaNode) {
-                // Another port: FIPS Node's tunnel, to the site's fd address. Without a tunnel route the address
-                // has nowhere to go.
-                if (portRoute.tunnel() == null) return page(isMain, MeshPage.OtherPort, site)
                 val address = portRoute.address(npub) ?: return page(isMain, MeshPage.Refused, site)
                 // Asked again: telling the node about the npub can take a while, and the tunnel may have gone since.
-                val tunnel = portRoute.tunnel() ?: return page(isMain, MeshPage.OtherPort, site)
+                // Nothing was sent: look for the way again.
+                val tunnel = portRoute.tunnel() ?: continue
                 call = SentOnce.watched(MeshPortRoute.client(client, npub, address, tunnel), once!!)
                 target
             } else {
-                val base = when (val d = doorFor(npub)) {
+                val base = when (val d = doorFor(npub, port)) {
                     is MeshSiteIngress.Ready -> d.base
-                    else -> return if (isMain) Reply.Page(MeshPage.html(MeshPage.of(d), site)) else Reply.Fail
+                    else -> return page(isMain, MeshPage.of(d, otherPort), site)
                 }
                 FipsUrl.doorUrl(base, target) ?: return page(isMain, MeshPage.Refused, site)
             }
@@ -114,25 +120,34 @@ class MeshSiteFetcher(
                 .header("Host", FipsUrl.hostHeader(target) ?: return page(isMain, MeshPage.Refused, site))
                 .header("Accept", accept ?: "text/html,application/xhtml+xml,*/*;q=0.8")
                 .apply { if (range != null) header("Range", range) }
+                .apply { if (attempt != null) header(ATTEMPT, attempt) }
                 .build()
-            val response = try {
+            val answer = try {
                 call.newCall(request).execute()
             } catch (_: IOException) {
+                null
+            }
+            val neverLeft = attempt != null && answer?.code == 504 && answer.header(NOT_CONNECTED) == attempt
+            if (answer == null || neverLeft) {
+                answer?.close()
                 // No byte came back: no route, a reset, a timeout. The door may be stale (the tree moved).
-                if (viaNode) portRoute.forget(npub) else bases.remove(npub)
-                val failed = when {
-                    !viaNode -> MeshPage.Unreachable
-                    portRoute.tunnel() == null -> MeshPage.OtherPort
-                    else -> MeshPage.OtherPortSilent
-                }
+                if (viaNode) portRoute.forget(npub) else bases.remove(npub to port)
+                // A tunnel that has gone since isn't what to look at: the next try takes the door.
+                val failed = if (viaNode && portRoute.tunnel() != null) MeshPage.OtherPortSilent else MeshPage.Unreachable
                 // On another port a GET may do something: once it may have reached the site it is never sent again.
-                if (once?.sent != true && System.currentTimeMillis() - firstAsk + retryPauseMs < retryWindowMs) {
+                val again = when {
+                    !otherPort -> true
+                    viaNode -> once?.sent != true
+                    else -> neverLeft
+                }
+                if (again && System.currentTimeMillis() - firstAsk + retryPauseMs < retryWindowMs) {
                     if (isMain) onStatus("Still reaching this site…")
                     try { Thread.sleep(retryPauseMs) } catch (_: InterruptedException) { return page(isMain, failed, site) }
                     continue
                 }
                 return page(isMain, failed, site)
             }
+            val response: Response = answer
             if (response.code in 300..399) {
                 val location = response.header("Location")
                 response.close()
@@ -172,21 +187,21 @@ class MeshSiteFetcher(
     private fun page(isMain: Boolean, page: MeshPage, site: String): Reply =
         if (isMain) Reply.Page(MeshPage.html(page, site)) else Reply.Fail
 
-    /** The door to [npub], waiting out a mesh that has no tree parent yet. */
-    private fun doorFor(npub: String): MeshSiteIngress {
-        bases[npub]?.let { return MeshSiteIngress.Ready(it) }
+    /** The door to [npub]'s [port], waiting out a mesh that has no tree parent yet. */
+    private fun doorFor(npub: String, port: Int): MeshSiteIngress {
+        bases[npub to port]?.let { return MeshSiteIngress.Ready(it) }
         val deadline = System.currentTimeMillis() + treeWaitMs
-        var reply = door(npub)
+        var reply = door(npub, port)
         var waited = false
         while (reply.isWaiting && System.currentTimeMillis() < deadline) {
             waited = true
             onStatus("Waiting for the mesh…")
             try { Thread.sleep(treePollMs) } catch (_: InterruptedException) { break }
-            reply = door(npub)
+            reply = door(npub, port)
         }
         // A page still being retried keeps its own line (fetch clears it).
         if (waited) onStatus(null)
-        if (reply is MeshSiteIngress.Ready) bases[npub] = reply.base
+        if (reply is MeshSiteIngress.Ready) bases[npub to port] = reply.base
         return reply
     }
 
@@ -201,6 +216,10 @@ class MeshSiteFetcher(
     }
 
     companion object {
+        /** Asks the door to say when the request never left, with a value of our own (fips-v2 stack.rs `ATTEMPT`). */
+        const val ATTEMPT = "X-Nvfips-Attempt"
+        /** The door's word for it, on a 504: that same value. */
+        const val NOT_CONNECTED = "X-Nvfips-Not-Connected"
         /** All of one page's responses together, so a site can't fill memory. */
         const val PAGE_BYTE_CAP = 48L shl 20
         /**

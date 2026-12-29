@@ -38,7 +38,7 @@ import com.nostrvault.ui.screens.browser.BrowserQuestions.Kind as Kinds
  * and cache are wiped when it closes.
  */
 @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
-class InAppBrowserModel(context: Context, door: (String) -> MeshSiteIngress, private val ownDevices: () -> Set<String>) {
+class InAppBrowserModel(context: Context, door: (String, Int) -> MeshSiteIngress, private val ownDevices: () -> Set<String>) {
     enum class Kind { Mesh, Web }
 
     var address by mutableStateOf("")

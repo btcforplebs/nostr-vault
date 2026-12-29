@@ -23,16 +23,18 @@ enum class MeshPage(val title: String, val detail: String, val retries: Boolean 
         "This address can't open here",
         "Only addresses in the form npub….fips open here. They never go to the internet.",
     ),
-    OtherPort(
-        "This port needs FIPS Node",
-        "Ports other than 80 open through the FIPS Node app. In FIPS Node, turn FIPS on and turn on " +
-            "\"Let other apps use this node\", then try again.",
+    /** The same for a port other than 80, which a FIPS app can open too. */
+    MeshOffOtherPort(
+        "The mesh is off",
+        "Turn it on in Settings → FIPS Mesh to open this page. Or use the FIPS Node app: turn FIPS on there, and turn on " +
+            "\"Let other apps use this node\".",
         retries = true,
     ),
-    /** The same with FIPS Node's tunnel up: it isn't what is missing. */
+    /** Asked through a FIPS app's tunnel. */
     OtherPortSilent(
         "This port didn't answer",
-        "FIPS Node is on, but nothing answered on this port. The site may be offline, or not on the same mesh as this device.",
+        "Your FIPS app is on, but nothing answered on this port. The site may be offline, or not on the same mesh as this device. " +
+            "The FIPS app must also allow Nostr Vault to use it.",
         retries = true,
     ),
     TooBig("This page is too big", "It went past what one page may load over the mesh."),
@@ -54,8 +56,9 @@ enum class MeshPage(val title: String, val detail: String, val retries: Boolean 
         /** Whether [title] is one of these pages', never a site's own (the browser's saved sites). */
         fun isOwnTitle(title: String): Boolean = title == LEAVES || entries.any { it.title == title }
 
-        fun of(reply: MeshSiteIngress): MeshPage = when (reply) {
-            MeshSiteIngress.MeshOff -> MeshOff
+        /** [otherPort]: the site is on a port other than 80. */
+        fun of(reply: MeshSiteIngress, otherPort: Boolean = false): MeshPage = when (reply) {
+            MeshSiteIngress.MeshOff -> if (otherPort) MeshOffOtherPort else MeshOff
             MeshSiteIngress.EngineOff -> EngineOff
             MeshSiteIngress.NoSeeds -> NoSeeds
             MeshSiteIngress.NotReady -> NotReady
