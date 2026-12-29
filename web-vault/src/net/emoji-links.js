@@ -2,6 +2,7 @@
 // is looked for on other servers by its hash (a Blossom link names it: <server>/<sha256>.<ext>, BUD-01), on your media
 // servers, the set author's (kind 10063) and the usual ones. A copy found elsewhere is checked against the hash before
 // it is used. What no server has goes in the page's Dead links section. Nothing here is signed or published.
+import { meshHost } from "./mesh-host.js"
 import { serverOrigin, fetchVerified, MAX_SERVERS } from "./blossom-uri.js"
 import { uniq } from "./pool.js"
 
@@ -33,7 +34,7 @@ export function otherServers(url, lists) {
 export function probeImage(url, ms = PROBE_MS) {
   return new Promise(resolve => {
     const Img = globalThis.Image
-    if (!Img) return resolve(false)
+    if (!Img || meshHost(url)) return resolve(false)
     const img = new Img()
     let done = false
     const end = ok => { if (done) return; done = true; clearTimeout(timer); img.onload = img.onerror = null; resolve(ok) }

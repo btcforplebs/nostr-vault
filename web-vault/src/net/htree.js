@@ -9,6 +9,7 @@
 // "hashtree-chk", info "encryption-key"), all-zero nonce), check sha256(plain) == key, and draw it only when the bytes
 // are a picture. rnd-v1 keys (random, no plain hash in the link) and links without a key stay plain text, and so does
 // anything bigger than one blob (a chunked file or a folder: phase 2).
+import { meshHost } from "./mesh-host.js"
 import { bech32 } from "@scure/base"
 import { uniq } from "./pool.js"
 import { authorServers, readCapped, serverOrigin, sha256Hex } from "./blossom-uri.js"
@@ -101,6 +102,7 @@ export const htreeServers = (authorServers = [], ownServers = []) =>
  */
 export async function fetchHtree(h, servers, { fetch = globalThis.fetch, maxBytes = MAX_BLOB_BYTES } = {}) {
   for (const server of servers) {
+    if (meshHost(server)) continue
     try {
       const res = await fetch(`${server}/${h.hash}`, { signal: AbortSignal.timeout?.(TIMEOUT_MS), referrerPolicy: "no-referrer", credentials: "omit", redirect: "error" })
       if (!res.ok) continue

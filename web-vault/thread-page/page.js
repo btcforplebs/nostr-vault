@@ -55,7 +55,7 @@ export function nameFor(pubkey, profiles) {
 }
 
 export function httpsUrl(s) {
-  try { const u = new URL(String(s ?? "").trim()); return u.protocol === "https:" ? u.href : null } catch { return null }
+  try { const u = new URL(String(s ?? "").trim()); return u.protocol === "https:" && !meshHost(u.href) ? u.href : null } catch { return null }
 }
 
 // --- Note text: links, media and nostr: refs split out, as the apps draw a kind 1.
@@ -230,7 +230,7 @@ function highlightHtml(ev) {
   let source = ""
   const a = tags.find(t => t[0] === "a" && t[1])?.[1]
   const e = tags.find(t => t[0] === "e" && HEX64.test(t[1] ?? ""))?.[1]
-  const r = httpsUrl(tags.find(t => t[0] === "r" && /^https?:\/\//.test(t[1] ?? ""))?.[1])
+  const web = tags.find(t => t[0] === "r" && /^https?:\/\//.test(t[1] ?? ""))?.[1], r = meshHost(web) ? web : httpsUrl(web)
   if (a) {
     const [kind, pubkey, ...d] = a.split(":")
     if (HEX64.test(pubkey ?? "") && /^\d+$/.test(kind)) {
@@ -256,7 +256,7 @@ function articleHtml(ev) {
   const meta = longFormMeta(ev)
   const blocks = parseMarkdown(ev.content).map(b => {
     if (b.type === "heading") { const h = Math.min(6, b.level + 1); return `<h${h}>${inlineHtml(b.text)}</h${h}>` }
-    if (b.type === "image") return httpsUrl(b.url) ? `<img src="${esc(httpsUrl(b.url))}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ""
+    if (b.type === "image") return meshHost(b.url) ? `<p>${esc(b.url)}</p>` : httpsUrl(b.url) ? `<img src="${esc(httpsUrl(b.url))}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ""
     if (b.type === "rule") return "<hr>"
     if (b.type === "code") return `<pre><code>${esc(b.text)}</code></pre>`
     if (b.type === "quote") return `<blockquote>${inlineHtml(b.text)}</blockquote>`

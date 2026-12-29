@@ -5,6 +5,7 @@
 // smallest picture (a level switch at the next fragment, not a reload); the window lifts the cap.
 // A media element taken out of the page pauses, so the element is only ever moved from one place in the page to
 // another in the same step (moveBefore where the browser has it, else appendChild).
+import { meshHost } from "../net/mesh-host.js"
 import { attachLiveVideo } from "./hls.js"
 
 let held = null // { address, url, mode, video, stop, owner: "window" | "bar", onFail }
@@ -23,7 +24,7 @@ export function takeLive(stream, mode, { make = () => document.createElement("vi
     video.autoplay = true
     video.playsInline = true
     video.setAttribute?.("playsinline", "")
-    if (stream.image) video.poster = stream.image
+    if (stream.image && !meshHost(stream.image)) video.poster = stream.image
     held = { address: stream.address, url: stream.streaming, mode, video, stop: null, owner: "window", onFail: null }
     const h = held
     const fail = () => h.onFail?.()

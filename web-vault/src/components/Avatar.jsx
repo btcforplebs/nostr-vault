@@ -1,3 +1,4 @@
+import { meshHost } from "../net/mesh-host.js"
 import { useState } from "preact/hooks"
 import { useProfile } from "./useProfile.js"
 import { useSmallSrc } from "./small-image.js"
@@ -26,7 +27,7 @@ export function Avatar({ pubkey, size = 40, ring = false, load = true, stars = f
   const style = { width: size, height: size }
   const cls = (ring ? "avatar ring" : "avatar") + (live ? " live-ring" : "")
   // Low data (media-policy.js avatarPlan): the host's small copy only; with none, the constellation, nothing fetched.
-  const want = load && p?.picture && broken !== p.picture ? p.picture : null
+  const want = load && p?.picture && broken !== p.picture && !meshHost(p.picture) ? p.picture : null
   const copy = want && copyBroken !== want ? hostSmall(want) : undefined
   const pic = want && avatarPlan({ small: !!copy, lowData: lowDataOn() }) !== "none" ? want : null
   const fail = () => (copy ? setCopyBroken(pic) : setBroken(pic))

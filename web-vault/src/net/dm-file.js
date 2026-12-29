@@ -8,6 +8,7 @@
 // leaves in a fetch, so an <img> that ever drew the link as it is would only get ciphertext. openFileLink fetches the
 // ciphertext, checks its hash, and decrypts.
 
+import { meshHost } from "./mesh-host.js"
 import { readCapped } from "./blossom-uri.js"
 import { dimText, mediaSize } from "./media-dim.js"
 
@@ -122,6 +123,7 @@ export const tooBig = () => Object.assign(new Error("too big to show by itself")
 export const isVideoLink = s => /^video\//i.test(parseFileLink(typeof s === "string" ? s.trim() : s)?.mime ?? "")
 
 async function fetchCapped(url, onProgress, { max = MAX_FILE, signal } = {}) {
+  if (meshHost(url)) throw new Error("a .fips address is never loaded") // its name would go to DNS (mesh-host.js)
   // A 100 MB video on a slow line takes minutes: ten of them, where a photo needed one. `signal` (the thread closed,
   // the shell's slot taken) stops it at once.
   const timeout = AbortSignal.timeout?.(600_000)

@@ -56,11 +56,11 @@ export function ProfileHeader({ ctx = null, pubkey, follows, followsList = null,
   const copy = (what, text) => navigator.clipboard?.writeText(text).then(() => { setCopied(what); setTimeout(() => setCopied(c => (c === what ? "" : c)), 2000) }).catch(() => {})
   return (
     <header class="profile-header">
-      <div class="banner">{p?.banner && badBanner !== p.banner && decorPlan({ lowData: liteMedia() }) !== "none" && (
+      <div class="banner">{p?.banner && !meshHost(p.banner) && badBanner !== p.banner && decorPlan({ lowData: liteMedia() }) !== "none" && (
         <button type="button" class="banner-open" aria-label="Open the banner full size" onClick={() => setFull(p.banner)}><img src={p.banner} alt="" onError={() => setBadBanner(p.banner)} /></button>
       )}</div>
       <div class="profile-id">
-        {p?.picture
+        {p?.picture && !meshHost(p.picture)
           ? <button type="button" class="avatar-open" aria-label="Open the picture full size" onClick={() => setFull(p.picture)}><Avatar pubkey={pubkey} size={72} ring /></button>
           : <Avatar pubkey={pubkey} size={72} ring />}
         <div class="profile-names">

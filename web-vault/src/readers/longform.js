@@ -16,6 +16,8 @@ const first = (tags, name) => {
 }
 const httpUrl = s => { try { const u = new URL(s); return /^https?:$/.test(u.protocol) ? u.href : null } catch { return null } }
 
+const webOnly = url => (url && meshHost(url) ? null : url) // a .fips picture would load by itself (net/mesh-host.js)
+
 /** Tag-derived metadata: { title, summary, identifier, image, publishedAt, topics }. `published_at` may carry a
  *  fractional part, so it is read as a number, not an integer. */
 /** The last second a Date can hold: a date past it can't be shown, and asking for it throws. */
@@ -27,7 +29,7 @@ export function longFormMeta(ev) {
     title: first(tags, "title"),
     summary: first(tags, "summary"),
     identifier: first(tags, "d"),
-    image: httpUrl(first(tags, "image")),
+    image: webOnly(httpUrl(first(tags, "image"))),
     publishedAt: published > 0 && published <= LAST_DATE ? published : null,
     topics: tags.filter(t => t.length >= 2 && t[0] === "t").map(t => String(t[1]).toLowerCase()),
   }
