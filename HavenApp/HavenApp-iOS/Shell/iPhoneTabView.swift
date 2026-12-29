@@ -373,8 +373,7 @@ struct iPhoneTabView: View {
         }
         // App settings / Mesh settings picked from the account menus.
         .profileMenuSheets(cameraStripWidth: layout == .duoClosed ? stripRail?.width ?? 0 : 0)
-        // Edit dock, picked from a dock button's hold menu.
-        .dockEditSheet(selectedTab: $selectedTab)
+        .dockSettings(selectedTab: $selectedTab)
         .onChange(of: selectedTab) { _, tab in
             if tab == 0 { feedService.markViewed() }
         }
@@ -385,6 +384,7 @@ struct iPhoneTabView: View {
         // the bars folded: keep them open there.
         .onChange(of: showsSpace, initial: true) { _, rail in
             ChromeCollapse.shared.setKeepsOpen(!DockInset.chromeFolds(sideRail: rail))
+            DockLayoutStore.shared.isInUse = !rail
         }
         .onDisappear { buttonRow.update(chromeHeight: 0) }
     }

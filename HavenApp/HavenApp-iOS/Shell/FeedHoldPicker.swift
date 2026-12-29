@@ -17,7 +17,7 @@ struct FeedTabHoldItem: View {
     var beside = false
 
     var body: some View {
-        DockHoldButton(onTap: onTap, entries: entries, onPick: pick, beside: beside, editsDock: !beside) {
+        DockHoldButton(onTap: onTap, entries: entries, onPick: pick, beside: beside) {
             VStack(spacing: 4) {
                 Image(systemName: "person.2.wave.2")
                     .font(.appSystem(size: 20, weight: selected ? .semibold : .regular))
@@ -35,7 +35,6 @@ struct FeedTabHoldItem: View {
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
         .accessibilityHint("Hold to pick a feed")
         .accessibilityAction { onTap() }
-        .editDockAction(!beside)
         .accessibilityActions {
             ForEach(FeedMenuEntry.starredFromSettings, id: \.self) { entry in
                 Button(entry.displayName) { pick(entry.rawValue) }

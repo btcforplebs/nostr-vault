@@ -28,14 +28,13 @@ struct VaultTabHoldItem<Label: View>: View {
     private var current: VaultMode { section.showsEmoji ? .emoji : section.showsMedia ? .media : section.listMode }
 
     var body: some View {
-        DockHoldButton(onTap: onTap, entries: entries, onPick: pick, beside: beside, editsDock: !beside, label: label)
+        DockHoldButton(onTap: onTap, entries: entries, onPick: pick, beside: beside, label: label)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Vault")
             .accessibilityValue(current.title)
             .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
             .accessibilityHint("Hold to pick a Vault page")
             .accessibilityAction { onTap() }
-            .editDockAction(!beside)
             .accessibilityActions {
                 ForEach(modes, id: \.self) { mode in
                     Button(mode.title) { open(mode) }

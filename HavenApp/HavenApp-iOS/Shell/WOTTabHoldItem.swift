@@ -18,14 +18,13 @@ struct WOTTabHoldItem<Label: View>: View {
 
     var body: some View {
         DockHoldButton(onTap: onTap, entries: entries, onPick: pick, beside: beside,
-                       thumbCentered: true, editsDock: !beside, label: label)
+                       thumbCentered: true, label: label)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("WoT")
             .accessibilityValue(WOTDockRoute.shared.current.title)
             .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
             .accessibilityHint("Swipe up to pick a level of your web, or Search")
             .accessibilityAction { onTap() }
-            .editDockAction(!beside)
             .accessibilityActions {
                 ForEach(WOTDockRoute.shared.layers, id: \.self) { layer in
                     Button(layer.title) { open(.layer(layer)) }

@@ -124,7 +124,7 @@ struct BottomTabBar: View {
                 NotificationCenter.default.post(name: .wotTabReselected, object: nil)
             }
         case "relays":
-            tabItem(index: DockScreen.relays.tab, title: "Relays", icon: RailSection.symbol("relays")) {}
+            relaysItem
         case "vault" where railOnRight:
             VaultTabHoldItem(
                 selected: selectedTab == 4,
@@ -219,7 +219,7 @@ struct BottomTabBar: View {
         case .wot:
             wotHoldItem()
         case .relays:
-            relaysHoldItem
+            relaysItem
         case .vault:
             VaultTabHoldItem(
                 selected: selectedTab == 4,
@@ -232,6 +232,11 @@ struct BottomTabBar: View {
             // What the return pill's arrow points at.
             .vaultAnchor(.bottom)
         }
+    }
+
+    /// Relays, in the dock or on a rail: a plain tab with no hold menu.
+    private var relaysItem: some View {
+        tabItem(index: DockScreen.relays.tab, title: "Relays", icon: RailSection.symbol("relays")) {}
     }
 
     private func vaultTabTapped() {

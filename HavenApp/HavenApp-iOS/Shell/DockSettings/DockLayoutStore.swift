@@ -9,8 +9,17 @@ final class DockLayoutStore: ObservableObject {
     private static let key = "nv-dock-layout"
 
     @Published private(set) var layout: DockLayout
-    /// The edit sheet is up (`DockEditSheet`).
+    /// The Dock settings sheet is up, asked for from Profile's hold menu.
     @Published var isEditing = false
+    /// A screen Dock settings asked to open; the tab view takes it.
+    @Published var opening: DockScreen?
+    /// The dock is what's on screen, not a side rail (which has its own
+    /// Edit): Settings offers Dock settings only then.
+    @Published var isInUse = true
+
+    /// Settings opens from Profile and its dock button. With Profile out of
+    /// the dock, the Vault's page menu has App settings instead.
+    var needsSettingsInVault: Bool { isInUse && !layout.shown.contains(.profile) }
 
     private init() {
         layout = DockLayout(saved: UserDefaults.standard.string(forKey: Self.key))
@@ -25,29 +34,5 @@ final class DockLayoutStore: ObservableObject {
     func reset() {
         layout = .standard
         UserDefaults.standard.removeObject(forKey: Self.key)
-    }
-}
-
-// MARK: - Hold menu row
-
-extension DockHoldEntry {
-    static let editDockID = "dock.edit"
-
-    /// The top row of every dock button's hold menu, past a line unless it
-    /// is the only one (Relays).
-    static func editDock(alone: Bool) -> DockHoldEntry {
-        DockHoldEntry(id: editDockID, title: "Edit dock", symbol: "slider.horizontal.3", dividerBelow: !alone)
-    }
-}
-
-extension View {
-    /// "Edit dock" for VoiceOver, which can't slide through the hold menu.
-    @ViewBuilder
-    func editDockAction(_ offered: Bool) -> some View {
-        if offered {
-            accessibilityAction(named: "Edit dock") { DockLayoutStore.shared.isEditing = true }
-        } else {
-            self
-        }
     }
 }

@@ -22,14 +22,13 @@ struct MessagesTabHoldItem<Label: View>: View {
 
     var body: some View {
         DockHoldButton(onTap: onTap, entries: { entries(maxRows: .max) }, onPick: pick, beside: beside,
-                       thumbCentered: true, editsDock: !beside, entriesFitting: { entries(maxRows: $0) }, label: label)
+                       thumbCentered: true, entriesFitting: { entries(maxRows: $0) }, label: label)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Messages")
             .accessibilityValue(GroupLive.tabValue(unread: unread, live: live))
             .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
             .accessibilityHint("Swipe up to pick DM or a group")
             .accessibilityAction { onTap() }
-            .editDockAction(!beside)
     }
 
     /// Read when the hold lands, not observed: watching DMService and the
