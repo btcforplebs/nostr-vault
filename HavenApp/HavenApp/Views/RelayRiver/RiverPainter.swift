@@ -27,8 +27,8 @@ struct RiverPainter {
 
     func draw(in context: inout GraphicsContext) {
         glow(in: &context)
-        streams(layout.inflow, color: ink.ring, in: &context) { map.sources[$0].id }
-        streams(layout.outflow, color: Self.out, in: &context) { map.outlets[$0].id }
+        streams(layout.inflow, color: ink.ring, line: 0.24, in: &context) { map.sources[$0].id }
+        streams(layout.outflow, color: Self.out, line: 0.42, in: &context) { map.outlets[$0].id }
         links(in: &context)
         notes(in: &context)
         var names: [CGRect] = []
@@ -56,7 +56,8 @@ struct RiverPainter {
                      with: .radialGradient(Gradient(colors: [ink.star.opacity(0.10), .clear]), center: p, startRadius: 0, endRadius: r))
     }
 
-    private func streams(_ strands: [RiverLayout.Strand], color: Color, in context: inout GraphicsContext, id: (Int) -> String) {
+    private func streams(_ strands: [RiverLayout.Strand], color: Color, line faint: Double,
+                         in context: inout GraphicsContext, id: (Int) -> String) {
         var lines = Path(), lit = Path(), small = Path(), big = Path(), litDots = Path()
         let dim = picked != nil
         for strand in strands {
@@ -74,7 +75,7 @@ struct RiverPainter {
             }
         }
         let fade = dim ? 0.4 : 1
-        context.stroke(lines, with: .color(color.opacity(0.22 * fade)), lineWidth: 0.7)
+        context.stroke(lines, with: .color(color.opacity(faint * fade)), lineWidth: 0.7)
         context.fill(small, with: .color(color.opacity(0.55 * fade)))
         context.fill(big, with: .color(color.opacity(0.9 * fade)))
         context.stroke(lit, with: .color(color.opacity(0.75)), lineWidth: 1.1)
@@ -177,10 +178,13 @@ struct RiverPainter {
             context.stroke(ring, with: .color(Self.group.opacity(isPicked ? 1 : 0.85)), lineWidth: isPicked ? 2.4 : 1.2)
             names.append(circle(p, r))
         }
+        // One column a side has the space beside it free for longer names.
+        let left = stride(from: 0, to: layout.groups.count, by: 2).map { layout.groups[$0].center.x }
+        let oneColumn = left.first == left.last
         for (i, spot) in layout.groups.enumerated() {
             let p = screen(spot.center), r = spot.radius * scale
             label(map.groups[i].name, detail: camera.zoom > 1.9 ? map.groups[i].members.map { RiverMap.count($0.count, "person", "people") } : nil,
-                  at: CGPoint(x: p.x, y: p.y + r + 4), size: camera.zoom > 1.6 ? 14 : 11.5, limit: r * 4.2,
+                  at: CGPoint(x: p.x, y: p.y + r + 4), size: camera.zoom > 1.6 ? 14 : 11.5, limit: oneColumn ? max(100, r * 4.2) : r * 3.5, shortens: true,
                   in: &context, names: &names)
         }
     }
@@ -221,7 +225,7 @@ struct RiverPainter {
                 context.stroke(Path(ellipseIn: circle(p, r + 3)), with: .color((source.postsHere ? Self.out : ink.ring).opacity(a)), lineWidth: 1.4)
             }
         }
-        context.fill(faint, with: .color(ink.haze.opacity(0.55 * dim)))
+        context.fill(faint, with: .color(ink.haze.opacity(0.42 * dim)))
         // Most used first, so they get the room.
         for (i, spot) in layout.sources.enumerated() where map.sources[i].flows || camera.zoom > 1.5 || picked?.relay == map.sources[i].id {
             let source = map.sources[i], p = screen(spot)
@@ -235,12 +239,19 @@ struct RiverPainter {
 
     /// A name, only where it covers nothing already drawn.
     private func label(_ text: String, detail: String? = nil, at p: CGPoint, size points: CGFloat, limit: CGFloat = 170,
-                       opacity: Double = 1, must: Bool = false, backed: Bool = false,
+                       opacity: Double = 1, must: Bool = false, backed: Bool = false, shortens: Bool = false,
                        in context: inout GraphicsContext, names: inout [CGRect]) {
         guard p.y > topBar || must, p.y < size.height else { return }
-        let name = context.resolve(Text(text.count > 26 ? text.prefix(25) + "…" : text)
-            .font(.system(size: points, weight: .semibold)).foregroundColor(ink.label.opacity(0.95 * opacity)))
-        let box = name.measure(in: CGSize(width: 400, height: 40))
+        func resolve(_ words: String) -> GraphicsContext.ResolvedText {
+            context.resolve(Text(words).font(.system(size: points, weight: .semibold)).foregroundColor(ink.label.opacity(0.95 * opacity)))
+        }
+        let whole = text.count > 26 ? text.prefix(25) + "…" : text
+        var name = resolve(whole), box = name.measure(in: CGSize(width: 400, height: 40))
+        if shortens, box.width > max(limit, 64) {
+            let fits = Int(CGFloat(whole.count) * max(limit, 64) / box.width) - 2
+            name = resolve(whole.prefix(max(3, fits)).trimmingCharacters(in: .whitespaces) + "…")
+            box = name.measure(in: CGSize(width: 400, height: 40))
+        }
         guard box.width <= max(limit, 64) || must else { return }
         let under = detail.map {
             context.resolve(Text($0).font(.system(size: points - 2)).foregroundColor(ink.label.opacity(0.62 * opacity)))

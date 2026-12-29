@@ -103,8 +103,10 @@ final class RelayRiverModel: ObservableObject {
         let entries = DevicesPageLogic.entries(devices: config.meshDevices.filter { $0.npub != own }, vaults: config.archyVaults)
         #endif
         return [this] + entries.map { entry in
-            let status = DeviceLive.status(entry.peer, connected: DeviceLive.connected(entry.meshNpub), adverts: [], checked: false)
-            return RiverMap.Device(id: entry.id, name: entry.name, icon: entry.kind.icon, status: status.text, inReach: status.on)
+            let connected = DeviceLive.connected(entry.meshNpub)
+            let status = DeviceLive.status(entry.peer, connected: connected, adverts: [], checked: false)
+            // Only a link that is up: a copy being tried also says "Copying…".
+            return RiverMap.Device(id: entry.id, name: entry.name, icon: entry.kind.icon, status: status.text, inReach: connected == true)
         }
     }
 }

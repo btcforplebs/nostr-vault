@@ -24,6 +24,20 @@ final class RelayRiverTests: XCTestCase {
         XCTAssertTrue(layout.outflow.isEmpty)
     }
 
+    /// The first frame is drawn before the first read: a spot with nothing
+    /// behind it stopped the app.
+    func testEverySpotHasSomethingBehindIt() {
+        XCTAssertTrue(RiverLayout(RiverMap(), width: 402).devices.isEmpty)
+        for (groups, devices) in [(0, 1), (3, 2), (60, 9)] {
+            let m = map(.init(read: ["wss://a.example.com"], write: ["wss://b.example.com"]), groups: groups, devices: devices)
+            let layout = RiverLayout(m, width: 402)
+            XCTAssertLessThanOrEqual(layout.devices.count, m.devices.count)
+            XCTAssertLessThanOrEqual(layout.groups.count, m.groups.count)
+            XCTAssertEqual(layout.sources.count, m.sources.count)
+            XCTAssertEqual(layout.outlets.count, m.outlets.count)
+        }
+    }
+
     func testARelayAtBothEndsIsOneRelayInTwoPlaces() {
         let m = map(.init(read: ["wss://A.example.com/"], write: ["wss://a.example.com", "wss://b.example.com"]))
         XCTAssertEqual(m.sources.map(\.id), ["wss://a.example.com"])

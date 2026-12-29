@@ -134,43 +134,7 @@ struct RelayRiverView: View {
     private var places: [RiverPlace] { RiverPlace.allCases.filter { $0.shows(model.map) } }
 
     private var placeMenu: some View {
-        Menu {
-            ForEach(places, id: \.self) { place in
-                Button { go(place, in: size) } label: { Label(menuRow(place), systemImage: place.symbolName) }
-            }
-        } label: {
-            HStack(spacing: 0) {
-                Image(systemName: scene.place.symbolName)
-                    .font(.appSystem(size: 15, weight: .semibold))
-                    .frame(width: 30, height: 30)
-                Text(scene.place.title)
-                    .font(.appSystem(size: 17, weight: .bold))
-                    .padding(.leading, 6)
-                Image(systemName: "chevron.down")
-                    .font(.appSystem(size: 9, weight: .bold))
-                    .padding(.leading, 4)
-                    .padding(.trailing, 12)
-            }
-            .foregroundColor(.white)
-            .padding(.leading, 7)
-            .padding(.vertical, 7)
-            .fixedSize()
-            .contentShape(Rectangle())
-        }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .accessibilityLabel(Text("Showing: \(scene.place.title)"))
-        .accessibilityHint(Text("Pick a part of the river to go to"))
-    }
-
-    private func menuRow(_ place: RiverPlace) -> String {
-        let map = model.map
-        switch place {
-        case .all, .groupsLeft, .groupsRight: return place.menuTitle
-        case .comingIn: return "\(place.title) · \(map.sources.filter(\.flows).count.formatted())"
-        case .devices: return "\(place.title) · \(map.devices.count.formatted())"
-        case .goingOut: return "\(place.title) · \(map.outlets.count.formatted())"
-        }
+        RiverMenu(places: places, place: scene.place) { go($0, in: size) }.equatable()
     }
 
     @ViewBuilder private var card: some View {
@@ -251,5 +215,45 @@ struct RelayRiverView: View {
                 #endif
                 pick(hit)
             })
+    }
+}
+
+/// The picker. Redrawn only when its own words change: relays still coming in
+/// rebuilt it while it was open, and the tap was lost.
+private struct RiverMenu: View, Equatable {
+    let places: [RiverPlace]
+    let place: RiverPlace
+    let go: (RiverPlace) -> Void
+
+    nonisolated static func == (a: Self, b: Self) -> Bool { a.places == b.places && a.place == b.place }
+
+    var body: some View {
+        Menu {
+            ForEach(places, id: \.self) { place in
+                Button { go(place) } label: { Label(place.menuTitle, systemImage: place.symbolName) }
+            }
+        } label: {
+            HStack(spacing: 0) {
+                Image(systemName: place.symbolName)
+                    .font(.appSystem(size: 15, weight: .semibold))
+                    .frame(width: 30, height: 30)
+                Text(place.title)
+                    .font(.appSystem(size: 17, weight: .bold))
+                    .padding(.leading, 6)
+                Image(systemName: "chevron.down")
+                    .font(.appSystem(size: 9, weight: .bold))
+                    .padding(.leading, 4)
+                    .padding(.trailing, 12)
+            }
+            .foregroundColor(.white)
+            .padding(.leading, 7)
+            .padding(.vertical, 7)
+            .fixedSize()
+            .contentShape(Rectangle())
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text("Showing: \(place.title)"))
+        .accessibilityHint(Text("Pick a part of the river to go to"))
     }
 }

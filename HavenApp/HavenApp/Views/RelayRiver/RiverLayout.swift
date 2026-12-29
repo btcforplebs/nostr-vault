@@ -92,31 +92,35 @@ struct RiverLayout {
 
     // MARK: The middle
 
+    /// None until the first read is in: one spot for each device, never more.
     private mutating func placeDevices(_ count: Int) {
+        guard count > 0 else { return }
         let around = [CGPoint(x: -58, y: -50), CGPoint(x: 58, y: 50), CGPoint(x: 58, y: -50), CGPoint(x: -58, y: 50),
                       CGPoint(x: -72, y: 0), CGPoint(x: 72, y: 0)]
-        devices = [core] + around.prefix(max(0, count - 1)).map { CGPoint(x: core.x + $0.x, y: core.y + $0.y) }
+        devices = [core] + around.prefix(count - 1).map { CGPoint(x: core.x + $0.x, y: core.y + $0.y) }
     }
 
     /// Groups alternate left and right, so both sides always fill evenly.
     private mutating func placeGroups(_ count: Int) {
         let shown = min(count, Self.maxGroupsPerSide * 2)
-        let left = Self.cells((shown + 1) / 2, in: side(left: true), towardRight: true)
-        let right = Self.cells(shown / 2, in: side(left: false), towardRight: false)
+        // Both sides use the fuller one's grid, so every circle is one size.
+        let most = (shown + 1) / 2
+        let left = Self.cells(most, of: most, in: side(left: true), towardRight: true)
+        let right = Self.cells(shown / 2, of: most, in: side(left: false), towardRight: false)
         groups = (0..<shown).map { $0 % 2 == 0 ? left[$0 / 2] : right[$0 / 2] }
     }
 
-    /// `count` circles in the roomiest grid that fits `area`, against the
-    /// edge nearest the devices.
-    static func cells(_ count: Int, in area: CGRect, towardRight: Bool) -> [(center: CGPoint, radius: CGFloat)] {
+    /// `count` circles in the roomiest grid that would fit `most` of them in
+    /// `area`, against the edge nearest the devices.
+    static func cells(_ count: Int, of most: Int, in area: CGRect, towardRight: Bool) -> [(center: CGPoint, radius: CGFloat)] {
         guard count > 0 else { return [] }
         var best = (columns: 1, cell: CGFloat(0))
-        for columns in 1...count {
-            let rows = (count + columns - 1) / columns
+        for columns in 1...most {
+            let rows = (most + columns - 1) / columns
             let cell = min(area.width / CGFloat(columns), area.height / CGFloat(rows), 96)
             if cell > best.cell + 0.01 { best = (columns, cell) }
         }
-        let rows = (count + best.columns - 1) / best.columns
+        let rows = (most + best.columns - 1) / best.columns
         // A row is a circle and the name under it.
         let high = min(area.height / CGFloat(rows), 104)
         return (0..<count).map { i in
@@ -178,8 +182,8 @@ struct RiverLayout {
                     } else {
                         // The rest pass the devices above and come in beside you.
                         let out = core.x + side * (22 + lane * 0.62)
-                        p += Self.curve(p[p.count - 1], CGPoint(x: out, y: core.y - 26), 14).dropFirst()
-                        p += Self.curve(p[p.count - 1], CGPoint(x: core.x + side * 14, y: core.y + random.next(in: -4...12)), 12).dropFirst()
+                        p += Self.curve(p[p.count - 1], CGPoint(x: out, y: core.y - 26), 22).dropFirst()
+                        p += Self.curve(p[p.count - 1], CGPoint(x: core.x + side * 14, y: core.y + random.next(in: -4...12)), 18).dropFirst()
                     }
                     strands.append(Strand(p, relay: join.relay, phase: random.next(in: 0...6.28)))
                 }
@@ -222,11 +226,11 @@ struct RiverLayout {
                 } else {
                     // Around the outside of the devices below, and back in.
                     let side: CGFloat = l < 0 ? -1 : 1, x = core.x + side * (84 + abs(l) * 5 + lane * 0.12)
-                    p = Self.curve(CGPoint(x: core.x + side * 14, y: core.y + 6), CGPoint(x: x, y: 478), 12)
-                    p += Self.curve(p[p.count - 1], CGPoint(x: x, y: 498), 4).dropFirst()
-                    p += Self.curve(p[p.count - 1], meet, 14).dropFirst()
+                    p = Self.curve(CGPoint(x: core.x + side * 14, y: core.y + 6), CGPoint(x: x, y: 478), 20)
+                    p += Self.curve(p[p.count - 1], CGPoint(x: x, y: 498), 8).dropFirst()
+                    p += Self.curve(p[p.count - 1], meet, 26).dropFirst()
                 }
-                p += Self.curve(p[p.count - 1], CGPoint(x: end.x + l * 3, y: end.y), 20).dropFirst()
+                p += Self.curve(p[p.count - 1], CGPoint(x: end.x + l * 3, y: end.y), 28).dropFirst()
                 let start = p.count - 1
                 p += Self.curve(p[p.count - 1], CGPoint(x: end.x + l * 44 + (end.x - core.x) * 0.2, y: 930), 14).dropFirst()
                 strands.append(Strand(p, relay: i, phase: random.next(in: 0...6.28), tied: start))

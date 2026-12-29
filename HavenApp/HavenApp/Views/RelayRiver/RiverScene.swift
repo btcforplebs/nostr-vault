@@ -32,9 +32,6 @@ final class RiverScene: ObservableObject {
     private var lastTouch = Date.timeIntervalSinceReferenceDate
     private var nextStrand = 0
     private var released: TimeInterval = 0
-    #if DEBUG
-    private(set) var frames = 0
-    #endif
 
     /// A note's points a second, in the world's own points.
     static let speed: CGFloat = 95
@@ -95,9 +92,6 @@ final class RiverScene: ObservableObject {
         let dt = lastTick.map { min(0.05, max(0, now - $0)) } ?? 0
         lastTick = now
         self.now = now
-        #if DEBUG
-        frames += 1
-        #endif
         camera.step(dt: dt)
         let resting = now - lastTouch > GlobeCamera.sleepAfter
         let flows = drifts && !reduceMotion && (!resting || !flights.isEmpty || !waiting.isEmpty)
@@ -201,7 +195,7 @@ enum RiverPlace: CaseIterable, Equatable {
         let core = layout.core
         switch self {
         case .all: return (core, 1)
-        case .comingIn: return (CGPoint(x: core.x, y: 226), 1.75)
+        case .comingIn: return (CGPoint(x: core.x, y: 268), 1.75)
         case .devices: return (core, 2.3)
         case .goingOut: return (CGPoint(x: core.x, y: 622), 1.25)
         case .groupsLeft, .groupsRight:
