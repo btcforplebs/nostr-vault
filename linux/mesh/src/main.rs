@@ -353,7 +353,7 @@ fn run() -> Result<(), String> {
     let run_dir = dial::run_dir_env();
     match dial::client_uid_here().and_then(|uid| dial::check_run_dir(&run_dir).map(|()| uid)) {
         Ok(uid) => {
-            let dialer = dial::Dialer::new(&nsec, Arc::clone(&dialable), uid, Box::new(nvfips::ingress))?;
+            let dialer = dial::Dialer::new(&nsec, Arc::clone(&dialable), uid, Box::new(|npub| nvfips::ingress(npub, nvfips::MESH_PORT)))?;
             let sock = Arc::new(dialer).serve(&run_dir)?;
             tracing::info!(socket = %sock.display(), uid, "dial socket ready for havend");
         }
