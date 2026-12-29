@@ -231,7 +231,7 @@ object RelayMatrix {
         "wss://relay.primal.net",
         "wss://relay.snort.social",
         "wss://relay.btcforplebs.com",
-        "wss://relay.nostr.bg",
+        "wss://relay.nostrcheck.me",
         "wss://nostr.oxtr.dev",
         "wss://relay.nostr.net",
         "wss://nostr.bitcoiner.social",
