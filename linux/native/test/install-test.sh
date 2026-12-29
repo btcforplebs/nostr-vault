@@ -65,7 +65,10 @@ elif [ "$MODE" = headless ]; then if pm_has gir1.2-gtk-3.0 gtk3 gtk3; then no "h
 set -- $("$KT" gen); OSK=$1 ONPUB=$2
 echo "throwaway owner $ONPUB"
 chk "setup refuses a bad npub" sh -c '! nostr-vault-setup --owner npub1nope'
+# A new vault with no --port starts on 23355. Then on 8080, by hand: the checks below, and the jobs after this one, use it.
 if nostr-vault-setup --owner "$ONPUB" --sd-ok >/tmp/setup.log 2>&1; then ok "setup"; else no "setup"; cat /tmp/setup.log; fi
+chk "with no --port it is on 23355, held by systemd" sh -c "grep -qx NV_PORT=23355 /etc/nostr-vault/vault.env && ss -Hltn 'sport = :23355' | grep -q . && ! ss -Hltne 'sport = :23355' | grep -q uid: && curl -fsS http://127.0.0.1:23355/ | grep -qi '<html'"
+if nostr-vault-setup --port 8080 >/tmp/setup.log 2>&1; then ok "setup --port 8080"; else no "setup --port 8080"; cat /tmp/setup.log; fi
 sleep 8
 holder() { ss -Hltne "sport = :8080" | grep -c 'uid:'; } # the lines with a user other than root: none, when systemd holds it
 chk "systemd holds the port, as root" sh -c "systemctl -q is-active nostr-vault-port.socket && systemctl -q is-enabled nostr-vault-port.socket"
@@ -128,6 +131,9 @@ chk "after reinstall: vault active" systemctl -q is-active nostr-vault
 kill -9 "$(pgrep -x nv-mesh)"; sleep 5
 chk "nv-mesh restarted after kill" pgrep -x nv-mesh
 chk "after mesh restart: same mesh npub" sh -c "[ -n '$MNPUB' ] && [ \"\$(cat $D/mesh/npub)\" = '$MNPUB' ]"
+# The vault on a drive that isn't there at a start (drive-test.sh; where only this file was copied, it is left out).
+HERE=$(cd "$(dirname "$0")" && pwd)
+if [ -f "$HERE/drive-test.sh" ]; then if sh "$HERE/drive-test.sh"; then ok "a vault on a drive (above)"; else no "a vault on a drive (above)"; fi; fi
 if [ "$MODE" = desktop ]; then
   chk "desktop entry installed" test -f /usr/share/applications/app.nostrvault.Desktop.desktop
   chk "python gi + webkit present" python3 -c 'import gi; gi.require_version("Gtk","3.0"); gi.require_version("WebKit2","4.1"); from gi.repository import Gtk, WebKit2'

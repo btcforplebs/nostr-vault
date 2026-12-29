@@ -102,13 +102,32 @@ def _free(port, host):
         s.close()
 
 
+FIRST_PORT = 23355  # where a new vault starts, as nostr-vault-setup (which says why)
+LAST_PORT = FIRST_PORT + 119
+
+
 def pick_port():
-    """8080 when it and 8081 (the mesh door) are free, else the next free pair up to 8199: a .deb on the same
-    machine keeps 8080. The pick is saved, so phones keep finding the vault on the same port."""
-    for p in range(8080, 8200, 2):
+    """FIRST_PORT when it and the next one (the mesh door) are free, else the next free pair up to LAST_PORT: a .deb on
+    the same machine keeps its own. The pick is saved, so phones keep finding the vault on the same port."""
+    for p in range(FIRST_PORT, LAST_PORT, 2):
         if _free(p, "0.0.0.0") and _free(p + 1, "127.0.0.1"):
             return p
     return 0
+
+
+def typed_port(text):
+    """The port someone typed for the vault, and its mesh door: (port, door, ""), or (0, 0, why it can't be)."""
+    if not re.fullmatch(r"[0-9]{4,5}", text) or not 1024 <= int(text) <= 65534:
+        return 0, 0, "The port must be a number from 1024 to 65534."
+    p = int(text)
+    if p in (3354, 3355):
+        return 0, 0, f"Port {p} is the engine's. Pick another."
+    if not _free(p, "0.0.0.0"):
+        return 0, 0, f"Port {p} is already used by another program on this computer. Pick another, or leave it empty."
+    for door in range(p + 1, min(p + 200, 65536)):
+        if door != 3355 and _free(door, "127.0.0.1"):
+            return p, door, ""
+    return 0, 0, f"There is no free port next to {p}. Pick another."
 
 
 def engine_port():
@@ -128,25 +147,31 @@ def write_env(values):
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         f.write("# Nostr Vault (Flatpak): written by the app's setup. An npub, a port and a path; no secrets.\n")
-        for k in ("NV_OWNER", "NV_PORT", "NV_DATA_DIR"):
+        for k in ("NV_OWNER", "NV_PORT", "NV_MESH_DOOR_PORT", "NV_DATA_DIR"):
             if values.get(k):
                 f.write(f"{k}={values[k]}\n")
     os.replace(tmp, path)
 
 
-def setup(owner, current):
-    """The setup page's Start: check the npub, pick the port, write vault.env. Returns (ok, text)."""
+def setup(owner, current, typed=""):
+    """The setup page's Start: check the npub, pick the port (or take the typed one), write vault.env. A vault that has a
+    port keeps it. Returns (ok, text)."""
     owner = owner.strip()
     if not NPUB.match(owner):
         return False, "That isn't an npub (npub1 and 58 more letters and digits)."
-    port = current.get("NV_PORT") or ""
+    port, door = current.get("NV_PORT") or "", current.get("NV_MESH_DOOR_PORT") or ""
+    if not port and typed.strip():
+        p, d, why = typed_port(typed.strip())
+        if why:
+            return False, why
+        port, door = str(p), str(d) if d != p + 1 else ""
     if not port:
         p = pick_port()
         if not p:
-            return False, "No free port between 8080 and 8199 for the vault."
+            return False, f"No free port between {FIRST_PORT} and {LAST_PORT} for the vault."
         port = str(p)
     os.makedirs(data_dir(), mode=0o700, exist_ok=True)
-    write_env({"NV_OWNER": owner, "NV_PORT": port, "NV_DATA_DIR": data_dir()})
+    write_env({"NV_OWNER": owner, "NV_PORT": port, "NV_MESH_DOOR_PORT": door, "NV_DATA_DIR": data_dir()})
     return True, f"Your vault is set up on port {port}."
 
 
@@ -255,10 +280,11 @@ class Supervisor:
             self.state_word = "failed"
             self._again(f"couldn't open port {port}: {e.strerror}")
             return
+        door = env.get("NV_MESH_DOOR_PORT") or str(port + 1)
         launcher = Gio.SubprocessLauncher.new(Gio.SubprocessFlags.STDERR_MERGE)
         for k, v in {
             "NV_OWNER": env["NV_OWNER"], "NV_DATA_DIR": env["NV_DATA_DIR"], "NV_PORT": str(port),
-            "NV_MESH_DOOR_PORT": str(port + 1), "HAVEN_MESH_PLAIN_PORT": str(port + 1),
+            "NV_MESH_DOOR_PORT": door, "HAVEN_MESH_PLAIN_PORT": door,
             "NV_ENGINE_PORT": str(engine_port()), "NV_ENGINE_BIN": ENGINE, "NV_WEB_DIR": WEB,
             "NV_PORT_HANDED": "parent",  # as fd 3, below
             "NV_NEWS_FILE": os.path.join(env["NV_DATA_DIR"], "news.json"),  # nv_alerts.py reads it

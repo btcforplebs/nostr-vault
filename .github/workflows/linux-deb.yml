@@ -111,7 +111,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          sparse-checkout: linux/native/test
+          sparse-checkout: linux/native
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
@@ -125,6 +125,8 @@ jobs:
         run: cd linux/native/test/keytool && go build -o "$RUNNER_TEMP/keytool" .
       - name: Check the download against the manifest
         run: cd debs && python3 -c 'import json,hashlib; m=json.load(open("nostr-vault-linux.json")); assert m["files"]; [print(f, "ok") if hashlib.sha256(open(f,"rb").read()).hexdigest()==h else exit(f+" sha mismatch") for f,h in m["files"].items()]'
+      - name: Setup's folders, ports and drives (setup-test.sh, in a container of its own)
+        run: docker run --rm --cap-add SYS_ADMIN --security-opt apparmor=unconfined -v "$PWD/linux/native:/src:ro" debian:trixie sh /src/test/setup-test.sh
       - name: Install test (headless)
         run: sudo KT="$RUNNER_TEMP/keytool" sh linux/native/test/install-test.sh debs/nostr-vault_*_${{ matrix.arch }}.deb headless
       # From the last release whose vault opened its own port, back to it, and on again (linux/native/test/update-test.sh).
@@ -333,7 +335,7 @@ jobs:
       - name: Set the vault up (throwaway owner)
         run: |
           # The owner's throwaway key stays in the container: the client tag check signs with it.
-          docker exec nv sh -c 'umask 077; keytool gen >/root/owner.key; nostr-vault-setup --owner "$(cut -d" " -f2 /root/owner.key)" --sd-ok
+          docker exec nv sh -c 'umask 077; keytool gen >/root/owner.key; nostr-vault-setup --owner "$(cut -d" " -f2 /root/owner.key)" --sd-ok --port 8080
             for i in $(seq 1 60); do curl -fsS http://127.0.0.1:8080/ | grep -qi "<html" && { echo "vault answers"; exit 0; }; sleep 2; done
             journalctl --no-pager -u nostr-vault -n 40; exit 1'
       - name: Keep test notes on this container - empty the vault's blastr list
@@ -522,7 +524,7 @@ jobs:
         run: |
           ./vm 'sudo semodule -l | grep -x nostr-vault; ls -Z /usr/lib/nostr-vault; ps -eZ | grep -E "havend|haven-engine|nv-mesh"' | tee dom.txt
           test "$(grep -cE ':unconfined_service_t:.* (havend|haven-engine|nv-mesh)$' dom.txt)" = 3
-          test "$(grep -c 'object_r:bin_t' dom.txt)" = 4
+          test "$(grep -c 'object_r:bin_t' dom.txt)" = 5
       - name: No SELinux denials
         if: always()
         run: |

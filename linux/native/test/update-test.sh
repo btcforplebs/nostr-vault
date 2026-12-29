@@ -45,6 +45,7 @@ for i in $(seq 1 30); do [ -s /var/lib/nostr-vault/mesh/key/nsec ] && break; sle
 was=$(kept)
 is "control: 3.5.3's vault holds its port itself" "$(listeners 8080)" "uid:$(id -u nvvault)"
 update 8080 "3.5.3 to new"
+is "a vault from before has its drive noted" "$(sed -n 's/^DIR=//p' /etc/nostr-vault/data-drive) $(sed -n 's/^STARTED=//p' /etc/nostr-vault/data-drive)" "/var/lib/nostr-vault 1"
 put "$T/old.$ext" >"$T/log" 2>&1; up 8080; ok "back on 3.5.3 (vault $(systemctl is-active nostr-vault), socket '$(systemctl is-active nostr-vault-port.socket)')"
 update 8080 "to new, back, and to new again"
 update 8080 "the same version again"

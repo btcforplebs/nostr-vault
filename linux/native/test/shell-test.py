@@ -77,4 +77,56 @@ class Tray(unittest.TestCase):
             self.assertEqual(s.unread_of(title), n)
 
 
+class Setup(unittest.TestCase):
+    """The setup page's helpers: the log's terminal, the missing drive, setup's list, and the Flatpak's port."""
+
+    def test_log_in_the_terminal_this_computer_has(self):
+        import nv_local as n
+        for has, want in ((["x-terminal-emulator", "xterm"], ["x-terminal-emulator", "-e", "journalctl"]), (["ptyxis"], ["ptyxis", "--new-window", "--", "journalctl"]),
+                          (["konsole"], ["konsole", "-e", "journalctl"]), (["kitty", "xterm"], ["kitty", "journalctl"]), (["foot"], ["foot", "journalctl"])):
+            self.assertEqual(n.terminal(n.LOG, lambda name: name in has)[:len(want)], want)
+        self.assertEqual(n.terminal(n.LOG, lambda name: name == "tilix"), ["tilix", "-e", " ".join(n.LOG)])
+        self.assertIsNone(n.terminal(n.LOG, lambda name: False))
+        said, n.terminal = [], lambda argv: None
+        n.show_log(lambda *a: said.append(a))
+        self.assertIn("journalctl -fu nostr-vault", said[0][1])
+
+    def test_missing_drive(self):
+        import nv_local as n
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(n.drive_missing(d + "/no"), "")
+            with open(d + "/m", "w") as f:
+                f.write("the drive\n")
+            self.assertEqual(n.drive_missing(d + "/m"), "the drive")
+
+    def test_setups_list(self):
+        import nv_drives as n
+        with tempfile.TemporaryDirectory() as d:
+            with open(d + "/s", "w") as f:
+                f.write("#!/bin/sh\nprintf '5\\t-\\t/mnt/My Disk/nostr-vault\\nodd line\\n4\\tsd\\t/var/lib/nostr-vault\\n'\n")
+            os.chmod(d + "/s", 0o755)
+            self.assertEqual(n.drive_choices(d + "/s"), [{"path": "/mnt/My Disk/nostr-vault", "free": 5120, "sd": False, "new": True},
+                                                         {"path": "/var/lib/nostr-vault", "free": 4096, "sd": True, "new": False}])
+            self.assertEqual(n.drive_choices(d + "/none"), [])
+
+    def test_flatpak_ports(self):
+        import nv_flatpak as f
+        busy, saved, npub = set(), {}, "npub1" + "q" * 58
+        with tempfile.TemporaryDirectory() as d:
+            f._free, f.write_env, f.data_dir = lambda p, _host: p not in busy, saved.update, lambda: d
+
+            def ports(current, typed=""):
+                saved.clear()
+                ok, text = f.setup(npub, current, typed)
+                return (saved["NV_PORT"], saved["NV_MESH_DOOR_PORT"]) if ok else text
+            self.assertEqual(ports({}), ("23355", ""))
+            busy.update((23356, 9001))
+            self.assertEqual(ports({}), ("23357", ""))
+            self.assertEqual(ports({}, " 9000 "), ("9000", "9002"))
+            self.assertEqual(ports({"NV_PORT": "8080"}, "9000"), ("8080", ""), "a vault that is set up keeps its port")
+            self.assertIn("already used", ports({}, "9001"))
+            for bad in ("80", "x", "70000", "3355", "٩٠٠٠"):
+                self.assertNotIsInstance(ports({}, bad), tuple, bad)
+
+
 unittest.main()

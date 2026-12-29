@@ -16,9 +16,10 @@ for p in havend haven-engine nv-mesh; do f 755 "$bin/$p" "usr/lib/nostr-vault/$p
 f 755 "$bin/nv-signer" usr/lib/nostr-vault/nv-signer # the window's: it holds the account key and signs
 f 755 "$here/lib/prepare" usr/lib/nostr-vault/prepare
 f 755 "$here/lib/hold-port" usr/lib/nostr-vault/hold-port
+f 755 "$here/lib/drive" usr/lib/nostr-vault/drive
 f 644 "$here/selinux/nostr-vault.cil" usr/share/nostr-vault/selinux/nostr-vault.cil
 f 755 "$here/bin/nostr-vault-setup" usr/bin/nostr-vault-setup
-for u in nostr-vault-prepare.service nostr-vault.service nostr-vault-mesh.service nostr-vault-port.socket nostr-vault-port.service; do
+for u in nostr-vault-prepare.service nostr-vault.service nostr-vault-mesh.service nostr-vault-port.socket nostr-vault-port.service nostr-vault-drive.service; do
   f 644 "$here/systemd/$u" "lib/systemd/system/$u"
 done
 install -d -m 755 "$pkg/usr/share/nostr-vault"; cp -R "$web" "$pkg/usr/share/nostr-vault/web"
@@ -34,7 +35,7 @@ f 644 "$here/desktop/nv_shell.py" usr/share/nostr-vault/desktop/nv_shell.py
 f 644 "$here/desktop/nv_close.py" usr/share/nostr-vault/desktop/nv_close.py
 f 644 "$here/desktop/nv_alerts.py" usr/share/nostr-vault/desktop/nv_alerts.py
 f 644 "$here/desktop/nv_drives.py" usr/share/nostr-vault/desktop/nv_drives.py
-for m in nv_port nv_bridge nv_keys nv_key_ui nv_first; do f 644 "$here/desktop/$m.py" "usr/share/nostr-vault/desktop/$m.py"; done
+for m in nv_local nv_port nv_bridge nv_keys nv_key_ui nv_first; do f 644 "$here/desktop/$m.py" "usr/share/nostr-vault/desktop/$m.py"; done
 f 644 "$here/desktop/app.nostrvault.Desktop.desktop" usr/share/applications/app.nostrvault.Desktop.desktop
 f 644 "$here/desktop/nostr-vault-tray.desktop" etc/xdg/autostart/nostr-vault-tray.desktop
 f 644 "$here/desktop/app.nostrvault.setup.policy" usr/share/polkit-1/actions/app.nostrvault.setup.policy
@@ -74,9 +75,10 @@ Installed-Size: $(du -sk "$pkg" | cut -f1)
 Description: your own Nostr vault on this machine
  The vault (relay, Blossom media and the web app) and its FIPS mesh, run as
  system services that start on boot. Phones and computers on the network open
- it at http://<this machine>:8080/; your own devices also reach it over the
- mesh. On a desktop it adds a window and a tray icon. The machine never holds
- your secret key: the mesh has its own key, kept from the vault.
+ it at http://<this machine>:23355/ (setup says which port it took); your own
+ devices also reach it over the mesh. On a desktop it adds a window and a tray
+ icon. The machine never holds your secret key: the mesh has its own key, kept
+ from the vault.
 CTL
 mkdir -p "$out"
 dpkg-deb --root-owner-group -Zxz --build "$pkg" "$out/nostr-vault_${version}_${arch}.deb" >/dev/null
