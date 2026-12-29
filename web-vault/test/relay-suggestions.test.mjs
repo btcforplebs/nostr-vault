@@ -42,9 +42,9 @@ test("followsWithRelayLists counts follows with a known write list", () => {
 })
 
 test("fastest: answered only, quickest first, yours and blocked skipped, five at most", () => {
-  const ms = { "wss://relay.primal.net": 90, "wss://relay.snort.social": 90, "wss://relay.nostr.bg": 40,
+  const ms = { "wss://relay.primal.net": 90, "wss://relay.snort.social": 90, "wss://relay.nostrcheck.me": 40,
     "wss://nostr.oxtr.dev": 500, "wss://relay.nostr.net": 120, "wss://nostr.bitcoiner.social": 700 }
-  assert.deepEqual(fastest(WELL_KNOWN_RELAYS, ms, { taken: ["wss://relay.nostr.bg"], blocked: u => u === "wss://relay.nostr.net" }),
+  assert.deepEqual(fastest(WELL_KNOWN_RELAYS, ms, { taken: ["wss://relay.nostrcheck.me"], blocked: u => u === "wss://relay.nostr.net" }),
     ["wss://relay.primal.net", "wss://relay.snort.social", "wss://nostr.oxtr.dev", "wss://nostr.bitcoiner.social"])
 })
 
