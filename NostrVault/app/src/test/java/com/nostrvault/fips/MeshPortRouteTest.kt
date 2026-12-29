@@ -12,9 +12,11 @@ import org.junit.Test
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.SocketException
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import javax.net.SocketFactory
 import kotlin.concurrent.thread
 
@@ -53,7 +55,9 @@ class MeshPortRouteTest {
             assertTrue(read(gone).contains(title))
             assertEquals(listOf(npub), gone.asked)
             // Gone after the last look: a socket bound to the dead network can't be made, and no other kind is.
-            assertTrue(read(FakeRoute(ip("127.0.0.1"), DeadNetwork)).contains(title))
+            val dead = FakeRoute(ip("127.0.0.1"), DeadNetwork)
+            assertTrue(read(dead).contains(FipsUrl.htmlEscaped(MeshPage.OtherPortSilent.title)))
+            assertTrue("a fresh look each time", dead.forgot > 0)
             assertEquals("the site was never dialed another way", 0, server.requestCount)
         } finally {
             server.shutdown()
@@ -82,24 +86,66 @@ class MeshPortRouteTest {
         assertTrue("NXDOMAIN", MeshPortRoute.dnsAnswers(nx, nx.size, 0x1234).isEmpty())
     }
 
-    @Test fun primingAsksTheLoopbackResponderOnce() {
-        val own = MeshPortRoute.fipsAddress(npub)!!
-        DatagramSocket(0, ip("::1")).use { dns ->
-            dns.soTimeout = 3000
-            val t = thread {
-                val buf = ByteArray(512)
-                val p = DatagramPacket(buf, buf.size)
-                dns.receive(p)
-                val r = answer(buf.copyOf(p.length), own)
-                dns.send(DatagramPacket(r, r.size, p.socketAddress))
-            }
-            assertTrue(MeshPortRoute.prime(npub, own, dns.localPort))
-            t.join(3000)
+    /** Stands in for FIPS Node's network: [bound] counts the sockets put on it, [gone] is the network taken down. */
+    private class FakeLink(var gone: Boolean = false) : MeshTunnel.Link {
+        var bound = 0
+        override val sockets: SocketFactory = SocketFactory.getDefault()
+        override fun bind(socket: DatagramSocket) {
+            if (gone) throw SocketException("Binding socket to network 100 failed: ENONET")
+            bound++
         }
-        DatagramSocket(0, ip("::1")).use { silent ->
-            val port = silent.localPort
-            silent.close()
-            assertFalse("nothing listening: no answer, no hang", MeshPortRoute.prime(npub, own, port))
+    }
+
+    /** A `.fips` responder on loopback that counts what it is asked. */
+    private inner class Responder : AutoCloseable {
+        private val dns = DatagramSocket(0, ip("::1"))
+        val at = InetSocketAddress(ip("::1"), dns.localPort)
+        val asked = AtomicInteger()
+        private val t = thread {
+            val buf = ByteArray(512)
+            try {
+                while (true) {
+                    val p = DatagramPacket(buf, buf.size)
+                    dns.receive(p)
+                    asked.incrementAndGet()
+                    val r = answer(buf.copyOf(p.length), MeshPortRoute.fipsAddress(npub)!!)
+                    dns.send(DatagramPacket(r, r.size, p.socketAddress))
+                }
+            } catch (_: SocketException) { /* closed */ }
+        }
+        override fun close() { dns.close(); t.join(3000) }
+    }
+
+    @Test fun theSitesKeyIsAskedOnTheTunnelsOwnNetworkOrNotAtAll() {
+        val own = MeshPortRoute.fipsAddress(npub)!!
+        Responder().use { dns ->
+            val up = FakeLink()
+            assertTrue(MeshPortRoute.prime(npub, own, up, dns.at))
+            assertEquals("its socket was put on the tunnel", 1, up.bound)
+            assertEquals(1, dns.asked.get())
+            assertFalse("the tunnel went", MeshPortRoute.prime(npub, own, FakeLink(gone = true), dns.at))
+            assertEquals("nothing was sent another way", 1, dns.asked.get())
+            assertFalse("an answer for another address isn't taken", MeshPortRoute.prime(npub, ip("fd32:1::5"), up, dns.at))
+        }
+    }
+
+    @Test fun eachSiteIsAskedOncePerTunnel() {
+        val own = MeshPortRoute.fipsAddress(npub)!!
+        Responder().use { dns ->
+            var link: MeshTunnel.Link? = null
+            val route = MeshPortRoute.Live(dns.at) { link }
+            assertNull(route.tunnel())
+            assertEquals(own, route.address(npub))
+            assertEquals("no tunnel: nobody is asked", 0, dns.asked.get())
+            link = FakeLink()
+            repeat(2) { assertEquals(own, route.address(npub)) }
+            assertEquals(1, dns.asked.get())
+            link = FakeLink()
+            route.address(npub)
+            assertEquals("FIPS Node started again", 2, dns.asked.get())
+            route.forget(npub)
+            route.address(npub)
+            assertEquals("the site didn't answer", 3, dns.asked.get())
         }
     }
 
@@ -123,7 +169,7 @@ class MeshPortRouteTest {
         }
     }
 
-    @Test fun withoutATunnelOrAnAnswerItSaysThePortNeedsFipsNode() {
+    @Test fun withoutATunnelItSaysThePortNeedsFipsNodeAndWithOneThatNothingAnswered() {
         val title = FipsUrl.htmlEscaped(MeshPage.OtherPort.title)
         val none = MeshSiteFetcher({ error("port 80 only") }, portRoute = FakeRoute(ip("127.0.0.1"), sockets = null))
         val page = none.fetch(npub, "http://$npub.fips:8080/", "GET", isMain = true) as Reply.Page
@@ -136,7 +182,8 @@ class MeshPortRouteTest {
             val route = FakeRoute(ip("127.0.0.1"))
             val f = MeshSiteFetcher({ error("port 80 only") }, retryWindowMs = 300, retryPauseMs = 50, portRoute = route)
             val down = f.fetch(npub, "http://$npub.fips:${server.port}/", "GET", isMain = true) as Reply.Page
-            assertTrue(down.html.contains(title))
+            assertTrue(down.html.contains(FipsUrl.htmlEscaped(MeshPage.OtherPortSilent.title)))
+            assertFalse("FIPS Node is on: nobody is told to turn it on", down.html.contains("turn FIPS on"))
             assertEquals("it may have been sent: never again", 1, server.requestCount)
             assertEquals("the next ask tells the node afresh", 1, route.forgot)
         } finally {

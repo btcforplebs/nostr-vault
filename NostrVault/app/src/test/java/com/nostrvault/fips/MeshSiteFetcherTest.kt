@@ -142,7 +142,7 @@ class MeshSiteFetcherTest {
             val before = server.requestCount
             val reply = viaNode().fetch(npub, port, "GET", isMain)
             assertEquals("$i $isMain", 1, server.requestCount - before)
-            if (i == 0 && isMain) assertTrue(reply.html().contains(FipsUrl.htmlEscaped(MeshPage.OtherPort.title)))
+            if (i == 0 && isMain) assertTrue(reply.html().contains(FipsUrl.htmlEscaped(MeshPage.OtherPortSilent.title)))
             if (i == 1) assertEquals(503, (reply as Reply.Body).status)
         }
     }
