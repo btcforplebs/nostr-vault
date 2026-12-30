@@ -266,6 +266,10 @@ fun NostrVaultNavHost(
     // Quick taps on a tab: the third is a triple-tap (TabTapCounter).
     val tabTaps = remember { TabTapCounter() }
     fun tripleTap(screen: Screen) {
+        if (screen == Screen.WOT) {
+            web.flip()
+            return showTabBare(Screen.WOT)
+        }
         // Over a note opened from the tab: back to the tab's own page first.
         navController.popBackStack(screen.route, inclusive = false)
         if (screen == Screen.Feed) {
@@ -434,7 +438,7 @@ fun NostrVaultNavHost(
                     },
                     onReselect = { screen ->
                         val triple = tabTaps.tap(screen, android.os.SystemClock.uptimeMillis())
-                        if (triple && (screen == Screen.Feed || screen == Screen.Dashboard)) {
+                        if (triple && TabTapCounter.takes(screen)) {
                             tripleTap(screen)
                             return@BottomNavBar
                         }

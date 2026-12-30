@@ -38,7 +38,7 @@ fun WOTTabScreen(
             .collect { asked -> if (asked) web.show(WebSide.TRUST) }
     }
     val side = web.side
-    val flip = { web.show(side.other) }
+    val flip = web::flip
     sides.SaveableStateProvider(side.id) {
         when (side) {
             WebSide.TRUST -> TrustWebTab(

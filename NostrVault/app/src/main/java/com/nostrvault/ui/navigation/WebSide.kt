@@ -43,6 +43,9 @@ class WebSideStore internal constructor(read: () -> String?, private val write: 
         write(next.id)
     }
 
+    /** The button at the tab's top right, and a triple tap on the dock's. */
+    fun flip() = show(side.other)
+
     companion object {
         private const val PREFS = "nv_web_side"
         private const val KEY = "side"
