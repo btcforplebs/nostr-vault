@@ -77,8 +77,18 @@ struct FeedThreadCard: View {
 
     private var visibleReplies: [FeedThreadEntry<FeedNote>] {
         guard !isExpanded, replies.count > Self.collapsedReplyLimit else { return replies }
-        return thread.latestReplies(limit: Self.collapsedReplyLimit)
+        // A reply or a new root can fold the open post away under its reader.
+        // It stays, and once closed its line does: dropped at the tap that
+        // closes it, the posts under it jumped.
+        if let openNoteId, !foldedLineIds.contains(openNoteId) { kept.ids.insert(openNoteId) }
+        return thread.latestReplies(limit: Self.collapsedReplyLimit, keeping: kept.ids)
     }
+
+    /// Lines the fold leaves out that were open in it. Kept until the reader
+    /// folds the card or it is built anew. Noted while the card is drawn, so a
+    /// plain object: writing it redraws nothing.
+    private final class KeptLines { var ids: Set<String> = [] }
+    @State private var kept = KeptLines()
 
     private var hiddenReplyCount: Int { replies.count - visibleReplies.count }
 
@@ -176,7 +186,7 @@ struct FeedThreadCard: View {
                     // In a stack of its own: a modifier in the transition's
                     // own chain is never told that the post leaves.
                     ZStack {
-                        HoldsMediaShapes {
+                        HoldsMediaShapes(kept: lineTops?.openShapes.shapes(for: id)) {
                             openRow(for: entry, rowData: rowDataFor(entry.note))
                         }
                         .leavesUnderLine(lineTops?.lineHeights[id] ?? 0)
@@ -342,6 +352,7 @@ struct FeedThreadCard: View {
             // back auto-load and the room under the last posts, and came back
             // open on the next Show (Tom 12-16 expand hunt).
             let hidesOpen = openNoteId.map { !foldedLineIds.contains($0) } ?? false
+            kept.ids = []
             setExpanded(false, hidesOpen)
         }
     }
@@ -422,6 +433,9 @@ final class ThreadLineTops {
     var lineHeights: [String: CGFloat] = [:]
     /// Moves the list; there from the first tap or fold on.
     var proxy: ScrollViewProxy?
+    /// The open post's picture shapes: they outlive its card, which is built
+    /// anew when its thread gets another root.
+    let openShapes = OpenPostShapes()
     /// How tall the open post is.
     var openHeight: CGFloat = 0
     /// The top of that space, from the list's top edge.
