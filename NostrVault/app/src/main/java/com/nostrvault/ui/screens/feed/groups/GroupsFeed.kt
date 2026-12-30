@@ -49,6 +49,7 @@ import com.nostrvault.ui.components.newPostsFold
 import com.nostrvault.ui.navigation.Screen
 import com.nostrvault.ui.screens.HashtagNote
 import com.nostrvault.ui.screens.HashtagOlderSpinner
+import com.nostrvault.ui.screens.feed.LoadMoreEffect
 import com.nostrvault.ui.screens.feed.MediaFeedGrid
 import com.nostrvault.ui.screens.feed.NewPostsPill
 import com.nostrvault.ui.screens.groups.GroupRelayLiveCard
@@ -132,9 +133,8 @@ internal fun GroupsFeed(
     val near by remember(listState) {
         derivedStateOf { listState.layoutInfo.let { (it.visibleItemsInfo.lastOrNull()?.index ?: 0) >= it.totalItemsCount - 6 } }
     }
-    LaunchedEffect(near, here?.notes?.size, here?.loadingOlder) {
-        if (near && showsNotes && here != null && here.notes.isNotEmpty() && !here.loadingOlder) viewModel.older()
-    }
+    // A page with nothing to show doesn't ask again: the reader itself looks a few pages further.
+    LoadMoreEffect(near && showsNotes, here?.loadingOlder == true, here?.notes?.size ?: 0, viewModel::older)
 
     val actions = NoteOpeners(viewModel, onNoteClick, onArticleClick, onProfileClick, onReply, onQuote)
     val profiles by viewModel.profiles.collectAsState()

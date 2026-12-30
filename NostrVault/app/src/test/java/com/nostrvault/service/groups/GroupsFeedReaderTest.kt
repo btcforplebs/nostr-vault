@@ -127,6 +127,25 @@ class GroupsFeedReaderTest {
     }
 
     @Test
+    fun `at the end of a long list, pages with nothing to show are passed over, five at most`() = runTest {
+        val reader = reader()
+        reader.start(url, url, me); runCurrent()
+        for (n in 1..20) relays[0].post("gf-new", n, 10_000L - n)
+        relays[0].eose("gf-new"); advanceTimeBy(1_000); runCurrent()
+        assertNull("enough to scroll", relays[0].older())
+        reader.older(); runCurrent()
+        var pages = 0
+        var last: String? = null
+        while (relays[0].older() != last) {
+            last = relays[0].older()!!
+            relays[0].post(last, 100 + pages, 5_000L - pages, tags = """[["h","club"]]"""); relays[0].eose(last); runCurrent()
+            pages++
+        }
+        assertEquals(6, pages)
+        assertFalse(reader.state.value.loadingOlder)
+    }
+
+    @Test
     fun `your Web of Trust decides, and says when it hides everything`() = runTest {
         val reader = reader()
         reader.start(url, url, me); runCurrent()

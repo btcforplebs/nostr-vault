@@ -96,6 +96,8 @@ internal class GroupsFeedReader(
     private var turn = 0
     private var olderSub: String? = null
     private var autoPages = 0
+    /** How many showed when the older page was asked for. */
+    private var countBefore = 0
     private var wantsMedia = false
     private var atTop = true
     private val lookedFor = HashSet<String>()
@@ -263,7 +265,7 @@ internal class GroupsFeedReader(
                 if (refused == null) book.endOlder()
                 _state.update { it.copy(loadingOlder = false) }
                 publish()
-                if (refused == null) olderIfSparse()
+                if (refused == null) olderIfSparse(count - countBefore)
             }
         }
     }
@@ -336,9 +338,14 @@ internal class GroupsFeedReader(
     /** The end of the list is near. */
     fun older() = run { autoPages = 0; askOlder() }
 
-    /** Too little to scroll (Media on a chatty relay, or your web hides most): look further back unasked, a few pages at most. */
-    private fun olderIfSparse() {
-        if (!headDone || autoPages >= AUTO_PAGES || (if (wantsMedia) latest.media.size >= 12 else latest.notes.size >= 10)) return
+    private val count: Int get() = if (wantsMedia) latest.media.size else latest.notes.size
+
+    /**
+     * Too little to scroll (Media on a chatty relay, or your web hides most),
+     * or a page with nothing to show: look further back unasked, a few pages at most.
+     */
+    private fun olderIfSparse(brought: Int = Int.MAX_VALUE) {
+        if (!headDone || autoPages >= AUTO_PAGES || (brought > 0 && count >= if (wantsMedia) 12 else 10)) return
         autoPages++
         askOlder()
     }
@@ -349,6 +356,7 @@ internal class GroupsFeedReader(
         if (!headDone || olderSub != null || book.reachedEnd || book.isFull || line == null) return
         val sub = "$OLDER${++turn}"
         olderSub = sub
+        countBefore = count
         book.beginOlder()
         _state.update { it.copy(loadingOlder = true) }
         ask(sub, GroupsFeedAsk.older(from))
