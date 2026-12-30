@@ -15,6 +15,8 @@ struct RelayMatrixView: View {
     typealias L = RelaysPageLogic
 
     @EnvironmentObject var configService: ConfigService
+    /// The draft and its Save.
+    @StateObject private var saver = RelayListSaver()
     @StateObject private var probe = RelayProbe()
     @StateObject private var network = RelaysNetworkWatch()
     /// Shown as a sheet (setup's Change link): Done closes it when nothing is unsaved.
@@ -23,20 +25,12 @@ struct RelayMatrixView: View {
     @State private var refusedCertificates: [String] = LocalTLSTrust.refusedHosts
     @State private var followSuggestions: [RelayMatrix.FollowSuggestion] = []
     @State private var blockedPublishTask: Task<Void, Never>?
-    @State private var searchRelays: [String] = SearchRelaySettings.relays
     /// The relay whose page (`RelayStatusPage`) is open.
     @State private var relayPage: String?
     @State private var showingAdvanced = false
     /// The list a typed relay goes into.
     @State private var addingTo: L.List?
     @State private var newRelay = ""
-    /// Nil until the published lists have been looked up.
-    @State private var draft: RelayDraft.State?
-    /// This page's own last Save on this account, until the relays send it back.
-    @State private var trail = RelaySaveTrail()
-    /// The draft is from this device's lists and the cached copies while
-    /// the published lists are looked up: shown at once, edited after.
-    @State private var checking = true
     @State private var confirming = false
     @State private var confirmingDiscard = false
     /// A leave asked for from outside this page: a Settings row, or Close.
@@ -58,47 +52,34 @@ struct RelayMatrixView: View {
 
     // MARK: - Lists
 
-    /// The account this page edits: the active one (#3939: it was always
-    /// the owner, whichever account was active).
-    private var account: String { configService.config.activeRelayAccount }
-
-    /// The owner's page: their relay and Haven inbox are pinned. Another
-    /// account has neither (the owner's inbox only takes the owner's DMs).
-    private var isOwner: Bool { configService.config.otherActiveRelayAccount == nil }
-
-    /// This device's saved lists for `account`.
-    private var savedLists: RelayMatrix.Lists {
-        let mine = configService.config.relayLists(for: account)
-        return RelayMatrix.Lists(
-            read: mine.read,
-            write: mine.write,
-            dms: mine.dms,
-            search: searchRelays,
-            importing: configService.config.importSeedRelays)
+    // The saver's, by the names this page uses.
+    private var draft: RelayDraft.State? {
+        get { saver.draft }
+        nonmutating set { saver.draft = newValue }
+    }
+    private var checking: Bool {
+        get { saver.checking }
+        nonmutating set { saver.checking = newValue }
+    }
+    private var account: String { saver.account }
+    private var isOwner: Bool { saver.isOwner }
+    private var savedLists: RelayMatrix.Lists { saver.savedLists }
+    private var pinned: [String] { saver.pinned }
+    private var ownRelay: String { saver.ownRelay }
+    private var ownInboxes: [String] { saver.ownInboxes }
+    private var ownInbox: String { saver.ownInbox }
+    private func plan(for state: RelayDraft.State) -> RelayDraft.Plan { saver.plan(for: state) }
+    private func save(confirmedNoList: Bool = false) { saver.save(confirmedNoList: confirmedNoList) }
+    private func lookUp() {
+        saver.lookUp { state in
+            probe.probe(state.layout.map(\.url))
+            refreshSuggestions()
+        }
     }
 
     private var lists: RelayMatrix.Lists { draft?.draft ?? savedLists }
 
-    /// Every desktop Vault address is pinned: Vault entries are their
-    /// switches' (Desktop Vaults P4), shown read only, never rows.
-    private var pinned: [String] {
-        [ownRelay] + ownInboxes + configService.config.desktopVaultWssURLs
-    }
-
     private var changes: Int { draft.map(RelayDraft.changeCount) ?? 0 }
-
-    /// The owner's own relay: the Mac relay on iPhone, this relay's public
-    /// address on a Mac. Empty when there is none others can reach.
-    private var ownRelay: String {
-        guard isOwner else { return "" }
-        return configService.config.ownPublicRelays.first { !$0.isEmpty } ?? ""
-    }
-
-    private var ownInboxes: [String] {
-        isOwner ? configService.config.ownHavenDMInboxURLs.filter { !$0.isEmpty } : []
-    }
-
-    private var ownInbox: String { ownInboxes.first ?? "" }
 
     private var rows: [RelayDraft.Row] { draft.map(RelayDraft.rows) ?? [] }
 
@@ -128,24 +109,6 @@ struct RelayMatrixView: View {
         lookUp()
     }
 
-    private func lookUp() {
-        let account = account
-        let visit = trail.visit(account)
-        Task {
-            let published = await NostrService.shared.lookupRelayLists(for: account)
-            // Another account's page by now: its own lookup fills it.
-            guard trail.isStill(visit, account: self.account) else { return }
-            // Edits made meanwhile stay: only an untouched draft starts again.
-            if let current = draft, RelayDraft.changeCount(current) > 0, !checking { return }
-            guard trail.reloads(from: published) else { checking = false; return }
-            let state = RelayDraft.start(savedLists, published: published, pinned: pinned)
-            draft = state
-            checking = false
-            probe.probe(state.layout.map(\.url))
-            refreshSuggestions()
-        }
-    }
-
     /// The health line's Check again: every listed relay asked again, and a
     /// list that couldn't be checked read again.
     private func checkAgain() {
@@ -158,116 +121,8 @@ struct RelayMatrixView: View {
 
     private var plan: RelayDraft.Plan? { draft.map { plan(for: $0) } }
 
-    private func plan(for state: RelayDraft.State, confirmedNoList: Bool = false) -> RelayDraft.Plan {
-        // On a phone the Vault entries go out as published (Published
-        // .vaultRelays/.vaultInboxes), not from this device's own copy.
-        #if os(iOS)
-        RelayDraft.plan(state, ownRelays: [], ownInbox: "", confirmedNoList: confirmedNoList)
-        #else
-        RelayDraft.plan(state, ownRelays: isOwner ? configService.config.ownPublicRelays : [],
-                        ownInbox: ownInbox, confirmedNoList: confirmedNoList)
-        #endif
-    }
-
     private var saveProblem: String? {
         draft.flatMap { L.saveProblem($0, ownRelay: ownRelay, ownInboxes: ownInboxes) }
-    }
-
-    /// The one place the relay lists are written and published. A Save that
-    /// publishes first reads the published lists again: if another app
-    /// changed one since this page opened, or the relays can't say, nothing
-    /// is saved or published, and the words name the list (Tron #3508 1).
-    /// `confirmedNoList`: the user said Publish to "No relay list found
-    /// anywhere" (`RelaySaveSheet.publishAnyway`).
-    private func save(confirmedNoList: Bool = false) {
-        guard let state = draft else { return }
-        let plan = plan(for: state, confirmedNoList: confirmedNoList)
-        guard plan.publishes else { commit(state, plan: plan); return }
-        // The last Save has its turn until the signer answers: say so now.
-        if let waiting = trail.atSigner(plan), let refused = RelaysPageLogic.refusal(relayList: waiting.relayList, dmInbox: waiting.dmInbox) {
-            ActionToastManager.shared.show(icon: "exclamationmark.triangle.fill", message: refused, tone: .error, seconds: 8)
-            return
-        }
-        let account = account
-        let visit = trail.visit(account)
-        // Checked and signed in one turn with the Vault switches: two that
-        // overlapped built on the same list, and the last one signed won.
-        DesktopVaultListEdit.inTurn {
-            var fresh = await NostrService.shared.lookupRelayLists(for: account)
-            var checks = trail.checks(opened: state.published, fresh: fresh, plan: plan)
-            // Relays still sending the copy from before our own last Save
-            // are asked again; nothing goes out until they catch up.
-            for _ in 0..<RelaySaveTrail.lookAgain where RelaySaveTrail.worthAnotherLook(checks) && draft == state
-                && trail.isStill(visit, account: self.account) {
-                try? await Task.sleep(nanoseconds: RelaySaveTrail.lookAgainAfter)
-                fresh = await NostrService.shared.lookupRelayLists(for: account)
-                checks = trail.checks(opened: state.published, fresh: fresh, plan: plan)
-            }
-            // `commit` saves as the live account, so it must still be this one.
-            guard draft == state, trail.isStill(visit, account: self.account) else {
-                ActionToastManager.shared.show(icon: "exclamationmark.triangle.fill",
-                                               message: "Not saved: the list changed while it was being checked. Tap Save again.",
-                                               tone: .error, seconds: 6)
-                return
-            }
-            if let refused = RelaysPageLogic.refusal(relayList: checks.relayList, dmInbox: checks.dmInbox) {
-                ActionToastManager.shared.show(icon: "exclamationmark.triangle.fill", message: refused, tone: .error, seconds: 8)
-            } else {
-                let page = commit(state, plan: plan)
-                await publish(plan, over: fresh, account: account, page: page)
-            }
-        }
-    }
-
-    /// Saves on this device and takes `plan` as published; `publish` sends it.
-    @discardableResult
-    private func commit(_ state: RelayDraft.State, plan: RelayDraft.Plan) -> UUID {
-        let new = state.draft
-        let account = account
-        RelayDraft.write(state, plan: plan, into: &configService.config, account: account,
-                         now: Int64(Date().timeIntervalSince1970))
-        if new.search != SearchRelaySettings.relays {
-            SearchRelaySettings.relays = new.search
-        }
-        searchRelays = SearchRelaySettings.relays
-        configService.save()
-        // The relay reads its write, DM and import lists at start. Settings
-        // restarts it after a save, but this screen is also opened from the
-        // Vault dashboard, where nothing else would (A3). Coalesced and
-        // skipped when nothing the relay reads changed.
-        RelayProcessManager.shared.applySavedConfig(configService.config)
-        let page = trail.began(plan, opened: state.published)
-        draft = RelayDraft.saved(state, plan: plan)
-        return page
-    }
-
-    /// Signed as the account the page edits; a refused sign says so
-    /// (#3939: the owner's list was refused silently on another account).
-    private func publish(_ plan: RelayDraft.Plan, over fresh: RelayDraft.Published, account: String, page: UUID) async {
-        async let relayList: Void = publishRelayList(plan, over: fresh.relayListAt, account: account, page: page)
-        async let dmInbox: Void = publishInbox(plan, over: fresh.dmListAt, account: account, page: page)
-        _ = await (relayList, dmInbox)
-    }
-
-    private func publishRelayList(_ plan: RelayDraft.Plan, over: Int64?, account: String, page: UUID) async {
-        guard let tags = plan.relayListTags else { return }
-        let signedAt = await NostrService.shared.publishRelayListTags(tags, signAsNpub: account, fromDeviceLists: true, over: over)
-        trail.settled(.relayList, signedAt: signedAt, of: page)
-        if signedAt == nil { Self.notSignedToast(L.Words.relayList) }
-    }
-
-    private func publishInbox(_ plan: RelayDraft.Plan, over: Int64?, account: String, page: UUID) async {
-        guard let dms = plan.dmRelays else { return }
-        let signedAt = await NostrService.shared.publishDMRelays(dms, for: account, over: over)
-        trail.settled(.dmInbox, signedAt: signedAt, of: page)
-        if signedAt == nil { Self.notSignedToast(L.Words.dmInbox) }
-    }
-
-    private static func notSignedToast(_ list: String) {
-        Task { @MainActor in
-            ActionToastManager.shared.show(icon: "exclamationmark.triangle.fill", message: L.notSigned(list),
-                                           tone: .error, seconds: 8)
-        }
     }
 
     // MARK: - Use your published lists (#3939 repair)
@@ -507,7 +362,7 @@ struct RelayMatrixView: View {
         }
         .onAppear {
             leaveGuard.hasChanges = changes > 0
-            searchRelays = SearchRelaySettings.relays
+            saver.searchRelays = SearchRelaySettings.relays
             probe.probe(([ownRelay] + ownInboxes + rows.map(\.url)).filter { !$0.isEmpty })
             loadDraft()
             refreshSuggestions()
@@ -515,7 +370,7 @@ struct RelayMatrixView: View {
         // Another account: its own lists, never the last one's draft (#3939).
         .onReceive(configService.$activeAccountHexPubkey.removeDuplicates().dropFirst()) { _ in
             draft = nil
-            trail.switchedAccount()
+            saver.trail.switchedAccount()
             checking = true
             loadDraft()
         }
