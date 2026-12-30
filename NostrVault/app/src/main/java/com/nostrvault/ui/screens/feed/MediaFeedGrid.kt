@@ -10,6 +10,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -44,13 +45,14 @@ internal fun MediaFeedGrid(
     contentPadding: PaddingValues,
     onNoteClick: (String) -> Unit,
     onLoadMore: () -> Unit,
+    gridState: LazyGridState = rememberLazyGridState(),
+    /** Over the first tiles, and scrolls away with them (the Groups feed's row). */
+    header: (@Composable () -> Unit)? = null,
 ) {
     if (notes.isEmpty()) {
         if (!isRefreshing) ScopedEmptyPlaceholder(FeedMode.MEDIA, scopeFollowing, onRefresh = {}, onShowGlobal = {})
         return
     }
-
-    val gridState = rememberLazyGridState()
 
     // The pager opens across the first media of every cell, so its indices line up
     // 1:1 with the grid. filterMediaNotes guarantees a non-empty mediaURLs per note.
@@ -78,6 +80,7 @@ internal fun MediaFeedGrid(
         ),
         modifier = Modifier.fillMaxSize(),
     ) {
+        if (header != null) item(key = "header", span = { GridItemSpan(maxLineSpan) }, contentType = "header") { header() }
         items(
             count = notes.size,
             key = { notes[it].id },

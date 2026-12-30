@@ -24,11 +24,12 @@ class LocalDvmFeedsTest {
     }
 
     @Test
-    fun `the new feeds sit right after Popular in the picker`() {
+    fun `the new feeds sit after Popular and Groups in the picker`() {
         val order = FeedMode.entries
         val popular = order.indexOf(FeedMode.POPULAR)
-        assertEquals(FeedMode.CATCH_UP, order[popular + 1])
-        assertEquals(FeedMode.UNDERRATED, order[popular + 2])
+        assertEquals(FeedMode.GROUPS, order[popular + 1])
+        assertEquals(FeedMode.CATCH_UP, order[popular + 2])
+        assertEquals(FeedMode.UNDERRATED, order[popular + 3])
         assertEquals("Catch Up", FeedMode.CATCH_UP.displayName)
         assertEquals("Underrated", FeedMode.UNDERRATED.displayName)
     }

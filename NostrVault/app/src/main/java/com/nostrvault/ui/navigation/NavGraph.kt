@@ -261,6 +261,7 @@ fun NostrVaultNavHost(
     LaunchedEffect(tutorialOffPage) { com.nostrvault.tutorials.TutorialCenter.offPage.value = tutorialOffPage }
 
     RelayChatsVisitEffect(::showTabBare)
+    GroupsFeedVisitEffect(::showTabBare)
     PendingDeepLinkEffect(isSetupComplete, configStore, feedService, navController)
     WotOpenEffect(navController)
 

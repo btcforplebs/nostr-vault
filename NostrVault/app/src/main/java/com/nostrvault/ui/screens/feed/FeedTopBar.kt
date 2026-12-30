@@ -73,6 +73,8 @@ internal fun FeedTopBar(
     newPostsAbove: Boolean = false,
     /** The Relays feed's chip (RelaysChip), shown in its filter slot. */
     relaysChip: (@Composable () -> Unit)? = null,
+    /** The Groups feed's relay and Chats (GroupsFeedBar), in the same slot; null with no group relay. */
+    groupsBar: (@Composable () -> Unit)? = null,
     /** diVines is on Classic: Following / Global show unpicked. */
     reelsClassic: Boolean = false,
     /** diVines' Classic button and search (ReelsClassicButtons), after Following / Global. */
@@ -175,12 +177,14 @@ internal fun FeedTopBar(
         val folded = rememberChromeFolded()
         AnimatedVisibility(
             // By person has no layout button, only the Reposts toggle (#3977).
-            visible = !(!canThread && folded.value),
+            visible = !(!canThread && folded.value) && !(feedMode == FeedMode.GROUPS && groupsBar == null),
             enter = fadeIn(Motion.chrome()),
             exit = fadeOut(Motion.chrome()),
         ) { GlassPill(
             horizontalArrangement = Arrangement.Start,
-            modifier = Modifier.tutorialAnchor(com.nostrvault.tutorials.TutorialContent.FEED_TOOLBAR),
+            // A long relay name takes all the room there is: never up to the first pill.
+            modifier = (if (feedMode == FeedMode.GROUPS) Modifier.padding(start = 8.dp) else Modifier)
+                .tutorialAnchor(com.nostrvault.tutorials.TutorialContent.FEED_TOOLBAR),
         ) {
             // Layout toggle: expanded <-> threaded. Feeds that cannot thread
             // (grids, card lists, Reels) stay expanded and get no button.
@@ -211,6 +215,8 @@ internal fun FeedTopBar(
                     relaysChip?.invoke()
                     TrustScopeButton(everyone = globalShowsEveryone, onClick = onToggleTrustScope)
                 }
+                // One group relay, and its chats.
+                FeedMode.GROUPS -> groupsBar?.invoke()
                 // One rule for every feed with the choice: Following, Global
                 // (your Web of Trust, no warning), and the shield for Everyone.
                 FeedMode.ARTICLES, FeedMode.RECIPES, FeedMode.LIVE, FeedMode.MARKETPLACE -> {

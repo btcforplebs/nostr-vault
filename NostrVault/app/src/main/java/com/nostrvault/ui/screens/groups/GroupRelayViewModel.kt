@@ -14,6 +14,7 @@ import com.nostrvault.service.groups.GroupService
 import com.nostrvault.service.groups.RelayFeedVisit
 import com.nostrvault.service.groups.RelayPageReader
 import com.nostrvault.service.groups.RelayPageStore
+import com.nostrvault.ui.navigation.GroupsFeedVisit
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -56,9 +57,18 @@ class GroupRelayViewModel @Inject constructor(
     fun nameOf(pubkey: String, profiles: Map<String, FeedProfile>): String =
         if (pubkey == groups.account) "You" else profiles[pubkey]?.bestName ?: (pubkey.take(8) + "…")
 
-    /** Shows [feed] in the Relays feed; false when it can't be read there. */
-    fun open(feed: RelayFeed, relayUrl: String, relayName: String): Boolean =
-        visits.open(feed.address(relayUrl), "${feed.title} · $relayName")
+    /**
+     * Shows [feed] in the Feed tab: in the Groups feed on a relay of yours, else
+     * in the Relays feed. True when the screen should open the tab: the Groups
+     * feed opens it itself, and false is also a feed that can't be read there.
+     */
+    fun open(feed: RelayFeed, relayUrl: String, relayName: String): Boolean {
+        if (entries.value.any { it.ref.relayUrl == relayUrl }) {
+            GroupsFeedVisit.open(relayUrl, feed)
+            return false
+        }
+        return visits.open(feed.address(relayUrl), "${feed.title} · $relayName")
+    }
 
     override fun onCleared() { reader?.stop() }
 }
