@@ -46,7 +46,7 @@ import kotlinx.coroutines.flow.StateFlow
 internal fun <T> tabMotion(): FiniteAnimationSpec<T> = Motion.toggle()
 internal fun <T> pushMotion(): FiniteAnimationSpec<T> = Motion.fade()
 
-/** Every screen the dock can hold, in it or not. Navigating between any two of these is a
+/** The dock's five screens. Navigating between any two of these is a
  *  lateral "tab switch" (fade-through) rather than a hierarchical push. */
 private val TOP_LEVEL_ROUTES = DockScreen.entries.map { it.route }.toSet()
 
@@ -131,10 +131,10 @@ fun NostrVaultNavHost(
     val backStack by navController.currentBackStack.collectAsState()
     val selectedTab = selectedTabRoute(backStack.map { it.destination.route })
 
-    // The trust globe and the relay river stay dark in every mode, so the app draws dark while one
-    // is on top (AppPalette.overGlobe). Written here, during composition, so
+    // The trust globe and the relay river, its other side, stay dark in every mode, so the app draws
+    // dark while one is on top (AppPalette.overGlobe). Written here, during composition, so
     // the theme flips in the same frame the globe appears.
-    val onGlobe = currentRoute == Screen.WOT.route || currentRoute == Screen.RelayRiver.route
+    val onGlobe = currentRoute == Screen.WOT.route
     if (AppPalette.overGlobe != onGlobe) AppPalette.overGlobe = onGlobe
     DisposableEffect(Unit) { onDispose { AppPalette.overGlobe = false } }
 
@@ -200,11 +200,10 @@ fun NostrVaultNavHost(
             }
         }
     }
-    // The account picture's hold menu: an account, one of its four settings rows, or the Mesh browser.
+    // The account picture's hold menu: an account, one of its three settings rows, or the Mesh browser.
     fun pickFromAccountMenu(id: String) {
         when (id) {
             AccountTabPicker.APP_SETTINGS -> navController.navigate(Screen.Settings.route) { launchSingleTop = true }
-            AccountTabPicker.DOCK_SETTINGS -> navController.navigate(Screen.DockSettings.route) { launchSingleTop = true }
             AccountTabPicker.MESH_SETTINGS -> navController.navigate(Screen.Devices.route) { launchSingleTop = true }
             AccountTabPicker.RELAY_SETTINGS -> navController.navigate(Screen.Relays.route) { launchSingleTop = true }
             AccountTabPicker.MESH_BROWSER -> com.nostrvault.ui.screens.browser.InAppBrowser.openMeshBrowser(context)
@@ -247,18 +246,20 @@ fun NostrVaultNavHost(
     // in Your Pocket the Vault tab (which opens its dashboard for Vault in
     // Your Pocket, over either half), Wallet Connect the wallet. A page starting its own tutorial is
     // already on it.
+    val web = WebSideStore.get(context)
     val activeTutorial by com.nostrvault.tutorials.TutorialCenter.active.collectAsState()
     LaunchedEffect(activeTutorial) {
         val route = activeTutorial?.let(::tutorialRoute) ?: return@LaunchedEffect
+        if (route == Screen.WOT.route) web.show(WebSide.TRUST)
         if (route == Screen.Feed.route || navController.currentDestination?.route == route) return@LaunchedEffect
         navigateToTutorialRoute(navController, route)
     }
     // Its cards wait while another tab is up: Feed's, which opens no tab of
     // its own above, drew arrowless on the Vault tab once its anchor left (V-D8).
-    val tutorialOffPage = !tutorialShowsOn(activeTutorial, selectedTab)
+    val tutorialOffPage = !tutorialShowsOn(activeTutorial, selectedTab) ||
+        (activeTutorial == com.nostrvault.tutorials.TutorialID.WOT && web.side != WebSide.TRUST)
     LaunchedEffect(tutorialOffPage) { com.nostrvault.tutorials.TutorialCenter.offPage.value = tutorialOffPage }
 
-    DockStartEffect(navController, isSetupComplete)
     RelayChatsVisitEffect(::showTabBare)
     PendingDeepLinkEffect(isSetupComplete, configStore, feedService, navController)
     WotOpenEffect(navController)
@@ -450,7 +451,7 @@ fun NostrVaultNavHost(
                         when (screen) {
                             Screen.Feed -> feedService.requestScrollToTop()
                             // The Vault tab's half on screen scrolls to the top;
-                            // the WOT globe goes back to you; the Profile tab
+                            // the WOT globe goes back to you, the river to all of it; the Profile tab
                             // scrolls to the top.
                             Screen.Dashboard, Screen.WOT, Screen.Profile -> {
                                 TabReselect.request(screen)
@@ -560,7 +561,7 @@ fun NostrVaultNavHost(
                 onMessagesTab = selectedTab == Screen.DMInbox.route,
                 onPick = { id -> pickFromMessagesMenu(id) },
             )
-            WotDockPickerOverlay(onWotTab = selectedTab == Screen.WOT.route, onPick = { id -> pickFromWotMenu(id) })
+            WotDockPickerOverlay(onGlobe = selectedTab == Screen.WOT.route && web.side == WebSide.TRUST, onPick = { id -> pickFromWotMenu(id) })
         }
         // Hold-the-Feed-tab list: over everything, the bar included.
         if (showBottomBar) {

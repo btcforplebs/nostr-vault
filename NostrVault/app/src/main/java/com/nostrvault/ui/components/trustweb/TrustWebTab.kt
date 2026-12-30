@@ -36,6 +36,8 @@ fun TrustWebTab(
     bottomInset: androidx.compose.ui.unit.Dp,
     /** Where the tab's search opens notes, articles and addresses. */
     searchNav: WotSearchNav? = null,
+    /** Flips the tab to your relays. */
+    onFlip: () -> Unit = {},
 ) {
     val trust = rememberTrustPathServices().trustPathService()
     // The tab's globe and data, kept in its back-stack entry across tab switches.
@@ -62,6 +64,7 @@ fun TrustWebTab(
                 reselects = reselects,
                 bottomInset = bottomInset,
                 searchNav = searchNav,
+                onFlip = onFlip,
             ) }
         }
     }

@@ -102,7 +102,6 @@ enum RailSection {
         case "profile": return "Profile"
         case "wot": return "WoT"
         case "vault": return "Vault"
-        case "relays": return "Relays"
         default: return id.capitalized
         }
     }
@@ -114,7 +113,6 @@ enum RailSection {
         case "profile": return "person.crop.circle"
         case "wot": return TrustMap.Layer.everyone.symbolName
         case "vault": return VaultDashboard.symbol
-        case "relays": return "antenna.radiowaves.left.and.right"
         default: return "square"
         }
     }

@@ -3,6 +3,7 @@ package com.nostrvault.ui.screens.relayriver
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -110,6 +111,74 @@ class RelayRiverTest {
         assertEquals(a.inflow.map { it.people.toList() }, b.inflow.map { it.people.toList() })
         // The first number iOS gets for this key: a change moves every relay on everyone's river.
         assertEquals(0.542852520942688, RiverLayout.Seeded("wss://a.example.com").unit(), 0.000001)
+    }
+
+    @Test fun `relays keep their place while more lists load`() {
+        val read = listOf("wss://a.example.com", "wss://b.example.com")
+        val follows = (0 until 40).map { "p$it" }
+        val posts = follows.withIndex().associate { (i, p) -> p to listOf("wss://b.example.com", "wss://r${i % 20}.example.com") }
+        val scene = RiverScene { 0.0 }
+        scene.load(map(RiverMap.Lists(read = read)), 402f)
+        fun spots() = scene.map.sources.map { it.id }.zip(scene.layout.sources).toMap()
+        val before = spots()
+        scene.load(map(RiverMap.Lists(read = read + "wss://r3.example.com"), follows, posts), 402f)
+        assertEquals(22, scene.layout.sources.size)
+        for ((id, spot) in before) assertEquals(spot, spots()[id])
+        // Nor when only a device's status changed.
+        val settled = spots()
+        scene.load(map(RiverMap.Lists(read = read + "wss://r3.example.com"), follows, posts, devices = 3), 402f)
+        assertEquals(settled, spots())
+        scene.load(busy, 402f)
+        val many = scene.layout.sources
+        scene.load(busy.copy(devices = busy.devices.drop(1)), 402f)
+        assertEquals(many, scene.layout.sources)
+    }
+
+    /** Tod saw "nostr.wine" on the dot of the relay above it. The same sixty rounds as iOS. */
+    @Test fun `no incoming name touches any dot on a phone`() {
+        val real = listOf("relay.damus.io", "relay.primal.net", "nostr.wine", "nos.lol", "relay.ditto.pub", "relay.snort.social", "offchain.pub")
+        val page = Rect(0f, RiverLayout.PAGE_TOP, 402f, RiverLayout.HEIGHT)
+        for (round in 0 until 60) {
+            val hosts = if (round == 0) real else real.map { "${it.take(9)}$round.example.com" }
+            // Forty more relays that nothing is read from stand around them.
+            val people = (0 until 300).map { "p$it" }
+            val posts = people.withIndex().associate { (i, p) -> p to listOf("wss://${hosts[i % 7]}", "wss://far${round}x${i % 40}.example.com") }
+            val m = map(RiverMap.Lists(read = hosts.map { "wss://$it" }), people, posts)
+            // Every other time all of them already stood there, not streaming yet.
+            val early = map(RiverMap.Lists(), people, posts)
+            val seats = if (round % 2 == 0) emptyMap() else early.sources.map { it.id }.zip(RiverLayout(early, 402f).sources).toMap()
+            val dots = RiverLayout(m, 402f, seats).sources.zip(m.sources) { at, source -> RiverLayout.Dot(at, RiverLayout.dotRadius(source)) }
+            assertEquals(7, m.sources.count { it.flows })
+            assertEquals(47, dots.size)
+            val plates = ArrayList<Rect>()
+            m.sources.forEachIndexed { i, source ->
+                if (!source.flows) return@forEachIndexed
+                val plate = RiverLayout.namePlate(RiverLayout.nameSize(source.name), dots[i].center, dots[i].radius, dots, plates, page) ?: return@forEachIndexed
+                assertTrue(plate.left >= page.left && plate.right <= page.right && plate.top >= page.top && plate.bottom <= page.bottom)
+                for (dot in dots) {
+                    val near = Offset(dot.center.x.coerceIn(plate.left, plate.right), dot.center.y.coerceIn(plate.top, plate.bottom))
+                    assertTrue("round $round: ${source.name}", RiverLayout.distance(near, dot.center) >= dot.radius)
+                }
+                assertTrue(plates.none(plate::overlaps))
+                plates += plate
+            }
+            // Hiding a name is the last resort. Relays that keep an old spot have less room.
+            assertTrue("round $round: ${plates.size}", plates.size >= if (round == 0) 7 else if (round % 2 == 0) 6 else 5)
+        }
+    }
+
+    @Test fun `coming in keeps the middle's name clear of My Relays and the dock`() {
+        val scene = RiverScene { 0.0 }
+        scene.reduceMotion = true
+        scene.load(busy, 402f)
+        scene.fly(RiverPlace.COMING_IN, phone)
+        scene.tick(0.0)
+        fun y(world: Float) = scene.camera.screen(Offset(scene.layout.core.x, world), phone).y / phone.height
+        // On a phone the name ends 27 points under the middle's centre, and My Relays starts at 82.6% of the screen.
+        assertTrue(y(scene.layout.core.y + 27) < 0.826f)
+        // The highest relay with a name is still under the menu.
+        assertTrue(y(132f) > 0.13f)
+        assertEquals(RiverPlace.COMING_IN, scene.place)
     }
 
     @Test fun `streams run straight into the top edge and straight out of the bottom one`() {

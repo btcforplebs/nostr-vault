@@ -83,6 +83,8 @@ internal fun PendingDeepLinkEffect(
         target.seedNote?.let {
             feedService.cacheNote(FeedNote.fromEvent(it.id, it.pubkey, it.content, it.tags, it.createdAt, it.kind))
         }
+        // The search link opens the globe, whose search it is.
+        if (target.route == Screen.WOT.route) WebSideStore.get(context).show(WebSide.TRUST)
         val focus = target.relayFocus
         if (focus == null && (target.route == Screen.Dashboard.route || target.route == Screen.DMInbox.route)) {
             // The inbox a message notification or the dms link names is people, not the relay left open there.

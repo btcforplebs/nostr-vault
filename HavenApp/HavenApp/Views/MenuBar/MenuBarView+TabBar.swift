@@ -162,7 +162,7 @@ extension MenuBarView {
                                     .environmentObject(nostrService)
                                     .environmentObject(relayManager)
                                     .transition(.opacity)
-                            case .wot, .relays, .emoji:
+                            case .wot, .emoji:
                                 // Main-window pages; this narrow layout never selects them.
                                 EmptyView()
                             case .settings:

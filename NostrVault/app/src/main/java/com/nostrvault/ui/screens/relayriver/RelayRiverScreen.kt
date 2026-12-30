@@ -13,14 +13,20 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -30,6 +36,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,6 +74,7 @@ import com.nostrvault.ui.components.FloatingPillButton
 import com.nostrvault.ui.components.GlassPill
 import com.nostrvault.ui.components.SpaceBase
 import com.nostrvault.ui.components.SpaceBrush
+import com.nostrvault.ui.components.WebSideFlip
 import com.nostrvault.ui.navigation.DockHoldMenuRow
 import com.nostrvault.ui.navigation.DockHoldRow
 import com.nostrvault.ui.navigation.DockMenuPopup
@@ -74,11 +82,13 @@ import com.nostrvault.ui.navigation.DockScreen
 import com.nostrvault.ui.navigation.FloatingButtonRow
 import com.nostrvault.ui.navigation.FloatingNavBarInset
 import com.nostrvault.ui.navigation.MyRelaysPanel
+import com.nostrvault.ui.navigation.WebSide
 import com.nostrvault.ui.theme.Motion
 import com.nostrvault.ui.theme.MotionCard
 import com.nostrvault.ui.theme.NostrVaultIcons
 import com.nostrvault.ui.theme.PrimaryText
 import com.nostrvault.ui.theme.runFrameClock
+import kotlinx.coroutines.flow.Flow
 
 /**
  * Between frames with no finger on it: under two frames of a 60 Hz screen, so
@@ -95,10 +105,17 @@ private val MENU_HEIGHT = 56.dp
  * your posts go out at the bottom. A tap on the middle opens it to show your
  * devices. Each dot in a stream is someone you follow; the bright ones that
  * move are real notes arriving. The river only shows: My Relays opens the
- * Relays page, where the lists are changed. iOS `RelayRiverView`.
+ * Relays page, where the lists are changed. It is the WoT tab's other side
+ * ([WebSide]). iOS `RelayRiverView`.
  */
 @Composable
-fun RelayRiverScreen(viewModel: RelayRiverViewModel = hiltViewModel()) {
+fun RelayRiverScreen(
+    /** Taps on the tab while it is showing: back to the whole river. */
+    reselects: Flow<*>,
+    /** Flips the tab to your web of trust. */
+    onFlip: () -> Unit,
+    viewModel: RelayRiverViewModel = hiltViewModel(),
+) {
     val tablet = LocalConfiguration.current.smallestScreenWidthDp >= 600
     val scene = remember { RiverScene() }
     val loaded by viewModel.map.collectAsStateWithLifecycle()
@@ -133,12 +150,26 @@ fun RelayRiverScreen(viewModel: RelayRiverViewModel = hiltViewModel()) {
     val go = { to: RiverPlace -> picked = null; scene.fly(to, size) }
     // Zoomed out until the middle closed: a device's card goes with it.
     LaunchedEffect(scene.open) { if (!scene.open && picked is RiverPick.Device) pick(null) }
+    val goHome by rememberUpdatedState { go(RiverPlace.ALL) }
+    LaunchedEffect(reselects) { reselects.collect { goHome() } }
     BackHandler(enabled = scene.open) { go(RiverPlace.ALL) }
     BackHandler(enabled = picked != null) { pick(null) }
 
     Box(Modifier.fillMaxSize().background(SpaceBase).background(SpaceBrush).onSizeChanged { size = it.toSize() }) {
         River(scene, map, loaded != null, picked, onPick = pick, onGo = go)
-        PlaceMenu(scene.place, map, onGo = go, modifier = Modifier.statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp))
+        // Laid out as the globe's bar (WotTopBar), so the flip is in the same spot.
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                .padding(horizontal = 12.dp, vertical = 8.dp)
+                .heightIn(min = 48.dp),
+        ) {
+            PlaceMenu(scene.place, map, onGo = go)
+            Spacer(Modifier.weight(1f))
+            GlassPill { WebSideFlip(WebSide.TRUST, onFlip) }
+        }
         // Where WoT has My Web; it steps aside for a card, as there.
         if (picked == null) FloatingPillButton(
             NostrVaultIcons.SettingsRelays, "My Relays", "My Relays, opens your relay lists",
@@ -276,6 +307,8 @@ private suspend fun PointerInputScope.riverGestures(scene: RiverScene, onGo: (Ri
 @Composable
 private fun PlaceMenu(place: RiverPlace, map: RiverMap, onGo: (RiverPlace) -> Unit, modifier: Modifier = Modifier) {
     var expanded by remember { mutableStateOf(false) }
+    // As it was when the list opened: a row that comes in while relays load would move the one under a finger.
+    val listed = remember(expanded) { map }
     Box(modifier) {
         GlassPill(
             horizontalArrangement = Arrangement.Start,
@@ -294,8 +327,8 @@ private fun PlaceMenu(place: RiverPlace, map: RiverMap, onGo: (RiverPlace) -> Un
         }
         DockMenuPopup(expanded, onDismiss = { expanded = false }, closeLabel = "Close the list") {
             Column {
-                RiverPlace.entries.filter { it.shows(map) }.forEach { row ->
-                    DockHoldMenuRow(DockHoldRow(row.icon, row.menuTitle, current = row == place, subtitle = row.detail(map)), hovered = false) {
+                RiverPlace.entries.filter { it.shows(listed) }.forEach { row ->
+                    DockHoldMenuRow(DockHoldRow(row.icon, row.menuTitle, current = row == place, subtitle = row.detail(listed)), hovered = false) {
                         expanded = false
                         onGo(row)
                     }

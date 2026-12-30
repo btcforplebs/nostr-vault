@@ -33,7 +33,6 @@ internal fun NavGraphBuilder.tabRoutes(
 
     // ── Bottom nav tabs ───────────────────────────────────
     composable(Screen.Feed.route) {
-        DockScreenBack(navController, DockScreen.FEED)
         NoteSplitPane(navController, "Pick a note from the feed to read it here.") { open ->
         FeedScreen(
             onNoteClick = open.note,
@@ -98,13 +97,7 @@ internal fun NavGraphBuilder.tabRoutes(
         )
     }
 
-    composable(Screen.RelayRiver.route) {
-        DockScreenBack(navController, DockScreen.RELAYS)
-        com.nostrvault.ui.screens.relayriver.RelayRiverScreen()
-    }
-
     composable(Screen.WOT.route) {
-        DockScreenBack(navController, DockScreen.WOT)
         WOTTabScreen(
             onProfileClick = { pubkey ->
                 navController.navigate(Screen.Profile.createRoute(pubkey))
@@ -125,7 +118,6 @@ internal fun NavGraphBuilder.tabRoutes(
     }
 
     composable(Screen.DMInbox.route) {
-        DockScreenBack(navController, DockScreen.MESSAGES)
         DMInboxScreen(
             onConversationClick = { pubkey ->
                 navController.navigate(Screen.DMThread.createRoute(pubkey))
@@ -145,7 +137,6 @@ internal fun NavGraphBuilder.tabRoutes(
 
     // Follows an account switch on its own: the pubkey is read, not pinned.
     composable(PROFILE_TAB_ROUTE) {
-        DockScreenBack(navController, DockScreen.PROFILE)
         ProfileRoute(navController, pubkey = activeHexState.value, isTab = true)
     }
 

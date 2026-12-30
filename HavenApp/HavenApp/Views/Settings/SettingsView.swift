@@ -21,7 +21,6 @@ struct SettingsView: View {
     /// single list.
     @State private var paneWidth: CGFloat = 0
 
-    @ObservedObject private var dock = DockLayoutStore.shared
     /// iPad, with room for a list and a page side by side.
     private var usesTwoPane: Bool { AdaptiveLayout.usesWidth && paneWidth >= 700 }
     #endif
@@ -59,8 +58,6 @@ struct SettingsView: View {
         case privacy = "Privacy"
         case feed = "Feed"
         case appearance = "Appearance"
-        /// iPhone, and an iPad showing the dock (`DockSettingsView`).
-        case dock = "Dock settings"
         case pushNotifications = "Notifications"
         case relays = "Relays"
         case blossom = "Media Servers"
@@ -104,7 +101,6 @@ struct SettingsView: View {
             case .privacy: return "hand.raised"
             case .feed: return "newspaper"
             case .appearance: return "paintpalette"
-            case .dock: return "dock.rectangle"
             case .pushNotifications: return "bell.badge"
             case .relays: return "point.3.connected.trianglepath.dotted"
             case .blossom: return "server.rack"
@@ -690,7 +686,6 @@ struct SettingsView: View {
                     ForEach(group.tabs) { tab in
                         tabLink(tab)
                     }
-                    if group.title == "Feed & Display", dock.isInUse { tabLink(.dock) }
                     if group.title == "Your Vault" {
                         // One switch, so it lives here rather than behind a
                         // page of its own (the Mac has a Startup page).
@@ -825,7 +820,6 @@ struct SettingsView: View {
         case .blocked: return .red
         case .recentlyDeleted: return .gray
         case .appearance: return .purple
-        case .dock: return .indigo
         case .feed: return .pink
         case .relays: return .havenPurple
         case .pushNotifications: return .red
@@ -890,11 +884,6 @@ struct SettingsView: View {
             case .blocked: BlockedSettingsView()
             case .recentlyDeleted: RecentlyDeletedSettingsView()
             case .appearance: AppearanceSettingsView()
-            case .dock:
-                #if os(iOS)
-                // Opening a screen from here closes Settings first.
-                DockSettingsView { dismiss() }
-                #endif
             case .feed: FeedSettingsView()
             case .relays: RelayMatrixView()
             case .pushNotifications: PushNotificationSettingsView()

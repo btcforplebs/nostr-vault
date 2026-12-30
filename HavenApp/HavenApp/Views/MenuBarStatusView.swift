@@ -302,9 +302,8 @@ struct MenuBarIconLabel: View {
 /// window had focus. ⌘, is the Settings scene's own App-menu item.
 struct MacAppCommands: Commands {
     private static let goItems: [(title: String, tab: MenuBarView.Tab, key: KeyEquivalent)] = [
-        // ⌘1–5 count down the rail (MacRail), past Relays, which came later
-        // and took ⌘8; ⌘6 and ⌘7 are pages of the one Vault (MacVaultFold).
-        // Each keeps the key it always had.
+        // ⌘1–5 count down the rail (MacRail); ⌘6 and ⌘7 are pages of the one Vault (MacVaultFold).
+        // Each keeps the key it always had. ⌘8 is WoT's other side.
         ("Feed", .feed, "1"),
         ("Messages", .messages, "2"),
         ("Profile", .profile, "3"),
@@ -312,8 +311,13 @@ struct MacAppCommands: Commands {
         ("Vault", .notes, "5"),
         ("Vault Media", .media, "6"),
         (VaultDashboard.title, .relay, "7"),
-        ("Relays", .relays, "8"),
     ]
+
+    /// The WoT page, on the side asked for.
+    private static func showWeb(_ side: WebSide) {
+        WebSideStore.shared.show(side)
+        MacWindow.show(tab: .wot)
+    }
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
@@ -331,9 +335,11 @@ struct MacAppCommands: Commands {
             }
             Divider()
             ForEach(Self.goItems, id: \.title) { item in
-                Button(item.title) { MacWindow.show(tab: item.tab) }
+                Button(item.title) { item.tab == .wot ? Self.showWeb(.trust) : MacWindow.show(tab: item.tab) }
                     .keyboardShortcut(item.key, modifiers: .command)
             }
+            Button("Web of Relays") { Self.showWeb(.relays) }
+                .keyboardShortcut("8", modifiers: .command)
             Divider()
             // The in-app browser with no page: its saved sites, in a window
             // of its own, so the main window can stay closed.

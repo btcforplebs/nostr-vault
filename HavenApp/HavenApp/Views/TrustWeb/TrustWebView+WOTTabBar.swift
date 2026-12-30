@@ -46,19 +46,21 @@ extension TrustWebView {
             }
             // The Mac has no My Web page: the antenna is a menu of its three switches.
             ToolbarItem(placement: .primaryAction) { LiveStarsMenu() }
+            ToolbarItem(placement: .primaryAction) { WebSideFlip(from: .trust) }
         }
         #endif
     }
 
     #if os(iOS)
     /// Search, then one ⋯ menu holding the two filters and Live stars
-    /// (Logen 2026-12-19: fewer icons on the bar).
+    /// (Logen 2026-12-19: fewer icons on the bar), then the flip to your relays.
     private func trailingPill(buttonWidth: CGFloat, spacing: CGFloat) -> some View {
         HStack(spacing: spacing) {
             IconFilterButton(icon: "magnifyingglass", tooltip: "Search",
                              isSelected: searchOpen, color: .havenPurple) { toggleSearch() }
                 .tutorialAnchor(TutorialContent.wotSearch)
             WotBarMoreMenu(filters: filters, toggle: toggle, width: buttonWidth)
+            WebSideFlip(from: .trust, width: buttonWidth)
         }
         .environment(\.filterButtonWidth, buttonWidth)
     }

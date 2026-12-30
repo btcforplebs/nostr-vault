@@ -29,8 +29,8 @@ struct BottomTabBar: View {
     /// Not observed: only handed to the Feed tab and its triple-tap. Watching
     /// it rebuilt the bar on every live note (dock perf review 2026-11-29 #1).
     let feedService: FeedService
-    /// The dock's screens, in the order you set.
-    @ObservedObject private var dockLayout = DockLayoutStore.shared
+    /// Which side the WoT tab shows: its button's name and icon.
+    @ObservedObject var web = WebSideStore.shared
     /// iPad landscape: the same items stacked down a slim sidebar, no fold.
     var vertical = false
     /// The rail sits on the window's right edge (the open folding iPhone),
@@ -48,8 +48,8 @@ struct BottomTabBar: View {
 
     var body: some View {
         Group {
-            // The floating dock sits over the trust globe on WoT and the river on Relays, dark in every mode.
-            if vertical { sidebar } else { dock.environment(\.colorScheme, selectedTab == 3 || showsRelays ? .dark : scheme) }
+            // The floating dock sits over the trust globe on WoT and the river on WoR, dark in every mode.
+            if vertical { sidebar } else { dock.environment(\.colorScheme, selectedTab == 3 ? .dark : scheme) }
         }
         // Reading DMs lowers what the dashboard saw, so the next one dots.
         .onChange(of: dmUnread.count) { _, unread in
@@ -120,11 +120,9 @@ struct BottomTabBar: View {
         case "wot" where railOnRight:
             wotHoldItem(beside: true)
         case "wot":
-            tabItem(index: 3, title: "WoT", assetIcon: "WoTTab") {
-                NotificationCenter.default.post(name: .wotTabReselected, object: nil)
-            }
-        case "relays":
-            relaysItem
+            Button(action: wotTabTapped) { wotTabLabel }
+                .buttonStyle(.plain)
+                .accessibilityLabel(web.side.spoken)
         case "vault" where railOnRight:
             VaultTabHoldItem(
                 selected: selectedTab == 4,
@@ -204,7 +202,7 @@ struct BottomTabBar: View {
 
     @ViewBuilder
     private var expandedContent: some View {
-        ForEach(dockLayout.layout.shown) { dockItem($0) }
+        ForEach(DockScreen.allCases) { dockItem($0) }
     }
 
     @ViewBuilder
@@ -218,8 +216,6 @@ struct BottomTabBar: View {
             expandedProfileTabItem
         case .wot:
             wotHoldItem()
-        case .relays:
-            relaysItem
         case .vault:
             VaultTabHoldItem(
                 selected: selectedTab == 4,
@@ -232,11 +228,6 @@ struct BottomTabBar: View {
             // What the return pill's arrow points at.
             .vaultAnchor(.bottom)
         }
-    }
-
-    /// Relays, in the dock or on a rail: a plain tab with no hold menu.
-    private var relaysItem: some View {
-        tabItem(index: DockScreen.relays.tab, title: "Relays", icon: RailSection.symbol("relays")) {}
     }
 
     private func vaultTabTapped() {
@@ -280,16 +271,15 @@ struct BottomTabBar: View {
 
     /// Feed, Messages and Profile compose; the other tabs open their own page.
     private var foldedButton: FoldedDockButton? {
-        .on(tab: selectedTab, canSign: configService.activeAccountCanSign)
+        .on(tab: selectedTab, web: web.side, canSign: configService.activeAccountCanSign)
     }
-    var showsRelays: Bool { selectedTab == DockScreen.relays.tab }
 
     private func foldedIcon(_ button: FoldedDockButton) -> String {
         switch button {
         case .compose: "square.and.pencil"
         case .vaultDashboard: VaultDashboard.symbol
         case .myWeb: TrustMap.Layer.everyone.symbolName
-        case .myRelays: RailSection.symbol("relays")
+        case .myRelays: "antenna.radiowaves.left.and.right"
         }
     }
 
@@ -350,9 +340,7 @@ struct BottomTabBar: View {
 
     // MARK: - Tab Item
 
-    /// `icon` is an SF Symbol; `assetIcon`, when set, is a template image from
-    /// the asset catalog sized to match the symbols instead.
-    private func tabItem(index: Int, title: String, icon: String = "", assetIcon: String? = nil, hasRedBadge: Bool = false, isLive: Bool = false, onReselect: @escaping () -> Void, onSelect: @escaping () -> Void = {}) -> some View {
+    private func tabItem(index: Int, title: String, icon: String, hasRedBadge: Bool = false, isLive: Bool = false, onReselect: @escaping () -> Void, onSelect: @escaping () -> Void = {}) -> some View {
         let selected = selectedTab == index
         return Button {
             if selectedTab == index {
@@ -362,24 +350,19 @@ struct BottomTabBar: View {
                 selectedTab = index
             }
         } label: {
-            tabItemLabel(index: index, title: title, icon: icon, assetIcon: assetIcon, hasRedBadge: hasRedBadge, isLive: isLive)
+            tabItemLabel(index: index, title: title, icon: icon, hasRedBadge: hasRedBadge, isLive: isLive)
         }
         .buttonStyle(.plain)
         .accessibilityValue(GroupLive.tabValue(unread: hasRedBadge, live: isLive))
     }
 
-    func tabItemLabel(index: Int, title: String, icon: String = "", assetIcon: String? = nil, hasRedBadge: Bool = false, isLive: Bool = false) -> some View {
+    /// `icon` is an SF Symbol; the WoT tab's `webSide` brings its own icon.
+    func tabItemLabel(index: Int, title: String, icon: String = "", webSide: WebSide? = nil, hasRedBadge: Bool = false, isLive: Bool = false) -> some View {
         let selected = selectedTab == index
         return VStack(spacing: 4) {
             Group {
-                if let assetIcon {
-                    // 26pt draws the globe's 20pt circle at about 21.5pt, as tall
-                    // as the Vault symbol; a circle reads smaller than a box of
-                    // the same size. It scales with Text Size like the symbols.
-                    let side = 26 * CGFloat(configService.config.textSizeScale)
-                    Image(assetIcon)
-                        .resizable()
-                        .frame(width: side, height: side)
+                if let webSide {
+                    WebSideIcon(side: webSide, weight: selected ? .semibold : .regular)
                 } else {
                     Image(systemName: icon)
                         .font(.appSystem(size: 20, weight: selected ? .semibold : .regular))
