@@ -63,6 +63,11 @@
 @media (prefers-reduced-motion: reduce) { .compose-photo .compose-play { transition: none !important; } }
 .compose-photo-error { margin: 6px 0 0; overflow-wrap: anywhere; }
 
+/* A plain nevent, note or naddr in the box (components/PlainRefBar.jsx): in posts, replies and messages. */
+.plain-ref-bar { position: relative; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 6px 6px 12px; border: 1px solid var(--accent-line); border-radius: 16px; background: var(--s2); }
+.plain-ref-code { flex: 1 1 auto; min-width: 0; color: var(--text-2); font: 500 12px var(--mono); }
+.compose-area .plain-ref-bar { margin-top: 8px; }
+
 .compose-tools { display: flex; align-items: center; gap: 12px; margin-top: 10px; }
 .compose-add-photo, .compose-add-emoji, .compose-tool { display: inline-flex; align-items: center; gap: 6px; }
 .compose-gif span { font: 800 12px/1 var(--font); letter-spacing: .02em; white-space: nowrap; }

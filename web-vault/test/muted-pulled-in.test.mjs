@@ -31,7 +31,7 @@ registerHooks({
 })
 const blocks = await import("../src/net/blocks.js")
 const { hiddenWhy, muteSet, loadBlocks, getBlocks, resetBlocks, recheckBlocks, RECHECK_MS } = blocks
-const { HiddenPost, hiddenText, repostHiddenText } = await import("../src/components/HiddenPost.jsx")
+const { HiddenPost, MutedThreadRow, hiddenText, repostHiddenText } = await import("../src/components/HiddenPost.jsx")
 const { FeedThreadCard } = await import("../src/components/FeedThreadCard.jsx")
 const { FeedRows } = await import("../src/components/FeedRows.jsx")
 const { ParentPreview } = await import("../src/components/ParentPreview.jsx")
@@ -92,16 +92,12 @@ test("the placeholders say what hid it; a repost of a muted note no longer says 
   assert.equal(find(HiddenPost({ why: "blocked", onShow: () => {} }), "button").length, 0, "a blocked person's never does")
 })
 
-test("thread card: a muted root is a 'Post hidden' line with Show, and its replies still read", () => {
-  const reply = replyTo(muted)
-  const [thread] = buildThreads([muted, reply])
+test("thread card: a root with a muted word makes the whole thread one row with Show", () => {
+  const [thread] = buildThreads([muted, replyTo(muted)])
   const card = FeedThreadCard({ thread, rootHidden: "word", openId: null, setOpenId: () => {} })
-  const [ph] = find(card, HiddenPost)
-  assert.ok(ph, "placeholder drawn")
-  assert.equal(ph.props.why, "word")
-  assert.equal(typeof ph.props.onShow, "function")
-  const lines = find(card, CondensedNote).map(n => n.props.event.id)
-  assert.deepEqual(lines, [reply.id], "the root's text isn't drawn; the reply is")
+  const [row] = find(card, MutedThreadRow)
+  assert.equal(typeof row.props.onShow, "function")
+  assert.equal(find(card, CondensedNote).length, 0, "nothing else of the thread is drawn")
 })
 
 test("thread card: a blocked person's root gets no line, its direct replies go with it, and Open thread goes to what's left", () => {
@@ -117,8 +113,8 @@ test("thread card: a blocked person's root gets no line, its direct replies go w
   // Only direct replies: nothing is left, so no card at all.
   const [only] = buildThreads([fromBad, direct])
   assert.equal(FeedThreadCard({ thread: only, rootHidden: "blocked", openId: null, setOpenId: () => {} }), null)
-  // A muted root keeps its direct replies (they are a follow's own words).
-  assert.equal(find(FeedThreadCard({ thread: only, rootHidden: "word", openId: null, setOpenId: () => {} }), CondensedNote).length, 1)
+  // A root hidden by a muted hashtag keeps its direct replies (they are a follow's own words).
+  assert.equal(find(FeedThreadCard({ thread: only, rootHidden: "hashtag", openId: null, setOpenId: () => {} }), CondensedNote).length, 1)
 })
 
 test("thread card: a root nothing hides draws as before", () => {

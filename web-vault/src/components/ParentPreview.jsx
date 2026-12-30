@@ -2,7 +2,8 @@
 // parent's avatar with a thread line down to the reply, its name, time, two lines of text and its first photo. A
 // click opens the parent's thread. Placeholder while it loads; after 12 s with nothing, "Could not load original
 // note" and Retry. Read from Haven /feed, then the relays (the e tag's hint too); `memoryOnly` writes nothing.
-import { useEffect, useState } from "preact/hooks"
+import { useContext, useEffect, useState } from "preact/hooks"
+import { MutedOpen } from "./muted-open.js"
 import { AvatarMenu } from "./AuthorQuickMenu.jsx"
 import { AuthorName } from "./NoteCard.jsx"
 import { Badges } from "./Badges.jsx"
@@ -42,7 +43,8 @@ export function ParentPreview({ id, relays = [], author, memoryOnly = false, tru
   // The parent is fetched for the card, so the feed's filter never saw it: a muted one is a line with Show, a blocked
   // person's a line without (muted-words check 12-07 §3A).
   const [why, show] = useHidden(hiddenWhy(ev, useBlocked()))
-  if (why) return <HiddenPost why={why} onShow={show} class="parent-hidden" />
+  const opened = useContext(MutedOpen) // a thread opened with Show
+  if (why && !(opened && why === "word")) return <HiddenPost why={why} onShow={show} class="parent-hidden" />
   // A comment's parent may be a comment too (NIP-22 threads under a note).
   if (ev?.kind === 1 || ev?.kind === 1111) return <ParentCard ev={ev} trusted={trusted} />
 

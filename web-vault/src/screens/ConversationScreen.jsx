@@ -36,6 +36,7 @@ import { useChatMentions } from "../components/ChatMentions.jsx"
 import { dmReactionsFor } from "../net/msg-reactions.js"
 import { DmReplyBar, DmReplyQuote } from "../components/DmReply.jsx"
 import { parentIn } from "../net/dm-reply.js"
+import { PlainRefBar } from "../components/PlainRefBar.jsx"
 import { withoutReplyCode } from "../net/message-refs.js"
 import { ChatFace } from "../components/ChatFace.jsx"
 import { useDmTrust } from "../components/useDmTrust.js"
@@ -218,6 +219,7 @@ export function ConversationScreen({ ctx, peer }) {
           <GroupAttachTray items={tray.items} busy={false} onRemove={tray.remove} />
           {replying && <DmReplyBar parent={replying} me={me} onCancel={() => { setReplying(null); field.current?.focus() }} />}
           {mentions.strip}
+          <PlainRefBar text={text} setText={setText} field={field} />
           <div class="dm-compose-row">
             <GroupAttachButton disabled={preparing} room={tray.room} picker={picker} onFiles={attach} onVault={() => setVaultPick(true)} onPaste={pastePhoto} />
             <textarea ref={field} rows={1} value={text} onInput={e => { setText(e.currentTarget.value); if (!e.currentTarget.value) draft.put({ status: "" }); mentions.track(e.currentTarget) }} placeholder="Message…" aria-label="Message"

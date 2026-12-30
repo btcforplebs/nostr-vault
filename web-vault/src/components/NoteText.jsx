@@ -1,6 +1,6 @@
 // Plain text with links, inline images and video, named @mentions and quoted notes.
 // nostr:npub / nprofile -> the person's name, linking to their profile. nostr:nevent / note / naddr -> the quoted
-// note as a card (QuotedNote). A quote inside a quoted note stays a short reference, so cards don't nest forever.
+// note as a card (QuotedNote); the same code without nostr: is a short link that fetches nothing (PlainRefLink). A quote inside a quoted note stays a short reference, so cards don't nest forever.
 import { useOutside } from "./outside-web.js"
 import { wantProfile } from "../net/profile-batch.js"
 import { npubEncode } from "nostr-tools/nip19"
@@ -35,9 +35,11 @@ import { emojiNodes, heldEmojiNodes } from "./CustomEmoji.jsx"
 import { heldEmoji, heldPictures } from "../net/message-emoji.js"
 import { clean } from "../net/clean-mode.js"
 import { MAX_LINKS, NOTE_TOKEN, cardKey, messageParts, messageRef, takeCards } from "../net/message-refs.js"
+import { isPlainPost } from "../net/plain-post.js"
 import { linkWords } from "../net/message-line.js"
 import { audioLink } from "../net/message-audio.js"
 import { cashuToken, invoiceOf } from "../net/message-money.js"
+import { PlainRefLink } from "./PlainRefLink.jsx"
 import { MessageCard } from "./MessageCard.jsx"
 import { MessageInvoice } from "./MessageInvoice.jsx"
 import { MessageAudio } from "./MessageAudio.jsx"
@@ -103,10 +105,11 @@ export function NoteText(props) {
           const r = messageRef(s), token = cashuToken(s)
           if (token) return <CopyButton key={i} text={token} label="Copy the Cashu token" cls="msg-token" before="Cashu token" />
           if (/^(?:l|cashu)/i.test(s)) return <span key={i}>{s}</span> // looks like an invoice or a token and isn't one
-          if (r) return messageNode(r, i)
+          if (r && !isPlainPost(s)) return messageNode(r, i)
           if (/^@?nostr:/i.test(s)) return <span key={i} class="mention">{shortRef(s.replace(/^@?nostr:/i, ""))}</span>
         }
-        if (s.startsWith("nostr:")) return nostrRef(s.slice(6), i, depth, memoryOnly, trusted)
+        if (isPlainPost(s)) return <PlainRefLink key={i} token={s} dm={dm} />
+        if (/^nostr:/i.test(s)) return nostrRef(s.slice(6).toLowerCase(), i, depth, memoryOnly, trusted)
         // A group link (the site's /g/ page or the app link): this page's group preview, whose one Join opens the chat.
         const gl = postGroupLink(s, groupRefOptions())
         if (gl) return groupLinkNode(gl, i)
@@ -212,7 +215,7 @@ const groupOf = r => (r.kind === GROUP_KINDS.metadata && r.q.type === "addr" ? p
 /** The link a card is for (none fetches anything until it is tapped): a post, not a person or a group; an invoice; audio. */
 function cardRef(s) {
   const r = messageRef(s)
-  if (r) return r.q.type !== "profile" && !groupOf(r) ? r : null
+  if (r) return r.q.type !== "profile" && !isPlainPost(s) && !groupOf(r) ? r : null
   const inv = /^l/i.test(s) ? invoiceOf(s) : null, audio = inv ? null : audioLink(s)
   return inv ? { key: inv.invoice, label: "Lightning invoice", inv } : audio ? { key: audio.id, audio } : null
 }

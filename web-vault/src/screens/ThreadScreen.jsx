@@ -7,6 +7,9 @@ import { cardCopy } from "../net/feed-roots.js"
 import { DEFAULT_RELAYS, pool, uniq } from "../net/pool.js"
 import { fetchProfiles } from "../net/profiles.js"
 import { isBlockedNote, visibleReplies } from "../net/blocks.js"
+import { blockedWithoutWords } from "../net/word-hidden.js"
+import { foldedReplies, withRow, wordHidden } from "../net/muted-thread.js"
+import { MutedThreadRow } from "../components/HiddenPost.jsx"
 import { useBlocks } from "../components/useBlocks.js"
 import { useWebTrust } from "../components/useWebTrust.js"
 import { splitOutside } from "../net/web-trust.js"
@@ -170,24 +173,35 @@ export function ThreadScreen({ ctx, id, by = null }) {
   // Blocked people's replies are left out when drawn, not when stored, so unblocking brings them back. Replies from
   // outside your web of trust fold under "Outside your web" (net/web-trust.js); the thread's author and the reply
   // that was opened always show.
-  const split = thread ? splitOutside(visibleReplies(thread.replies, blocked), pk => web.inside(pk, [thread.root?.pubkey].filter(Boolean)), ev => ev.id === id)
+  // Posts with a muted word are one row with Show, for the whole thread when its first post has one (net/muted-thread.js).
+  // Blocked people are out before that, so Show can't bring one back.
+  const people = blockedWithoutWords(blocked)
+  const [openedRoot, setOpenedRoot] = useState(null) // the thread whose row was opened, until it is left
+  useEffect(() => setOpenedRoot(r => (r === rootId ? r : null)), [rootId])
+  const opened = openedRoot !== null && openedRoot === rootId, openRow = () => setOpenedRoot(rootId)
+  const whole = !opened && !!thread?.root && wordHidden(thread.root, blocked)
+  const replies = thread && !whole ? visibleReplies(thread.replies, people) : []
+  const folded = opened ? new Set() : foldedReplies(replies, blocked)
+  const split = thread ? splitOutside(replies, pk => web.inside(pk, [thread.root?.pubkey].filter(Boolean)), ev => ev.id === id)
     : { replies: [], outside: [] }
-  const rows = flattenThread(split.replies)
-  const shown = useChunks(rows.length, rows.findIndex(r => r.event.id === id), rootId ?? id)
-  const rootBlocked = thread?.root && isBlockedNote(thread.root, blocked)
+  const lines = withRow(flattenThread(split.replies), folded, r => r.event.id) // what is drawn: posts, and the row
+  const outside = withRow(split.outside, folded, e => e.id, lines.some(l => l.fold)), outsidePosts = outside.filter(e => !e.fold)
+  const rows = lines.filter(l => !l.fold)
+  const shown = useChunks(lines.length, lines.findIndex(r => r.event?.id === id), rootId ?? id)
+  const rootBlocked = thread?.root && isBlockedNote(thread.root, people)
   // A tapped reply goes to the centre (thread-tap.js).
-  const tap = useReplyTap(id, [thread?.root?.id, ...rows.map(r => r.event.id), ...split.outside.map(e => e.id)].filter(Boolean))
+  const tap = useReplyTap(id, [whole ? null : thread?.root?.id, ...rows.map(r => r.event.id), ...outsidePosts.map(e => e.id)].filter(Boolean))
   // Every note in the thread carries its own reactions and reposts, inside its card (a hook: before the early return).
-  const reactionsOf = useThreadReactions(ctx, [thread?.root && !rootBlocked ? thread.root.id : null, ...rows.slice(0, shown).map(r => r.event.id),
-    ...(showOutside ? split.outside.map(e => e.id) : [])].filter(Boolean), relays)
+  const reactionsOf = useThreadReactions(ctx, [thread?.root && !rootBlocked && !whole ? thread.root.id : null, ...lines.slice(0, shown).filter(l => !l.fold).map(r => r.event.id),
+    ...(showOutside ? outsidePosts.map(e => e.id) : [])].filter(Boolean), relays)
   // While the relays are asked, a missing root or an empty reply list may still arrive: placeholders, not "none".
   const syncing = status === LOADING
   const rootMissing = !!thread && !thread.root && !!rootId && !syncing
   useRootRetry({ missing: rootMissing, id, ask: () => askAgain({ quiet: true }) })
   // An article opens as the article, with its likes, comments, zaps and highlights, as the iPhone's does.
-  if (thread?.root?.kind === 30023 && !rootBlocked) return <main class="screen"><ArticleReader event={thread.root} ctx={ctx} onBack={() => history.back()} /></main>
+  if (thread?.root?.kind === 30023 && !rootBlocked && !whole) return <main class="screen"><ArticleReader event={thread.root} ctx={ctx} onBack={() => history.back()} /></main>
   // The note that was opened: the root, or the reply tapped further down (the iPhone's focused note).
-  const focused = thread && (rows.find(r => r.event.id === id)?.event ?? (thread.root && !rootBlocked ? thread.root : null))
+  const focused = thread && (rows.find(r => r.event.id === id)?.event ?? (thread.root && !rootBlocked && !whole ? thread.root : null))
   const readOnly = !!ctx.signer?.readOnly
   const stats = note => <ReactionSummary ctx={ctx} note={note} events={reactionsOf(note.id)} />
   return (
@@ -204,23 +218,26 @@ export function ThreadScreen({ ctx, id, by = null }) {
       </header>
       {status && <div class="status-line">{status}</div>}
       {thread === null ? <SkeletonRows count={3} label="Opening the thread…" />
+        : whole ? <MutedThreadRow onShow={openRow} />
         : <>
             {rootBlocked ? <p class="empty">This note is from someone you blocked.</p>
               : thread.root ? <Focus on={thread.root.id === focused?.id} anchor tapped={tap.tapped}><NoteCard event={thread.root} footer={stats(thread.root)} reposter={thread.root.id === id ? by : null} /></Focus>
               : syncing ? <SkeletonRows count={1} label="Finding the note this thread starts from…" />
               : rootMissing && <ThreadRootMissing onRetry={() => askAgain()} />}
-            {(rows.length > 0 || thread.root) && <h3 class="thread-replies-label">Replies</h3>}
-            {rows.slice(0, shown).map(({ event, depth }) => (
+            {(lines.length > 0 || thread.root) && <h3 class="thread-replies-label">Replies</h3>}
+            {lines.slice(0, shown).map(({ event, depth, fold, first }) => fold
+              ? <div key="muted" style={{ paddingLeft: `${Math.min(first.depth - 1, MAX_INDENT) * 16}px` }}><MutedThreadRow onShow={openRow} /></div>
+              : (
               <div key={event.id} style={{ paddingLeft: `${Math.min(depth - 1, MAX_INDENT) * 16}px` }}>
                 <Focus on={event.id === focused?.id}><NoteCard event={event} footer={stats(event)} reposter={event.id === id ? by : null} /></Focus>
               </div>
             ))}
-            {split.outside.length > 0 && showsOutside && <button type="button" class="thread-outside-toggle" aria-expanded={showOutside}
+            {outside.length > 0 && showsOutside && <button type="button" class="thread-outside-toggle" aria-expanded={showOutside}
               onClick={() => setShowOutside(v => !v)}>
-              {showOutside ? "Hide" : "Show"} {split.outside.length} {split.outside.length === 1 ? "reply" : "replies"} from outside your web
+              {showOutside ? "Hide" : "Show"} {outside.length} {outside.length === 1 ? "reply" : "replies"} from outside your web
             </button>}
-            {showOutside && showsOutside && split.outside.map(event => <div key={event.id} class="thread-outside"><NoteCard event={event} footer={stats(event)} /></div>)}
-            {!rows.length && (!split.outside.length || !showsOutside) && thread.root && (syncing ? <SkeletonRows count={2} label={LOADING} /> : <p class="empty">No replies yet.</p>)}
+            {showOutside && showsOutside && outside.map(event => event.fold ? <MutedThreadRow key="muted" onShow={openRow} /> : <div key={event.id} class="thread-outside"><NoteCard event={event} footer={stats(event)} /></div>)}
+            {!lines.length && (!outside.length || !showsOutside) && thread.root && (syncing ? <SkeletonRows count={2} label={LOADING} /> : <p class="empty">No replies yet.</p>)}
           </>}
     </main>
   )

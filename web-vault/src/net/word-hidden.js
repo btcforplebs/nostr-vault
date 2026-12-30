@@ -2,7 +2,7 @@
 // muted word. If it's a muted person, it stays muted or hidden"). The feed keeps such a note as a slim "Hidden: muted
 // word" row; a note a blocked person wrote (or reposted, or a reply to one), or one a muted thread or hashtag hides,
 // stays out entirely, even when it also holds a muted word. A note shown with Show stays shown until the page reloads.
-// iPhone/Mac and Android show the same row and words.
+// iPhone/Mac and Android show the same row and words. In a thread, muted-thread.js makes one row of them.
 import { judgeNote, VERDICTS } from "./web-gate.js"
 import { isBlockedNote, muteSet } from "./blocks.js"
 
@@ -10,7 +10,10 @@ import { isBlockedNote, muteSet } from "./blocks.js"
 const wordless = new WeakMap()
 const once = (key, make) => { if (!wordless.has(key)) wordless.set(key, make()); return wordless.get(key) }
 const webWithoutWords = web => once(web, () => ({ ...web, words: [] }))
-const blockedWithoutWords = blocked => once(blocked, () => Object.assign(muteSet([...blocked]), { words: [], hashtags: blocked.hashtags ?? new Set(), threads: blocked.threads ?? new Set() }))
+const wordlessSet = blocked => once(blocked, () => Object.assign(muteSet([...blocked]), { words: [], hashtags: blocked.hashtags ?? new Set(), threads: blocked.threads ?? new Set() }))
+
+/** The block list with its muted words taken out: what still hides a post once Show was used. */
+export const blockedWithoutWords = blocked => (blocked?.words?.length ? wordlessSet(blocked) : blocked)
 
 /** The feed gate's verdict for a note the gate blocked: the verdict it gets with no muted words when a muted word is
  *  all that blocked it, else "blocked". */

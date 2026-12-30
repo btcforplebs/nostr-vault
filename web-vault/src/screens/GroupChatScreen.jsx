@@ -24,6 +24,7 @@ import { takeRoomOpen } from "../net/voice-minimise.js"
 import { openVoiceInBrowser, voiceNeedsBrowser } from "../net/voice-handoff.js"
 import { discardGroupMessage, reactInGroup, readGroupChat, removeGroupReaction, retryGroupMessage, sendGroupMessage } from "../net/groups.js"
 import { groupHost, groupKey } from "../net/group-ref.js"
+import { PlainRefBar } from "../components/PlainRefBar.jsx"
 import { withoutReplyCode } from "../net/message-refs.js"
 import { backToMessages, coarse, keyboardLift, sendsOnEnter } from "./ConversationScreen.jsx"
 import { useKeyboardFrame } from "../components/keyboard-frame.js"
@@ -260,6 +261,7 @@ function GroupChat({ ctx, groupKey: key, g }) {
             {uploading?.stop && <div class="status-line" role="status">{uploading.stage} <button type="button" class="link" onClick={uploading.stop}>Cancel</button></div>}
             {replyTo && <GroupReplyBar parent={replyTo} me={ctx.session.pubkey} onCancel={() => { setReplying(null); field.current?.focus() }} />}
             {mentions.strip}
+            <PlainRefBar text={text} setText={setText} field={field} />
             <div class="dm-compose-row">
               <GroupAttachButton disabled={!!busy} room={tray.room} picker={picker} onFiles={attach} onVault={() => setVaultPick(true)} onPaste={pastePhoto} />
               <textarea ref={field} rows={1} value={text} onPaste={e => {

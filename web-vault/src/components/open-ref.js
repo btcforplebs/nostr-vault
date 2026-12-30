@@ -12,7 +12,7 @@ import { rememberNoteRef } from "../net/note-lookup.js"
 import { getProfile } from "../net/profiles.js"
 import { OPEN_LIVE_EVENT } from "./useLiveRing.js"
 
-const THREAD_KINDS = new Set([1, 6, 16, 20, 1068, 1111, 9802, 30023]) // what /feed keeps (net/sync.js FEED_KINDS)
+export const THREAD_KINDS = new Set([1, 6, 16, 20, 1068, 1111, 9802, 30023]) // what /feed keeps (net/sync.js FEED_KINDS)
 const PEOPLE_LISTS = new Set([30000, 39089]) // net/feeds.js linkChoice
 
 /** The player's item for a song or a podcast episode, or null. An episode is the Podcasts tab's own item, so it
