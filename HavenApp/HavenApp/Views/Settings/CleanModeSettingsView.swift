@@ -1,9 +1,9 @@
 import SwiftUI
 
-/// Settings › Blocked › Clean mode: masks swear words from the built-in list
+/// Settings › Muted Words › Clean mode: masks swear words from the built-in list
 /// (`CleanMode`) in what this device shows. Local to this device, off by
-/// default, never published. Embedded in `BlockedSettingsView`'s form as its
-/// own section. Android: CleanModeSetting.kt; web: net/clean-mode.js toggle.
+/// default, never published. Embedded in `MutedWordsSettingsView`'s form as its
+/// own section. Android: CleanModeRow.kt; web: CleanModeSwitch.jsx.
 struct CleanModeSettingsView: View {
     @AppStorage(CleanMode.defaultsKey) private var cleanMode = false
 
