@@ -41,7 +41,8 @@ object FeedMenuOrder {
      * [starred] is null until the reader first stars or unstars a feed in the
      * new list. Until then a reader who never touched the old show/hide editor
      * gets [defaultStarred]; one who did keeps the first [max] feeds the old
-     * picker showed, so a picker they set up stays as they left it.
+     * picker showed, so a picker they set up stays as they left it: a feed that
+     * came [later] than that editor doesn't push one of theirs out.
      */
     fun starred(
         stored: List<String>,
@@ -51,12 +52,13 @@ object FeedMenuOrder {
         defaultStarred: List<String>,
         pinned: String,
         max: Int = MAX_STARRED,
+        later: Set<String> = emptySet(),
     ): List<String> {
         val ordered = ordered(stored, defaults)
         val set = when {
             starred != null -> starred.toSet()
             stored.isEmpty() && hidden.isEmpty() -> defaultStarred.toSet()
-            else -> visible(stored, hidden, defaults, pinned).toSet()
+            else -> visible(stored, hidden, defaults, pinned).toSet() - later
         }
         return capped(ordered, set, pinned, max)
     }
@@ -142,6 +144,7 @@ object FeedMenuSettings {
             defaults,
             DEFAULT_STARRED.map { it.name },
             PINNED.name,
+            later = setOf(FeedMode.GROUPS.name),
         ).mapNotNull(::modeNamed)
 
     fun starred(stored: Stored = _stored.value): Set<FeedMode> = menuModes(stored).toSet()
