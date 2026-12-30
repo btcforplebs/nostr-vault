@@ -113,7 +113,8 @@ class DMAccountSwitchTest {
     private fun message(id: String) =
         DMMessage(id = id, content = "text $id", timestamp = now, senderPubkey = bob, isFromMe = false, isNIP04 = true)
 
-    private fun shown(s: DMService = service) = s.conversations.value.sumOf { it.messages.size }
+    /** The messages held for the account. The screen's `conversations` follows this list a moment later. */
+    private fun shown(s: DMService = service) = s._conversations.value.sumOf { it.messages.size }
     private fun savedIn(account: String) = File(dir, "dm_cache_$account.json").takeIf { it.exists() }
         ?.let { f -> Json.parseToJsonElement(f.readText()).jsonArray.sumOf { it.jsonObject["messages"]!!.jsonArray.size } } ?: 0
 
