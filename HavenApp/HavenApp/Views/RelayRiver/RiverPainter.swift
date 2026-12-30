@@ -2,7 +2,8 @@ import SwiftUI
 
 /// Draws one frame of the river in the globe's own ink: crisp dots and thin
 /// lines on the same sky. Notes in are its blue, your posts out its orange,
-/// your devices white and your groups green.
+/// your groups green, and in the middle one white shape: your vault's relay
+/// and its mesh devices.
 @MainActor
 struct RiverPainter {
     let map: RiverMap
@@ -13,6 +14,8 @@ struct RiverPainter {
     let current: Double
     let size: CGSize
     let picked: RiverPick?
+    /// 0 is the one shape, 1 is open with the devices in it.
+    let openness: CGFloat
     var ink = GlobeInk.night
     /// Top of the screen the bar covers: no names under it.
     var topBar: CGFloat = 0
@@ -32,8 +35,8 @@ struct RiverPainter {
         links(in: &context)
         notes(in: &context)
         var names: [CGRect] = []
+        shape(in: &context, names: &names)
         groups(in: &context, names: &names)
-        devices(in: &context, names: &names)
         outlets(in: &context, names: &names)
         sources(in: &context, names: &names)
     }
@@ -106,53 +109,75 @@ struct RiverPainter {
 
     // MARK: The middle
 
-    /// Thin lines from this device to your others and to your groups. Only
-    /// its own links: it doesn't know which of the others reach each other.
+    /// Thin lines from the shape to your groups. It is drawn over their ends.
     private func links(in context: inout GraphicsContext) {
-        let core = screen(layout.core)
-        var near = Path(), far = Path(), ties = Path()
-        for (i, p) in layout.devices.enumerated().dropFirst() {
-            var line = Path()
-            line.move(to: core)
-            line.addLine(to: screen(p))
-            if map.devices[i].inReach { near.addPath(line) } else { far.addPath(line) }
-        }
+        var ties = Path()
         for circle in layout.groups {
-            ties.move(to: core)
+            ties.move(to: screen(layout.core))
             ties.addLine(to: screen(circle.center))
         }
-        context.stroke(ties, with: .color(Self.group.opacity(0.22)), lineWidth: 0.8)
-        context.stroke(near, with: .color(ink.star.opacity(0.5)), lineWidth: 1.1)
-        context.stroke(far, with: .color(ink.star.opacity(0.3)), style: StrokeStyle(lineWidth: 1, lineCap: .round, dash: [1, 5]))
+        context.stroke(ties, with: .color(Self.group.opacity(0.3)), lineWidth: 0.8)
     }
 
-    private func devices(in context: inout GraphicsContext, names: inout [CGRect]) {
-        for i in layout.devices.indices.reversed() {
-            let device = map.devices[i], p = screen(layout.devices[i])
-            let r = (i == 0 ? RiverLayout.coreRadius : RiverLayout.deviceRadius) * scale
-            guard view.insetBy(dx: -r * 2, dy: -r * 2).contains(p) else { continue }
-            let tint = device.inReach ? ink.star : Color(white: 0.55)
-            if device.inReach {
-                context.fill(Path(ellipseIn: circle(p, r * 1.9)),
-                             with: .radialGradient(Gradient(colors: [tint.opacity(0.35), .clear]), center: p, startRadius: r * 0.6, endRadius: r * 1.9))
+    /// The one unit in the middle. Closed it is a name; open, your devices.
+    private func shape(in context: inout GraphicsContext, names: inout [CGRect]) {
+        guard !map.devices.isEmpty else { return }
+        let p = screen(layout.core)
+        let r = (RiverLayout.shapeRadius + (RiverLayout.openRadius - RiverLayout.shapeRadius) * openness) * scale
+        context.fill(Path(ellipseIn: circle(p, r * 1.55)),
+                     with: .radialGradient(Gradient(colors: [ink.star.opacity(0.30), .clear]), center: p, startRadius: r * 0.8, endRadius: r * 1.55))
+        var ten = Path()
+        ten.addLines(RiverLayout.corners(p, r))
+        ten.closeSubpath()
+        context.fill(ten, with: .color(GlobeSpace.edge))
+        context.fill(ten, with: .radialGradient(Gradient(colors: [ink.star.opacity(0.03), ink.star.opacity(0.12)]), center: p, startRadius: 0, endRadius: r))
+        context.stroke(ten, with: .color(ink.star), style: StrokeStyle(lineWidth: 1.8, lineJoin: .round))
+        names.append(circle(p, r).insetBy(dx: 0, dy: r * 0.05))
+        if openness < 1 {
+            // Sized with the shape, so the words always fit it.
+            var words = context
+            words.opacity = Double(max(0, 1 - openness * 2))
+            words.draw(Text(Image(systemName: "lock.rectangle.stack")).font(.system(size: 17 * scale, weight: .medium)).foregroundColor(ink.star),
+                       at: CGPoint(x: p.x, y: p.y - 24 * scale))
+            for (i, line) in RiverMap.middleLines.enumerated() {
+                words.draw(Text(line).font(.system(size: 11.5 * scale, weight: .semibold)).foregroundColor(ink.star),
+                           at: CGPoint(x: p.x, y: p.y + (2 + 15 * CGFloat(i)) * scale))
             }
+        }
+        if openness > 0 { devices(in: context) }
+    }
+
+    /// Inside the open shape. Only this device's own links: it doesn't know
+    /// which of the others reach each other.
+    private func devices(in context: GraphicsContext) {
+        var context = context
+        context.opacity = Double(max(0, openness * 2 - 1))
+        let spots = layout.devices.map { screen(RiverLayout.mix(layout.core, $0, openness)) }
+        for i in spots.indices.dropFirst() {
+            var line = Path()
+            line.addLines([spots[0], spots[i]])
+            let near = map.devices[i].inReach
+            context.stroke(line, with: .color(ink.star.opacity(near ? 0.5 : 0.3)),
+                           style: near ? StrokeStyle(lineWidth: 1.1) : StrokeStyle(lineWidth: 1, lineCap: .round, dash: [1, 5]))
+        }
+        for (i, p) in spots.enumerated() {
+            let device = map.devices[i], tint = device.inReach ? ink.star : Color(white: 0.6)
+            let r = (i == 0 ? RiverLayout.coreRadius : RiverLayout.deviceRadius) * scale
             let disc = Path(ellipseIn: circle(p, r))
             context.fill(disc, with: .color(GlobeSpace.edge))
-            context.fill(disc, with: .color(tint.opacity(0.10)))
-            context.stroke(disc, with: .color(tint.opacity(device.inReach ? 1 : 0.7)), lineWidth: picked == .device(device.id) ? 2.4 : 1.2)
+            context.fill(disc, with: .color(tint.opacity(device.inReach ? 0.18 : 0.08)))
+            context.stroke(disc, with: .color(tint), lineWidth: picked == .device(device.id) ? 2.4 : 1.2)
             context.draw(Text(Image(systemName: device.icon)).font(.system(size: r * 0.85, weight: .medium)).foregroundColor(tint), at: p)
-            names.append(circle(p, r))
+            let name = device.name.count > 14 ? device.name.prefix(13) + "…" : device.name
+            context.draw(Text(name).font(.system(size: 5.4 * scale, weight: .semibold)).foregroundColor(ink.star),
+                         at: CGPoint(x: p.x, y: p.y + r + 5 * scale))
+            context.draw(Text(device.status).font(.system(size: 4.6 * scale)).foregroundColor(ink.star.opacity(0.65)),
+                         at: CGPoint(x: p.x, y: p.y + r + 11 * scale))
         }
-        // Names wait until there is room between the streams.
-        let shown = RiverLayout.smooth(1.3, 1.7, camera.zoom)
-        guard shown > 0 else { return }
-        for i in layout.devices.indices {
-            let p = screen(layout.devices[i])
-            let r = (i == 0 ? RiverLayout.coreRadius : RiverLayout.deviceRadius) * scale
-            let above = i > 0 && layout.devices[i].y < layout.core.y - 10
-            label(map.devices[i].name, detail: camera.zoom > 1.9 ? map.devices[i].status : nil,
-                  at: CGPoint(x: p.x, y: above ? p.y - r - (camera.zoom > 1.9 ? 34 : 20) : p.y + r + 4),
-                  size: 13, opacity: shown, backed: true, in: &context, names: &names)
+        let more = map.devices.count - spots.count
+        if more > 0 {
+            context.draw(Text("and \(more.formatted()) more").font(.system(size: 5 * scale)).foregroundColor(ink.star.opacity(0.65)),
+                         at: screen(CGPoint(x: layout.core.x, y: layout.core.y + 78)))
         }
     }
 
@@ -192,6 +217,8 @@ struct RiverPainter {
     // MARK: The ends
 
     private func outlets(in context: inout GraphicsContext, names: inout [CGRect]) {
+        names += layout.outlets.map { circle(screen($0), 7 * grow) }
+        let beside = besideOutlets(7 + 7 * grow, names)
         for (i, spot) in layout.outlets.enumerated() {
             let p = screen(spot), r = 7 * grow, isPicked = picked?.relay == map.outlets[i].id
             guard view.contains(p) else { continue }
@@ -201,8 +228,38 @@ struct RiverPainter {
             context.fill(disc, with: .color(GlobeSpace.edge))
             context.stroke(disc, with: .color(Self.out), lineWidth: isPicked ? 2.6 : 1.5)
             context.fill(Path(ellipseIn: circle(p, r * 0.42)), with: .color(Self.out))
-            label(map.outlets[i].name, at: CGPoint(x: p.x, y: p.y + r + 4), size: 12, must: isPicked, in: &context, names: &names)
+            label(map.outlets[i].name, at: beside?[i] ?? CGPoint(x: p.x, y: p.y + r + 6), size: 12, must: isPicked, backing: 0.88, in: &context, names: &names)
         }
+    }
+
+    /// Every outlet's name beside its dot, where no line passes. Nil when one
+    /// has no room there: then all go under, so the row stays even.
+    private func besideOutlets(_ gap: CGFloat, _ names: [CGRect]) -> [CGPoint]? {
+        var taken = names, out: [CGPoint] = []
+        for (i, spot) in layout.outlets.enumerated() {
+            let p = screen(spot), half = CGFloat(min(map.outlets[i].name.count, 26)) * 3.1 + 5
+            // Off screen it has no name to place.
+            guard view.contains(p) else { out.append(p); continue }
+            let box = (p.x < size.width / 2 - 1 ? [CGFloat(1), -1] : [-1, 1]).lazy
+                .map { CGRect(x: p.x + $0 * (gap + half) - half, y: p.y - 9, width: 2 * half, height: 18) }
+                .first { box in
+                    box.minX > 2 && box.maxX < size.width - 2 && !taken.contains { $0.intersects(box) }
+                        && !crossed(box)
+                }
+            guard let box else { return nil }
+            taken.append(box)
+            out.append(CGPoint(x: box.midX, y: p.y - 7.5))
+        }
+        return out
+    }
+
+    /// Whether a line out passes through `box`, checked in the map's own points.
+    private func crossed(_ box: CGRect) -> Bool {
+        let a = camera.world(box.origin, in: size), b = camera.world(CGPoint(x: box.maxX, y: box.maxY), in: size)
+        for strand in layout.outflow {
+            for p in strand.points where p.y >= a.y && p.y <= b.y && p.x >= a.x && p.x <= b.x { return true }
+        }
+        return false
     }
 
     private func sources(in context: inout GraphicsContext, names: inout [CGRect]) {
@@ -232,14 +289,15 @@ struct RiverPainter {
             guard view.contains(p) else { continue }
             let r = (1.5 + min(4.5, sqrt(CGFloat(source.people.count)) * 0.42)) * grow
             let people = camera.zoom > 1.9 && !source.people.isEmpty ? RiverMap.count(source.people.count, "person", "people") : nil
-            label(source.name, detail: people, at: CGPoint(x: p.x, y: p.y + r + 5), size: 12, opacity: source.flows ? 1 : 0.6,
-                  must: picked?.relay == source.id, in: &context, names: &names)
+            // A stream leaves its relay downward, so its name goes above.
+            label(source.name, detail: people, at: CGPoint(x: p.x, y: source.flows ? p.y - r - (people == nil ? 21 : 34) : p.y + r + 5), size: 12, opacity: source.flows ? 1 : 0.6,
+                  must: picked?.relay == source.id, backing: source.flows ? 0.5 : 0, in: &context, names: &names)
         }
     }
 
     /// A name, only where it covers nothing already drawn.
     private func label(_ text: String, detail: String? = nil, at p: CGPoint, size points: CGFloat, limit: CGFloat = 170,
-                       opacity: Double = 1, must: Bool = false, backed: Bool = false, shortens: Bool = false,
+                       opacity: Double = 1, must: Bool = false, backing: Double = 0, shortens: Bool = false,
                        in context: inout GraphicsContext, names: inout [CGRect]) {
         var p = p
         guard p.y > topBar || must, p.y < size.height else { return }
@@ -264,8 +322,8 @@ struct RiverPainter {
         let frame = CGRect(x: p.x - width / 2, y: p.y, width: width, height: box.height + second.height)
         guard must || (frame.minX > 2 && frame.maxX < size.width - 2 && !names.contains { $0.intersects(frame) }) else { return }
         names.append(frame)
-        if backed {
-            context.fill(Path(roundedRect: frame.insetBy(dx: -5, dy: -2), cornerRadius: 6), with: .color(GlobeSpace.edge.opacity(0.7 * opacity)))
+        if backing > 0 {
+            context.fill(Path(roundedRect: frame.insetBy(dx: -5, dy: -2), cornerRadius: 6), with: .color(GlobeSpace.edge.opacity(backing * opacity)))
         }
         var shaded = context
         shaded.addFilter(.shadow(color: .black, radius: 2))
