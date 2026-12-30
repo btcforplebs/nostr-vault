@@ -158,24 +158,82 @@ struct RiverLayout {
     // MARK: The top
 
     private mutating func placeSources(_ list: [RiverMap.Source], _ seats: [String: CGPoint]) {
-        var taken = list.compactMap { seats[$0.id] }
+        // Streaming relays come first and take the room they need.
+        let flowing = list.prefix { $0.flows }.count
+        var taken = list.prefix(flowing).compactMap { seats[$0.id] }
+        // Where the names go at first sight. No later dot sits on one.
+        var plates: [CGRect] = []
+        let page = CGRect(x: 0, y: 122, width: width, height: Self.height - 122)
+        func covers(_ p: CGPoint, _ radius: CGFloat) -> Bool {
+            plates.contains { Self.touches($0, p, radius) } || sources.prefix(flowing).contains { Self.distance($0, p) < 16 }
+        }
         for (i, source) in list.enumerated() {
+            if i == flowing { taken += list.dropFirst(flowing).compactMap { seats[$0.id] }.filter { !covers($0, Self.mostRadius) } }
             var random = Seeded(source.id)
             // The relays worth a name keep clear of the edges and the top bar.
             let named = i < 10
-            if let seat = seats[source.id] { sources.append(seat); continue }
+            let radius = Self.dotRadius(source)
+            func plate(_ p: CGPoint) -> CGRect? {
+                Self.namePlate(Self.nameSize(source.name), at: p, radius: radius, dots: taken.map { ($0, Self.mostRadius) }, names: plates, in: page)
+            }
+            // A faint one steps aside when a stream's name needs its place.
+            if let seat = seats[source.id], source.flows || !covers(seat, Self.mostRadius) {
+                sources.append(seat)
+                if source.flows, let own = plate(seat) { plates.append(own) }
+                continue
+            }
             let xs = named ? 58...(width - 58) : -24...(width + 24)
             let ys: ClosedRange<CGFloat> = named ? 132...300 : -60...306
-            var best = CGPoint(x: width / 2, y: 0), far: CGFloat = -1
-            for _ in 0..<14 {
+            var best = CGPoint(x: width / 2, y: 0), far: CGFloat = -1, own: CGRect?
+            for _ in 0..<40 {
                 let p = CGPoint(x: random.next(in: xs), y: random.next(in: ys))
                 if p.y > 70, abs(p.x - core.x) < (named ? 52 : 26) + max(0, p.y - 120) * 0.12 { continue }
-                let clear = taken.map { Self.distance($0, p) }.min() ?? 1000
-                if clear > far { far = clear; best = p }
+                var clear = taken.map { Self.distance($0, p) }.min() ?? 1000
+                // Room for its name comes first, then room from the others.
+                let room = source.flows ? plate(p) : nil
+                if covers(p, Self.mostRadius) { clear *= 0.001 } else if source.flows, room == nil { clear *= 0.01 }
+                if clear > far { far = clear; best = p; own = room }
             }
             sources.append(best)
             taken.append(best)
+            if let own { plates.append(own) }
         }
+    }
+
+    // MARK: Incoming names
+
+    /// How far a relay's dot reaches at first sight, its ring included.
+    static func dotRadius(_ source: RiverMap.Source) -> CGFloat {
+        1.5 + min(4.5, sqrt(CGFloat(source.people.count)) * 0.42) + (source.flows ? 3.7 : 0)
+    }
+    /// The biggest a dot gets, for the ones still filling with people.
+    private static let mostRadius: CGFloat = 9.7
+
+    /// Room for a name before it is measured, a little generous.
+    static func nameSize(_ name: String) -> CGSize { CGSize(width: CGFloat(min(name.count, 26)) * 6.6, height: 15) }
+
+    /// Where a relay's name goes, its dark plate included: above its dot, then
+    /// beside it on the outer side, the inner side, then under it. The first
+    /// spot on the page that touches no dot, its own included, and no other
+    /// name. Nil when there is none: the name waits for a closer look.
+    static func namePlate(_ text: CGSize, at p: CGPoint, radius: CGFloat, dots: [(center: CGPoint, radius: CGFloat)],
+                          names: [CGRect], in page: CGRect, under: Bool = false) -> CGRect? {
+        let w = text.width + 10, h = text.height + 4, gap = radius + 2
+        // At the edge, a name above or under moves in rather than going missing.
+        let x = min(max(p.x - w / 2, page.minX + 2), page.maxX - w - 2)
+        let above = CGPoint(x: x, y: p.y - gap - h), below = CGPoint(x: x, y: p.y + gap)
+        let left = CGPoint(x: p.x - gap - w, y: p.y - h / 2), right = CGPoint(x: p.x + gap, y: p.y - h / 2)
+        let beside = p.x < page.midX ? [left, right] : [right, left]
+        return ((under ? [below] : []) + [above] + beside + [below]).lazy
+            .map { CGRect(origin: $0, size: CGSize(width: w, height: h)) }
+            .first { box in
+                page.contains(box) && !touches(box, p, radius) && !names.contains { $0.intersects(box) }
+                    && !dots.contains { touches(box, $0.center, $0.radius) }
+            }
+    }
+
+    static func touches(_ box: CGRect, _ dot: CGPoint, _ radius: CGFloat) -> Bool {
+        hypot(max(box.minX - dot.x, 0, dot.x - box.maxX), max(box.minY - dot.y, 0, dot.y - box.maxY)) < radius
     }
 
     /// Where a relay's lines meet the river, and how many it has.

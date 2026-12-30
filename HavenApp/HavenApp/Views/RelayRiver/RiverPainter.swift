@@ -283,24 +283,30 @@ struct RiverPainter {
             }
         }
         context.fill(faint, with: .color(ink.haze.opacity(0.42 * dim)))
+        // Every dot in sight, streaming or not: no name sits on one.
+        let dots = layout.sources.indices.map { (center: screen(layout.sources[$0]), radius: RiverLayout.dotRadius(map.sources[$0]) * grow) }
+            .filter { view.contains($0.center) }
+        let page = CGRect(x: 0, y: topBar, width: size.width, height: size.height - topBar)
         // Most used first, so they get the room.
         for (i, spot) in layout.sources.enumerated() where map.sources[i].flows || camera.zoom > 1.5 || picked?.relay == map.sources[i].id {
             let source = map.sources[i], p = screen(spot)
             guard view.contains(p) else { continue }
-            let r = (1.5 + min(4.5, sqrt(CGFloat(source.people.count)) * 0.42)) * grow
             let people = camera.zoom > 1.9 && !source.people.isEmpty ? RiverMap.count(source.people.count, "person", "people") : nil
-            // A stream leaves its relay downward, so its name goes above.
-            label(source.name, detail: people, at: CGPoint(x: p.x, y: source.flows ? p.y - r - (people == nil ? 21 : 34) : p.y + r + 5), size: 12, opacity: source.flows ? 1 : 0.6,
-                  must: picked?.relay == source.id, backing: source.flows ? 0.5 : 0, in: &context, names: &names)
+            let others = names
+            label(source.name, detail: people, at: p, size: 12, opacity: source.flows ? 1 : 0.6, backing: source.flows ? 0.5 : 0, in: &context, names: &names) {
+                // A stream leaves its relay downward, so its name goes above.
+                RiverLayout.namePlate($0, at: p, radius: RiverLayout.dotRadius(source) * grow, dots: dots, names: others, in: page, under: !source.flows)
+            }
         }
     }
 
-    /// A name, only where it covers nothing already drawn.
+    /// A name, only where it covers nothing already drawn. `plate` finds the
+    /// spot for its size, or says there is none.
     private func label(_ text: String, detail: String? = nil, at p: CGPoint, size points: CGFloat, limit: CGFloat = 170,
                        opacity: Double = 1, must: Bool = false, backing: Double = 0, shortens: Bool = false,
-                       in context: inout GraphicsContext, names: inout [CGRect]) {
+                       in context: inout GraphicsContext, names: inout [CGRect], plate: ((CGSize) -> CGRect?)? = nil) {
         var p = p
-        guard p.y > topBar || must, p.y < size.height else { return }
+        guard plate != nil || p.y > topBar || must, p.y < size.height else { return }
         func resolve(_ words: String) -> GraphicsContext.ResolvedText {
             context.resolve(Text(words).font(.system(size: points, weight: .semibold)).foregroundColor(ink.label.opacity(0.95 * opacity)))
         }
@@ -317,10 +323,15 @@ struct RiverPainter {
         }
         let second = under?.measure(in: CGSize(width: 400, height: 40)) ?? .zero
         let width = max(box.width, second.width)
-        // The name of something at the edge moves in rather than going missing.
-        if p.x >= 0, p.x <= size.width { p.x = min(max(p.x, width / 2 + 4), size.width - width / 2 - 4) }
+        if let plate {
+            guard let spot = plate(CGSize(width: width, height: box.height + second.height)) else { return }
+            p = CGPoint(x: spot.midX, y: spot.minY + 2)
+        } else if p.x >= 0, p.x <= size.width {
+            // The name of something at the edge moves in rather than going missing.
+            p.x = min(max(p.x, width / 2 + 4), size.width - width / 2 - 4)
+        }
         let frame = CGRect(x: p.x - width / 2, y: p.y, width: width, height: box.height + second.height)
-        guard must || (frame.minX > 2 && frame.maxX < size.width - 2 && !names.contains { $0.intersects(frame) }) else { return }
+        guard plate != nil || must || (frame.minX > 2 && frame.maxX < size.width - 2 && !names.contains { $0.intersects(frame) }) else { return }
         names.append(frame)
         if backing > 0 {
             context.fill(Path(roundedRect: frame.insetBy(dx: -5, dy: -2), cornerRadius: 6), with: .color(GlobeSpace.edge.opacity(backing * opacity)))
