@@ -62,8 +62,9 @@ final class RelayListSaver: ObservableObject {
 
     var ownInbox: String { ownInboxes.first ?? "" }
 
-    /// `loaded`: the published lists are in the draft.
-    func lookUp(loaded: @escaping (RelayDraft.State) -> Void) {
+    /// `loaded`: the published lists are in the draft. `done`: the lookup is
+    /// over, also when the draft is the last Save's; never after an account switch.
+    func lookUp(loaded: @escaping (RelayDraft.State) -> Void = { _ in }, done: @escaping () -> Void = {}) {
         let account = account
         let visit = trail.visit(account)
         Task {
@@ -77,6 +78,7 @@ final class RelayListSaver: ObservableObject {
                 // starts from it, as the page that saved it goes on from it.
                 if let saved = last.saved { draft = saved }
                 checking = false
+                done()
                 return
             }
             last.saved = nil
@@ -84,6 +86,7 @@ final class RelayListSaver: ObservableObject {
             draft = state
             checking = false
             loaded(state)
+            done()
         }
     }
 
@@ -104,13 +107,22 @@ final class RelayListSaver: ObservableObject {
     /// is saved or published, and the words name the list (Tron #3508 1).
     /// `confirmedNoList`: the user said Publish to "No relay list found
     /// anywhere" (`RelaySaveSheet.publishAnyway`).
-    func save(confirmedNoList: Bool = false) {
+    /// `answer`: nil once saved, or why nothing was; without it a toast says why.
+    func save(confirmedNoList: Bool = false, answer: ((String?) -> Void)? = nil) {
         guard let state = draft else { return }
+        func refuse(_ why: String, seconds: Double) {
+            if let answer { return answer(why) }
+            ActionToastManager.shared.show(icon: "exclamationmark.triangle.fill", message: why, tone: .error, seconds: seconds)
+        }
         let plan = plan(for: state, confirmedNoList: confirmedNoList)
-        guard plan.publishes else { commit(state, plan: plan); return }
+        guard plan.publishes else {
+            commit(state, plan: plan)
+            answer?(nil)
+            return
+        }
         // The last Save has its turn until the signer answers: say so now.
         if let waiting = trail.atSigner(plan), let refused = RelaysPageLogic.refusal(relayList: waiting.relayList, dmInbox: waiting.dmInbox) {
-            ActionToastManager.shared.show(icon: "exclamationmark.triangle.fill", message: refused, tone: .error, seconds: 8)
+            refuse(refused, seconds: 8)
             return
         }
         let account = account
@@ -130,15 +142,14 @@ final class RelayListSaver: ObservableObject {
             }
             // `commit` saves as the live account, so it must still be this one.
             guard draft == state, trail.isStill(visit, account: self.account) else {
-                ActionToastManager.shared.show(icon: "exclamationmark.triangle.fill",
-                                               message: "Not saved: the list changed while it was being checked. Tap Save again.",
-                                               tone: .error, seconds: 6)
+                refuse("Not saved: the list changed while it was being checked. Tap Save again.", seconds: 6)
                 return
             }
             if let refused = RelaysPageLogic.refusal(relayList: checks.relayList, dmInbox: checks.dmInbox) {
-                ActionToastManager.shared.show(icon: "exclamationmark.triangle.fill", message: refused, tone: .error, seconds: 8)
+                refuse(refused, seconds: 8)
             } else {
                 let page = commit(state, plan: plan)
+                answer?(nil)
                 await publish(plan, over: fresh, account: account, page: page)
             }
         }

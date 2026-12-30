@@ -71,10 +71,10 @@ struct RelayMatrixView: View {
     private func plan(for state: RelayDraft.State) -> RelayDraft.Plan { saver.plan(for: state) }
     private func save(confirmedNoList: Bool = false) { saver.save(confirmedNoList: confirmedNoList) }
     private func lookUp() {
-        saver.lookUp { state in
+        saver.lookUp(loaded: { state in
             probe.probe(state.layout.map(\.url))
             refreshSuggestions()
-        }
+        })
     }
 
     private var lists: RelayMatrix.Lists { draft?.draft ?? savedLists }
