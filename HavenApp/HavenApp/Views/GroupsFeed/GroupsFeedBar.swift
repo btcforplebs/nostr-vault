@@ -8,7 +8,19 @@ struct GroupsFeedBar: View {
 
     var body: some View {
         if store.page.relay == nil {
-            EmptyView()
+            // Never an empty bubble in the bar.
+            Button { GroupsFeedSheet.shared.isJoining = true } label: {
+                Image(systemName: "plus")
+                    .font(.appSystem(size: 16, weight: .semibold))
+                    .foregroundColor(.accentText)
+                    .frame(width: 44, height: IconFilterButton.minHeight)
+                    .padding(.vertical, IconFilterButton.tapSlop)
+                    .contentShape(Rectangle())
+                    .padding(.vertical, -IconFilterButton.tapSlop)
+            }
+            .buttonStyle(.plain)
+            .help("Join or add a relay")
+            .accessibilityLabel("Join or add a relay")
         } else {
             ViewThatFits(in: .horizontal) {
                 pill(name: 150, chatsWord: true)

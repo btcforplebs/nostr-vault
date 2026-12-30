@@ -14,6 +14,8 @@ extension FeedView {
             groupsFeedGrid(notes)
         } trustItems: {
             trustScopeMenuItems
+        } showEveryone: {
+            requestEveryone()
         }
         .environment(\.feedActions, actions)
     }

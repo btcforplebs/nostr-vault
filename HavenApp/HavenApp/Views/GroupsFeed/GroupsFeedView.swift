@@ -10,6 +10,8 @@ struct GroupsFeedView<Row: View, Grid: View, TrustItems: View>: View {
     /// Draws the pictures the way the Media feed does.
     @ViewBuilder let grid: ([FeedNote]) -> Grid
     @ViewBuilder let trustItems: () -> TrustItems
+    /// Asks first, as the shield's Everyone does.
+    let showEveryone: () -> Void
 
     @ObservedObject private var store = GroupsFeedStore.shared
     @ObservedObject private var model = GroupsFeedModel.shared
@@ -112,8 +114,9 @@ struct GroupsFeedView<Row: View, Grid: View, TrustItems: View>: View {
         } else if model.phase == .loading || model.loadingOlder {
             loadingRows
         } else if model.onlyHidden {
-            GroupsFeedMessage(icon: "checkmark.shield", title: title,
-                              message: "This relay has posts, but none from people in your Web of Trust. The ··· menu can show everyone.")
+            GroupsFeedMessage(icon: "checkmark.shield", title: "Nothing from your Web of Trust",
+                              message: "This relay has posts, but only from people outside it.",
+                              button: "Show everyone", action: showEveryone)
         } else {
             GroupsFeedMessage(icon: "tray", title: title, message: "Nothing on this relay so far. New posts show here as they come in.")
         }

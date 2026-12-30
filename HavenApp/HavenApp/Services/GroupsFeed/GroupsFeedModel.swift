@@ -261,7 +261,17 @@ final class GroupsFeedModel: ObservableObject {
         if now, waiting > 0 { showWaiting() }
     }
 
-    func showWaiting() {
+    /// The pill, after its jump to the top: they go in on arrival
+    /// (`isAtTop`). Put in with the jump, new rows hold the list where it is
+    /// and the jump is lost. In any case after a moment.
+    func showWaitingAtTop() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+            guard let self, self.waiting > 0 else { return }
+            self.showWaiting()
+        }
+    }
+
+    private func showWaiting() {
         waiting = 0
         notes = latest.notes
     }

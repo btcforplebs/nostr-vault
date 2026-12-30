@@ -60,7 +60,9 @@ extension FeedView {
     /// a pushed page by `FeedNavStack`, which alone watches the path.
     @ViewBuilder
     var foldedNewPostsPill: some View {
-        if isCompactWidth && showsNewPostsButton {
+        if isCompactWidth && feedService.feedMode == .groups {
+            GroupsFeedFoldedNewPostsPill()
+        } else if isCompactWidth && showsNewPostsButton {
             ChromeFold(inverted: true) {
                 newPostsButton(compact: true) {
                     NotificationCenter.default.post(name: NSNotification.Name("ScrollToTop"), object: nil)
