@@ -49,7 +49,7 @@ internal object LiveStreamShare {
      * 30311, once each. No relay hint, as for any quote this app posts.
      */
     fun quoteTags(content: String, decoder: QuoteRef.Decoder = HavenQuoteDecoder): List<List<String>> =
-        QuoteRef.identifiers(content)
+        QuoteRef.writtenIdentifiers(content)
             .filter { it.startsWith("naddr1", ignoreCase = true) }
             .mapNotNull { decoder.naddrToCoordinate(it) }
             .filter { it.kind == LiveStream.KIND }

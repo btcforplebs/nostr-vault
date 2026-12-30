@@ -3,14 +3,16 @@ package com.nostrvault.data.model
 import com.nostrvault.relay.HavenBridge
 import com.nostrvault.ui.components.ContentSegment
 import com.nostrvault.ui.components.parseContentSegments
+import com.nostrvault.ui.components.NostrMentions
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * `nevent1…`, `nprofile1…` and `naddr1…` written without `nostr:` draw the
- * same quote card or mention as the prefixed form, and pasting any of them
+ * Written without `nostr:`, a person still reads as a mention and a post is a
+ * short link that fetches nothing (Logen 2026-12-30); pasting any of them
  * into search opens what they name (iOS BareReferenceTests, #1250).
  */
 class BareNostrRefsTest {
@@ -25,45 +27,98 @@ class BareNostrRefsTest {
 
     // ── Content split ──
 
-    @Test fun `bare references get the prefix`() {
-        assertEquals("look nostr:$nevent here", BareNostrRefs.prefixBare("look $nevent here"))
-        assertEquals("by nostr:$nprofile.", BareNostrRefs.prefixBare("by $nprofile."))
-        assertEquals("nostr:$naddr", BareNostrRefs.prefixBare(naddr))
-        assertEquals("nostr:$note\n", BareNostrRefs.prefixBare("$note\n"))
+    @Test fun `only bare people get the prefix when reading`() {
+        assertEquals("by nostr:$nprofile.", BareNostrRefs.prefixBarePeople("by $nprofile."))
+        for (code in listOf(nevent, naddr, note)) assertEquals("look $code here", BareNostrRefs.prefixBarePeople("look $code here"))
+        assertEquals("look nostr:$nevent here $npub", BareNostrRefs.prefixBarePosts("look $nevent here $npub"))
+    }
+
+    @Test fun `a plain post is a short link where it stands, and nothing is fetched for it`() {
+        for (code in listOf(nevent, note, naddr)) {
+            val event = FeedNote.fromEvent("1".repeat(64), pubkey, "see $code, ok", emptyList(), 1_700_000_000L, 1, null)
+            // The lookup, the frame and the author fetch all go by this list.
+            assertEquals(emptyList<String>(), event.quotedEventIds)
+            val label = code.take(code.indexOf('1') + 3) + "…" + code.takeLast(4)
+            assertEquals(
+                listOf(ContentSegment.PlainText("see "), ContentSegment.Url("nostr:$code", label), ContentSegment.PlainText(", ok")),
+                parseContentSegments(event.content, emptySet()),
+            )
+            assertTrue(BareNostrRefs.opensInApp("nostr:$code"))
+            val framed = FeedNote.fromEvent("1".repeat(64), pubkey, "see NOSTR:$code", emptyList(), 1_700_000_000L, 1, null)
+            assertEquals(1, framed.quotedEventIds.size)
+        }
+        assertEquals("nevent1qq", BareNostrRefs.label(nevent).substringBefore("…"))
+        assertFalse(BareNostrRefs.opensInApp("nostr:$npub"))
+    }
+
+    @Test fun `the same post plain and with the prefix is a link and a frame`() {
+        val event = FeedNote.fromEvent("1".repeat(64), pubkey, "$nevent nostr:$note", emptyList(), 1_700_000_000L, 1, null)
+        assertEquals(listOf(id), event.quotedEventIds)
+    }
+
+    @Test fun `a note saved with a plain quote loses its frame when read back`() {
+        val plain = FeedNote.fromEvent("1".repeat(64), pubkey, "see $nevent", emptyList(), 1_700_000_000L, 1, null)
+        val framed = FeedNote.fromEvent("2".repeat(64), pubkey, "nostr:$note and $nevent", emptyList(), 1_700_000_000L, 1, null)
+        val saved = listOf(plain.copy(quotedEventIds = listOf(id)), framed)
+        val json = kotlinx.serialization.json.Json
+        val text = json.encodeToString(SavedFeedNotes, saved)
+        assertEquals(listOf(emptyList(), listOf(id)), json.decodeFromString(SavedFeedNotes, text).map { it.quotedEventIds })
+    }
+
+    @Test fun `a condensed line, copied text and a notification`() {
+        val text = "see $nevent by $npub"
+        val (line, links) = NostrMentions.toPlainTextWithMentions(text, emptyMap())
+        val label = BareNostrRefs.label(nevent)
+        assertEquals("see $label by @${pubkey.take(8)}…", line)
+        assertEquals(listOf(label to "nostr:$nevent", "@${pubkey.take(8)}…" to pubkey), links)
+        assertEquals("see $nevent", NostrMentions.toPlainText("see $nevent", emptyMap(), plainPost = { it.code }))
+        assertEquals("see now", NostrMentions.toPlainText("see $nevent now", emptyMap(), plainPost = { "" }))
+    }
+
+    @Test fun `an article's plain post is a markdown link and code is left alone`() {
+        val link = "[${BareNostrRefs.label(nevent)}](nostr:$nevent)"
+        assertEquals("Read $link.", BareNostrRefs.markdownLinks("Read $nevent."))
+        assertEquals("[the recap](nostr:$nevent)", BareNostrRefs.markdownLinks("[the recap]($nevent)"))
+        for (kept in listOf("`$nevent`", "```\n$nevent\n```", "[$nevent](https://a.example)", "nostr:$nevent", "https://njump.me/$nevent")) {
+            assertEquals(kept, BareNostrRefs.markdownLinks(kept))
+        }
+        assertEquals("```\n$nevent\n```\n$link", BareNostrRefs.markdownLinks("```\n$nevent\n```\n$nevent"))
     }
 
     @Test fun `at before a bare profile is dropped`() {
-        assertEquals("hi nostr:$npub!", BareNostrRefs.prefixBare("hi @$npub!"))
+        assertEquals("hi nostr:$npub!", BareNostrRefs.prefixBarePeople("hi @$npub!"))
     }
 
     @Test fun `prefixed references are left alone`() {
         val text = "nostr:$nevent and nostr:$nprofile"
-        assertEquals(text, BareNostrRefs.prefixBare(text))
+        assertEquals(text, BareNostrRefs.prefixBarePeople(text))
     }
 
     @Test fun `reference inside a URL stays in the URL`() {
         val text = "https://njump.me/$nevent and https://x.com/?p=$npub"
-        assertEquals(text, BareNostrRefs.prefixBare(text))
+        assertEquals(text, BareNostrRefs.prefixBarePeople(text))
     }
 
     @Test fun `words that only look like references stay text`() {
-        assertEquals("note1st thing, npub1abc", BareNostrRefs.prefixBare("note1st thing, npub1abc"))
+        assertEquals("note1st thing, npub1abc", BareNostrRefs.prefixBarePeople("note1st thing, npub1abc"))
         val broken = nevent.dropLast(1) + (if (nevent.last() == 'q') "p" else "q")
-        assertEquals(broken, BareNostrRefs.prefixBare(broken))
+        assertEquals(broken, BareNostrRefs.prefixBarePeople(broken))
     }
 
     @Test fun `nsec is never touched`() {
         val nsec = HavenBridge.encodeNsec(id)!!
-        assertEquals("oops $nsec", BareNostrRefs.prefixBare("oops $nsec"))
+        assertEquals("oops $nsec", BareNostrRefs.prefixBarePeople("oops $nsec"))
         assertNull(BareNostrRefs.target(nsec))
     }
 
-    @Test fun `bare quotes are found alongside prefixed ones`() {
-        assertEquals(listOf(nevent, note, naddr), QuoteRef.identifiers("a $nevent b nostr:$note c $naddr"))
+    @Test fun `only prefixed quotes are read, both are found in a post being written`() {
+        val text = "a $nevent b nostr:$note c $naddr"
+        assertEquals(listOf(note), QuoteRef.identifiers(text))
+        assertEquals(listOf(nevent, note, naddr), QuoteRef.writtenIdentifiers(text))
     }
 
-    @Test fun `bare profile renders as a mention and bare quote leaves the text`() {
-        val segments = parseContentSegments("Credit to $nprofile for this:\n$nevent", emptySet())
+    @Test fun `bare profile renders as a mention and a framed quote leaves the text`() {
+        val segments = parseContentSegments("Credit to $nprofile for this:\nnostr:$nevent", emptySet())
         val mention = segments.filterIsInstance<ContentSegment.Mention>().single()
         assertEquals(pubkey, mention.pubkey)
         val text = segments.filterIsInstance<ContentSegment.PlainText>().joinToString("") { it.text }

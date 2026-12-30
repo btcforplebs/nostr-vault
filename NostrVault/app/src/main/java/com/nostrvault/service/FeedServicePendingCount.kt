@@ -36,18 +36,17 @@ internal fun FeedService.groupIntoThreads(
     val mutes = feedMuteCheck()
     val fetchesReplies = FeedThreadReplies.fetchesReplies(_feedMode.value)
     val pool = if (fetchesReplies) {
-        // Fetched replies skip the feed filter: a muted one goes here.
-        FeedThreadReplies.attach(notes, fetchedReplies.values.filterNot(mutes::hides), blocked)
+        // Fetched replies skip the feed filter: one hidden outright goes here, a muted word folds in the card.
+        FeedThreadReplies.attach(notes, fetchedReplies.values.filterNot(mutes::hidesOutright), blocked)
     } else {
         notes
     }
     return FeedThreadGrouping.withoutBlocked(
         FeedThreadGrouping.build(pool, keepFeedOrder = fetchesReplies, memo = memo) { id ->
-            // A blocked author's or muted post is never pulled in as context.
-            findNote(id)?.takeIf { it.pubkey !in blocked && !mutes.hides(it) }
+            mutes.asContext(findNote(id), blocked)
         },
         blocked,
-        mutes::hides,
+        mutes::hidesOutright,
     ) { id -> findNote(id) }
 }
 

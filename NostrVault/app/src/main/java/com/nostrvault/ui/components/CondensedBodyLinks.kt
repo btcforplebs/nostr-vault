@@ -11,7 +11,7 @@ import androidx.compose.ui.text.withLink
 /**
  * The condensed line's body with each `@name` mention tappable, so a mention
  * opens its profile without expanding the line first (iOS
- * `CondensedMentionLinks`). A tap anywhere else still reaches the line.
+ * `CondensedMentionLinks`), and a post named without `nostr:` opens that post. A tap anywhere else still reaches the line.
  */
 object CondensedBodyLinks {
 
@@ -35,13 +35,14 @@ object CondensedBodyLinks {
         text: String,
         mentions: List<Pair<String, String>>,
         tint: Color,
+        onPost: (link: String) -> Unit = {},
         onProfile: (String) -> Unit,
     ): AnnotatedString = buildAnnotatedString {
         val style = TextLinkStyles(SpanStyle(color = tint))
         var cursor = 0
         for ((range, pubkey) in ranges(text, mentions)) {
             append(text.substring(cursor, range.first))
-            withLink(LinkAnnotation.Clickable("profile:$pubkey", style) { onProfile(pubkey) }) {
+            withLink(LinkAnnotation.Clickable("profile:$pubkey", style) { if (pubkey.startsWith("nostr:")) onPost(pubkey) else onProfile(pubkey) }) {
                 append(text.substring(range.first, range.last + 1))
             }
             cursor = range.last + 1

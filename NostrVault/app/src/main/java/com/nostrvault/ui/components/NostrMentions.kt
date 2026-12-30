@@ -59,7 +59,7 @@ object NostrMentions {
      */
     fun mentionedPubkeys(content: String): List<String> =
         mentionCache.getOrPut(content) {
-            MENTION_REGEX.findAllOnce(BareNostrRefs.prefixBare(content))
+            MENTION_REGEX.findAllOnce(BareNostrRefs.prefixBarePeople(content))
                 .mapNotNull { resolvePubkey(it.groupValues[1]) }
                 .distinct()
                 .toList()
@@ -79,6 +79,8 @@ object NostrMentions {
      * Resolve nostr mentions in [content] to plain `@name` text and strip
      * `nostr:note/nevent/naddr` quote references (rendered separately as cards).
      * Used for single-line preview rows where a clickable renderer is overkill.
+     * A post named without `nostr:` reads as [plainPost]: its short label, its
+     * whole code where the text is copied, nothing in a notification.
      *
      * Pass [mediaURLs] when the caller draws that media itself. The URL is then
      * dropped from the text, because a raw
@@ -91,22 +93,31 @@ object NostrMentions {
         profiles: Map<String, FeedProfile>,
         mediaURLs: Set<String> = emptySet(),
         linkURLs: Set<String> = emptySet(),
-    ): String = toPlainTextWithMentions(content, profiles, mediaURLs, linkURLs).first
+        plainPost: (BareNostrRefs.Post) -> String = { it.label },
+    ): String = toPlainTextWithMentions(content, profiles, mediaURLs, linkURLs, plainPost).first
 
     /**
      * [toPlainText], plus each mention that resolved to a pubkey as its
-     * `@name` label and hex pubkey, in order, so a condensed line can make
-     * the names tappable without changing the text.
+     * `@name` label and hex pubkey, and each plain post as its label and
+     * `nostr:` link, in order, so a condensed line can make them tappable
+     * without changing the text.
      */
     fun toPlainTextWithMentions(
         content: String,
         profiles: Map<String, FeedProfile>,
         mediaURLs: Set<String> = emptySet(),
         linkURLs: Set<String> = emptySet(),
+        plainPost: (BareNostrRefs.Post) -> String = { it.label },
     ): Pair<String, List<Pair<String, String>>> {
         val mentions = mutableListOf<Pair<String, String>>()
-        var text = MENTION_REGEX.replace(BareNostrRefs.prefixBare(content)) { match ->
+        val named = BareNostrRefs.prefixBarePeople(content)
+        val posts = BareNostrRefs.posts(named).associateBy { it.range.first }
+        var text = (if (posts.isEmpty()) MENTION_REGEX else MENTION_OR_POST).replace(named) { match ->
             val identifier = match.groupValues[1]
+            if (identifier.isEmpty()) {
+                val post = posts[match.range.first] ?: return@replace match.value
+                return@replace plainPost(post).also { mentions += it to post.link }
+            }
             val pubkey = resolvePubkey(identifier)
             if (pubkey != null) {
                 "@${displayName(pubkey, profiles)}".also { mentions += it to pubkey }
@@ -117,6 +128,12 @@ object NostrMentions {
         text = QUOTE_REGEX.replace(text, "")
         return stripUrls(text, mediaURLs + linkURLs) to mentions
     }
+
+    /** A mention, or where a plain post may stand ([BareNostrRefs.posts] says which do). */
+    private val MENTION_OR_POST = Regex(
+        MENTION_REGEX.pattern + "|" + """(?<![A-Za-z0-9_/:.=?&#%+~@-])@?(?:note|nevent|naddr)1[02-9ac-hj-np-z]+""",
+        RegexOption.IGNORE_CASE,
+    )
 
     private val SPACE_RUN = Regex("""[ \t]{2,}""")
 

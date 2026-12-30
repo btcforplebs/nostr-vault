@@ -49,7 +49,7 @@ internal fun ParentNotePreview(
     // A follow answering a post your mute list hides: the reply reads, the
     // muted post stays one line until you tap Show (iOS MutedParentLine).
     if (com.nostrvault.ui.components.rememberFeedMuteCheck().hides(parentNote)) {
-        com.nostrvault.ui.components.MutedPostLine(onShow = onClick, modifier = modifier)
+        com.nostrvault.ui.components.MutedPostLine(onShow = { com.nostrvault.ui.components.RevealedMutedThreads.reveal(parentNote.id); onClick() }, modifier = modifier)
         return
     }
     val context = LocalContext.current

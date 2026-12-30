@@ -6,6 +6,7 @@ import com.nostrvault.data.model.*
 
 @kotlinx.serialization.Serializable
 data class DiskFeedSnapshot(
+    @kotlinx.serialization.Serializable(with = com.nostrvault.data.model.SavedFeedNotes::class)
     val notes: List<FeedNote>,
     val followedPubkeys: List<String>,
     val noteStats: Map<String, NoteStats>,

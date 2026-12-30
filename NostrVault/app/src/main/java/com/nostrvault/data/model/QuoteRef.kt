@@ -150,17 +150,20 @@ object QuoteRef {
 
     /**
      * Every quote reference in [content], in the order they appear, repeats
-     * dropped.
+     * dropped. Only `nostr:` makes one: the same code alone is a link
+     * ([BareNostrRefs.posts]), with no frame and nothing fetched.
      *
      * Repeats are dropped because these address rows in a list: the same
      * reference twice is the same card twice.
      */
     fun identifiers(content: String): List<String> {
         val seen = LinkedHashSet<String>()
-        // A bare `nevent1…` is a quote too (iOS #1250).
-        for (match in REGEX.findAllOnce(BareNostrRefs.prefixBare(content))) seen.add(match.groupValues[1])
+        for (match in REGEX.findAllOnce(content)) seen.add(match.groupValues[1])
         return seen.toList()
     }
+
+    /** What a post being written names, with or without `nostr:`: its quote tags are made from these. */
+    fun writtenIdentifiers(content: String): List<String> = identifiers(BareNostrRefs.prefixBarePosts(content))
 
     /**
      * The lookup key for one bech32 identifier: a hex event id for
@@ -193,7 +196,7 @@ object QuoteRef {
         if (head.startsWith("```") || head.startsWith("~~~")) return null
         val ids = resolvedIdentifiers(block, decoder)
         if (ids.isEmpty()) return null
-        val rest = BareNostrRefs.prefixBare(block)
+        val rest = block
             .replace(ARTICLE_LINK_REGEX) { it.groupValues[1] }
             .replace(REGEX, "")
             .lines()
@@ -261,7 +264,7 @@ object QuoteRef {
      * left to their own tags ([LiveStream] share).
      */
     fun pastedNotes(content: String, decodeNote: (String) -> String?, decodeNevent: (String) -> EventPointer?): List<EventPointer> =
-        identifiers(content).mapNotNull { identifier ->
+        writtenIdentifiers(content).mapNotNull { identifier ->
             when {
                 identifier.startsWith("note1", ignoreCase = true) ->
                     decodeNote(identifier.lowercase())?.let { EventPointer(it, null) }

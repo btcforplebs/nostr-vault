@@ -15,6 +15,7 @@ import com.nostrvault.service.FeedService.Companion.TAG
 /** One feed's cache as written to disk. */
 @Serializable
 internal data class DiskModeCache(
+    @kotlinx.serialization.Serializable(with = com.nostrvault.data.model.SavedFeedNotes::class)
     val notes: List<FeedNote>,
     val noteStats: Map<String, NoteStats> = emptyMap(),
     val popularNoteScores: Map<String, Double> = emptyMap(),

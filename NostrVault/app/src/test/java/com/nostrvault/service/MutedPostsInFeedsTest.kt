@@ -25,7 +25,8 @@ class MutedPostsInFeedsTest {
     private fun note(id: String, pubkey: String, content: String, tags: List<List<String>> = emptyList(), kind: Int = 1) =
         FeedNote.fromEvent(id, pubkey, content, tags, 1_700_000_000L, kind, null)
 
-    private val mutedPost = note("1".repeat(64), stranger, "Buy Scruples now!")
+    private val mutedPost = note("1".repeat(64), stranger, "Buy Scruples now!", listOf(listOf("t", "spam")))
+    private val outright = FeedMuteCheck(MuteRules(MutedThings(words = listOf("scruples"), hashtags = listOf("spam"))), setOf(me))
     private val known = mapOf(mutedPost.id to mutedPost)
 
     @Test fun `the check matches the feed filter`() {
@@ -37,17 +38,17 @@ class MutedPostsInFeedsTest {
         assertFalse(FeedMuteCheck.NONE.hides(mutedPost))
     }
 
-    @Test fun `a follow's reply never pulls a muted post back in as the thread root`() {
+    @Test fun `a follow's reply to a muted hashtag's post drops the whole conversation`() {
         val reply = note("4".repeat(64), friend, "I agree", listOf(listOf("e", mutedPost.id, "", "root")))
         val other = note("5".repeat(64), friend, "Morning walk by the river")
         // Before: the resolver only checked blocked people and the root came back in full.
         val leaked = FeedThreadGrouping.build(listOf(reply, other)) { known[it] }
         assertEquals(mutedPost, leaked.first { it.rootId == mutedPost.id }.root)
 
-        val threads = FeedThreadGrouping.build(listOf(reply, other)) { id -> known[id]?.takeIf { !mutes.hides(it) } }
+        val threads = FeedThreadGrouping.build(listOf(reply, other)) { id -> outright.asContext(known[id], emptySet()) }
         assertNull(threads.first { it.rootId == mutedPost.id }.root)
         // Like a blocked author's conversation: it goes whole, rather than sit on "Loading the start".
-        val kept = FeedThreadGrouping.withoutBlocked(threads, emptySet(), mutes::hides) { known[it] }
+        val kept = FeedThreadGrouping.withoutBlocked(threads, emptySet(), outright::hidesOutright) { known[it] }
         assertEquals(listOf(other.id), kept.map { it.rootId })
     }
 

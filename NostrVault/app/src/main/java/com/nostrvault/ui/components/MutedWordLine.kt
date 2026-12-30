@@ -50,23 +50,28 @@ object RevealedMutedNotes {
 @Composable
 fun rememberHiddenByMutedWord(note: FeedNote): Boolean {
     val mutes = rememberFeedMuteCheck()
-    if (mutes.isEmpty) return false
+    if (mutes.isEmpty || LocalMutedThreadShown.current) return false
     val wordOnly = remember(mutes, note.id, note.content) { mutes.hidesByWordOnly(note) }
     return wordOnly && !RevealedMutedNotes.isRevealed(note.id)
 }
 
 /** The slim line a feed note hidden only by a muted word shows; Show reveals it in place. */
 @Composable
-fun MutedWordLine(noteId: String, modifier: Modifier = Modifier) {
+fun MutedWordLine(noteId: String, modifier: Modifier = Modifier) =
+    MutedLine(MUTED_WORD_TEXT, "feed.mutedWord", { RevealedMutedNotes.reveal(noteId) }, modifier)
+
+/** One slim line saying what is hidden, with Show. */
+@Composable
+internal fun MutedLine(text: String, tag: String, onShow: () -> Unit, modifier: Modifier = Modifier) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
             .background(TertiaryGroupedBg)
-            .clickable { RevealedMutedNotes.reveal(noteId) }
+            .clickable(onClick = onShow)
             .padding(horizontal = 10.dp, vertical = 8.dp)
-            .testTag("feed.mutedWord"),
+            .testTag(tag),
     ) {
         Icon(
             Icons.Outlined.VisibilityOff,
@@ -75,7 +80,7 @@ fun MutedWordLine(noteId: String, modifier: Modifier = Modifier) {
             modifier = Modifier.size(14.dp),
         )
         Spacer(Modifier.width(8.dp))
-        Text(text = MUTED_WORD_TEXT, color = SecondaryText, fontSize = 13.sp, modifier = Modifier.weight(1f))
+        Text(text = text, color = SecondaryText, fontSize = 13.sp, modifier = Modifier.weight(1f))
         Text(
             text = "Show",
             color = LocalNostrVaultColors.current.primary,

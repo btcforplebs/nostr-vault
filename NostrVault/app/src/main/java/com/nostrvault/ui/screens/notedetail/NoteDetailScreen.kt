@@ -172,9 +172,17 @@ fun NoteDetailScreen(
         }
     }
 
-    // Notes above it by someone you blocked are left out.
-    val shownParents = remember(dynamicParents, blockedPubkeys) {
-        BlockedPeople.visibleNotes(dynamicParents, blockedPubkeys) { it.pubkey }
+    // Muted words: one row with Show, from the first post that holds one (ThreadMutes).
+    val mutes = remember(muteRules, ownHex, blockedPubkeys) { ThreadMutes(muteRules, ownHex, blockedPubkeys) }
+    val chain = remember(dynamicParents, focusedNote) { dynamicParents + listOfNotNull(focusedNote) }
+    val chainIds = remember(chain) { chain.map { it.effectiveEventId } }
+    LaunchedEffect(chainIds) { viewModel.mutedReveal.keep(chainIds) }
+    val showsMuted = viewModel.mutedReveal.isShown(chainIds)
+    val mutedCut = remember(showsMuted, mutes, chain) { if (showsMuted) null else mutes.cut(chain) }
+
+    // Notes above it by someone you blocked are left out, and so is what the row stands for.
+    val shownParents = remember(dynamicParents, blockedPubkeys, mutedCut) {
+        BlockedPeople.visibleNotes(dynamicParents.take(mutedCut ?: dynamicParents.size), blockedPubkeys) { it.pubkey }
     }
 
     // Effective id redirects kind-6 reposts to the reposted event, whose
@@ -183,17 +191,12 @@ fun NoteDetailScreen(
 
     // Every reply under the opened note, at any depth, through the feed's
     // block rule and spam check; nothing else is folded (iOS #1085).
-    val threadReplies = remember(replyTargetId, allReplies, parentNotes, note, blockedPubkeys, muteRules) {
+    val threadReplies = remember(replyTargetId, allReplies, parentNotes, note, mutes) {
         val byId = (parentNotes + listOfNotNull(note) + allReplies).associateBy { it.id }
         ThreadReplyVisibility.shown(
             targetId = replyTargetId,
             pool = allReplies,
-            hidden = { n ->
-                n.isNoise || FeedFilterEngine.mutedFor(n, muteRules, ownHex) ||
-                    FeedFilterEngine.involvesBlocked(n, blockedPubkeys) { id ->
-                        byId[id]?.pubkey ?: viewModel.findNote(id)?.pubkey
-                    }
-            },
+            hidden = { n -> mutes.leavesOut(n) { id -> byId[id]?.pubkey ?: viewModel.findNote(id)?.pubkey } },
         )
     }
     // Strangers' replies, and everything under them, fold under "Outside
@@ -205,19 +208,24 @@ fun NoteDetailScreen(
     val (insideReplies, outsideReplies) = remember(threadReplies, trustedPubkeys, threadAlways) {
         TrustGate.splitThread(threadReplies, trustedPubkeys, threadAlways)
     }
-    // The placeholder takes the opened note's replies and quotes with it.
-    val visibleReplies = when {
-        showsBlockedPlaceholder -> emptyList()
+    // The placeholder takes the opened note's replies and quotes with it, and so does the muted words row.
+    val heroHidden = showsBlockedPlaceholder || mutedCut != null
+    val openReplies = when {
+        heroHidden -> emptyList()
         showOutsideReplies -> threadReplies
         else -> insideReplies
     }
-    val (insideResponses, outsideResponses) = remember(otherResponses, blockedPubkeys, muteRules, showsBlockedPlaceholder, trustedPubkeys, threadAlways) {
-        if (showsBlockedPlaceholder) emptyList<FeedNote>() to emptyList()
+    val mutedFold = remember(showsMuted, mutes, replyTargetId, openReplies) { if (showsMuted) null else mutes.fold(replyTargetId, openReplies) }
+    val visibleReplies = remember(openReplies, mutedFold) {
+        if (mutedFold == null) openReplies else openReplies.filter { it.id !in mutedFold.hidden }
+    }
+    val (insideResponses, outsideResponses) = remember(otherResponses, blockedPubkeys, muteRules, heroHidden, trustedPubkeys, threadAlways) {
+        if (heroHidden) emptyList<FeedNote>() to emptyList()
         else TrustGate.split(BlockedPeople.visibleNotes(otherResponses, blockedPubkeys) { it.pubkey }
             .filterNot { FeedFilterEngine.mutedFor(it, muteRules, ownHex) }, trustedPubkeys, threadAlways) { it.pubkey }
     }
     val shownResponses = if (showOutsideReplies) insideResponses + outsideResponses else insideResponses
-    val outsideCount = if (showsBlockedPlaceholder) 0 else outsideReplies.size + outsideResponses.size
+    val outsideCount = if (heroHidden) 0 else outsideReplies.size + outsideResponses.size
 
     val directReplies = remember(replyTargetId, visibleReplies) {
         visibleReplies.filter { it.parentEventId == replyTargetId }.sortedBy { it.createdAt }
@@ -230,6 +238,8 @@ fun NoteDetailScreen(
     val condensedTree = remember(replyTargetId, visibleReplies, condensedReplies) {
         if (condensedReplies) FeedThreadGrouping.replyTree(replyTargetId, visibleReplies) else emptyList()
     }
+    // Where the muted words row goes among the replies drawn; their count is after the last.
+    val mutedAt = mutedFold?.rowIndex(if (condensedReplies) condensedTree.map { it.id } else replyRows.map { it.id }) ?: -1
     val condensedReplyCounts = remember(visibleReplies, condensedReplies) {
         if (condensedReplies) ThreadReplyRows.replyCounts(visibleReplies) else emptyMap()
     }
@@ -407,7 +417,7 @@ fun NoteDetailScreen(
                     }
                     // Reply and Broadcast would act on the blocked note behind
                     // the placeholder, so they go with it (iOS 1d38f8be).
-                    if (!showsBlockedPlaceholder) {
+                    if (!heroHidden) {
                         // Reply
                         IconButton(onClick = { focusedNote?.let { onReply(it.effectiveEventId) } }, modifier = Modifier.size(40.dp)) {
                             Icon(NostrVaultIcons.Reply, "Reply", tint = SecondaryText, modifier = Modifier.size(25.dp))
@@ -551,6 +561,8 @@ fun NoteDetailScreen(
                 // ── Hero note ───────────────────────────────────
                 if (showsBlockedPlaceholder) item(key = "hero_blocked") {
                     BlockedNotePlaceholder(modifier = Modifier.postRow(horizontal = ThreadSideInset, vertical = 0.dp))
+                } else if (mutedCut != null) item(key = "muted_thread") {
+                    MutedThreadRow(viewModel.mutedReveal::show, Modifier.padding(horizontal = ThreadSideInset, vertical = HeroCardGap))
                 } else item(key = "hero_${focusedNote!!.id}") {
                     HeroNoteCard(
                         note = focusedNote!!,
@@ -593,15 +605,15 @@ fun NoteDetailScreen(
                 }
 
                 // ── Replies: loading / empty / header ───────────
-                if (showsBlockedPlaceholder) {
-                    // Nothing under the placeholder: its replies went with it.
-                } else if (isLoadingReplies && directReplies.isEmpty()) {
+                if (heroHidden) {
+                    // Nothing under the placeholder or the row: its replies went with it.
+                } else if (isLoadingReplies && directReplies.isEmpty() && mutedFold == null) {
                     item(key = "replies_loading") {
                         InlineLoadingRow(text = "Loading replies…", color = colors.primary, verticalPadding = 24.dp)
                     }
-                } else if (directReplies.isEmpty() && outsideCount > 0) {
+                } else if (directReplies.isEmpty() && mutedFold == null && outsideCount > 0) {
                     // Every reply so far is from outside your web: just the fold.
-                } else if (directReplies.isEmpty()) {
+                } else if (directReplies.isEmpty() && mutedFold == null) {
                     item(key = "replies_empty") {
                         Text(
                             text = "No replies yet",
@@ -634,6 +646,7 @@ fun NoteDetailScreen(
                 if (condensedReplies) {
                     itemsIndexed(condensedTree, key = { _, entry -> "condensed_${entry.note.id}" }) { index, entry ->
                         CondensedThreadCardRow(CardSegment.of(index, condensedTree.size)) {
+                            if (index == mutedAt) MutedRepliesRow(mutedFold, viewModel.mutedReveal::show, condensed = true)
                             ThreadCondensedLine(
                                 note = entry.note,
                                 depth = entry.depth,
@@ -646,7 +659,8 @@ fun NoteDetailScreen(
                             )
                         }
                     }
-                } else items(replyRows, key = { it.id }) { row ->
+                } else itemsIndexed(replyRows, key = { _, row -> row.id }) { index, row ->
+                    if (index == mutedAt) MutedRepliesRow(mutedFold, viewModel.mutedReveal::show)
                     ThreadReplyRowItem(
                         row = row,
                         focusedNoteId = focusedNoteId,
@@ -675,6 +689,10 @@ fun NoteDetailScreen(
                         onEngagementClick = { kind, id -> engagementSheet = EngagementSheetTarget(kind, id) },
                         modifier = Modifier.padding(horizontal = if (isUncarded) 0.dp else ThreadSideInset),
                     )
+                }
+
+                if (mutedFold != null && mutedAt == (if (condensedReplies) condensedTree.size else replyRows.size)) {
+                    item(key = "muted_replies") { MutedRepliesRow(mutedFold, viewModel.mutedReveal::show) }
                 }
 
                 // ── Outside your web (TrustGate fold) ───────────

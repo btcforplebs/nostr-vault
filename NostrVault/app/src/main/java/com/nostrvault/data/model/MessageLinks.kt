@@ -41,7 +41,8 @@ object MessageLinks {
         data class Text(val text: String) : Token()
         /** [shared]: written as this app's own profile link. */
         data class Person(val identifier: String, val pubkey: String?, val shared: Boolean = false) : Token()
-        data class Post(val ref: MessageRef) : Token()
+        /** [plain]: the code without `nostr:`, a short link in the words instead of a card. */
+        data class Post(val ref: MessageRef, val plain: Boolean = false) : Token()
         data class Group(val link: String, val invite: GroupLink.Invite) : Token()
         data class Web(val url: String) : Token()
         /** An audio file ([isAudio]); a locked one keeps its whole [DMFile] link. */
@@ -62,7 +63,7 @@ object MessageLinks {
 
     /** What makes two links the same card, or null for one that stays in the words. */
     internal fun itemKey(token: Token): String? = when (token) {
-        is Token.Post -> token.ref.key
+        is Token.Post -> token.ref.key.takeUnless { token.plain }
         is Token.Audio -> token.url
         is Token.Invoice -> token.match.invoice
         is Token.Cashu -> token.token
@@ -173,7 +174,7 @@ object MessageLinks {
             val link = "nostr:$code"
             GroupPostLinks.invite(link)?.let { return Token.Group(link, it) }
         }
-        return ref(code)?.let { Token.Post(it) } ?: if (prefixed) Token.Unreadable(code) else null
+        return ref(code)?.let { Token.Post(it, plain = !prefixed) } ?: if (prefixed) Token.Unreadable(code) else null
     }
 
     private fun person(id: String, shared: Boolean): Token.Person? {
@@ -226,7 +227,7 @@ object MessageLinks {
     }
 
     /**
-     * [text] as its bubble draws it. Each post, audio file, invoice or token
+     * [text] as its bubble draws it. Each post linked with `nostr:`, audio file, invoice or token
      * becomes a card or row under the words, once, and its code leaves the
      * text with a full stop or comma right after it. Past [MAX_CARDS] it stays
      * in the words, as its label or link.

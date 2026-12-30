@@ -21,6 +21,13 @@ class FeedMuteCheck(private val rules: MuteRules, private val ownPubkeys: Set<St
     /** Hidden only by a muted word: the list keeps it as a line with Show. */
     fun hidesByWordOnly(note: FeedNote): Boolean = FeedFilterEngine.mutedByWordOnlyFor(note, rules, ownPubkeys)
 
+    /** Hidden for good, by a muted thread or hashtag: a word-only hide still folds its thread into one row. */
+    fun hidesOutright(note: FeedNote): Boolean = FeedFilterEngine.mutedBeyondWordsFor(note, rules, ownPubkeys)
+
+    /** [note] as a conversation may pull it in: never a [blocked] person's, nor one hidden outright. */
+    fun asContext(note: FeedNote?, blocked: Set<String>): FeedNote? =
+        note?.takeIf { it.pubkey !in blocked && !hidesOutright(it) }
+
     companion object {
         val NONE = FeedMuteCheck(MuteRules.NONE, emptySet())
     }

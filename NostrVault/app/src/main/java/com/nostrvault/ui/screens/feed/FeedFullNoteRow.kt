@@ -60,7 +60,7 @@ internal fun FeedFullNoteRow(
     if (repostPlaceholder == RepostPlaceholder.MUTED) {
         if (insideCard) {
             val originalId = note.repostedEventId ?: note.id
-            com.nostrvault.ui.components.MutedPostLine(onShow = { onNoteClick(originalId) }, modifier = modifier)
+            com.nostrvault.ui.components.MutedPostLine(onShow = { com.nostrvault.ui.components.RevealedMutedThreads.reveal(originalId); onNoteClick(originalId) }, modifier = modifier)
         }
         return
     }

@@ -224,7 +224,7 @@ internal fun HeroNoteCard(
                                 add(
                                     NoteAction(NostrVaultIcons.Copy, "Copy text") {
                                         heroClipboard.setText(AnnotatedString(
-                                            com.nostrvault.ui.components.NostrMentions.toPlainText(note.content, profiles).trim()
+                                            com.nostrvault.ui.components.NostrMentions.toPlainText(note.content, profiles, plainPost = { it.code }).trim()
                                         ))
                                         heroLane.showFeedback("Text copied", NostrVaultIcons.Copy)
                                     },

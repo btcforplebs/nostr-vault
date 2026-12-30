@@ -38,11 +38,26 @@ class MessageLinksTest {
     @Test fun aCodeIsACardInEveryFormItIsWritten() {
         for (code in listOf(note, nevent, article)) {
             val key = MessageLinks.ref(code)!!.key
-            for (written in listOf(code, "nostr:$code", "@$code", "NOSTR:${code.uppercase()}", "$code.", "nostr:$code,", "($code", "https://nostrvault.app/thread/$code")) {
+            for (written in listOf("nostr:$code", "@nostr:$code", "NOSTR:${code.uppercase()}", "nostr:$code,", "(nostr:$code", "https://nostrvault.app/thread/$code")) {
                 assertEquals(written, listOf(key), keys(written))
             }
         }
         assertEquals(listOf(id), keys("https://www.nostrvault.app/thread/$id?x=1."))
+    }
+
+    @Test fun aPlainCodeIsAShortLinkInTheWordsAndNeverACard() {
+        for (code in listOf(note, nevent, article)) {
+            for (written in listOf(code, "@$code", "$code.", "($code")) {
+                val parsed = MessageLinks.parse("see $written")
+                assertEquals(written, emptyList<Token>(), parsed.items)
+                val link = com.nostrvault.ui.components.MessageMentions.pieces(parsed.words, emptyMap())
+                    .filterIsInstance<com.nostrvault.ui.components.MessageMentions.Piece.Link>().single()
+                assertEquals("nostr:$code", link.url)
+                assertEquals(code.take(code.indexOf('1') + 3) + "…" + code.takeLast(4), link.label)
+            }
+        }
+        // Beside its framed twin it stays a link.
+        assertEquals(listOf(id), keys("$note nostr:$nevent"))
     }
 
     @Test fun theLinkNamesItsKindAndAuthorAndNeverARelay() {
@@ -57,21 +72,21 @@ class MessageLinksTest {
 
     @Test fun theCodeLeavesTheWordsWithTheFullStopOrCommaAfterIt() {
         assertEquals("look at this", words("look at this nostr:$nevent."))
-        assertEquals("look at this nice", words("look at this $nevent, nice"))
-        assertEquals("one\ntwo", words("one\n$article\ntwo"))
-        assertEquals("one\n\ntwo", words("one\n\n$article\ntwo"))
-        assertEquals("after", words("$note after"))
-        assertEquals("", words("  $note\n$article "))
-        assertEquals("a b c", words("a $note b $article c"))
+        assertEquals("look at this nice", words("look at this nostr:$nevent, nice"))
+        assertEquals("one\ntwo", words("one\nnostr:$article\ntwo"))
+        assertEquals("one\n\ntwo", words("one\n\nnostr:$article\ntwo"))
+        assertEquals("after", words("nostr:$note after"))
+        assertEquals("", words("  nostr:$note\nnostr:$article "))
+        assertEquals("a b c", words("a nostr:$note b nostr:$article c"))
     }
 
     @Test fun theSameLinkTwiceIsOneCard() {
-        assertEquals(listOf(id), keys("$note nostr:$note $nevent"))
-        assertEquals("and", words("$note and $nevent"))
+        assertEquals(listOf(id), keys("nostr:$note nostr:$note nostr:$nevent"))
+        assertEquals("and", words("nostr:$note and nostr:$nevent"))
     }
 
     @Test fun pastTenCardsAPostStaysAsItsLabel() {
-        val codes = (1..12).map { HavenBridge.encodeNaddr("p$it", author, 30023)!! }
+        val codes = (1..12).map { "nostr:" + HavenBridge.encodeNaddr("p$it", author, 30023)!! }
         val parsed = MessageLinks.parse(codes.joinToString(" "))
         assertEquals(10, parsed.cards.size)
         assertEquals(2, parsed.words.count { it is Token.Post })

@@ -164,7 +164,7 @@ fun NoteCard(
         if (repostPlaceholder == null && note.content.isNotBlank()) {
             add(
                 NoteAction(NostrVaultIcons.Copy, "Copy text") {
-                    menuClipboard.setText(AnnotatedString(NostrMentions.toPlainText(note.content, profiles).trim()))
+                    menuClipboard.setText(AnnotatedString(NostrMentions.toPlainText(note.content, profiles, plainPost = { it.code }).trim()))
                     menuLane.showFeedback("Text copied", NostrVaultIcons.Copy)
                 },
             )

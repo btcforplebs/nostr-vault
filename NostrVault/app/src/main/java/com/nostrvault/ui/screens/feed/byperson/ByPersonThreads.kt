@@ -20,8 +20,7 @@ import com.nostrvault.ui.components.rememberFeedMuteCheck
  * One person's notes in Threaded View: grouped as Following groups its feed
  * (FeedThreadGrouping, newest activity first), so a reply of theirs sits
  * under the start of its conversation. Null when [threaded] is off. A
- * blocked author's or muted post is never pulled in as a conversation's
- * start, as in the Hashtags feed. iOS `ByPersonView` threaded branch.
+ * blocked author's post is never pulled in as a conversation's start, as in the Hashtags feed. iOS `ByPersonView` threaded branch.
  */
 @Composable
 internal fun rememberPersonThreads(viewModel: ByPersonViewModel, notes: List<FeedNote>, threaded: Boolean): List<FeedThread>? {
@@ -33,10 +32,10 @@ internal fun rememberPersonThreads(viewModel: ByPersonViewModel, notes: List<Fee
             val blocked = viewModel.blockedPubkeys()
             FeedThreadGrouping.withoutBlocked(
                 FeedThreadGrouping.build(notes) { id ->
-                    viewModel.findNote(id)?.takeIf { it.pubkey !in blocked && !mutes.hides(it) }
+                    mutes.asContext(viewModel.findNote(id), blocked)
                 },
                 blocked,
-                mutes::hides,
+                mutes::hidesOutright,
             ) { id -> viewModel.findNote(id) }
         }
     }
