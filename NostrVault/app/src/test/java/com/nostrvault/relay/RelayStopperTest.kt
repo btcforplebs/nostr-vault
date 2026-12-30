@@ -70,8 +70,8 @@ class RelayStopperTest {
         assertFalse("onDestroy blocks the main thread", "runBlocking" in onDestroy)
         assertTrue("onDestroy must stop through the stopper", "stopper.stopAsync" in onDestroy)
         val startup = File("src/main/java/com/nostrvault/relay/RelayForegroundServiceStartup.kt").readText()
-        assertTrue(Regex("""awaitPendingStop\(\)\s+HavenBridge\.startRelay\(importMode = false\)""").containsMatchIn(startup))
+        assertTrue(Regex("""awaitPendingStop\(\)\s+RelaySignInKey\.push\(config\)\s+HavenBridge\.startRelay\(importMode = false\)""").containsMatchIn(startup))
         val import = File("src/main/java/com/nostrvault/service/RelayImportService.kt").readText()
-        assertTrue(Regex("""awaitPendingStop\(\)\s+// This blocks until import completes\s+HavenBridge\.startRelay\(importMode = true\)""").containsMatchIn(import))
+        assertTrue(Regex("""awaitPendingStop\(\)\s+// This blocks until import completes\s+RelaySignInKey\.push\(config\)\s+HavenBridge\.startRelay\(importMode = true\)""").containsMatchIn(import))
     }
 }
