@@ -1,9 +1,9 @@
 import SwiftUI
 
-/// Settings › Blocked › Muted words: the words in the active account's kind
-/// 10000, which hide notes that use them. New words go in the encrypted part
-/// unless Public is on. Embedded in `BlockedSettingsView`'s form as its own
-/// sections. Android: MutedWordsScreen.kt; web: screens/settings/MutedWords.jsx.
+/// Settings › Muted Words: the words in the active account's kind 10000, which
+/// hide notes that use them, and Clean mode. New words go in the encrypted part
+/// unless Public is on. Android: MutedWordsScreen.kt; web:
+/// screens/settings/MutedWordsPage.jsx.
 struct MutedWordsSettingsView: View {
     @EnvironmentObject var configService: ConfigService
 
@@ -36,43 +36,52 @@ struct MutedWordsSettingsView: View {
     }
 
     var body: some View {
-        Section {
-            HStack {
-                TextField("Word or phrase", text: $typed)
-                    .textFieldStyle(.roundedBorder)
-                    .autocorrectionDisabled()
-                    #if os(iOS)
-                    .textInputAutocapitalization(.never)
-                    #endif
-                    .onSubmit(add)
-                    .accessibilityLabel("Word or phrase to mute")
-                Button(adding ? "Muting…" : "Mute", action: add)
-                    .buttonStyle(.borderedProminent)
-                    .disabled(!canAdd)
+        Form {
+            Section {
+                HStack {
+                    TextField("Word or phrase", text: $typed)
+                        .textFieldStyle(.roundedBorder)
+                        .autocorrectionDisabled()
+                        #if os(iOS)
+                        .textInputAutocapitalization(.never)
+                        #endif
+                        .onSubmit(add)
+                        .accessibilityLabel("Word or phrase to mute")
+                    Button(adding ? "Muting…" : "Mute", action: add)
+                        .buttonStyle(.borderedProminent)
+                        .disabled(!canAdd)
+                }
+                Toggle("Public", isOn: $addPublicly)
+            } header: {
+                Text("Muted Words")
+            } footer: {
+                Text(footer)
             }
-            Toggle("Public", isOn: $addPublicly)
-        } header: {
-            Text("Muted Words")
-        } footer: {
-            Text(footer)
-        }
 
-        Section {
-            let words = list.words.sorted()
-            if words.isEmpty {
-                Text("No muted words.").foregroundColor(.secondary)
-            } else {
-                ForEach(words, id: \.self) { word in
-                    row(word)
+            Section {
+                let words = list.words.sorted()
+                if words.isEmpty {
+                    Text("No muted words.").foregroundColor(.secondary)
+                } else {
+                    ForEach(words, id: \.self) { word in
+                        row(word)
+                    }
                 }
             }
+
+            CleanModeSettingsView()
         }
+        .warmFormBackground()
+        .groupedFormStyleCompat()
         .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("BlockedAccountsUpdated"))) { _ in
             revision += 1
         }
         .onReceive(NotificationCenter.default.publisher(for: MuteListStore.settled)) { _ in
             revision += 1
         }
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
     }
 
     private var footer: String {
