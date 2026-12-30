@@ -117,6 +117,8 @@ private struct HugsUpTo: Layout {
 /// The top right of a relay's chats: its feed, and its page.
 struct RelayChatsButtons: View {
     let relay: String
+    /// False: the picture alone, on a narrow bar.
+    var saysFeed = true
 
     var body: some View {
         HStack(spacing: 14) {
@@ -124,8 +126,10 @@ struct RelayChatsButtons: View {
                 HStack(spacing: 6) {
                     Image(systemName: "person.2.wave.2")
                         .font(.appSystem(size: 14, weight: .semibold))
-                    Text("Feed")
-                        .font(.appSystem(size: 14, weight: .semibold))
+                    if saysFeed {
+                        Text("Feed")
+                            .font(.appSystem(size: 14, weight: .semibold))
+                    }
                 }
                 .fixedSize()
                 .frame(minHeight: 36)
@@ -154,10 +158,41 @@ struct RelayChatsBar: ViewModifier {
     let relay: String
     var current: GroupRef?
     let width: CGFloat
+    let beside: Beside
     let onPick: (GroupRef?) -> Void
 
-    /// What the bar holds beside the names: Back, the picture and paddings, the right side.
-    private static let taken: CGFloat = 268
+    /// What sits on the bar's right.
+    enum Beside {
+        /// Feed, as a word or its picture alone, and the relay page.
+        case feed, feedPicture
+        /// The group page, and the voice room's button.
+        case page, voiceAndPage
+
+        /// Everything in the bar but the names, at text size 1. Measured on
+        /// iOS 26.5 and 27.0, a few points to spare: names any wider make the
+        /// bar fold its right side into a "…" menu, for good.
+        fileprivate var taken: (fixed: CGFloat, words: CGFloat) {
+            switch self {
+            case .feed: (241, 58)
+            case .feedPicture: (236, 24)
+            case .page: (206, 16)
+            case .voiceAndPage: (248, 70)
+            }
+        }
+
+        @MainActor
+        func names(in width: CGFloat) -> CGFloat {
+            let scale = max(CGFloat(ConfigService.shared.config.textSizeScale), 1)
+            return width - taken.fixed - taken.words * scale
+        }
+
+        /// A relay's list of chats. The word goes where it would leave no
+        /// room for a name, and until the width is known.
+        @MainActor
+        static func list(in width: CGFloat) -> Beside {
+            Beside.feed.names(in: width) < 68 ? .feedPicture : .feed
+        }
+    }
 
     func body(content: Content) -> some View {
         content
@@ -177,7 +212,7 @@ struct RelayChatsBar: ViewModifier {
     }
 
     private var picker: some View {
-        RelayChatsPicker(relay: relay, current: current, nameWidth: min(max(width - Self.taken, 76), 200), onPick: onPick)
+        RelayChatsPicker(relay: relay, current: current, nameWidth: min(max(beside.names(in: width), 52), 200), onPick: onPick)
     }
 }
 
@@ -186,11 +221,14 @@ struct RelayChatsBar: ViewModifier {
 struct HopsRelayChats: ViewModifier {
     let ref: GroupRef
     let width: CGFloat
+    /// The voice room's Join sits beside the group page button.
+    let hasRoom: Bool
     let onHop: ((GroupRef?) -> Void)?
 
     func body(content: Content) -> some View {
         if let onHop {
-            content.modifier(RelayChatsBar(relay: ref.relayURL, current: ref, width: width, onPick: onHop))
+            content.modifier(RelayChatsBar(relay: ref.relayURL, current: ref, width: width,
+                                           beside: hasRoom ? .voiceAndPage : .page, onPick: onHop))
         } else {
             content
         }

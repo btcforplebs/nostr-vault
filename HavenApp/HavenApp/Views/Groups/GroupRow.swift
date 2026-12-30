@@ -1,5 +1,17 @@
 import SwiftUI
 
+/// "13m ago", the same on people's rows and groups' rows.
+@MainActor
+enum InboxTime {
+    private static let formatter: RelativeDateTimeFormatter = {
+        let formatter = RelativeDateTimeFormatter()
+        formatter.unitsStyle = .abbreviated
+        return formatter
+    }()
+
+    static func text(_ date: Date) -> String { formatter.localizedString(for: date, relativeTo: Date()) }
+}
+
 /// One group: its picture, name, and the last message, or why there is none.
 struct GroupRow: View {
     /// Worked out by `MessagesRelays`; the row redraws when it changes.
@@ -17,10 +29,11 @@ struct GroupRow: View {
     var body: some View {
         HStack(spacing: 14) {
             if let onPicture {
-                // Borderless: the row's own tap still opens the chat.
+                // Borderless: the row's own tap still opens the chat. VoiceOver
+                // gets it as an action of the row, so the row starts with its name.
                 Button(action: onPicture) { picture.contentShape(Circle()) }
                     .buttonStyle(.borderless)
-                    .accessibilityLabel("Group page")
+                    .accessibilityHidden(true)
             } else {
                 picture
             }
@@ -42,7 +55,7 @@ struct GroupRow: View {
                     if chat.voice > 0 { GroupLivePill(participants: state?.voiceParticipants) }
                     Spacer(minLength: 0)
                     if chat.lastAt > 0 {
-                        Text(Date(timeIntervalSince1970: TimeInterval(chat.lastAt)).formatted(.relative(presentation: .numeric)))
+                        Text(InboxTime.text(Date(timeIntervalSince1970: TimeInterval(chat.lastAt))))
                             .font(.appSystem(size: 12))
                             .foregroundColor(.secondary)
                             .lineLimit(1)
@@ -58,6 +71,9 @@ struct GroupRow: View {
         .padding(.vertical, 10)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+        .accessibilityActions {
+            if let onPicture { Button("Group page", action: onPicture) }
+        }
     }
 
     private var picture: some View { GroupPicture(url: chat.pictureURL, size: 52) }

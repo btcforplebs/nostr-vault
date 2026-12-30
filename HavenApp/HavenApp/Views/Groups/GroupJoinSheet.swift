@@ -32,7 +32,8 @@ struct GroupJoinSheet: View {
     /// A relay address was typed (not an naddr or host'id): the id goes in its own field.
     private var needsId: Bool {
         let a = address.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        return a.hasPrefix("wss://") || a.hasPrefix("ws://")
+        // `wss://host'id` already names its group.
+        return (a.hasPrefix("wss://") || a.hasPrefix("ws://")) && !a.contains("'")
     }
 
     private var parsedLink: Result<GroupLink, GroupRef.ParseError>? {

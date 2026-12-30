@@ -79,7 +79,7 @@ struct GroupChatView: View {
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
-        .modifier(HopsRelayChats(ref: ref, width: width, onHop: onHop))
+        .modifier(HopsRelayChats(ref: ref, width: width, hasRoom: groups.voiceSupport(ref)?.hasRoom == true, onHop: onHop))
         .toolbar {
             // The voice room's Join (or Open) beside ⓘ, where the Join bar used to be.
             ToolbarItem(placement: .automatic) {

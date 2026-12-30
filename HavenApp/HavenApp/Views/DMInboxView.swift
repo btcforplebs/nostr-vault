@@ -294,7 +294,8 @@ struct DMInboxView: View {
 
     /// A relay's chats, and the chat open over them.
     private func relayPage(_ url: String) -> some View {
-        RelayChatsList(relay: url) { openJoined($0, from: url) }
+        let beside = RelayChatsBar.Beside.list(in: paneWidth)
+        return RelayChatsList(relay: url) { openJoined($0, from: url) }
             .id(url)
             .environmentObject(nostrService)
             .navigationTitle(CleanMode.shown(RelayPageStore.shared.name(url)))
@@ -302,9 +303,11 @@ struct DMInboxView: View {
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
-                ToolbarItem(placement: .automatic) { RelayChatsButtons(relay: url) }
+                ToolbarItem(placement: .automatic) { RelayChatsButtons(relay: url, saysFeed: beside == .feed) }
             }
-            .modifier(RelayChatsBar(relay: url, width: paneWidth) { if let ref = $0 { openedGroup = ref } })
+            .modifier(RelayChatsBar(relay: url, width: paneWidth, beside: beside) {
+                if let ref = $0 { openedGroup = ref }
+            })
             .navigationDestination(item: $openedGroup) { ref in
                 GroupChatView(ref: ref) { openedGroup = $0 }
                     .environmentObject(nostrService)
@@ -628,9 +631,7 @@ struct ConversationRow: View {
 
     private var lastMessageTime: String {
         guard let lastMessage = conversation.lastMessage else { return "" }
-        let formatter = RelativeDateTimeFormatter()
-        formatter.unitsStyle = .abbreviated
-        return formatter.localizedString(for: lastMessage.timestamp, relativeTo: Date())
+        return InboxTime.text(lastMessage.timestamp)
     }
 
     private var hasUnread: Bool {
