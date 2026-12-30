@@ -227,8 +227,8 @@ func newBlastStored(stored func(ctx context.Context, id string) bool, send func(
 			slog.Info("event not stored (a newer copy is kept), not blasted", "id", ev.ID, "kind", ev.Kind)
 			return nil
 		}
-		if isPickedOnly(ev) {
-			slog.Info("event for chosen relays only stored, not blasted", "id", ev.ID, "kind", ev.Kind)
+		if staysWhereSent(ev) {
+			slog.Info("event for chosen relays or a group only stored, not blasted", "id", ev.ID, "kind", ev.Kind)
 			return nil
 		}
 		slog.Info("event stored")

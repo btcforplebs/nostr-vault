@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"maps"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -22,6 +24,21 @@ func pickedNote(t *testing.T, sk string, tags ...nostr.Tag) *nostr.Event {
 	return ev
 }
 
+// What must stay where it was sent: a post the apps marked, and group
+// messages, which any app may have written.
+func stayers(t *testing.T, sk string) map[string]*nostr.Event {
+	t.Helper()
+	chat := &nostr.Event{Kind: 9, CreatedAt: nostr.Now() - 60, Content: "only for the group", Tags: nostr.Tags{{"h", "room"}}}
+	if err := chat.Sign(sk); err != nil {
+		t.Fatal(err)
+	}
+	return map[string]*nostr.Event{
+		"marked post":   pickedNote(t, sk, pickedOnlyTag),
+		"group message": chat,
+		"group post":    pickedNote(t, sk, nostr.Tag{"h", "room"}, nostr.Tag{"previous", "abcd1234"}),
+	}
+}
+
 func (m *fakeMac) holds(t *testing.T, id string) bool {
 	t.Helper()
 	got, err := m.store.QuerySync(context.Background(), nostr.Filter{IDs: []string{id}})
@@ -33,7 +50,7 @@ func (m *fakeMac) holds(t *testing.T, id string) bool {
 
 // Tron's test (2026-12-30): a post for one picked relay, after two rounds of
 // the owner's two-way sync with that relay and another of the owner's. An
-// ordinary note beside it still goes everywhere.
+// ordinary note beside it still goes everywhere. The same for group messages.
 func TestPickedOnlyPostIsNotUploadedByTheSync(t *testing.T) {
 	for name, vaultPicked := range map[string]bool{"pulled from the picked relay": false, "own vault picked": true} {
 		t.Run(name, func(t *testing.T) {
@@ -41,8 +58,8 @@ func TestPickedOnlyPostIsNotUploadedByTheSync(t *testing.T) {
 			f := newDMFixture(t)
 			fs = afero.NewMemMapFs()
 			picked, other := newFakeMac(t, true, 0), newFakeMac(t, true, 0)
-			only, ordinary := pickedNote(t, f.aSK, pickedOnlyTag), pickedNote(t, f.aSK)
-			for _, ev := range []*nostr.Event{only, ordinary} {
+			only, ordinary := stayers(t, f.aSK), pickedNote(t, f.aSK)
+			for _, ev := range append(slices.Collect(maps.Values(only)), ordinary) {
 				if vaultPicked {
 					save(t, outboxDB, ev) // what ?pulled=1 leaves behind
 				} else {
@@ -58,11 +75,16 @@ func TestPickedOnlyPostIsNotUploadedByTheSync(t *testing.T) {
 				}
 				c.ownerEvents(f.ctx, []string{picked.url, other.url})
 			}
-			if !outboxHolds(f.ctx, only.ID) || !outboxHolds(f.ctx, ordinary.ID) {
-				t.Error("the vault lost a note")
+			for what, ev := range only {
+				if !outboxHolds(f.ctx, ev.ID) {
+					t.Errorf("the vault doesn't hold the %s", what)
+				}
+				if other.holds(t, ev.ID) || (vaultPicked && picked.holds(t, ev.ID)) {
+					t.Errorf("the %s reached a relay it was not sent to", what)
+				}
 			}
-			if other.holds(t, only.ID) || (vaultPicked && picked.holds(t, only.ID)) {
-				t.Error("the post reached a relay that was not picked")
+			if !outboxHolds(f.ctx, ordinary.ID) {
+				t.Error("the vault doesn't hold the ordinary note")
 			}
 			if !other.holds(t, ordinary.ID) {
 				t.Error("an ordinary note no longer syncs")
@@ -84,17 +106,20 @@ func TestPickedOnlyPostIsNotBlasted(t *testing.T) {
 		defer mu.Unlock()
 		blasted[ev.ID] = true
 	})
-	only, ordinary := pickedNote(t, sk, pickedOnlyTag), pickedNote(t, sk, nostr.Tag{"nostr-vault"}, nostr.Tag{"t", "picked-relays-only"})
-	for _, ev := range []*nostr.Event{only, ordinary} {
+	only := stayers(t, sk)
+	ordinary := pickedNote(t, sk, nostr.Tag{"nostr-vault"}, nostr.Tag{"t", "picked-relays-only"}, nostr.Tag{"h"})
+	for _, ev := range append(slices.Collect(maps.Values(only)), ordinary) {
 		if _, err := relay.AddEvent(connCtx("/"), ev); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if !outboxHolds(context.Background(), only.ID) {
-		t.Error("not stored")
-	}
-	if blasted[only.ID] {
-		t.Error("blasted")
+	for what, ev := range only {
+		if !outboxHolds(context.Background(), ev.ID) {
+			t.Errorf("%s not stored", what)
+		}
+		if blasted[ev.ID] {
+			t.Errorf("%s blasted", what)
+		}
 	}
 	if !blasted[ordinary.ID] {
 		t.Error("an ordinary note was not blasted")
@@ -106,18 +131,22 @@ func TestQueuedPickedOnlyPostIsDropped(t *testing.T) {
 	skipWithoutSockets(t)
 	other := newFakeMac(t, false, 0)
 	ctx, sk := blastTestSetup(t, other.url)
-	only, ordinary := pickedNote(t, sk, pickedOnlyTag), pickedNote(t, sk)
+	only, ordinary := stayers(t, sk), pickedNote(t, sk)
 	before := openBlastQueue(blastPendingFile)
-	before.keepUntried(only)
+	for _, ev := range only {
+		before.keepUntried(ev)
+	}
 	before.keepUntried(ordinary)
 	before.flush()
 	q := openBlastQueue(blastPendingFile)
-	if n := len(q.snapshot()); n != 2 {
-		t.Fatalf("%d queued, want 2", n)
+	if n := len(q.snapshot()); n != len(only)+1 {
+		t.Fatalf("%d queued, want %d", n, len(only)+1)
 	}
 	retryPendingOnce(ctx, q)
-	if other.holds(t, only.ID) {
-		t.Error("sent from the queue")
+	for what, ev := range only {
+		if other.holds(t, ev.ID) {
+			t.Errorf("%s sent from the queue", what)
+		}
 	}
 	if !other.holds(t, ordinary.ID) {
 		t.Error("an ordinary queued note was not sent")
@@ -138,11 +167,12 @@ func TestMeshPublishForMeRefusesAPickedOnlyPost(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("paired publish connection refused: %d", code)
 	}
-	only := pickedNote(t, h.ownerSK, pickedOnlyTag)
-	if ok, msg := ws.publish(*only); ok || !strings.HasPrefix(msg, "blocked:") {
-		t.Errorf("ok %v %q, want OK false blocked:", ok, msg)
-	}
-	if waitBlasted(blasted, only.ID, 300*time.Millisecond) {
-		t.Error("blasted")
+	for what, ev := range stayers(t, h.ownerSK) {
+		if ok, msg := ws.publish(*ev); ok || !strings.HasPrefix(msg, "blocked:") {
+			t.Errorf("%s: ok %v %q, want OK false blocked:", what, ok, msg)
+		}
+		if waitBlasted(blasted, ev.ID, 300*time.Millisecond) {
+			t.Errorf("%s blasted", what)
+		}
 	}
 }

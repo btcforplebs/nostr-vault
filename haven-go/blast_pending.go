@@ -403,7 +403,7 @@ func retryPendingOnce(ctx context.Context, q *blastQueue) {
 			q.remove(ev.ID)
 			continue
 		}
-		if isPickedOnly(&ev) { // queued by a version that didn't know the mark
+		if staysWhereSent(&ev) { // queued by a version that still sent these
 			q.remove(ev.ID)
 			continue
 		}
