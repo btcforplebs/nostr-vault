@@ -236,7 +236,8 @@ enum RiverPlace: CaseIterable, Equatable {
         let core = layout.core
         switch self {
         case .all: return (core, 1)
-        case .comingIn: return (CGPoint(x: core.x, y: 268), 1.75)
+        // The middle's name stays above My Relays and the dock.
+        case .comingIn: return (CGPoint(x: core.x, y: 285), 1.6)
         case .devices: return (core, Self.openZoom(in: size))
         case .goingOut: return (CGPoint(x: core.x, y: 622), 1.25)
         case .groupsLeft, .groupsRight:
