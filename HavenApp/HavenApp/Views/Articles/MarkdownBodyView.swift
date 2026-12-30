@@ -109,7 +109,7 @@ struct MarkdownBodyView: View {
     @ViewBuilder
     private func inlineText(_ text: String) -> some View {
         if let attributed = try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)) {
-            Text(attributed).textSelection(.enabled)
+            Text(PlainPostLinks.linked(attributed)).textSelection(.enabled)
         } else {
             Text(text).textSelection(.enabled)
         }

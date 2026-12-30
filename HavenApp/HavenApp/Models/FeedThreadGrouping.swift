@@ -36,6 +36,9 @@ struct FeedThread<Note: ThreadGroupable>: Identifiable {
     /// thread rises when someone replies rather than staying pinned to the
     /// root's age.
     let latestActivity: Date
+    /// The entries behind the card's "Thread contains muted words" row
+    /// (`MutedThreadFold`).
+    var foldedIds: Set<String> = []
 
     var id: String { rootId }
 
@@ -116,11 +119,14 @@ enum FeedThreadGrouping {
     ///     in `notes` instead of by latest activity. Popular is ranked by
     ///     score and Global by time, and a reply fetched after the posts
     ///     must not reshuffle either list.
+    ///   - isWordMuted: whether a muted word hides the note. It stays in its
+    ///     thread, folded with every answer under it, and doesn't lift it.
     /// - Returns: threads ordered by `latestActivity`, newest first, unless
     ///   `keepFeedOrder` is set.
     static func build<Note: ThreadGroupable>(
         notes: [Note],
         keepFeedOrder: Bool = false,
+        isWordMuted: (Note) -> Bool = { _ in false },
         resolveNote: (String) -> Note? = { _ in nil }
     ) -> [FeedThread<Note>] {
         guard !notes.isEmpty else { return [] }
@@ -213,9 +219,11 @@ enum FeedThreadGrouping {
             guard let members = grouped[root] else { continue }
             let rootNote = members.first(where: { $0.id == root })
             let entries = flatten(members: members, rootId: root)
-            let latest = members.map(\.createdAt).max() ?? Date.distantPast
+            let folded = MutedThreadFold.foldedIds(inThread: members, root: rootNote, isMuted: isWordMuted)
+            let latest = members.filter { !folded.contains($0.id) }.map(\.createdAt).max()
+                ?? members.map(\.createdAt).max() ?? Date.distantPast
             threads.append(
-                FeedThread(rootId: root, root: rootNote, entries: entries, latestActivity: latest)
+                FeedThread(rootId: root, root: rootNote, entries: entries, latestActivity: latest, foldedIds: folded)
             )
         }
 
@@ -231,22 +239,24 @@ enum FeedThreadGrouping {
     /// The feed's grouping as the feed view shows it: `build`, with a blocked
     /// author's post never pulled in as context and a conversation a blocked
     /// author started left out. A post the mute list hides (`hides`: a muted
-    /// word, hashtag or thread) is treated the same way: the filter only
+    /// hashtag or thread) is treated the same way: the filter only
     /// hides it from the list, it is still in the caches `find` reads, and
     /// the thread builder brought it back as a reply's root in full
-    /// (Logen 12-07, "scruples"). Pure, so it can run off the main thread:
+    /// (Logen 12-07, "scruples"). One hidden by a muted word alone
+    /// (`isWordMuted`) stays, folded (`MutedThreadFold`). Pure, so it can run off the main thread:
     /// `find` stands in for `FeedService.findNote`.
     static func groupFeed<Note: ThreadGroupable>(
         notes: [Note],
         keepFeedOrder: Bool,
         blocked: Set<String>,
         hides: (Note) -> Bool = { _ in false },
+        isWordMuted: (Note) -> Bool = { _ in false },
         find: (String) -> Note?
     ) -> [FeedThread<Note>] {
         func withheld(_ note: Note) -> Bool { blocked.contains(note.authorPubkey) || hides(note) }
         // Replies fetched for a thread (Global, the local DVM feeds) skip the
         // feed filter, so a muted one is taken out here too.
-        return build(notes: notes.filter { !hides($0) }, keepFeedOrder: keepFeedOrder) { id in
+        return build(notes: notes.filter { !hides($0) }, keepFeedOrder: keepFeedOrder, isWordMuted: isWordMuted) { id in
             // Ancestors the timeline never showed still live in the feed
             // service's caches; pulling them in keeps a conversation whole.
             // A blocked author's or muted post is never pulled in as context.

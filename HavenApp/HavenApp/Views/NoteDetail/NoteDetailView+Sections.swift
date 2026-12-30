@@ -76,27 +76,27 @@ extension NoteDetailView {
     }
 
     @ViewBuilder
-    func threadHistory(proxy: ScrollViewProxy) -> some View {
+    func threadHistory(_ parents: [FeedNote], proxy: ScrollViewProxy) -> some View {
         if condensedReplies {
             // The conversation above, one line per note, oldest at the top.
             VStack(alignment: .leading, spacing: 2) {
                 // Notes above it by someone you blocked are left out, as in
                 // the full history.
-                ForEach(BlockedPeople.visibleNotes(dynamicParents, blocked: configService.activeAccountBlockedHexPubkeys) { $0.pubkey }) { parent in
+                ForEach(BlockedPeople.visibleNotes(parents, blocked: configService.activeAccountBlockedHexPubkeys) { $0.pubkey }) { parent in
                     condensedLine(for: parent, depth: 0, proxy: proxy)
                 }
             }
             .threadCard()
             .padding(.horizontal, isCarded ? 16 : 0)
         } else {
-            fullThreadHistory(proxy: proxy)
+            fullThreadHistory(parents, proxy: proxy)
         }
     }
 
-    private func fullThreadHistory(proxy: ScrollViewProxy) -> some View {
+    private func fullThreadHistory(_ parents: [FeedNote], proxy: ScrollViewProxy) -> some View {
         VStack(alignment: .leading, spacing: isCarded ? 12 : 0) {
             // Notes above it by someone you blocked are left out.
-            ForEach(BlockedPeople.visibleNotes(dynamicParents, blocked: configService.activeAccountBlockedHexPubkeys) { $0.pubkey }) { parent in
+            ForEach(BlockedPeople.visibleNotes(parents, blocked: configService.activeAccountBlockedHexPubkeys) { $0.pubkey }) { parent in
                 let parentProfile = nostrService.profiles[parent.pubkey]
 
                 VStack(alignment: .leading, spacing: 0) {
@@ -232,8 +232,11 @@ extension NoteDetailView {
         // The opened note is in `context` and, once focus moves to its
         // parent, also a direct reply: keep one copy (ForEach needs unique ids).
         var seenIds = Set<String>()
-        let pool = (split.context + replies).filter { seenIds.insert($0.id).inserted }
+        let everyone = (split.context + replies).filter { seenIds.insert($0.id).inserted }
         let targetId = replyTargetId
+        // What a muted word hides is one row, until Show (`MutedThreadFold`).
+        let (pool, mutedRowId) = MutedThreadFold.replies(in: everyone, under: targetId,
+                                                         muted: showsMuted ? [] : split.wordMuted)
         let currentReplies = pool.filter { $0.parentEventId == targetId }
             .sorted(by: { $0.createdAt < $1.createdAt })
 
@@ -272,7 +275,7 @@ extension NoteDetailView {
                     .padding(.bottom, 2)
                     .padding(.horizontal, 16)
 
-                repliesList(currentReplies, pool: pool, proxy: proxy)
+                repliesList(currentReplies, pool: pool, mutedRowId: mutedRowId, proxy: proxy)
                 if outsideCount > 0 {
                     outsideWebButton(count: outsideCount, noun: "reply")
                 }
@@ -307,7 +310,7 @@ extension NoteDetailView {
     /// bar. Condensed: one card of lines, nested under what they answer; tap
     /// a line and it becomes the note you are reading, full size.
     @ViewBuilder
-    private func repliesList(_ currentReplies: [FeedNote], pool: [FeedNote], proxy: ScrollViewProxy) -> some View {
+    private func repliesList(_ currentReplies: [FeedNote], pool: [FeedNote], mutedRowId: String?, proxy: ScrollViewProxy) -> some View {
         if condensedReplies {
             let tree = FeedThreadGrouping.replyTree(under: repliesParentId, in: pool)
             let replyCounts = ThreadReplyCounts.byParent(pool, parentId: \.parentEventId)
@@ -315,14 +318,20 @@ extension NoteDetailView {
             // built when the page opens.
             LazyVStack(alignment: .leading, spacing: 2) {
                 ForEach(tree) { entry in
-                    condensedLine(for: entry.note, depth: entry.depth, replyCounts: replyCounts, proxy: proxy)
+                    if entry.id == mutedRowId {
+                        MutedThreadRow { showsMuted = true }
+                            .padding(.leading, CondensedNoteLine.indentWidth(forDepth: entry.depth) + 8)
+                            .padding(.trailing, 8)
+                    } else {
+                        condensedLine(for: entry.note, depth: entry.depth, replyCounts: replyCounts, proxy: proxy)
+                    }
                 }
             }
             .threadCard()
             .padding(.horizontal, isCarded ? 16 : 0)
             .transition(.threadRow)
         } else {
-            fullRepliesList(currentReplies, pool: pool, proxy: proxy)
+            fullRepliesList(currentReplies, pool: pool, mutedRowId: mutedRowId, proxy: proxy)
         }
     }
 
@@ -367,7 +376,7 @@ extension NoteDetailView {
         .transition(.threadRow)
     }
 
-    private func fullRepliesList(_ currentReplies: [FeedNote], pool: [FeedNote], proxy: ScrollViewProxy) -> some View {
+    private func fullRepliesList(_ currentReplies: [FeedNote], pool: [FeedNote], mutedRowId: String?, proxy: ScrollViewProxy) -> some View {
         // Lazy: the push used to build and measure every reply before its
         // first frame (about 17 ms a row on a sim), so a busy thread held
         // the tap for half a second. Now only the replies on screen are built.
@@ -392,6 +401,8 @@ extension NoteDetailView {
                         focusedNoteId: focusedNoteId,
                         rowFrames: rowFrames,
                         onPick: { openReply($0, proxy) },
+                        mutedRowId: mutedRowId,
+                        onShowMuted: { showsMuted = true },
                         perNoteReactions: perNoteReactions,
                         perNoteReposts: perNoteReposts,
                         perNoteZaps: perNoteZaps

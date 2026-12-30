@@ -82,6 +82,7 @@ struct CondensedNoteLine: View, Equatable {
     }
 
     @EnvironmentObject private var configService: ConfigService
+    @Environment(\.pushNoteID) private var pushNoteID
     /// The profile picture's quick menu, as on a full post.
     @State private var showingUserMenu = false
     @State private var menuExpanded = false
@@ -387,6 +388,11 @@ struct CondensedNoteLine: View, Equatable {
                     if url.scheme == "nostr",
                        let pubkey = QuoteReference.profilePubkey(fromBech32: String(url.absoluteString.dropFirst("nostr:".count))) {
                         onProfile?(pubkey)
+                        return .handled
+                    }
+                    if GroupLinkTap.open(url) { return .handled }
+                    if let pushNoteID, let code = PlainPostLinks.code(in: url) {
+                        pushNoteID(code)
                         return .handled
                     }
                     return InAppBrowser.route(url)

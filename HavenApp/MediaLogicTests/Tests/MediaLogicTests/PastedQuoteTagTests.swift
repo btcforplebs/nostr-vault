@@ -16,10 +16,10 @@ final class PastedQuoteTagTests: XCTestCase {
     private func note(_ hex: String) -> String { Bech32.encode(hrp: "note", data: hexData(hex))! }
     private var nevent: String { Bech32.encodeNevent(idHex: id, pubkeyHex: author, kind: 1)! }
 
-    func testBareNoteOnItsOwnLineIsQuoted() {
-        // Logen's draft 11-01: text, then a bare note1 on its own line.
-        let tags = QuoteReference.noteQuoteTags(in: "look at this\n\(note(id))", relayHint: "wss://r") { _ in self.author }
-        XCTAssertEqual(tags, [["q", id, "wss://r", author], ["p", author]])
+    /// Logen 2026-12-30: a code without `nostr:` is a link, not a quote.
+    func testBareNoteIsNotQuoted() {
+        let tags = QuoteReference.noteQuoteTags(in: "look at this\n\(note(id)) \(nevent)", relayHint: "wss://r") { _ in self.author }
+        XCTAssertEqual(tags, [])
     }
 
     func testPrefixedNoteIsQuoted() {
@@ -28,16 +28,16 @@ final class PastedQuoteTagTests: XCTestCase {
     }
 
     func testNeventCarriesItsOwnAuthor() {
-        let tags = QuoteReference.noteQuoteTags(in: "see \(nevent)") { _ in nil }
+        let tags = QuoteReference.noteQuoteTags(in: "see nostr:\(nevent)") { _ in nil }
         XCTAssertEqual(tags, [["q", id, "", author], ["p", author]])
     }
 
     func testUnknownAuthorStillGetsQ() {
-        XCTAssertEqual(QuoteReference.noteQuoteTags(in: note(id)), [["q", id, ""]])
+        XCTAssertEqual(QuoteReference.noteQuoteTags(in: "nostr:" + note(id)), [["q", id, ""]])
     }
 
     func testRepeatsAndSharedAuthorAreTaggedOnce() {
-        let text = "\(note(id)) nostr:\(nevent) \(note(otherId))"
+        let text = "nostr:\(note(id)) nostr:\(nevent) nostr:\(note(otherId))"
         let tags = QuoteReference.noteQuoteTags(in: text) { _ in self.author }
         XCTAssertEqual(tags, [["q", id, "", author], ["q", otherId, "", author], ["p", author]])
     }

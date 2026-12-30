@@ -71,16 +71,17 @@ final class MutedWordRowsTests: XCTestCase {
         XCTAssertEqual(kept, [])
     }
 
-    func testThreadedKeepsAWordOnlyRootButNotAWordOnlyReply() {
+    func testThreadedKeepsWordOnlyPostsToFold() {
         let m = mutes
         XCTAssertFalse(MutedWordRows.groupingHides(wordOnly, mutes: m))
-        XCTAssertTrue(MutedWordRows.rootHiddenByWordsOnly(wordOnly, mutes: m))
+        XCTAssertTrue(MutedWordRows.hiddenByWordsOnly(wordOnly, mutes: m))
         let reply = note("r", by: follow, "scruples", replyTo: String(repeating: "b", count: 64))
-        XCTAssertTrue(MutedWordRows.groupingHides(reply, mutes: m))
+        XCTAssertFalse(MutedWordRows.groupingHides(reply, mutes: m), "it folds into the thread's row")
+        XCTAssertTrue(MutedWordRows.hiddenByWordsOnly(reply, mutes: m))
         XCTAssertTrue(MutedWordRows.groupingHides(threadAndWord, mutes: m))
         XCTAssertTrue(MutedWordRows.groupingHides(hashtagAndWord, mutes: m))
-        XCTAssertFalse(MutedWordRows.rootHiddenByWordsOnly(hashtagAndWord, mutes: m))
+        XCTAssertFalse(MutedWordRows.hiddenByWordsOnly(hashtagAndWord, mutes: m))
         XCTAssertFalse(MutedWordRows.groupingHides(clean, mutes: m))
-        XCTAssertFalse(MutedWordRows.rootHiddenByWordsOnly(clean, mutes: m))
+        XCTAssertFalse(MutedWordRows.hiddenByWordsOnly(clean, mutes: m))
     }
 }

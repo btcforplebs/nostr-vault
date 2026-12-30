@@ -29,6 +29,12 @@ enum InAppBrowser {
     static func route(_ url: URL) -> OpenURLAction.Result {
         // A group link (web page, app link or naddr): the group, not the page.
         if GroupLinkTap.open(url) { return .handled }
+        // A post named in the text: its thread, here rather than in whichever
+        // app answers to `nostr:`.
+        if let code = PlainPostLinks.code(in: url) {
+            PostSheet.show { NoteDetailViewWrapper(noteId: code, onDismiss: $0) }
+            return .handled
+        }
         switch FipsURL.route(url, inApp: opensLinksInApp) {
         case .mesh(let viewer): open(viewer)
         case .web(let page): open(page)
@@ -158,7 +164,7 @@ enum InAppBrowser {
             ?? scene?.windows.first { $0.windowLevel == .normal && !$0.isHidden }
     }
 
-    private static func topViewController() -> UIViewController? {
+    static func topViewController() -> UIViewController? {
         guard var top = appWindow()?.rootViewController else { return nil }
         while let next = top.presentedViewController, !next.isBeingDismissed { top = next }
         return top

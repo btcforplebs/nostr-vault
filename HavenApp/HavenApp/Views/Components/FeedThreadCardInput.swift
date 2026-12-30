@@ -28,15 +28,18 @@ struct FeedThreadCardInput: Equatable {
     /// replaceable version (a 30311 stream update) redraws; "!" unavailable;
     /// "" loading.
     let quoteStates: [String]
+    /// The entry drawn as the "Thread contains muted words" row.
+    let mutedRowId: String?
 
     @MainActor
     init(thread: FeedThread<FeedNote>, openNoteId: String?, isExpanded: Bool, rootUnavailable: Bool,
          profileFor: (String) -> FeedProfile?, rowDataFor: (FeedNote) -> FeedNoteRowData,
-         find: (String) -> FeedNote?, unavailable: Set<String>, isOLED: Bool) {
+         find: (String) -> FeedNote?, unavailable: Set<String>, isOLED: Bool,
+         mutedRowId: String? = nil) {
         var entries: [FeedNote] = [], depths: [Int] = [], profiles: [FeedProfile?] = []
         var rowData: [FeedNoteRowData] = [], quoteStates: [String] = []
         entries.reserveCapacity(thread.entries.count)
-        for entry in thread.entries {
+        for entry in thread.entries where entry.id != mutedRowId {
             let note = entry.note
             entries.append(note)
             depths.append(entry.depth)
@@ -75,6 +78,7 @@ struct FeedThreadCardInput: Equatable {
         self.profiles = profiles
         self.rowData = rowData
         self.quoteStates = quoteStates
+        self.mutedRowId = mutedRowId
     }
 }
 

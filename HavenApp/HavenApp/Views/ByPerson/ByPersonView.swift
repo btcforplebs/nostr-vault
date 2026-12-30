@@ -37,11 +37,12 @@ struct ByPersonView<Row: View, Card: View>: View {
     }
 
     /// Notes hidden only by a muted word stay out of the person summaries:
-    /// a summary would show their text.
+    /// a summary would show their text. Answers under one go with it.
     private var notes: [FeedNote] {
         let wordMuted = feedService.mutedWordNoteIds
-        return wordMuted.isEmpty ? feedService.filteredNotes
-            : feedService.filteredNotes.filter { !wordMuted.contains($0.id) }
+        let folded = feedService.mutedThreadFold.threads
+        return wordMuted.isEmpty && folded.isEmpty ? feedService.filteredNotes
+            : feedService.filteredNotes.filter { !wordMuted.contains($0.id) && folded[$0.id] == nil }
     }
 
     private var rows: [ByPersonRow] {

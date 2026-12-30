@@ -17,7 +17,7 @@ enum LiveNoteCleanup {
     }
 
     /// The live streams a note's text embeds, in order, repeats dropped.
-    /// Only `nostr:`-prefixed references, after `QuoteReference.prefixBare`.
+    /// Only references written with `nostr:`.
     static func liveCoordinates(in content: String) -> [(pubkey: String, dTag: String)] {
         var seen = Set<String>()
         return QuoteReference.identifiers(in: content).compactMap { id in

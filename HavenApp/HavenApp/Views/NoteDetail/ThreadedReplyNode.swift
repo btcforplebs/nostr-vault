@@ -15,6 +15,10 @@ struct ThreadedReplyNode: View {
     let rowFrames: TappedRowFrames
     /// A reply was tapped: the page is about it now.
     let onPick: (String) -> Void
+    /// The first reply a muted word hides: the "Thread contains muted words"
+    /// row takes its place (`MutedThreadFold`).
+    var mutedRowId: String? = nil
+    var onShowMuted: () -> Void = {}
 
     // Per-note stats, shown inside each reply's card
     var perNoteReactions: [String: [NostrEvent]] = [:]
@@ -27,6 +31,16 @@ struct ThreadedReplyNode: View {
     private var isCarded: Bool { PostStyle(setting: postStyleSetting).isCarded }
 
     var body: some View {
+        if reply.id == mutedRowId {
+            MutedThreadRow(onShow: onShowMuted)
+                .padding(.horizontal, isCarded ? 0 : 16)
+        } else {
+            branch
+        }
+    }
+
+    @ViewBuilder
+    private var branch: some View {
         let childReplies = allNotes.filter { $0.parentEventId == reply.id }
             .sorted(by: { $0.createdAt < $1.createdAt })
 
@@ -79,6 +93,8 @@ struct ThreadedReplyNode: View {
                                     focusedNoteId: focusedNoteId,
                                     rowFrames: rowFrames,
                                     onPick: onPick,
+                                    mutedRowId: mutedRowId,
+                                    onShowMuted: onShowMuted,
                                     perNoteReactions: perNoteReactions,
                                     perNoteReposts: perNoteReposts,
                                     perNoteZaps: perNoteZaps

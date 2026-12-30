@@ -47,12 +47,13 @@ extension FeedView {
             // so free) so the grouping can run off the main thread.
             let parents = feedService.parentNotesCache
             let index = feedService.noteIndex
+            let wordMuted = feedService.mutedWordNoteIds
             rowStore.threadGeneration &+= 1
             let generation = rowStore.threadGeneration
             if immediate {
                 rowStore.appliedThreadGeneration = generation
                 applyThreads(Self.groupThreads(notes: notes, keepFeedOrder: keepFeedOrder, blocked: blocked,
-                                               mutes: mutes, parents: parents, index: index),
+                                               mutes: mutes, wordMuted: wordMuted, parents: parents, index: index),
                              keepFeedOrder: keepFeedOrder, atOnce: true)
                 return
             }
@@ -60,7 +61,7 @@ extension FeedView {
             // a feed streamed in (Tom's sweep 11-01 #5).
             FeedThreadRegroup.offMain({
                 Self.groupThreads(notes: notes, keepFeedOrder: keepFeedOrder, blocked: blocked,
-                                  mutes: mutes, parents: parents, index: index)
+                                  mutes: mutes, wordMuted: wordMuted, parents: parents, index: index)
             }, isCurrent: {
                 FeedThreadRegroup.shouldApply(generation: generation, current: rowStore.threadGeneration,
                                               floor: rowStore.threadFloor,
@@ -86,6 +87,7 @@ extension FeedView {
     /// they come down now rather than stand under the new feed's name until
     /// its grouping lands a moment later.
     func regroupForFeedSwitch() {
+        MutedWordReveal.shared.leaveFeed()
         frozenThreadKeys = [:]
         if isThreadedModeActive, !feedThreads.isEmpty { feedThreads = [] }
         // rebuildThreadsIfNeeded bumps the generation once: this switch's
@@ -97,11 +99,12 @@ extension FeedView {
     /// The feed grouped into conversations. Pure, so it can run off the main
     /// thread: `parents` and `index` stand in for `FeedService.findNote`.
     nonisolated static func groupThreads(notes: [FeedNote], keepFeedOrder: Bool, blocked: Set<String>,
-                                         mutes: MuteList = .empty,
+                                         mutes: MuteList = .empty, wordMuted: Set<String> = [],
                                          parents: [String: FeedNote],
                                          index: [String: FeedNote]) -> [FeedThread<FeedNote>] {
         FeedThreadGrouping.groupFeed(notes: notes, keepFeedOrder: keepFeedOrder, blocked: blocked,
-                                     hides: { MutedWordRows.groupingHides($0, mutes: mutes) }) {
+                                     hides: { MutedWordRows.groupingHides($0, mutes: mutes) },
+                                     isWordMuted: { wordMuted.contains($0.id) || MutedWordRows.hiddenByWordsOnly($0, mutes: mutes) }) {
             parents[$0] ?? index[$0]
         }
     }

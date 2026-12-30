@@ -76,7 +76,8 @@ extension QuoteReference {
     /// quote references are cut out, and the ids of what they quote, so the
     /// reader draws each one as a card instead of a bare `nostr:nevent1…`
     /// (Logen, 2026-11-11). A markdown link to a reference (`[label](nostr:…)`)
-    /// keeps its label as text. Nil when the text quotes nothing.
+    /// keeps its label as text, and a code without `nostr:` stays in the text
+    /// as a link (`PlainPostLinks`). Nil when the text quotes nothing.
     static func articleQuoteSplit(_ text: String) -> (text: String, ids: [String])? {
         let ids = resolvedIdentifiers(in: text)
         guard !ids.isEmpty else { return nil }

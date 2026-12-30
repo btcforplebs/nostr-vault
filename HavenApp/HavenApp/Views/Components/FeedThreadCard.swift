@@ -63,6 +63,10 @@ struct FeedThreadCard: View {
     /// (a toolbar tap, a language pick), past `EquatableFeedThreadCard`.
     var isOLED: Bool = false
 
+    /// The first reply a muted word hides: the "Thread contains muted words"
+    /// row takes its place (`MutedThreadFold`), and nothing of it is drawn.
+    var mutedRowId: String? = nil
+
     @Environment(\.feedActions) private var actions
 
     /// Three replies is enough to show a conversation is happening without
@@ -102,7 +106,13 @@ struct FeedThreadCard: View {
             }
 
             ForEach(visibleReplies) { entry in
-                line(for: entry, replyCount: directReplyCount(of: entry.note.id))
+                if entry.id == mutedRowId {
+                    MutedThreadRow { MutedWordReveal.shared.revealThread(thread.rootId) }
+                        .padding(.leading, CondensedNoteLine.indentWidth(forDepth: entry.depth) + 8)
+                        .padding(.trailing, 8)
+                } else {
+                    line(for: entry, replyCount: directReplyCount(of: entry.note.id))
+                }
             }
 
             if isExpanded && replies.count > Self.collapsedReplyLimit {

@@ -5,9 +5,9 @@ public struct NostrContentFormatter {
     // Pre-compiled regex patterns — avoids re-creating on every format() call
     private static let npubRegex = try! NSRegularExpression(pattern: "nostr:(npub1[a-z0-9]+)")
     private static let nprofileRegex = try! NSRegularExpression(pattern: "nostr:(nprofile1[a-z0-9]+)")
-    private static let noteRegex = try! NSRegularExpression(pattern: "nostr:(note1[a-z0-9]+)")
-    private static let neventRegex = try! NSRegularExpression(pattern: "nostr:(nevent1[a-z0-9]+)")
-    private static let naddrRegex = try! NSRegularExpression(pattern: "nostr:(naddr1[a-z0-9]+)")
+    private static let noteRegex = try! NSRegularExpression(pattern: "nostr:(note1[a-z0-9]+)", options: .caseInsensitive)
+    private static let neventRegex = try! NSRegularExpression(pattern: "nostr:(nevent1[a-z0-9]+)", options: .caseInsensitive)
+    private static let naddrRegex = try! NSRegularExpression(pattern: "nostr:(naddr1[a-z0-9]+)", options: .caseInsensitive)
     /// Matches bare HTTP(S) URLs that are NOT already inside markdown link syntax.
     /// A #hashtag: letters/digits/underscore after a # that starts a word, so
     /// URL fragments (`page#top`) and markdown labels are left alone.
@@ -29,7 +29,8 @@ public struct NostrContentFormatter {
     /// the text: every view that shows note content either renders the quoted
     /// event as its own card underneath, or is a two-line preview with no room
     /// for one. Leaving the reference in the text produced a bare blue "Quote"
-    /// word beside — or instead of — the card.
+    /// word beside — or instead of — the card. The same code without `nostr:`
+    /// stays in the text as a short link (`PlainPostLinks`).
     @MainActor
     static func format(_ content: String, mediaURLs: [URL] = [], invoices: [NoteInvoices.Match] = []) -> AttributedString {
         let clean = CleanMode.isOn
@@ -45,7 +46,7 @@ public struct NostrContentFormatter {
 
     @MainActor
     private static func formatUncached(_ content: String, mediaURLs: [URL], invoices: [NoteInvoices.Match]) -> AttributedString {
-        // `nevent1…` written without `nostr:` gets the same card and mention.
+        // `npub1…` written without `nostr:` gets the same mention.
         var text = QuoteReference.prefixBare(content)
 
         // Lightning invoices are drawn as pay cards underneath.
@@ -86,9 +87,9 @@ public struct NostrContentFormatter {
                 }
             }
 
-            return attrString
+            return PlainPostLinks.linked(attrString)
         } catch {
-            return AttributedString(text)
+            return PlainPostLinks.linked(AttributedString(text))
         }
     }
 
@@ -180,17 +181,18 @@ public struct NostrContentFormatter {
     ///
     /// Quote references are dropped rather than shown: this feeds two-line
     /// compact previews, which have no room for a quoted card, and the raw
-    /// `nostr:nevent1…` bech32 is unreadable in a preview.
+    /// `nevent1…` bech32, with or without `nostr:`, is unreadable in a preview.
     @MainActor
     public static func resolveMentionsPlainText(_ content: String) -> String {
-        var text = QuoteReference.prefixBare(content)
+        var text = QuoteReference.prefixBare(content, posts: true)
         text = resolveMentionNames(in: text, regex: npubRegex)
         text = resolveMentionNames(in: text, regex: nprofileRegex)
         text = stripQuoteReferences(from: text)
         return text
     }
 
-    /// The condensed line's body: quote references dropped, blank lines
+    /// The condensed line's body: quote references dropped, bare post codes
+    /// short links, blank lines
     /// squeezed, and each mention an `@name` link (`CondensedMentionLinks`)
     /// so it opens the profile from the collapsed line. Callers strip URLs
     /// first; the line shows them as its link chip.
@@ -199,7 +201,7 @@ public struct NostrContentFormatter {
         var text = QuoteReference.prefixBare(content)
         text = stripQuoteReferences(from: text)
         text = CondensedText.squeezeBlankLines(text)
-        return CleanMode.shown(CondensedMentionLinks.linked(text, label: mentionLabel))
+        return CleanMode.shown(PlainPostLinks.linked(CondensedMentionLinks.linked(text, label: mentionLabel)))
     }
 
     /// `@name` for a mention's bech32, or a short bech32 while the profile is

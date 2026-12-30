@@ -17,6 +17,8 @@ extension MessageLinkPost {
 /// post, so the link (and any relay in it) is not read again.
 struct MessageLinkScreen: View {
     let post: MessageLinkPost
+    /// Closes it where it isn't a SwiftUI sheet (`PostSheet`).
+    var onDone: (() -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -46,7 +48,7 @@ struct MessageLinkScreen: View {
                     }
                 }
                 .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
+                    ToolbarItem(placement: .cancellationAction) { Button("Done") { if let onDone { onDone() } else { dismiss() } } }
                 }
                 .navigationDestination(for: FeedNote.self) { NoteDetailView(note: $0) }
                 .navigationDestination(for: ArticleRoute.self) { ArticleReaderView(note: $0.note) }
