@@ -25,6 +25,8 @@ import kotlinx.coroutines.flow.combine
 fun WOTTabScreen(
     onProfileClick: (String) -> Unit,
     onMessage: (String) -> Unit,
+    /** Shows the Feed tab, for a relay's feed opened from the river. */
+    onOpenFeed: () -> Unit = {},
     /** Where the tab's search opens notes, articles and addresses. */
     searchNav: com.nostrvault.ui.components.WotSearchNav? = null,
 ) {
@@ -49,7 +51,7 @@ fun WOTTabScreen(
                 searchNav = searchNav,
                 onFlip = flip,
             )
-            WebSide.RELAYS -> RelayRiverScreen(reselects = reselects, onFlip = flip)
+            WebSide.RELAYS -> RelayRiverScreen(reselects = reselects, onFlip = flip, onOpenFeed = onOpenFeed)
         }
     }
 }

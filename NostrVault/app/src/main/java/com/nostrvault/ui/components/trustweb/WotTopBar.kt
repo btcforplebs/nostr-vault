@@ -29,7 +29,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Looks3
 import androidx.compose.material.icons.filled.Looks4
 import androidx.compose.material.icons.filled.Looks5
-import com.nostrvault.ui.screens.dashboard.IconFilterButton
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -67,8 +66,8 @@ private fun compactCount(n: Int): String =
 /**
  * The WOT tab's bar: the feed's two glass pills. Left is the layer picker,
  * built like the feed picker (icon, name, chevron; the list and the rare
- * Rebuild at the bottom after a divider). Right are search and the filter
- * icons, as on iOS, then the flip to your relays.
+ * Rebuild at the bottom after a divider). Right are search and the flip to
+ * your relays. The filters and Live stars are in My Web (Logen 2026-12-30).
  */
 @Composable
 internal fun WotTopBar(
@@ -83,10 +82,6 @@ internal fun WotTopBar(
     searchOpen: Boolean,
     onSearch: () -> Unit,
     onList: () -> Unit,
-    filters: Set<TrustMap.Filter>,
-    onFilter: (TrustMap.Filter) -> Unit,
-    /** The live arrivals switches; the antenna sits after the filters. */
-    liveArcs: LiveArcsState? = null,
     /** Flips the tab to your relays. */
     onFlip: () -> Unit,
 ) {
@@ -140,20 +135,6 @@ internal fun WotTopBar(
             IconButton(onClick = onSearch, modifier = Modifier.size(40.dp).tutorialAnchor(TutorialContent.WOT_SEARCH)) {
                 Icon(NostrVaultIcons.Search, contentDescription = "Search",
                     tint = if (searchOpen) accent else SecondaryText, modifier = Modifier.size(22.dp))
-            }
-            PillDivider()
-            TrustMap.Filter.entries.forEach { filter ->
-                IconFilterButton(
-                    icon = filter.icon,
-                    contentDescription = filter.title,
-                    isSelected = filter in filters,
-                    onClick = { onFilter(filter) },
-                )
-            }
-            // iOS: search | filters | antenna.
-            if (liveArcs != null) {
-                PillDivider()
-                LiveArcsToggle(liveArcs)
             }
             PillDivider()
             WebSideFlip(WebSide.RELAYS, onFlip)

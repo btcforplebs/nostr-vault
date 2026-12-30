@@ -38,6 +38,8 @@ data class RiverMap(
         val postsHere: Boolean = false,
         /** False while the engine picks the follows' relays itself: whether it reads this one isn't known here. */
         val readingKnown: Boolean = true,
+        /** On one of the account's own lists; the rest are read only for people it follows, if at all. */
+        val mine: Boolean = false,
     ) {
         /** It has a stream; the rest are the faint dots around the river. */
         val flows: Boolean get() = reading || messages
@@ -68,6 +70,7 @@ data class RiverMap(
             val name: String,
             /** Null until the relay says who is in it (it may hide that). */
             val people: Int?,
+            val ref: GroupRef,
         )
 
         companion object {
@@ -77,7 +80,7 @@ data class RiverMap(
                 val groups = relay.chats.distinctBy { it.ref.canonicalId }.map { chat ->
                     val people = members(chat.ref)?.toSet()
                     everyone += people.orEmpty()
-                    Group(chat.ref.canonicalId, shown(chat.name), people?.size)
+                    Group(chat.ref.canonicalId, shown(chat.name), people?.size, chat.ref)
                 }
                 return GroupRelay(relay.url, shown(relay.name), GroupRef(relay.url, "").host, groups, everyone.toList())
             }
@@ -128,6 +131,7 @@ data class RiverMap(
             }
             val read = usable(lists.read + lists.planned)
             val messages = usable(lists.messages)
+            val ownRead = usable(lists.read)
             val write = usable(lists.write)
             val writers = people(follows, posts)
             val readers = people(follows, reads)
@@ -135,7 +139,8 @@ data class RiverMap(
             val keys = usable(writers.keys.filter(RelayMatrix::isPublicRelay)) + read + messages
             val all = keys.map {
                 Source(it, RelayMatrix.label(it), writers[it].orEmpty(), reading = it in read, messages = it in messages,
-                    postsHere = it in write, readingKnown = !lists.engineReadsFollows)
+                    postsHere = it in write, readingKnown = !lists.engineReadsFollows,
+                    mine = it in ownRead || it in messages || it in write)
             }.sortedWith(compareByDescending<Source> { it.flows }.thenByDescending { it.people.size }.thenBy { it.id })
             // Everything read is drawn, however long the list.
             val shown = maxOf(MAX_SOURCES, all.count { it.flows })

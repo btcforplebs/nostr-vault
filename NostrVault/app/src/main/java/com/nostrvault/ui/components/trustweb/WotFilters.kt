@@ -50,7 +50,7 @@ internal class WotFilters(
     /** The screen's note pill; a kept filter set takes the new screen's on each visit. */
     var note by mutableStateOf(note)
         internal set
-    /** The filter icons that are on. */
+    /** The filters that are on. */
     var on by mutableStateOf(emptySet<TrustMap.Filter>())
         private set
     /** Your follows who follow you, from the relay's follower ledger. */
@@ -90,11 +90,7 @@ internal class WotFilters(
         if (followsBackLoaded == null) loadFollowsBack()
     }
 
-    /** Turns [filter] on; one already on stays on (My Web's rows). */
-    fun turnOn(filter: TrustMap.Filter) {
-        if (filter !in on) toggle(filter)
-    }
-
+    /** My Web's rows: a second tap turns [filter] off again. */
     fun toggle(filter: TrustMap.Filter) {
         on = if (filter in on) on - filter else on + filter
         if (filter == TrustMap.Filter.FOLLOWS_BACK && filter in on && followsBackLoaded != true) loadFollowsBack()

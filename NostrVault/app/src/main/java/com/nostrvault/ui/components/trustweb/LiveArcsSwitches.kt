@@ -1,25 +1,18 @@
 package com.nostrvault.ui.components
 
 import android.content.Context
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.SettingsInputAntenna
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import com.nostrvault.data.model.LiveArcsSetting
-import com.nostrvault.ui.screens.dashboard.IconFilterButton
 
 /**
- * Live stars, kept across launches with iOS's keys ([LiveArcsSetting]): the
- * bar's antenna and My Web's "Live stars" are one switch; My Web also has
- * Friends of friends and Likes, reposts and zaps (Logen 11/19).
+ * Live stars, kept across launches with iOS's keys ([LiveArcsSetting]): My
+ * Web's Live stars, Friends of friends and Likes, reposts and zaps (Logen 11/19).
  */
 @Stable
 internal class LiveArcsState(context: Context) {
@@ -50,16 +43,4 @@ internal class LiveArcsState(context: Context) {
 internal fun rememberLiveArcsState(): LiveArcsState {
     val context = LocalContext.current
     return remember { LiveArcsState(context) }
-}
-
-/** The bar's switch for live arrivals, like the feed's Auto-load. */
-@Composable
-internal fun LiveArcsToggle(state: LiveArcsState) {
-    IconFilterButton(
-        icon = Icons.Filled.SettingsInputAntenna,
-        contentDescription = "Live arrivals",
-        isSelected = state.on,
-        onClick = { state.switchOn(!state.on) },
-        modifier = Modifier.semantics { stateDescription = if (state.on) "On" else "Off" },
-    )
 }

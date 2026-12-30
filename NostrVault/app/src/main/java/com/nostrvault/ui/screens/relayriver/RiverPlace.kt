@@ -23,6 +23,9 @@ internal sealed interface RiverPick {
     /** The closed middle shape: a tap opens it. */
     data object Unit : RiverPick
 
+    /** The relay its card's buttons act on, a group relay too. */
+    val relayId: String? get() = (this as? GroupRelay)?.id ?: relay
+
     /** The relay it is about: lit at both ends when it is at both. */
     val relay: String?
         get() = when (this) {

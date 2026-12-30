@@ -107,6 +107,14 @@ internal fun NavGraphBuilder.tabRoutes(
             onMessage = { pubkey ->
                 navController.navigate(Screen.NewMessage.createRoute(pubkey))
             },
+            onOpenFeed = {
+                navController.navigate(Screen.Feed.route) {
+                    popUpTo(Screen.Feed.route) { saveState = true }
+                    launchSingleTop = true
+                    restoreState = true
+                }
+                navController.popBackStack(Screen.Feed.route, inclusive = false)
+            },
             searchNav = com.nostrvault.ui.components.WotSearchNav(
                 onNoteClick = { navController.navigate(Screen.NoteDetail.createRoute(it)) },
                 onArticleClick = { navController.navigate(Screen.ArticleReader.createRoute(it)) },
