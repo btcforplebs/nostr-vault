@@ -56,10 +56,11 @@ internal sealed class TabHold {
     }
 
     /** The WoT tab: a level of your web, or Search (#3024's twin). */
-    class Wot(val onPick: (String) -> Unit) : TabHold() {
+    class Wot(private val side: WebSide, val onPick: (String) -> Unit) : TabHold() {
         override val isOpen get() = WotDockPicker.menu.isOpen
         override val isPressed get() = WotDockPicker.menu.isPressed
-        override val shownName get() = WotDockPicker.shownLayer.title
+        /** The river has no levels. */
+        override val shownName get() = if (side == WebSide.TRUST) WotDockPicker.shownLayer.title else null
         override fun actions(current: () -> TabHold?) =
             WotDockPicker.menu.listed.ifEmpty { WotDockMenu.items(WotDockMenu.layers(false, emptySet()), null).map { it.id } }.map { id ->
                 val name = (WotDockMenu.pick(id) as? WotDockMenu.Pick.Layer)?.layer?.title ?: "Search"

@@ -21,7 +21,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -48,6 +47,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
@@ -79,7 +79,7 @@ import com.nostrvault.ui.theme.ZapOrange
 
 /**
  * Floating pill-shaped bottom navigation bar matching the iOS tab structure.
- * The tabs and their order are the user's ([DockLayout]); as shipped:
+ * The tabs, in [DockScreen]'s order:
  * Feed | Messages | Profile (center, avatar) | WoT | Vault
  *
  * Profile tab shows user avatar with a colored ring and supports
@@ -137,7 +137,6 @@ fun BottomNavBar(
 ) {
     val colors = LocalNostrVaultColors.current
     val isOled = LocalOledMode.current
-    val dock = DockLayoutStore.get(androidx.compose.ui.platform.LocalContext.current).layout
 
     Box(
         modifier = Modifier
@@ -161,7 +160,6 @@ fun BottomNavBar(
                 // No accent wash: the iOS capsule is plain glass.
                 Box(Modifier.glassPillBackground(isOled = isOled, accentColor = Color.Transparent, opaque = true))
                 FoldTaps(blockedWhenFolded = true, progress = { progress() }) { ExpandedNavRow(
-                    screens = dock.shown,
                     currentRoute = currentRoute,
                     primaryColor = colors.primary,
                     isOwner = isOwner,
@@ -257,7 +255,6 @@ private class PillWindow(private val insetX: Float, private val top: Float) : Sh
 
 @Composable
 private fun ExpandedNavRow(
-    screens: List<DockScreen>,
     currentRoute: String?,
     primaryColor: Color,
     isOwner: Boolean,
@@ -277,6 +274,7 @@ private fun ExpandedNavRow(
     onPickWot: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
+    val webSide = WebSideStore.get(LocalContext.current).side
     // The glass pill is drawn by BottomNavBar, behind both forms.
     Row(
         modifier = modifier
@@ -285,8 +283,10 @@ private fun ExpandedNavRow(
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        for (item in screens) key(item) {
+        for (item in DockScreen.entries) {
             val isProfileTab = item == DockScreen.PROFILE
+            // The WoT button is named after the side its tab shows.
+            val web = if (item == DockScreen.WOT) webSide else null
             // The Profile tab's own route: a pushed profile (someone else's, or yours
             // opened from a note) leaves it unselected, so a tap goes home.
             val selected = currentRoute == item.route
@@ -321,8 +321,9 @@ private fun ExpandedNavRow(
                     }
                 }
                 NavTab(
-                    icon = item.icon,
-                    label = item.label,
+                    icon = web?.icon ?: item.icon,
+                    label = web?.label ?: item.label,
+                    spoken = web?.spoken ?: item.label,
                     selected = selected,
                     selectedColor = primaryColor,
                     showBadge = (item.screen == Screen.Dashboard && hasNewRelayActivity) ||
@@ -333,7 +334,7 @@ private fun ExpandedNavRow(
                         Screen.Feed -> onPickFeedMode?.let { TabHold.Feed(it) }
                         Screen.Dashboard -> onPickVaultMode?.let { TabHold.Vault(it) }
                         Screen.DMInbox -> onPickMessages?.let { TabHold.Messages(it) }
-                        Screen.WOT -> onPickWot?.let { TabHold.Wot(it) }
+                        Screen.WOT -> onPickWot?.let { TabHold.Wot(webSide, it) }
                         else -> null
                     },
                     // The return pill's arrow points here.
@@ -450,6 +451,8 @@ private fun CondensedNavCluster(
 private fun NavTab(
     icon: ImageVector,
     label: String,
+    /** What TalkBack says. */
+    spoken: String,
     selected: Boolean,
     selectedColor: Color,
     showBadge: Boolean = false,
@@ -512,7 +515,7 @@ private fun NavTab(
         ) {
             Icon(
                 imageVector = icon,
-                contentDescription = label,
+                contentDescription = spoken,
                 tint = if (selected) selectedColor else Ink,
                 // iOS: a 20pt symbol in a 24pt frame. A Material icon keeps
                 // a 2dp margin inside its box, so 24dp draws the same glyph.

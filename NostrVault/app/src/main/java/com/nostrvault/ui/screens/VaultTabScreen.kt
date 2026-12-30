@@ -31,8 +31,6 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
@@ -62,7 +60,6 @@ import com.nostrvault.tutorials.TutorialID
 import com.nostrvault.tutorials.tutorialAnchor
 import com.nostrvault.ui.components.GlassPill
 import com.nostrvault.ui.components.chromeFold
-import com.nostrvault.ui.navigation.DockLayoutStore
 import com.nostrvault.ui.navigation.Screen
 import com.nostrvault.ui.navigation.VaultSearchRequest
 import com.nostrvault.ui.navigation.VaultSection
@@ -216,9 +213,7 @@ fun VaultTabScreen(
     val askedSearch by VaultSearchRequest.pending.collectAsState()
     LaunchedEffect(askedSearch) { if (askedSearch != null) searchOpen = true }
     val openSearch: (() -> Unit)? = if (showsMedia || showsEmoji) null else ({ searchOpen = true })
-    val dock = DockLayoutStore.get(LocalContext.current).layout
-    val openSettings: (() -> Unit)? = if (dock.needsSettingsInVault) ({ onNavigate(Screen.Settings) }) else null
-    CompositionLocalProvider(LocalOpenVaultSearch provides openSearch, LocalVaultAppSettings provides openSettings) {
+    CompositionLocalProvider(LocalOpenVaultSearch provides openSearch) {
     if (showsEmoji) {
         halves.SaveableStateProvider("emoji") {
             val newModes by viewModel.newModes.collectAsState()
@@ -349,9 +344,6 @@ internal val VaultMode.icon: ImageVector
         VaultMode.FOLLOWERS -> NostrVaultIcons.People
     }
 
-/** Opens Settings from the page's menu; null while Profile, its usual place, is in the dock. */
-private val LocalVaultAppSettings = staticCompositionLocalOf<(() -> Unit)?> { null }
-
 /**
  * The Vault tab's mode picker, built like the Feed tab's `Following ▾`: the
  * mode's icon with the relay's health dot, its name, and a chevron. The menu
@@ -425,17 +417,6 @@ internal fun VaultModePill(
                     onClick = {
                         expanded = false
                         onOpenDashboard()
-                    },
-                )
-            }
-            LocalVaultAppSettings.current?.let { open ->
-                DockMenuDivider()
-                DockHoldMenuRow(
-                    spec = DockHoldRow(NostrVaultIcons.Settings, "App settings", current = false),
-                    hovered = false,
-                    onClick = {
-                        expanded = false
-                        open()
                     },
                 )
             }

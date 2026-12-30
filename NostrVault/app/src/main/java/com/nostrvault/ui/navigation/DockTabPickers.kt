@@ -183,8 +183,8 @@ fun MessagesDockPickerOverlay(
 /** The WoT menu, over the whole window above the bar. */
 @Composable
 fun WotDockPickerOverlay(
-    /** WoT is the tab on screen: its level carries the checkmark. */
-    onWotTab: Boolean,
+    /** The globe is on screen: its level carries the checkmark. */
+    onGlobe: Boolean,
     /** A row's id; the same as a pick by the tab's own gesture. */
     onPick: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -201,7 +201,7 @@ fun WotDockPickerOverlay(
         WotDockMenu.items(
             // The saved web's vouches, read at launch: Hop 2 without the globe opened first.
             layers = WotDockMenu.layers(WotDockMenu.hasVouches(feed.wotVouches.value), unlocked),
-            current = if (onWotTab) WotDockPicker.shownLayer else null,
+            current = if (onGlobe) WotDockPicker.shownLayer else null,
         )
     }
     DockTabMenuOverlay(
