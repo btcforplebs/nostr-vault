@@ -37,7 +37,7 @@ import com.nostrvault.ui.components.ZapFlight
 import com.nostrvault.ui.navigation.GroupsFeedVisit
 import com.nostrvault.ui.notification.NotificationManager
 import com.nostrvault.ui.screens.feed.relays.RelaysFeedPosted
-import com.nostrvault.ui.screens.hashtag.NoteRowActions
+import com.nostrvault.ui.screens.NoteRowActions
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject

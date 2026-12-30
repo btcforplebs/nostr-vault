@@ -38,7 +38,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
-import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.nostrvault.data.model.FeedNote
 import com.nostrvault.data.model.groups.GroupsFeedTab
 import com.nostrvault.service.groups.GroupsFeedReader.Phase
@@ -168,7 +168,7 @@ internal fun GroupsFeed(
                         )
                         spot.shows(GroupsFeedTab.LIVE) -> {
                             val live = streams.takeIf { it.relay == page.relay?.url }?.live.orEmpty()
-                            items(live, key = { "live-${it.authorPubkey}-${it.id}" }, contentType = { "live" }) { stream ->
+                            items(live, key = { "live-${it.authorPubkey}-${it.identifier}" }, contentType = { "live" }) { stream ->
                                 Box(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp)) { GroupRelayLiveCard(stream, profiles, web, cards) }
                             }
                             item(key = "live-note", contentType = "live-note") { LiveNote(live.isEmpty()) }
