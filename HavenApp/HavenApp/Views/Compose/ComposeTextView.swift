@@ -68,6 +68,7 @@ struct ComposeTextView {
 
     /// The caret after `old` became `new` from outside the editor, clamped.
     static func caret(after old: String, becomes new: String, from range: NSRange) -> NSRange {
+        if let kept = PlainPostCodes.selection(range, after: old, becomes: new) { return kept }
         let caret = ComposerPlacement.followCaret(range.location + range.length, old: old, new: new)
         return NSRange(location: max(0, min(caret, new.utf16.count)), length: 0)
     }
