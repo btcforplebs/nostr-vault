@@ -4,7 +4,7 @@ import UIKit
 #endif
 
 /// Your relays as a river, the Web of Trust's sister: notes come in at the
-/// top, pass your devices with your groups on both sides, and your posts go
+/// top, pass your devices with your group relays on both sides, and your posts go
 /// out at the bottom. Each dot in a stream is someone you follow; the bright
 /// ones that move are real notes arriving. Look only: it changes nothing.
 ///
@@ -114,7 +114,7 @@ struct RelayRiverView: View {
         .accessibilityElement()
         .accessibilityLabel(Text("Relay river"))
         .accessibilityValue(Text(model.loaded ? model.map.summary : "Loading"))
-        .accessibilityHint(Text("Actions go to each part and to your devices and groups."))
+        .accessibilityHint(Text("Actions go to each part and to your devices and group relays."))
         .accessibilityActions {
             ForEach(places, id: \.self) { place in
                 Button(place.menuTitle) { go(place, in: size) }
@@ -123,7 +123,7 @@ struct RelayRiverView: View {
             ForEach(model.map.devices) { device in
                 Button("\(device.name), \(device.status)") { scene.open(in: size); pick(.device(device.id)) }
             }
-            ForEach(model.map.groups.prefix(20)) { group in Button(group.name) { pick(.group(group.id)) } }
+            ForEach(model.map.groupRelays.prefix(20)) { relay in Button(relay.name) { pick(.groupRelay(relay.id)) } }
             ForEach(model.map.outlets) { outlet in Button("Posting to \(outlet.name)") { pick(.outlet(outlet.id)) } }
         }
         .background { sizeKeeper(size) }

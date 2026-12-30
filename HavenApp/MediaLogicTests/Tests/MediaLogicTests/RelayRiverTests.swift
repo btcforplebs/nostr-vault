@@ -8,7 +8,7 @@ final class RelayRiverTests: XCTestCase {
                      reads: [String: [String]] = [:], groups: Int = 0, devices: Int = 1) -> RiverMap {
         let ends = RiverMap.ends(lists, follows: follows, posts: posts, reads: reads)
         return RiverMap(sources: ends.sources, outlets: ends.outlets,
-                        groups: (0..<groups).map { .init(id: "g\($0)", name: "Group \($0)", relay: "groups.example.com", members: nil) },
+                        groupRelays: (0..<groups).map { .init(id: "g\($0)", name: "Relay \($0)", host: "groups.example.com", groups: [], people: []) },
                         devices: (0..<devices).map { .init(id: "d\($0)", name: "D\($0)", icon: "iphone", status: "", inReach: true) },
                         relaysKnown: ends.known)
     }
@@ -47,7 +47,7 @@ final class RelayRiverTests: XCTestCase {
             let m = map(.init(read: ["wss://a.example.com"], write: ["wss://b.example.com"]), groups: groups, devices: devices)
             let layout = RiverLayout(m, width: 402)
             XCTAssertLessThanOrEqual(layout.devices.count, m.devices.count)
-            XCTAssertLessThanOrEqual(layout.groups.count, m.groups.count)
+            XCTAssertLessThanOrEqual(layout.groups.count, m.groupRelays.count)
             XCTAssertEqual(layout.sources.count, m.sources.count)
             XCTAssertEqual(layout.outlets.count, m.outlets.count)
         }
@@ -95,7 +95,6 @@ final class RelayRiverTests: XCTestCase {
         XCTAssertEqual(line("wss://dm.example.com"), "Your messages arrive here")
         XCTAssertEqual(line("wss://far.example.com"), "1 person you follow posts here")
         XCTAssertEqual(RiverMap.line(m.outlets[0]), "You read and post here. 1 person you follow reads here")
-        XCTAssertEqual(RiverMap.line(RiverMap.Group(id: "g", name: "G", relay: "r.example.com", members: nil)), "Lives on r.example.com")
     }
 
     // MARK: Layout
@@ -240,6 +239,32 @@ final class RelayRiverTests: XCTestCase {
         for s in layout.outflow {
             for d in s.people { XCTAssertGreaterThanOrEqual(s.spot(at: d).point.y, layout.outlets[s.relay].y - 1) }
         }
+    }
+
+    /// One circle for each relay on top of Messages, in its order, with its groups inside.
+    func testACircleIsAGroupRelayNotAGroup() {
+        func chat(_ relay: String, _ id: String, _ name: String, at: Int) -> MessagesChat {
+            var chat = MessagesChat(ref: GroupRef(relayURL: "wss://" + relay, groupId: id), name: name)
+            chat.lastAt = at
+            return chat
+        }
+        let rows = MessagesRelay.list([chat("a.example.com", "1", "Zebra", at: 5), chat("b.example.com", "2", "Darn", at: 9),
+                                       chat("a.example.com", "3", "Apple", at: 2)],
+                                      requested: [GroupRef(relayURL: "wss://c.example.com", groupId: "4")],
+                                      name: { $0 == "wss://a.example.com" ? "Alpha" : GroupRef(relayURL: $0, groupId: "").host },
+                                      icon: { _ in nil })
+        let members = ["1": ["ann", "bob"], "2": ["ann"]]
+        let map = RiverMap(groupRelays: rows.map {
+            RiverMap.GroupRelay($0, members: { members[$0.groupId] }, shown: { $0.replacingOccurrences(of: "Darn", with: "D***") })
+        }, devices: [.init(id: "this", name: "This iPhone", icon: "iphone", status: "You're here", inReach: true)])
+        XCTAssertEqual(map.groupRelays.map(\.id), rows.map(\.url))
+        XCTAssertEqual(map.groupRelays.map(\.name), ["b.example.com", "Alpha", "c.example.com"])
+        XCTAssertEqual(map.groupRelays.map { $0.groups.map(\.name) }, [["D***"], ["Zebra", "Apple"], []])
+        XCTAssertEqual(map.groupRelays[1].groups.map(\.people), [2, nil])
+        XCTAssertEqual(map.groupRelays[1].people, ["ann", "bob"])
+        XCTAssertEqual(RiverLayout(map, width: 402).groups.count, 3)
+        XCTAssertEqual(map.groupRelays.map(RiverMap.line), ["1 group", "2 groups on a.example.com", "Waiting to join a group"])
+        XCTAssertTrue(map.summary.contains("3 group relays"), map.summary)
     }
 
     func testGroupsFillBothSidesWithoutTouchingEachOtherOrTheOpenShape() {

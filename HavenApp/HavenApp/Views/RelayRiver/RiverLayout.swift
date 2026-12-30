@@ -73,7 +73,7 @@ struct RiverLayout {
 
     var core: CGPoint { CGPoint(x: width / 2, y: 437) }
 
-    /// The area the groups on one side fill: what a zoom into it shows.
+    /// The area the group relays on one side fill: what a zoom into it shows.
     func side(left: Bool) -> CGRect {
         let inner: CGFloat = 94, outer = min(width / 2 - 10, 620)
         let x = left ? core.x - outer : core.x + inner
@@ -90,7 +90,7 @@ struct RiverLayout {
     init(_ map: RiverMap, width: CGFloat, seats: [String: CGPoint] = [:]) {
         self.width = width
         placeDevices(map.devices.count)
-        placeGroups(map.groups.count)
+        placeGroups(map.groupRelays.count)
         placeSources(map.sources, seats)
         placeOutlets(map.outlets.count)
         runIn(map.sources)
@@ -123,7 +123,7 @@ struct RiverLayout {
         }
     }
 
-    /// Groups alternate left and right, so both sides always fill evenly.
+    /// Group relays alternate left and right, so both sides always fill evenly.
     private mutating func placeGroups(_ count: Int) {
         let shown = min(count, Self.maxGroupsPerSide * 2)
         // Both sides use the fuller one's grid, so every circle is one size.

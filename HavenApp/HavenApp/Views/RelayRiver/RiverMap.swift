@@ -2,7 +2,7 @@ import Foundation
 
 /// What the relay river shows, worked out from what this device already
 /// knows: the account's relay lists, its follows' published relay lists, its
-/// own devices and its groups. Nothing here asks a relay anything, and
+/// own devices and its group relays. Nothing here asks a relay anything, and
 /// nothing is made up: a relay no one lists is not on the river.
 /// Pure, so `MediaLogicTests` checks it.
 struct RiverMap: Equatable {
@@ -33,13 +33,38 @@ struct RiverMap: Equatable {
         let readsHere: Bool
     }
 
-    struct Group: Equatable, Identifiable {
+    /// A relay the account has groups on: one of the row on top of Messages.
+    struct GroupRelay: Equatable, Identifiable {
+        struct Group: Equatable, Identifiable {
+            let id: String
+            let name: String
+            /// nil until the relay says who is in it (it may hide that).
+            let people: Int?
+        }
+
         let id: String
         let name: String
-        /// The one relay it lives on.
-        let relay: String
-        /// nil until its relay says who is in it (it may hide that).
-        let members: [String]?
+        let host: String
+        /// The account's groups there, in Messages' order. None while it only waits to be let in.
+        let groups: [Group]
+        /// Everyone in them, each counted once.
+        let people: [String]
+
+        init(id: String, name: String, host: String, groups: [Group], people: [String]) {
+            (self.id, self.name, self.host, self.groups, self.people) = (id, name, host, groups, people)
+        }
+
+        /// `members` is who is in a group, nil while unknown; `shown` is Clean mode.
+        init(_ relay: MessagesRelay, members: (GroupRef) -> [String]?, shown: (String) -> String = { $0 }) {
+            var everyone = Set<String>()
+            let groups = relay.chats.map { chat in
+                let people = members(chat.ref).map(Set.init)
+                everyone.formUnion(people ?? [])
+                return Group(id: chat.id, name: shown(chat.name), people: people?.count)
+            }
+            self.init(id: relay.url, name: shown(relay.name), host: GroupRef(relayURL: relay.url, groupId: "").host,
+                      groups: groups, people: everyone.sorted())
+        }
     }
 
     struct Device: Equatable, Identifiable {
@@ -53,7 +78,8 @@ struct RiverMap: Equatable {
 
     var sources: [Source] = []
     var outlets: [Outlet] = []
-    var groups: [Group] = []
+    /// In the order of the row on top of Messages.
+    var groupRelays: [GroupRelay] = []
     /// This device first; the rest are the account's own paired devices.
     var devices: [Device] = []
     /// Relays the follows post to in all, drawn or not.
@@ -148,9 +174,9 @@ struct RiverMap: Equatable {
         return sentence(parts)
     }
 
-    static func line(_ g: Group) -> String {
-        let home = "Lives on \(g.relay)"
-        return g.members.map { count($0.count, "person", "people") + ". " + home } ?? home
+    static func line(_ g: GroupRelay) -> String {
+        let at = g.name == g.host ? "" : " on \(g.host)"
+        return g.groups.isEmpty ? "Waiting to join a group\(at)" : count(g.groups.count, "group", "groups") + at
     }
 
     private static func sentence(_ parts: [String]) -> String {
@@ -159,7 +185,7 @@ struct RiverMap: Equatable {
 
     var summary: String {
         [Self.count(sources.filter(\.flows).count, "relay flows in", "relays flow in"),
-         Self.count(devices.count, "device", "devices"), Self.count(groups.count, "group", "groups"),
+         Self.count(devices.count, "device", "devices"), Self.count(groupRelays.count, "group relay", "group relays"),
          "your posts go out to " + Self.count(outlets.count, "relay", "relays")].joined(separator: ", ")
     }
 }
