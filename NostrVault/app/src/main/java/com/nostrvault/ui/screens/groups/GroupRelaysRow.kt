@@ -45,6 +45,7 @@ import com.nostrvault.ui.theme.NostrVaultIcons
 import com.nostrvault.ui.theme.OnAccent
 import com.nostrvault.ui.theme.PrimaryText
 import com.nostrvault.ui.theme.WindowBackground
+import com.nostrvault.ui.theme.motionItem
 import com.nostrvault.util.CleanMode
 
 /** Up to this many relays, Join is a circle at the end of the row; past it, a button beside the heading that never scrolls away. */
@@ -76,8 +77,8 @@ internal fun GroupRelaysRow(relays: List<RelayChats>, onRelay: (String) -> Unit,
     Column(modifier.fillMaxWidth()) {
         MessagesHeading("Groups") { if (!joinInRow) JoinButton(onJoin) }
         LazyRow(state = list, contentPadding = PaddingValues(horizontal = 8.dp), modifier = Modifier.fillMaxWidth()) {
-            items(relays, key = { it.url }) { relay -> RelayCircle(relay, Modifier.animateItem()) { onRelay(relay.url) } }
-            if (joinInRow) item(key = "join") { JoinCircle(Modifier.animateItem(), onJoin) }
+            items(relays, key = { it.url }) { relay -> RelayCircle(relay, motionItem()) { onRelay(relay.url) } }
+            if (joinInRow) item(key = "join") { JoinCircle(motionItem(), onJoin) }
         }
     }
 }

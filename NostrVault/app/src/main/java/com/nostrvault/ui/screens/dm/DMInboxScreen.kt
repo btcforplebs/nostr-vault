@@ -1,10 +1,6 @@
 package com.nostrvault.ui.screens.dm
 
 import com.nostrvault.util.RelativeTime
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -12,7 +8,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import com.nostrvault.ui.screens.groups.GroupRelaysRow
 import com.nostrvault.ui.screens.groups.MessagesHeading
 import com.nostrvault.ui.screens.groups.groupInboxSection
-import com.nostrvault.ui.theme.Motion
+import com.nostrvault.ui.theme.MotionSwap
 import com.nostrvault.ui.screens.groups.groupRequestsSection
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -377,12 +373,7 @@ private fun DMInboxList(
 
     if (joining) com.nostrvault.ui.screens.groups.JoinOrCreateGroupSheet(onJoinGroup, onCreateGroup) { joining = false }
 
-    AnimatedContent(
-        targetState = openRelay,
-        transitionSpec = { fadeIn(Motion.control()) togetherWith fadeOut(Motion.control()) },
-        modifier = modifier,
-        label = "messages",
-    ) { shownRelay ->
+    MotionSwap(openRelay, modifier) { shownRelay ->
     if (shownRelay != null) {
         com.nostrvault.ui.screens.groups.RelayChatsPane(
             relayUrl = shownRelay,
