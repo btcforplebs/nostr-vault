@@ -125,11 +125,11 @@ extension MenuBarView {
                                 }
                             }
 
-                            // New Post (macOS only: showingCompose is macOS-gated)
+                            // New Post (macOS only: newPost is macOS-gated)
                             #if os(macOS)
                             // None for a read-only sign-in: it can't sign a post.
                             if configService.activeAccountCanSign {
-                                Button(action: { showingCompose = true }) {
+                                Button(action: { newPost() }) {
                                     HStack(spacing: 8) {
                                         Image(systemName: "square.and.pencil")
                                             .font(.appSystem(size: 13, weight: .bold))

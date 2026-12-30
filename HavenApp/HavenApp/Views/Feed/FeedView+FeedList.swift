@@ -475,33 +475,17 @@ extension FeedView {
             // A read-only sign-in can't sign a post, so it gets no Post.
             if configService.activeAccountCanSign {
             ChromeFold(anchor: .bottomTrailing) {
-                // Hold or slide up for the post-type fan; a tap is as before.
-                PostFanButton(
-                    accessibilityLabel: ModeComposer(feedMode: feedService.feedMode)?.accessibilityLabel ?? "Compose new post",
-                    onTap: { openComposer() },
-                    onPick: openComposer(kind:)
-                ) { fanOpen in
-                    HStack(spacing: 6) {
-                        PostFanGlyph(symbol: ModeComposer(feedMode: feedService.feedMode)?.symbolName ?? "square.and.pencil",
-                                     open: fanOpen)
-                            .font(.appSystem(size: 15, weight: .bold))
-                        Text(ModeComposer(feedMode: feedService.feedMode)?.buttonTitle ?? String(localized: "feed.action.post"))
-                            .font(.appSystem(size: 14, weight: .bold, design: .rounded))
+                Group {
+                    if feedService.feedMode == .groups {
+                        GroupsFeedPostButton { openComposer() } label: { postButtonFace(open: false) }
+                    } else {
+                        // Hold or slide up for the post-type fan; a tap is as before.
+                        PostFanButton(
+                            accessibilityLabel: ModeComposer(feedMode: feedService.feedMode)?.accessibilityLabel ?? "Compose new post",
+                            onTap: { openComposer() },
+                            onPick: openComposer(kind:)
+                        ) { postButtonFace(open: $0) }
                     }
-                    .foregroundColor(.onAccent)
-                    .frame(height: 48)
-                    .padding(.horizontal, 18)
-                    .background(
-                        Capsule()
-                            .fill(
-                                LinearGradient(
-                                    gradient: Gradient(colors: [Color.havenPurple, Color.havenPurpleLight]),
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                )
-                            )
-                            .shadow(color: Color.havenPurple.opacity(0.35), radius: 8, x: 0, y: 4)
-                    )
                 }
                 // Shares the row above the tab bar with the music mini player.
                 .modifier(FloatingButtonSlot())
@@ -522,11 +506,37 @@ extension FeedView {
         #endif
     }
 
+    #if os(iOS)
+    private func postButtonFace(open: Bool) -> some View {
+        HStack(spacing: 6) {
+            PostFanGlyph(symbol: ModeComposer(feedMode: feedService.feedMode)?.symbolName ?? "square.and.pencil",
+                         open: open)
+                .font(.appSystem(size: 15, weight: .bold))
+            Text(ModeComposer(feedMode: feedService.feedMode)?.buttonTitle ?? String(localized: "feed.action.post"))
+                .font(.appSystem(size: 14, weight: .bold, design: .rounded))
+        }
+        .foregroundColor(.onAccent)
+        .frame(height: 48)
+        .padding(.horizontal, 18)
+        .background(
+            Capsule()
+                .fill(
+                    LinearGradient(
+                        gradient: Gradient(colors: [Color.havenPurple, Color.havenPurpleLight]),
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
+                .shadow(color: Color.havenPurple.opacity(0.35), radius: 8, x: 0, y: 4)
+        )
+    }
+    #endif
+
     /// The post button writes what the feed shows: a diVine in diVines, an
     /// article in Articles, a recipe in Recipes, a listing in Marketplace,
     /// a note everywhere else. In the Relays feed the note goes only to the
     /// relays the feed reads (nothing picked yet: the picker opens instead),
-    /// and in the Groups feed only to the relay on screen.
+    /// and in the Groups feed only to the relay on screen, or nowhere.
     private func openComposer() {
         if let composer = ModeComposer(feedMode: feedService.feedMode) {
             modeComposer = composer
@@ -537,8 +547,8 @@ extension FeedView {
             } else {
                 composeContext = ComposeContext(replyTo: nil, quoteTo: nil, targetRelays: relays)
             }
-        } else if feedService.feedMode == .groups, let relays = groupsFeedTargets {
-            composeContext = ComposeContext(replyTo: nil, quoteTo: nil, targetRelays: relays)
+        } else if feedService.feedMode == .groups {
+            composeContext = GroupsFeedPost.compose()
         } else {
             composeContext = ComposeContext(replyTo: nil, quoteTo: nil)
         }

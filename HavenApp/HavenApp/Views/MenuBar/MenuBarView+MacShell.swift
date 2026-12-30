@@ -28,7 +28,7 @@ extension MenuBarView {
                         relayManager: relayManager,
                         selectedTab: $selectedTab,
                         settingsPaneRequest: $settingsPaneRequest,
-                        onNewPost: { showingCompose = true }
+                        onNewPost: { newPost() }
                     )
 
                     // minWidth 0: the column takes its width from the window.
