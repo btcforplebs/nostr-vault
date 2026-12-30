@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 
 /// My Relays' draft and its Save (`RelayMatrixView`): looks the published
@@ -14,8 +15,12 @@ final class RelayListSaver: ObservableObject {
     /// the published lists are looked up: shown at once, edited after.
     @Published var checking = true
     @Published var searchRelays: [String] = SearchRelaySettings.relays
-    /// This page's own last Save on this account, until the relays send it back.
-    var trail = RelaySaveTrail()
+    /// The account's last Save, whichever screen made it.
+    private let last = RelayLastSave.shared
+    private var trail: RelaySaveTrail {
+        get { last.trail(for: account) }
+        set { last.keep(newValue, for: account) }
+    }
 
     private var configService: ConfigService { .shared }
 
@@ -67,7 +72,14 @@ final class RelayListSaver: ObservableObject {
             guard trail.isStill(visit, account: self.account) else { return }
             // Edits made meanwhile stay: only an untouched draft starts again.
             if let current = draft, RelayDraft.changeCount(current) > 0, !checking { return }
-            guard trail.reloads(from: published) else { checking = false; return }
+            guard trail.reloads(from: published) else {
+                // The last Save is still on its way: a page opened since
+                // starts from it, as the page that saved it goes on from it.
+                if let saved = last.saved { draft = saved }
+                checking = false
+                return
+            }
+            last.saved = nil
             let state = RelayDraft.start(savedLists, published: published, pinned: pinned)
             draft = state
             checking = false
@@ -150,7 +162,9 @@ final class RelayListSaver: ObservableObject {
         // skipped when nothing the relay reads changed.
         RelayProcessManager.shared.applySavedConfig(configService.config)
         let page = trail.began(plan, opened: state.published)
-        draft = RelayDraft.saved(state, plan: plan)
+        let saved = RelayDraft.saved(state, plan: plan)
+        if plan.publishes || last.saved != nil { last.saved = saved }
+        draft = saved
         return page
     }
 
@@ -181,5 +195,44 @@ final class RelayListSaver: ObservableObject {
             ActionToastManager.shared.show(icon: "exclamationmark.triangle.fill", message: L.notSigned(list),
                                            tone: .error, seconds: 8)
         }
+    }
+}
+
+/// The active account's last Save of its relay lists: one record for every
+/// screen that saves them, so a Save still at the signer, or not on the relays
+/// yet, is known to the next screen too. An account switch starts a new one.
+@MainActor
+final class RelayLastSave {
+    static let shared = RelayLastSave()
+
+    private var account = ""
+    private var trail = RelaySaveTrail()
+    /// The draft as that Save left it, until the relays have caught up.
+    var saved: RelayDraft.State?
+    private var switches: AnyCancellable?
+
+    private init() {
+        // Also a switch no screen of these was open for. By account, not by
+        // turn: a page already reading the new one's lists keeps its place.
+        switches = ConfigService.shared.$activeAccountHexPubkey.removeDuplicates().sink { [weak self] _ in
+            MainActor.assumeIsolated { _ = self?.trail(for: ConfigService.shared.config.activeRelayAccount) }
+        }
+    }
+
+    func trail(for account: String) -> RelaySaveTrail {
+        if account != self.account { switched(to: account) }
+        return trail
+    }
+
+    func keep(_ trail: RelaySaveTrail, for account: String) {
+        guard account == self.account else { return }
+        self.trail = trail
+    }
+
+    /// Nothing of the last account's Saves counts for the next one.
+    private func switched(to account: String) {
+        self.account = account
+        trail.switchedAccount()
+        saved = nil
     }
 }

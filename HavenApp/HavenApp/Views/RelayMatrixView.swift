@@ -367,10 +367,10 @@ struct RelayMatrixView: View {
             loadDraft()
             refreshSuggestions()
         }
-        // Another account: its own lists, never the last one's draft (#3939).
+        // Another account: its own lists, never the last one's draft (#3939),
+        // and none of its Saves (`RelayLastSave`).
         .onReceive(configService.$activeAccountHexPubkey.removeDuplicates().dropFirst()) { _ in
             draft = nil
-            saver.trail.switchedAccount()
             checking = true
             loadDraft()
         }
