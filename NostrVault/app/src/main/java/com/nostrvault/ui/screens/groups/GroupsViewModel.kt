@@ -36,6 +36,8 @@ class GroupsViewModel @Inject constructor(
     val readState: com.nostrvault.service.groups.GroupUnread,
     /** Each group's notification setting on this device (GroupMute). */
     val mute: com.nostrvault.service.groups.GroupMute,
+    /** Your group relays and their chats, sorted (the relay row of Messages). */
+    val relays: com.nostrvault.service.groups.GroupRelays,
     /** Your Vault's photos and videos, for the chat's + menu (ChatAttachMenu). */
     private val vaultMedia: com.nostrvault.ui.screens.BlossomPickerMedia,
 ) : ViewModel() {

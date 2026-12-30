@@ -37,6 +37,13 @@ internal fun NavGraphBuilder.groupRoutes(navController: NavHostController) {
             onVoiceRoom = { navController.navigate(Screen.GroupVoiceRoom.createRoute(ref)) { launchSingleTop = true } },
             onBack = { navController.popBackStack() },
             onProfileClick = { pk -> navController.navigate(Screen.Profile.createRoute(pk)) },
+            moves = com.nostrvault.ui.screens.groups.RelayChatsMoves(
+                onAllChats = { RelayChatsVisit.open(ref.relayUrl) },
+                // In this chat's place, so Back still leaves the chats. It is read by being on screen (GroupChatReading).
+                onChat = { next -> navController.navigate(Screen.GroupChat.createRoute(next)) { popUpTo(Screen.GroupChat.route) { inclusive = true } } },
+                onFeed = { GroupsFeedVisit.open(ref.relayUrl) },
+                onAbout = { navController.navigate(Screen.GroupRelay.createRoute(ref.relayUrl)) },
+            ),
         )
     }
 

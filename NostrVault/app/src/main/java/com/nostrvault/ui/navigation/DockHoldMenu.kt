@@ -324,6 +324,8 @@ data class DockHoldRow(
     val newsLabel: String = "New activity",
     /** A muted group: TalkBack says "Muted" (web), since the bell-slash icon has no label. */
     val muted: Boolean = false,
+    /** Drawn in place of [icon], 24 dp: a group's or a relay's own picture. */
+    val picture: (@Composable () -> Unit)? = null,
 )
 
 /**
@@ -514,6 +516,8 @@ internal fun DockHoldMenuRow(
             val avatar = spec.avatar
             if (avatar != null) {
                 AvatarImage(url = avatar.second, pubkey = avatar.first, size = 24.dp, displayName = spec.label)
+            } else if (spec.picture != null) {
+                spec.picture.invoke()
             } else if (spec.icon != null) {
                 Icon(spec.icon, contentDescription = null, tint = tint, modifier = Modifier.size(19.dp))
             }

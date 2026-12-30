@@ -45,6 +45,7 @@ import com.nostrvault.data.model.groups.GroupRef
 import com.nostrvault.data.remote.WebSocketClient
 import com.nostrvault.service.groups.GroupMuteSetting
 import com.nostrvault.service.groups.GroupService
+import com.nostrvault.service.groups.RelayChat
 import com.nostrvault.ui.theme.LocalNostrVaultColors
 import com.nostrvault.ui.theme.NostrVaultIcons
 import com.nostrvault.ui.theme.PrimaryText
@@ -56,8 +57,7 @@ import com.nostrvault.util.CleanMode
 import com.nostrvault.util.RelativeTime
 
 /**
- * The rows of the Messages Groups tab (groups rebuild D3; tabs, Logen 0ae266b3).
- * One row per group in the account's kind 10009 or joined here.
+ * One row per group chat: a relay's list of chats ([RelayChatsPane]), and what a search in Messages finds.
  * Apple twin: Views/Groups/GroupInboxSection.swift.
  */
 internal fun LazyListScope.groupInboxSection(
@@ -70,10 +70,8 @@ internal fun LazyListScope.groupInboxSection(
     onGroupClick: (GroupRef) -> Unit,
     /** A tap on a group's picture: its page. The rest of the row opens the chat. */
     onGroupPicture: (GroupRef) -> Unit,
-    /** Groups with a message newer than what was read here (MessagesTabUnread). */
-    unread: Set<GroupRef> = emptySet(),
-    /** Groups muted right now (GroupMute): a grey dot and a bell-slash. */
-    muted: Set<GroupRef> = emptySet(),
+    /** Each chat's name, picture, time and unread count, from this device until its relay answers (GroupRelays). */
+    chats: Map<GroupRef, RelayChat>,
     /** Each group's stored notification setting, for the long-press menu's check. */
     muteSettings: Map<GroupRef, GroupMuteSetting> = emptyMap(),
     /** A pick from a row's long-press menu. */
@@ -91,8 +89,7 @@ internal fun LazyListScope.groupInboxSection(
             profiles = profiles,
             memberName = memberName,
             onFetchProfiles = onFetchProfiles,
-            hasUnread = entry.ref in unread,
-            isMuted = entry.ref in muted,
+            chat = chats[entry.ref],
             muteSetting = muteSettings[entry.ref],
             onSetMute = { onSetMute(entry.ref, it) },
             foldOf = foldOf,
@@ -100,59 +97,6 @@ internal fun LazyListScope.groupInboxSection(
             onClick = { onGroupClick(entry.ref) },
             onPicture = { onGroupPicture(entry.ref) },
         )
-    }
-}
-
-/** The Groups tab's first row: join a group by its link (moved here from the header). */
-internal fun LazyListScope.joinGroupRow(onJoinGroup: () -> Unit) {
-    item(key = "join-group") {
-        val accent = LocalNostrVaultColors.current.primary
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(SecondaryGroupedBg)
-                .clickable(onClick = onJoinGroup)
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-        ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier.size(52.dp).clip(CircleShape).background(accent.copy(alpha = 0.12f)),
-            ) { Icon(NostrVaultIcons.Groups, contentDescription = null, tint = accent, modifier = Modifier.size(24.dp)) }
-            Spacer(Modifier.width(14.dp))
-            Text("Join a group", color = accent, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            Icon(NostrVaultIcons.Navigate, contentDescription = null, tint = TertiaryText, modifier = Modifier.size(18.dp))
-        }
-    }
-}
-
-/** Under the Join row: make a new group (GroupCreateScreen). */
-internal fun LazyListScope.createGroupRow(onCreateGroup: () -> Unit) {
-    item(key = "create-group") {
-        val accent = LocalNostrVaultColors.current.primary
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(SecondaryGroupedBg)
-                .clickable(onClick = onCreateGroup)
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-        ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier.size(52.dp).clip(CircleShape).background(accent.copy(alpha = 0.12f)),
-            ) { Icon(NostrVaultIcons.Create, contentDescription = null, tint = accent, modifier = Modifier.size(24.dp)) }
-            Spacer(Modifier.width(14.dp))
-            Text("Create a group", color = accent, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            Icon(NostrVaultIcons.Navigate, contentDescription = null, tint = TertiaryText, modifier = Modifier.size(18.dp))
-        }
-    }
-}
-
-/** Under the Join row when there are no groups, or none match a search. */
-internal fun LazyListScope.groupsEmptyRow(text: String) {
-    item(key = "groups-empty") {
-        Text(text, color = SecondaryText, fontSize = 14.sp, modifier = Modifier.fillMaxWidth().padding(24.dp))
     }
 }
 
@@ -166,8 +110,7 @@ private fun GroupRow(
     profiles: Map<String, FeedProfile>,
     memberName: (String, Map<String, FeedProfile>) -> String,
     onFetchProfiles: (List<String>) -> Unit,
-    hasUnread: Boolean,
-    isMuted: Boolean,
+    chat: RelayChat?,
     muteSetting: GroupMuteSetting?,
     onSetMute: (GroupMuteSetting) -> Unit,
     foldOf: (GroupMessage) -> GroupWebFold.Fold,
@@ -175,7 +118,9 @@ private fun GroupRow(
     onClick: () -> Unit,
     onPicture: () -> Unit,
 ) {
-    // A muted group's dot is grey: something new, but it won't call for you.
+    val isMuted = chat?.muted == true
+    val hasUnread = (chat?.newCount ?: 0) > 0
+    // A muted group's count is grey: something new, but it won't call for you.
     val accent = if (isMuted) TertiaryText else LocalNostrVaultColors.current.primary
     val last = hit?.message ?: state?.messages?.lastOrNull()
     // A search asks no relay for anything, not even a name.
@@ -198,18 +143,7 @@ private fun GroupRow(
                             onLongClickLabel = "Notifications", onLongClick = { menu = true }, onClick = onPicture,
                         )
                         .semantics { contentDescription = "Group page" },
-                ) { GroupPicture(state?.info?.pictureUrl, 52.dp) }
-                // The same dot the Direct rows punch into the avatar.
-                if (hasUnread) {
-                    Box(
-                        Modifier
-                            .align(Alignment.TopEnd)
-                            .size(14.dp)
-                            .background(SecondaryGroupedBg, CircleShape)
-                            .padding(2.dp)
-                            .background(accent, CircleShape),
-                    )
-                }
+                ) { GroupPicture(chat?.pictureUrl ?: state?.info?.pictureUrl, 52.dp) }
             }
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
@@ -217,7 +151,7 @@ private fun GroupRow(
                     // Name and bell-slash share the room left of the time; the bell sits right after the name.
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                         Text(
-                            GroupsViewModel.displayName(entry, state),
+                            CleanMode.shown(chat?.name ?: GroupsViewModel.displayName(entry, state)),
                             color = PrimaryText,
                             fontSize = 15.sp,
                             fontWeight = if (hasUnread) FontWeight.Bold else FontWeight.SemiBold,
@@ -236,9 +170,10 @@ private fun GroupRow(
                         Spacer(Modifier.width(6.dp))
                         com.nostrvault.ui.components.LiveCountPill(liveCount)
                     }
-                    if (last != null) {
+                    val at = last?.createdAt ?: chat?.lastAt ?: 0L
+                    if (at > 0) {
                         Spacer(Modifier.width(6.dp))
-                        Text(RelativeTime.abbreviated(last.createdAt, System.currentTimeMillis() / 1000), color = SecondaryText, fontSize = 12.sp)
+                        Text(RelativeTime.abbreviated(at, System.currentTimeMillis() / 1000), color = SecondaryText, fontSize = 12.sp)
                     }
                 }
                 Spacer(Modifier.height(5.dp))
@@ -253,12 +188,18 @@ private fun GroupRow(
                         Text(problem, color = SecondaryText, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                     last != null -> Text(
-                        "${memberName(last.senderPubkey, profiles)}: ${lastLine(last, foldOf(last), profiles)}",
+                        foldOf(last).let { fold ->
+                            remember(last, fold, profiles, CleanMode.enabled) { "${memberName(last.senderPubkey, profiles)}: ${lastLine(last, fold, profiles)}" }
+                        },
                         color = SecondaryText, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     )
                     state?.loaded == true -> Text("No messages yet", color = SecondaryText, fontSize = 13.sp)
                     else -> Text("Loading…", color = SecondaryText, fontSize = 13.sp)
                 }
+            }
+            if (chat != null && hasUnread) {
+                Spacer(Modifier.width(8.dp))
+                CountPill(chat.newCount, color = accent)
             }
             Spacer(Modifier.width(8.dp))
             Icon(NostrVaultIcons.Navigate, contentDescription = null, tint = TertiaryText, modifier = Modifier.size(18.dp))

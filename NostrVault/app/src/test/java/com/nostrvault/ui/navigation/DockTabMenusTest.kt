@@ -1,7 +1,6 @@
 package com.nostrvault.ui.navigation
 
 import com.nostrvault.data.model.TrustMap
-import com.nostrvault.data.model.groups.GroupRef
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -10,101 +9,58 @@ import org.junit.Test
 
 /** The Messages and WoT swipe-up menus' rows and picks (Apple twin DockTabMenusTests.swift, #3024). */
 class DockTabMenusTest {
-    private val a = GroupRef("wss://groups.example.com", "alpha")
-    private val b = GroupRef("wss://other.example.com", "beta")
+    private val a = MessagesDockMenu.RelayRow("wss://groups.example.com", "Alpha", false)
+    private val b = MessagesDockMenu.RelayRow("wss://other.example.com", "Beta", true)
 
     // ── Messages ──
 
-    @Test fun `the top-left menu is the dock rows, then All groups under a line`() {
-        val groups = listOf(MessagesDockMenu.GroupRow(a, "Alpha", true), MessagesDockMenu.GroupRow(b, "Beta", false))
-        val rows = MessagesDockMenu.topBarItems(directUnread = true, groups = groups, showingDirect = true, showingGroups = false)
-        assertEquals(listOf("direct", "group:groups.example.com'alpha", "group:other.example.com'beta", "groups"), rows.map { it.id })
-        assertEquals(listOf("DM", "Alpha", "Beta", "All groups"), rows.map { it.title })
-        assertEquals(listOf(true, true, false, false), rows.map { it.unread })
-        assertEquals(listOf(false, false, true, false), rows.map { it.dividerBelow })
-        assertEquals(listOf(true, false, false, false), rows.map { it.current })
+    @Test fun `Messages sits first, then each relay in the row's order`() {
+        val rows = MessagesDockMenu.items(directUnread = false, relays = listOf(b, a), onMessages = false, openRelay = null)
+        assertEquals(listOf("messages", "relay:wss://other.example.com", "relay:wss://groups.example.com"), rows.map { it.id })
+        assertEquals(listOf("Messages", "Beta", "Alpha"), rows.map { it.title })
+        assertEquals("a relay's dot is its own", listOf(false, true, false), rows.map { it.unread })
+        assertFalse(rows.any { it.current })
     }
 
-    @Test fun `All groups is marked while the Groups list shows, and with no groups the line sits under DM`() {
-        val rows = MessagesDockMenu.topBarItems(directUnread = false, groups = emptyList(), showingDirect = false, showingGroups = true)
-        assertEquals(listOf("direct", "groups"), rows.map { it.id })
-        assertEquals(listOf(true, false), rows.map { it.dividerBelow })
-        assertEquals(listOf(false, true), rows.map { it.current })
-        assertEquals(MessagesDockMenu.Pick.AllGroups, MessagesDockMenu.pick(MessagesDockMenu.ALL_GROUPS_ID, listOf(a)))
+    @Test fun `the check is on what Messages shows, and only while it is on screen`() {
+        fun current(on: Boolean, open: String?) = MessagesDockMenu.items(true, listOf(a, b), on, open).map { it.current }
+        assertEquals(listOf(true, false, false), current(true, null))
+        assertEquals(listOf(false, false, true), current(true, b.url))
+        assertEquals(listOf(false, false, false), current(false, b.url))
+        assertEquals("a relay you left since", listOf(false, false, false), current(true, "wss://gone.example.com"))
     }
 
-    @Test fun `DM sits first, then each group in list order`() {
-        val rows = MessagesDockMenu.items(
-            directUnread = false,
-            groups = listOf(MessagesDockMenu.GroupRow(a, "Alpha", false), MessagesDockMenu.GroupRow(b, "Beta", true)),
-            showingDirect = false,
-        )
-        assertEquals(listOf("direct", "group:groups.example.com'alpha", "group:other.example.com'beta"), rows.map { it.id })
-        assertEquals(listOf("DM", "Alpha", "Beta"), rows.map { it.title })
+    @Test fun `no relays leaves Messages alone`() {
+        assertEquals(listOf("messages"), MessagesDockMenu.items(false, emptyList(), false, null).map { it.id })
     }
 
-    @Test fun `unread dots follow DM and each group`() {
-        val rows = MessagesDockMenu.items(
-            directUnread = true,
-            groups = listOf(MessagesDockMenu.GroupRow(a, "Alpha", false), MessagesDockMenu.GroupRow(b, "Beta", true)),
-            showingDirect = false,
-        )
-        assertEquals(listOf(true, false, true), rows.map { it.unread })
-    }
-
-    @Test fun `only DM is marked current, and only while Direct shows`() {
-        val groups = listOf(MessagesDockMenu.GroupRow(a, "Alpha", false))
-        assertEquals(listOf(true, false), MessagesDockMenu.items(false, groups, showingDirect = true).map { it.current })
-        assertEquals(listOf(false, false), MessagesDockMenu.items(false, groups, showingDirect = false).map { it.current })
-    }
-
-    @Test fun `no groups leaves DM alone`() {
-        assertEquals(listOf("direct"), MessagesDockMenu.items(false, emptyList(), false).map { it.id })
-    }
-
-    @Test fun `messages picks resolve back to DM or the group`() {
-        val joined = listOf(a, b)
-        assertEquals(MessagesDockMenu.Pick.Direct, MessagesDockMenu.pick("direct", joined))
-        assertEquals(MessagesDockMenu.Pick.Group(b), MessagesDockMenu.pick("group:other.example.com'beta", joined))
-    }
-
-    @Test fun `a group left since the menu opened picks nothing`() {
-        assertNull(MessagesDockMenu.pick("group:other.example.com'beta", listOf(a)))
-        assertNull(MessagesDockMenu.pick("layer:EVERYONE", listOf(a)))
+    @Test fun `picks resolve back to Messages or the relay`() {
+        val urls = listOf(a.url, b.url)
+        assertEquals(MessagesDockMenu.Pick.Messages, MessagesDockMenu.pick("messages", urls))
+        assertEquals(MessagesDockMenu.Pick.Relay(b.url), MessagesDockMenu.pick("relay:" + b.url, urls))
+        assertNull("left since the menu opened", MessagesDockMenu.pick("relay:" + b.url, listOf(a.url)))
+        assertNull(MessagesDockMenu.pick("layer:EVERYONE", urls))
     }
 
     // ── Room (17 groups ran off the top, Logen 2026-12-06; Apple #3194) ──
 
     private fun many(n: Int, unread: Set<Int> = emptySet()) =
-        (0 until n).map { MessagesDockMenu.GroupRow(GroupRef("wss://g.example", "g$it"), "G$it", it in unread) }
+        (0 until n).map { MessagesDockMenu.RelayRow("wss://r$it.example", "R$it", it in unread) }
+    private fun capped(n: Int, unread: Set<Int>, maxRows: Int) = MessagesDockMenu.items(false, many(n, unread), false, null, maxRows)
 
-    @Test fun `every group shows when they fit`() {
-        val rows = MessagesDockMenu.items(false, many(5), false, maxRows = 6)
-        assertEquals(listOf("DM", "G0", "G1", "G2", "G3", "G4"), rows.map { it.title })
+    @Test fun `every relay shows when they fit`() {
+        assertEquals(listOf("Messages", "R0", "R1", "R2", "R3", "R4"), capped(5, emptySet(), 6).map { it.title })
     }
 
-    @Test fun `too many groups end with All groups and never pass the cap`() {
-        val rows = MessagesDockMenu.items(false, many(17), false, maxRows = 8)
-        assertEquals(8, rows.size)
-        assertEquals(MessagesDockMenu.DIRECT_ID, rows.first().id)
-        assertEquals(MessagesDockMenu.ALL_GROUPS_ID, rows.last().id)
-        assertEquals(listOf("G0", "G1", "G2", "G3", "G4", "G5"), rows.drop(1).dropLast(1).map { it.title })
-        assertFalse(rows.last().unread)
+    @Test fun `too many relays never pass the cap, the unread ones kept first in order`() {
+        assertEquals(listOf("Messages", "R0", "R1", "R2"), capped(17, emptySet(), 4).map { it.title })
+        val rows = capped(17, setOf(3, 15, 16), 5)
+        assertEquals(listOf("Messages", "R0", "R3", "R15", "R16"), rows.map { it.title })
+        assertFalse("nothing unread was left out", rows.first().unread)
     }
 
-    @Test fun `unread groups are kept first in list order`() {
-        val rows = MessagesDockMenu.items(false, many(17, setOf(3, 15, 16)), false, maxRows = 5)
-        assertEquals(listOf("DM", "G3", "G15", "G16", "All groups"), rows.map { it.title })
-    }
-
-    @Test fun `All groups carries the dot of a group left out`() {
-        val rows = MessagesDockMenu.items(false, many(17, setOf(1, 2, 9)), false, maxRows = 4)
-        assertEquals(listOf("DM", "G1", "G2", "All groups"), rows.map { it.title })
-        assertTrue(rows.last().unread)
-    }
-
-    @Test fun `All groups picks the Groups list`() {
-        assertEquals(MessagesDockMenu.Pick.AllGroups, MessagesDockMenu.pick(MessagesDockMenu.ALL_GROUPS_ID, emptyList()))
+    @Test fun `Messages carries the dot of a relay left out`() {
+        assertTrue(capped(17, setOf(1, 2, 9), 3).first().unread)
     }
 
     @Test fun `room rows`() {
@@ -152,8 +108,7 @@ class DockTabMenusTest {
     @Test fun `every row id round-trips`() {
         val layers = TrustMap.layers(true)
         WotDockMenu.items(layers, null).forEach { assertTrue(WotDockMenu.pick(it.id) != null) }
-        val groups = listOf(MessagesDockMenu.GroupRow(a, "A", false), MessagesDockMenu.GroupRow(b, "B", false))
-        MessagesDockMenu.items(false, groups, false).forEach { assertTrue(MessagesDockMenu.pick(it.id, listOf(a, b)) != null) }
+        MessagesDockMenu.items(false, listOf(a, b), false, null).forEach { assertTrue(MessagesDockMenu.pick(it.id, listOf(a.url, b.url)) != null) }
     }
 
     // ── WoT Hop 2 at launch (NV_DOCK_MENUS_BUG_PERF_2026_12_04 bug 3) ──

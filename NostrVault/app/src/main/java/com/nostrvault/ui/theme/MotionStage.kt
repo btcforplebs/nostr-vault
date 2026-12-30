@@ -1,5 +1,6 @@
 package com.nostrvault.ui.theme
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -7,6 +8,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -18,13 +21,13 @@ import androidx.compose.ui.Modifier
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
+import kotlin.math.max
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlin.math.max
 
 /**
  * One running move per object. Asking for a new one stops the old one where
@@ -134,3 +137,15 @@ fun PushNavHost(navController: NavHostController, startDestination: String, modi
     popExitTransition = { ShellMotion.growOut(Motion.fade(), to = 0.80f) },
     builder = pages,
 )
+
+/** Fades from one page to another in the same place: a relay's chats over Messages. */
+@Composable
+fun <T> MotionSwap(page: T, modifier: Modifier = Modifier, content: @Composable (T) -> Unit) = AnimatedContent(
+    targetState = page,
+    transitionSpec = { fadeIn(Motion.control()) togetherWith fadeOut(Motion.control()) },
+    modifier = modifier,
+    label = "swap",
+) { content(it) }
+
+/** A row of a lazy list that glides to its new place when the order changes. Under Reduce Motion it is just there. */
+fun LazyItemScope.motionItem(): Modifier = if (Motion.isReduced) Modifier else Modifier.animateItem()

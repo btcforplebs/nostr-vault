@@ -185,12 +185,6 @@ class RelayPageTest {
         assertTrue(book.groups().isEmpty())
     }
 
-    @Test fun yourGroupRelays() {
-        val list = GroupRelay.list(listOf(GroupRef("wss://b.example", "1"), GroupRef("wss://a.example", "1"), GroupRef("wss://b.example", "2")))
-        assertEquals(listOf("wss://b.example", "wss://a.example"), list.map { it.url })
-        assertEquals(listOf("You're in 2 of its groups", "You're in 1 of its groups"), list.map { it.line })
-    }
-
     @Test fun openKeepsYourOwnPickForTheWayBack() {
         val first = RelayVisitedFeed.opening("wss://r/a", "A", "me", listOf("wss://mine"), null)
         assertEquals(listOf("wss://mine"), first.before)

@@ -2,13 +2,8 @@ package com.nostrvault.ui.screens.dm
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -18,7 +13,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.nostrvault.data.model.groups.GroupRef
 import com.nostrvault.ui.navigation.MessagesDockMenu
 import com.nostrvault.ui.theme.LocalNostrVaultColors
 import com.nostrvault.ui.theme.PrimaryText
@@ -30,37 +24,38 @@ internal enum class DMInboxBack {
     CLOSE_SEARCH,
     /** Then leave Requests for the inbox. */
     CLOSE_REQUESTS,
+    /** Then a relay's chats, back to Messages. */
+    CLOSE_RELAY,
     /** Nothing open: Back leaves Messages as usual. */
     LEAVE;
 
     companion object {
-        fun of(searching: Boolean, inRequests: Boolean): DMInboxBack = when {
+        fun of(searching: Boolean, inRequests: Boolean, inRelay: Boolean = false): DMInboxBack = when {
             searching -> CLOSE_SEARCH
             inRequests -> CLOSE_REQUESTS
+            inRelay -> CLOSE_RELAY
             else -> LEAVE
         }
     }
 }
 
 /**
- * Where a pick from the Messages tab's swipe-up menu lands: the list it
- * names, with Requests and the search closed. A query typed before the pick
- * would otherwise still filter Direct, or the Groups list Back returns to
+ * Where a pick from the Messages tab's swipe-up menu lands: Messages or one
+ * relay's chats, with Requests and the search closed. A query typed before the
+ * pick would otherwise still filter what Back returns to
  * (NV_DOCK_MENUS_BUG_PERF_2026_12_04 bug 2; iOS DMInboxView.show(_:)).
  */
 internal data class DMInboxDockLanding(
-    val tab: MessagesTab,
-    /** The group to open on top of Groups; null for DM. */
-    val group: GroupRef?,
+    /** The relay whose chats open; null for Messages itself. */
+    val relay: String?,
     val searching: Boolean = false,
     val query: String = "",
     val inRequests: Boolean = false,
 ) {
     companion object {
         fun of(pick: MessagesDockMenu.Pick): DMInboxDockLanding = when (pick) {
-            MessagesDockMenu.Pick.Direct -> DMInboxDockLanding(MessagesTab.DIRECT, group = null)
-            is MessagesDockMenu.Pick.Group -> DMInboxDockLanding(MessagesTab.GROUPS, group = pick.ref)
-            MessagesDockMenu.Pick.AllGroups -> DMInboxDockLanding(MessagesTab.GROUPS, group = null)
+            MessagesDockMenu.Pick.Messages -> DMInboxDockLanding(relay = null)
+            is MessagesDockMenu.Pick.Relay -> DMInboxDockLanding(relay = pick.url)
         }
     }
 }
@@ -76,30 +71,24 @@ internal fun dmInboxOnlyRequests(inboxEmpty: Boolean, requestCount: Int, inReque
 internal fun dmRequestsLine(count: Int): String =
     if (count == 1) "1 message request is waiting" else "$count message requests are waiting"
 
-/** The inbox is empty but requests are waiting: say so, and open them from here. Scrolls so pull-to-refresh works. */
+/** The inbox is empty but requests are waiting: say so, and open them from here. An item of the list. */
 @Composable
 internal fun DMRequestsOnlyNotice(onShowRequests: () -> Unit) {
     val colors = LocalNostrVaultColors.current
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
-            modifier = Modifier
-                .verticalScroll(rememberScrollState())
-                .fillMaxWidth()
-                .heightIn(min = maxHeight)
-                .padding(horizontal = 24.dp),
-        ) {
-            Text("No messages from your web yet", color = PrimaryText, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-            Text(
-                "Message requests are waiting, from people outside your web.",
-                color = SecondaryText,
-                fontSize = 14.sp,
-                textAlign = TextAlign.Center,
-            )
-            TextButton(onClick = onShowRequests) {
-                Text("Show requests", color = colors.primary, fontWeight = FontWeight.SemiBold)
-            }
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 40.dp),
+    ) {
+        Text("No messages from your web yet", color = PrimaryText, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        Text(
+            "Message requests are waiting, from people outside your web.",
+            color = SecondaryText,
+            fontSize = 14.sp,
+            textAlign = TextAlign.Center,
+        )
+        TextButton(onClick = onShowRequests) {
+            Text("Show requests", color = colors.primary, fontWeight = FontWeight.SemiBold)
         }
     }
 }
