@@ -21,12 +21,6 @@ extension FeedView {
         .environment(\.feedActions, actions)
     }
 
-    /// Where a post started here goes; nil with no relay to read, which posts as usual.
-    var groupsFeedTargets: [String]? {
-        guard let relay = GroupsFeedStore.shared.page.relay?.url, !RelayBlocklist.isBlocked(relay) else { return nil }
-        return [relay]
-    }
-
     /// The New Posts pill folds with the iPhone's bars.
     var foldsNewPostsPill: Bool {
         #if os(iOS)

@@ -155,9 +155,11 @@ struct GroupsFeedChatsButton: View {
     }
 }
 
-/// The join sheet, asked for from the bar's menu or the empty feed.
+/// What the feed puts up when asked from elsewhere: the join sheet (the bar's
+/// menu, the empty feed) and why a post has nowhere to go.
 @MainActor
 final class GroupsFeedSheet: ObservableObject {
     static let shared = GroupsFeedSheet()
     @Published var isJoining = false
+    @Published var refused: GroupsFeedPost?
 }

@@ -39,7 +39,8 @@ struct MenuBarView: View {
     @State private var showingOwnProfile = false
     @State var showingAccountSwitcher = false
     #if os(macOS)
-    @State var showingCompose = false
+    /// The new post being written (`newPost`), and where it goes.
+    @State var composing: ComposeContext?
     /// The DM inbox is a sheet on this view, not on ProfileView, for the same
     /// reason iOS presents it from ContentView: a notification route has to be
     /// able to open it without depending on which tab happens to be mounted.
@@ -172,8 +173,8 @@ struct MenuBarView: View {
             .frame(minWidth: 560, minHeight: 620)
         }
         .modifier(AudioPublishSheetHost())
-        .sheet(isPresented: $showingCompose) {
-            ComposeView(onDismiss: { showingCompose = false })
+        .sheet(item: $composing) { post in
+            ComposeView(onDismiss: { composing = nil }, targetRelays: post.targetRelays)
                 .environmentObject(nostrService)
                 .environmentObject(configService)
         }
@@ -220,7 +221,7 @@ struct MenuBarView: View {
             MacWindow.pendingCompose = false
             // The only listener for object == 1, so ⌘N works app-wide.
             guard configService.activeAccountCanSign else { return }
-            showingCompose = true
+            newPost()
         }
         .onAppear {
             DMService.shared.startListening()
@@ -233,7 +234,7 @@ struct MenuBarView: View {
             // The status panel asks for a composer by setting this before the
             // window exists; this is the first moment a receiver could hear it.
             if MacWindow.consumePendingCompose(), configService.activeAccountCanSign {
-                showingCompose = true
+                newPost()
             }
             if let tab = MacWindow.consumePendingTab() { selectedTab = tab }
             // A notification tapped while this window did not exist left its

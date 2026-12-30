@@ -38,6 +38,7 @@ struct GroupsFeedView<Row: View, Grid: View, TrustItems: View>: View {
             .onChange(of: configService.config.globalShowsEveryone) { _, _ in model.regate() }
             .onChange(of: feedService.wotCacheRead) { _, _ in model.regate() }
             .modifier(GroupsFeedSheets())
+            .modifier(GroupsFeedPostRefusal())
     }
 
     /// What is open, and the posts that go with it. Apart from `body`: one
