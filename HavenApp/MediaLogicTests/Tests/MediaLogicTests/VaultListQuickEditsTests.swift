@@ -89,8 +89,8 @@ final class VaultListQuickEditsTests: XCTestCase {
     func testSaveInRelaysWaitsItsTurnToo() throws {
         let app = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("HavenApp")
-        let view = try String(contentsOf: app.appendingPathComponent("Views/RelayMatrixView.swift"), encoding: .utf8)
-        let save = try XCTUnwrap(view.components(separatedBy: "private func save(").last?.components(separatedBy: "private func commit(").first)
+        let saver = try String(contentsOf: app.appendingPathComponent("Services/RelayListSaver.swift"), encoding: .utf8)
+        let save = try XCTUnwrap(saver.components(separatedBy: "func save(").last?.components(separatedBy: "private func commit(").first)
         let turn = try XCTUnwrap(save.range(of: "DesktopVaultListEdit.inTurn {"))
         let look = try XCTUnwrap(save.range(of: "lookupRelayLists(for: account)"))
         XCTAssertLessThan(turn.lowerBound, look.lowerBound, "read in turn")

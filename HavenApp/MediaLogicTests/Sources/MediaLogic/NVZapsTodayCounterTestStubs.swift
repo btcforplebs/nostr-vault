@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 
 // Stand-ins for the app types NVZapsTodayCounter's `refresh()` and
@@ -7,14 +8,12 @@ import Foundation
 // `count(for:relays:at:using:)` and nothing they assert on goes through these.
 
 final class ConfigService {
-    struct Config {
-        var nostrURL = ""
-        func activeSigningMode() -> String { "local" }
-    }
-
     static let shared = ConfigService()
-    var activeAccountHexPubkey = ""
-    var config = Config()
+    @Published var activeAccountHexPubkey = ""
+    var config = HavenConfig()
+    /// How often `RelayListSaver` saved the settings.
+    var saves = 0
+    func save() { saves += 1 }
 }
 
 final class RelayProcessManager {

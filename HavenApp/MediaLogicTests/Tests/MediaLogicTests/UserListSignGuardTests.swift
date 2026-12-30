@@ -146,7 +146,8 @@ final class UserListSignGuardTests: XCTestCase {
 
     func testSaveInRelaysReadsTheNewestListAtSave() throws {
         let view = src("HavenApp/Views/RelayMatrixView.swift")
-        let save = view.components(separatedBy: "private func save(").last?
+        let saver = src("HavenApp/Services/RelayListSaver.swift")
+        let save = saver.components(separatedBy: "func save(").last?
             .components(separatedBy: "private func commit(").first ?? ""
         XCTAssertTrue(save.contains("await NostrService.shared.lookupRelayLists(for: account)"), "Save reads the lists again")
         // Each list checked on its own, so a refusal names the list (Tron #3508 1); RelaySaveTrail.checks runs
@@ -156,16 +157,17 @@ final class UserListSignGuardTests: XCTestCase {
         XCTAssertTrue(save.contains("RelaysPageLogic.refusal(relayList: checks.relayList, dmInbox: checks.dmInbox)"))
         XCTAssertTrue(src("HavenApp/Models/RelaySaveTrail.swift").contains("RelaysPageLogic.checks(opened:"))
         // An account switch starts a new trail, and a Save or answer from before it never counts (Tron, #4021).
-        let onSwitch = view.components(separatedBy: "$activeAccountHexPubkey").last?.components(separatedBy: "loadDraft()").first ?? ""
-        XCTAssertTrue(onSwitch.contains("trail.switchedAccount()"), onSwitch)
+        XCTAssertTrue(view.contains("$activeAccountHexPubkey"))
+        XCTAssertTrue(saver.contains("if account != self.account { switched(to: account) }"))
+        XCTAssertTrue(saver.contains("trail.switchedAccount()"))
         XCTAssertTrue(save.contains("guard draft == state, trail.isStill(visit, account: self.account) else"))
         // A lookup answers for the account and page it started on, or not at all, before it touches the draft.
-        let lookUp = view.components(separatedBy: "private func lookUp()").last?.components(separatedBy: "private func checkAgain()").first ?? ""
+        let lookUp = saver.components(separatedBy: "func lookUp(").last?.components(separatedBy: "func plan(for").first ?? ""
         let steps = ["let visit = trail.visit(account)", "lookupRelayLists(for: account)",
                      "guard trail.isStill(visit, account: self.account) else { return }",
                      "guard trail.reloads(from: published) else", "draft = state"].map { lookUp.range(of: $0)?.lowerBound }
         XCTAssertFalse(steps.contains(nil), lookUp)
         XCTAssertEqual(steps.compactMap { $0 }, steps.compactMap { $0 }.sorted())
-        XCTAssertEqual(view.components(separatedBy: "trail.settled(").count, view.components(separatedBy: "signedAt: signedAt, of: page)").count)
+        XCTAssertEqual(saver.components(separatedBy: "trail.settled(").count, saver.components(separatedBy: "signedAt: signedAt, of: page)").count)
     }
 }

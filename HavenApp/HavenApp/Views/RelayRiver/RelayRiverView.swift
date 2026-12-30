@@ -6,16 +6,20 @@ import UIKit
 /// Your relays as a river, the Web of Trust's sister: notes come in at the
 /// top, pass your devices with your group relays on both sides, and your posts go
 /// out at the bottom. Each dot in a stream is someone you follow; the bright
-/// ones that move are real notes arriving. Look only: it changes nothing.
+/// ones that move are real notes arriving. A card's buttons are `act`'s to do:
+/// the river itself changes nothing.
 ///
 /// Full bleed inside `RelaysTabView`, which keeps the card clear of the dock
 /// and of My Relays.
 struct RelayRiverView: View {
+    let act: (RiverAction, RiverSpot) -> Void
     @StateObject private var model = RelayRiverModel()
     @StateObject private var scene = RiverScene()
     @ObservedObject private var power = PowerSaveMode.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var picked: RiverPick?
+    /// VoiceOver goes to the card its action opened.
+    @AccessibilityFocusState private var onCard: Bool
     /// Moves the card in and out.
     @State private var stage = MotionStage()
     @State private var onScreen = false
@@ -114,7 +118,7 @@ struct RelayRiverView: View {
         .accessibilityElement()
         .accessibilityLabel(Text("Relay river"))
         .accessibilityValue(Text(model.loaded ? model.map.summary : "Loading"))
-        .accessibilityHint(Text("Actions go to each part and to your devices and group relays."))
+        .accessibilityHint(Text("Actions go to each part and to your relays, devices and group relays."))
         .accessibilityActions {
             ForEach(places, id: \.self) { place in
                 Button(place.menuTitle) { go(place, in: size) }
@@ -124,6 +128,10 @@ struct RelayRiverView: View {
                 Button("\(device.name), \(device.status)") { scene.open(in: size); pick(.device(device.id)) }
             }
             ForEach(model.map.groupRelays.prefix(20)) { relay in Button(relay.name) { pick(.groupRelay(relay.id)) } }
+            ForEach(model.map.sources.filter(\.mine)) { source in Button("Relay \(source.name)") { pick(.source(source.id)) } }
+            ForEach(model.map.sources.filter { !$0.mine }.prefix(20)) { source in
+                Button("People you follow use \(source.name)") { pick(.source(source.id)) }
+            }
             ForEach(model.map.outlets) { outlet in Button("Posting to \(outlet.name)") { pick(.outlet(outlet.id)) } }
         }
         .background { sizeKeeper(size) }
@@ -144,14 +152,17 @@ struct RelayRiverView: View {
     }
 
     @ViewBuilder private var card: some View {
-        if let picked, let card = RiverCard(picked, in: model.map, close: { pick(nil) }) {
+        if let picked, let card = RiverCard(picked, in: model.map, act: act, openGroup: { GroupChatRoute.show($0) }, close: { pick(nil) }) {
             card.padding(.horizontal, 16).padding(.bottom, 12)
+                .accessibilityElement(children: .contain)
+                .accessibilityFocused($onCard)
                 .transition(Motion.cardRise)
         }
     }
 
     private func pick(_ pick: RiverPick?) {
         stage.move { picked = pick }
+        if pick != nil { DispatchQueue.main.async { onCard = true } }
         scene.touch()
     }
 
