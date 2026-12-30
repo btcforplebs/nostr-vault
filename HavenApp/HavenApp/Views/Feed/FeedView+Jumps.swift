@@ -47,6 +47,10 @@ extension FeedView {
         let lines = threadLineTops, hold = lines.foldHold, stage = MotionStage.feed
         hold.begin(rootId, isOpen: isOpen, contentTop: lines.contentTop, turnsAround: stage.isMoving,
                    scroll: placeList(proxy), arrived: restList(proxy, on: rootId))
+        // Cards that waited above the hidden post land once the fold is over.
+        if closesOpen, rowStore.aboveOpenWaits {
+            rowStore.foldedLineId = feedThreads.first { $0.rootId == rootId }?.entries.last?.note.id
+        }
         stage.move {
             hold.run(isOpen: isOpen)
             if closesOpen { expandedNoteId = nil }
@@ -55,20 +59,25 @@ extension FeedView {
     }
 
     /// Before the cards regroup at rest: an open post on screen stays where it
-    /// is. iOS 26.5 put it off the screen when a card came in above it.
+    /// is. iOS 26.5 put it off the screen when a card came in above it. So does
+    /// the end of a thread whose open post "Show fewer" just hid.
     func holdOpenPost() {
         let lines = threadLineTops
-        guard let id = expandedNoteId, let top = lines.contentTops[id], MotionStage.feed.isResting,
-              FeedStayPut.holdsOpenPost(top: lines.contentTop + top, height: lines.openHeight,
+        guard let id = heldLineId, let top = lines.contentTops[id], MotionStage.feed.isResting,
+              FeedStayPut.holdsOpenPost(top: lines.contentTop + top, height: expandedNoteId == nil ? 1 : lines.openHeight,
                                         viewportHeight: lines.viewportHeight, isAtTop: isAtTop) else { return }
         lines.foldHold.stay(id, at: lines.contentTop + top, lineTop: top)
     }
+
+    /// The post the reader is with: the open one, else the last line of the
+    /// thread that was just folded over it.
+    var heldLineId: String? { expandedNoteId ?? rowStore.foldedLineId }
 
     /// After it: a refresh can move the open post's own card far away. The
     /// list goes to that card, and `holdOpenPost` puts the post back in place.
     func findOpenPost<CardID: Hashable>(in cardId: CardID?) {
         let lines = threadLineTops
-        guard let id = expandedNoteId, let cardId else { return }
+        guard let id = heldLineId, let cardId else { return }
         NextFrame.run {
             guard lines.foldHold.hasLost(id), !MotionStage.feed.fingerIsDown else { return }
             lines.proxy?.scrollTo(cardId, anchor: .top)

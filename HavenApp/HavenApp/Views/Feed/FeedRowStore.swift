@@ -45,6 +45,9 @@ final class FeedRowStore: ObservableObject {
     /// A regroup changed cards above the open post and left them as shown
     /// (`FeedThreadRegroup.underOpenPost`): they land when it closes.
     var aboveOpenWaits = false
+    /// The last line of a thread "Show fewer" folded over the open post while
+    /// cards waited above it: held in place when they land.
+    var foldedLineId: String?
     /// See FeedView's `frozenThreadKeys`.
     var frozenThreadKeys: [String: Date] = [:]
     /// Rows drawn before they were in `rows`; see `FeedRowDrafts`. Not
