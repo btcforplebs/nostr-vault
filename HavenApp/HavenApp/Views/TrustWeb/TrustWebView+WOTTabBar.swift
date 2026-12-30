@@ -52,14 +52,13 @@ extension TrustWebView {
     }
 
     #if os(iOS)
-    /// Search, then one ⋯ menu holding the two filters and Live stars
-    /// (Logen 2026-12-19: fewer icons on the bar), then the flip to your relays.
+    /// Search, then the flip to your relays. The two filters and Live stars
+    /// are in My Web (Logen 2026-12-30: no ⋯ menu here).
     private func trailingPill(buttonWidth: CGFloat, spacing: CGFloat) -> some View {
         HStack(spacing: spacing) {
             IconFilterButton(icon: "magnifyingglass", tooltip: "Search",
                              isSelected: searchOpen, color: .havenPurple) { toggleSearch() }
                 .tutorialAnchor(TutorialContent.wotSearch)
-            WotBarMoreMenu(filters: filters, toggle: toggle, width: buttonWidth)
             WebSideFlip(from: .trust, width: buttonWidth)
         }
         .environment(\.filterButtonWidth, buttonWidth)
@@ -253,39 +252,3 @@ extension TrustWebView {
         }
     }
 }
-
-#if os(iOS)
-/// The WOT bar's ⋯ menu: the filters and Live stars as ticked rows. The ⋯
-/// turns purple while a filter is on. Live rings are always on (Logen, 12-19).
-struct WotBarMoreMenu: View {
-    let filters: Set<TrustMap.Filter>
-    let toggle: (TrustMap.Filter) -> Void
-    let width: CGFloat
-    @AppStorage(LiveArcsSetting.key) private var stars = LiveArcsSetting.defaultOn
-
-    var body: some View {
-        Menu {
-            Section("Show only") {
-                ForEach(TrustMap.Filter.allCases, id: \.self) { filter in
-                    Toggle(isOn: Binding(get: { filters.contains(filter) }, set: { _ in toggle(filter) })) {
-                        Label(filter.title, systemImage: filter.symbolName)
-                    }
-                }
-            }
-            Section("Live") {
-                Toggle(isOn: $stars) { Label("Live stars", systemImage: "antenna.radiowaves.left.and.right") }
-                // Plain line: what the always-on live rings contact (Logen, 12-19).
-                Text("Live rings check HiveTalk and live relays")
-            }
-        } label: {
-            Image(systemName: "ellipsis")
-                .font(.appSystem(size: 17, weight: .semibold))
-                .foregroundColor(filters.isEmpty ? .secondary : .havenPurple)
-                .frame(width: width, height: IconFilterButton.minHeight)
-                .contentShape(Rectangle())
-        }
-        .menuIndicator(.hidden)
-        .accessibilityLabel(Text("More"))
-    }
-}
-#endif

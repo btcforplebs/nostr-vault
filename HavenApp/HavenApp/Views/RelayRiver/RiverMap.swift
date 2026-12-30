@@ -19,6 +19,9 @@ struct RiverMap: Equatable {
         let messages: Bool
         /// The account posts there too: it is also an `Outlet`.
         var postsHere = false
+        /// In one of the account's own three lists, not only read for follows.
+        var mine = false
+        var actions: [RiverAction] { mine ? RiverAction.yours : RiverAction.theirs }
         /// It has a stream; the rest are the faint dots around the river.
         var flows: Bool { reading || messages }
     }
@@ -40,6 +43,8 @@ struct RiverMap: Equatable {
             let name: String
             /// nil until the relay says who is in it (it may hide that).
             let people: Int?
+            /// Its chat in Messages.
+            var ref: GroupRef?
         }
 
         let id: String
@@ -60,7 +65,7 @@ struct RiverMap: Equatable {
             let groups = relay.chats.map { chat in
                 let people = members(chat.ref).map(Set.init)
                 everyone.formUnion(people ?? [])
-                return Group(id: chat.id, name: shown(chat.name), people: people?.count)
+                return Group(id: chat.id, name: shown(chat.name), people: people?.count, ref: chat.ref)
             }
             self.init(id: relay.url, name: shown(relay.name), host: GroupRef(relayURL: relay.url, groupId: "").host,
                       groups: groups, people: everyone.sorted())
@@ -113,12 +118,14 @@ struct RiverMap: Equatable {
         }
         let read = Set(usable(lists.read + lists.planned)), messages = Set(usable(lists.messages))
         let write = usable(lists.write), writeSet = Set(write)
+        let mine = Set(usable(lists.read)).union(writeSet).union(messages)
         let writers = people(follows, posts), readers = people(follows, reads)
 
         let keys = Set(usable(writers.keys.filter(RelayMatrix.isPublicRelay))).union(read).union(messages)
         let all = keys.map {
             Source(id: $0, name: RelayMatrix.label($0), people: writers[$0] ?? [], reading: read.contains($0),
-                   messages: messages.contains($0), postsHere: writeSet.contains($0))
+                   messages: messages.contains($0), postsHere: writeSet.contains($0),
+                   mine: mine.contains($0))
         }.sorted {
             if $0.flows != $1.flows { return $0.flows }
             return $0.people.count != $1.people.count ? $0.people.count > $1.people.count : $0.id < $1.id

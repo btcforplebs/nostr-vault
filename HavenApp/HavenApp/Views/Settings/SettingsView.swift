@@ -52,6 +52,7 @@ struct SettingsView: View {
     enum SettingsTab: String, CaseIterable, Identifiable {
         case accounts = "Accounts & Keys"
         case blocked = "Blocked"
+        case mutedWords = "Muted Words"
         case recentlyDeleted = "Recently Deleted"
         case listBackups = "List backups"
         case wallet = "Wallet"
@@ -95,6 +96,7 @@ struct SettingsView: View {
             switch self {
             case .accounts: return "person.badge.key"
             case .blocked: return "person.crop.circle.badge.xmark"
+            case .mutedWords: return "text.badge.xmark"
             case .recentlyDeleted: return "trash"
             case .listBackups: return "clock.arrow.circlepath"
             case .wallet: return "bitcoinsign.circle"
@@ -139,7 +141,7 @@ struct SettingsView: View {
         let relayTabs: [SettingsTab] = [.devices, .relayAccess, .importNotes, .backup]
         #endif
         return [
-            ("Account", [.accounts, .blocked, .recentlyDeleted, .listBackups, .wallet, .privacy]),
+            ("Account", [.accounts, .blocked, .mutedWords, .recentlyDeleted, .listBackups, .wallet, .privacy]),
             ("Feed & Display", [.feed, .appearance]),
             ("Notifications", [.pushNotifications]),
             ("Relays", [.relays, .blossom]),
@@ -226,7 +228,7 @@ struct SettingsView: View {
 
         var tabs: [SettingsTab] {
             switch self {
-            case .account: return [.accounts, .wallet, .bitcoin, .privacy, .blocked]
+            case .account: return [.accounts, .wallet, .bitcoin, .privacy, .blocked, .mutedWords]
             case .vault: return [.startup, .devices, .relayAccess, .desktopVaults, .advanced]
             case .relaysMedia: return [.relays, .blossom]
             case .backups: return [.backup, .listBackups, .recentlyDeleted, .importNotes]
@@ -818,6 +820,7 @@ struct SettingsView: View {
         switch tab {
         case .accounts: return .blue
         case .blocked: return .red
+        case .mutedWords: return .orange
         case .recentlyDeleted: return .gray
         case .appearance: return .purple
         case .feed: return .pink
@@ -882,6 +885,7 @@ struct SettingsView: View {
             switch tab {
             case .accounts: AccountsSettingsView()
             case .blocked: BlockedSettingsView()
+            case .mutedWords: MutedWordsSettingsView()
             case .recentlyDeleted: RecentlyDeletedSettingsView()
             case .appearance: AppearanceSettingsView()
             case .feed: FeedSettingsView()

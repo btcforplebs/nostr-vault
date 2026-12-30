@@ -92,7 +92,8 @@ extension TrustWebView {
                 myWebOpen = false
             },
             onFilter: { filter in
-                if !filters.contains(filter) { toggle(filter) }
+                // On or off: the bar has no switch of its own for them.
+                toggle(filter)
                 myWebOpen = false
             },
             onPerson: { picked in
@@ -112,7 +113,7 @@ extension TrustWebView {
 /// My Web: what the WOT tab's globe holds, in numbers, and who is new in it.
 /// A row puts that part of your web on the globe and closes the page; a face
 /// opens that person's card. Live stars has its three switches here
-/// (`LiveStarsSwitches`); the bar's antenna is the first of them.
+/// (`LiveStarsSwitches`).
 struct MyWebDashboardView: View {
     let me: String
     let counts: [TrustMap.Layer: Int]
@@ -172,11 +173,11 @@ struct MyWebDashboardView: View {
                 DashboardSection(title: "With you") {
                     countRow(icon: TrustMap.Filter.talk.symbolName, title: TrustMap.Filter.talk.title,
                              detail: "Replies, reposts, likes and zaps, either way",
-                             count: talk, selected: filters.contains(.talk)) { onFilter(.talk) }
+                             count: talk, selected: filters.contains(.talk), turnsOff: true) { onFilter(.talk) }
                     DashboardDivider()
                     countRow(icon: TrustMap.Filter.followsBack.symbolName, title: TrustMap.Filter.followsBack.title,
                              detail: followsBackDetail,
-                             count: followsBack, selected: filters.contains(.followsBack)) { onFilter(.followsBack) }
+                             count: followsBack, selected: filters.contains(.followsBack), turnsOff: true) { onFilter(.followsBack) }
                 }
                 MyWebDesktopVaultSection(onPick: onRingPick)
                 DashboardSection(title: "Live stars") { LiveStarsSwitches() }
@@ -253,7 +254,7 @@ struct MyWebDashboardView: View {
     }
 
     private func countRow(icon: String, title: String, detail: String, count: Int?, selected: Bool,
-                          action: @escaping () -> Void) -> some View {
+                          turnsOff: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 12) {
                 RowIcon(icon: icon, state: .info)
@@ -274,7 +275,7 @@ struct MyWebDashboardView: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(title))
         .accessibilityValue(Text(count.map { "\($0.formatted()) people" } ?? "Not known yet"))
-        .accessibilityHint(Text("Shows them on the globe"))
+        .accessibilityHint(Text(turnsOff && selected ? "Turns this filter off" : "Shows them on the globe"))
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

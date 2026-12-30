@@ -18,6 +18,16 @@ struct LiveStarsSwitches: View {
             DashboardDivider()
             row($extras, icon: "bolt.heart", title: "Likes, reposts and zaps")
                 .disabled(!on)
+            DashboardDivider()
+            // Plain line: what the always-on live rings contact (Logen, 12-19).
+            Text("Live rings check HiveTalk and live relays")
+                .font(.appSystem(size: 12))
+                .foregroundColor(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.leading, 56)
+                .padding(.trailing, 14)
+                .padding(.vertical, 9)
         }
     }
 

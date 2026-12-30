@@ -4,6 +4,7 @@ import Foundation
 // (the signer). The tests pass their own authorisation, so nothing is signed.
 
 final class NostrService {
+    static let shared = NostrService()
     func signEventAsync(kind: Int, content: String, tags: [[String]]) async -> NostrEvent? { nil }
 }
 

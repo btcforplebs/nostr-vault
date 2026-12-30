@@ -78,4 +78,10 @@ enum GroupChatRoute {
             DMInboxRoute.shared.open(.group(ref))
         }
     }
+
+    /// Shows a group relay's chats in Messages.
+    static func show(relay url: String) {
+        NotificationCenter.default.post(name: .havenOpenDMInbox, object: nil)
+        DMInboxRoute.shared.open(.relay(url))
+    }
 }
