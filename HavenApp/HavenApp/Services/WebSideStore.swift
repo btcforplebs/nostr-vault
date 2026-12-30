@@ -13,6 +13,8 @@ final class WebSideStore: ObservableObject {
         side = .restored(UserDefaults.standard.string(forKey: Self.key))
     }
 
+    func flip() { show(side.other) }
+
     func show(_ next: WebSide) {
         guard next != side else { return }
         side = next
