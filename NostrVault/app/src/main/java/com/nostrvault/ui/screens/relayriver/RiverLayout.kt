@@ -5,6 +5,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
@@ -103,10 +104,11 @@ internal class RiverLayout(map: RiverMap, val width: Float) {
     }
 
     val core = Offset(width / 2, CORE_Y)
-    /** None until the first read is in: one spot for each device, never more. This phone first. */
-    val devices: List<Offset> = if (map.devices.isEmpty()) emptyList() else {
-        listOf(core) + AROUND.take(map.devices.size - 1).map { core + it }
-    }
+    /**
+     * Where each device sits inside the opened middle, this phone first. None
+     * until the first read is in, and never more spots than devices.
+     */
+    val devices: List<Offset> = seats(min(map.devices.size, MAX_DEVICES + 1)).map { core + it }
     val groups: List<Circle> = placeGroups(map.groups)
     val sources: List<Offset>
     val outlets: List<Offset>
@@ -143,9 +145,6 @@ internal class RiverLayout(map: RiverMap, val width: Float) {
 
     // The top
 
-    /** The river's own bend, left and right down the middle. */
-    private fun bend(y: Float): Float = core.x + 24 * sin((y - 345) / 78) * smooth(0f, 90f, abs(y - 345))
-
     private fun placeSources(list: List<RiverMap.Source>): List<Offset> {
         val out = ArrayList<Offset>(list.size)
         list.forEachIndexed { i, source ->
@@ -159,7 +158,7 @@ internal class RiverLayout(map: RiverMap, val width: Float) {
             var far = -1f
             repeat(14) {
                 val p = Offset(random.next(edge, width - edge), random.next(top, bottom))
-                if (p.y > 70 && abs(p.x - bend(p.y)) < (if (named) 52 else 26) + max(0f, p.y - 120) * 0.12f) return@repeat
+                if (p.y > 70 && abs(p.x - core.x) < (if (named) 52 else 26) + max(0f, p.y - 120) * 0.12f) return@repeat
                 val clear = out.minOfOrNull { distance(it, p) } ?: 1000f
                 if (clear > far) { far = clear; best = p }
             }
@@ -168,96 +167,84 @@ internal class RiverLayout(map: RiverMap, val width: Float) {
         return out
     }
 
+    /**
+     * Every stream joins one straight trunk down the middle, evenly spread over
+     * the middle shape's top edge.
+     */
     private fun runIn(list: List<RiverMap.Source>): List<Strand> {
+        class Join(val relay: Int, val y: Float, val left: Boolean) {
+            val strands = min(6, 2 + list[relay].people.size / 14)
+        }
+        val joins = list.indices.filter { list[it].flows }.map {
+            Join(it, min(338f, max(120f, sources[it].y + 46 + abs(sources[it].x - core.x) * 0.2f)), left = sources[it].x < core.x)
+        }.sortedWith(compareBy({ it.y }, { it.relay }))
+        // Left to right. Whoever joins later joins on the outside, so no two cross.
+        val order = joins.filter { it.left }.reversed() + joins.filterNot { it.left }
+        val lanes = lanes(order.sumOf { it.strands }, 1.1f)
         val out = ArrayList<Strand>()
-        for (side in floatArrayOf(-1f, 1f)) {
-            // Whoever joins later joins on the outside, so no two cross.
-            val joins = list.indices
-                .filter { list[it].flows && (sources[it].x < bend(max(60f, sources[it].y))) == (side < 0) }
-                .map { it to min(338f, max(120f, sources[it].y + 46 + abs(sources[it].x - core.x) * 0.2f)) }
-                .sortedWith(compareBy({ it.second }, { it.first }))
-            val counts = joins.map { min(6, 2 + list[it.first].people.size / 14) }
-            // The trunk stays between the devices beside it, however many run.
-            val step = min(0.62f, 27f / max(1, counts.sum()))
-            var lane = 0.3f
-            joins.forEachIndexed { n, (relay, joinY) ->
-                val random = Seeded(list[relay].id + "in")
-                val strands = ArrayList<Strand>()
-                repeat(counts[n]) {
-                    lane += step
-                    val off = lane * side
-                    val p = curve(sources[relay], Offset(bend(joinY) + off, joinY))
-                    var y = joinY + 8
-                    while (y < 345) { p += Offset(bend(y) + off, y); y += 8 }
-                    if (lane < 13) {
-                        // The middle of the river runs straight down into you.
-                        p.join(Offset(core.x + off * 0.8f, core.y - 14), 14)
-                    } else {
-                        // The rest pass the devices above and come in beside you.
-                        p.join(Offset(core.x + side * (22 + lane * 0.62f), core.y - 26), 22)
-                        p.join(Offset(core.x + side * 14, core.y + random.next(-4.0, 12.0)), 18)
-                    }
-                    strands += Strand(p, relay, phase = random.next(0.0, 6.28))
-                }
-                seat(list[relay].people, strands)
-                out += strands
+        for (join in order) {
+            val random = Seeded(list[join.relay].id + "in")
+            val strands = List(join.strands) { k ->
+                val x = core.x + lanes[out.size + k]
+                val p = curve(sources[join.relay], Offset(x, join.y))
+                var y = join.y + 8
+                while (y < core.y - UNIT_EDGE) { p += Offset(x, y); y += 8 }
+                p += Offset(x, core.y - UNIT_EDGE + UNDER)
+                Strand(p, join.relay, phase = random.next(0.0, 6.28))
             }
+            seat(list[join.relay].people, strands)
+            out += strands
         }
         return out
     }
 
     // The bottom
 
+    /**
+     * Always mirrored about the middle. One row while there is room for the
+     * names; past that up to three, no relay straight under another, so no
+     * stream runs through a relay on its way to the next.
+     */
     private fun placeOutlets(count: Int): List<Offset> {
-        if (count == 0) return emptyList()
-        val columns = max(1, min(count, ((width - 40) / 112).toInt()))
-        val rows = (count + columns - 1) / columns
-        val top = if (rows == 1) 650f else 606f
-        val gap = if (rows == 1) 0f else min(52f, 104f / (rows - 1))
-        return (0 until count).map { i ->
-            val row = i / columns
-            val column = i % columns
-            val inRow = min(columns, count - row * columns)
-            val spread = min(width - 120, (inRow - 1) * 220f)
-            val t = if (inRow == 1) 0f else column.toFloat() / (inRow - 1) - 0.5f
-            // Neighbours sit a little higher and lower, so names have room.
-            val dip = if (column % 2 == 0) 0f else if (rows == 1) 34f else 12f
-            val nudge = if (inRow == 1 && row > 0) 40f else 0f
-            Offset(core.x + t * spread + nudge, top + row * gap + dip)
+        val columns = max(1, ((width - 40) / 112).toInt())
+        val half = (width - 120) / 2
+        if (count <= columns) {
+            val pitch = min(220f, 2 * half / max(1, count - 1))
+            return (0 until count).map {
+                // Close neighbours sit a little higher and lower, so names have room.
+                Offset(core.x + (it - (count - 1) / 2f) * pitch, if (min(it, count - 1 - it) % 2 == 1 && pitch < 150) 684f else 650f)
+            }
         }
+        val spots = when {
+            columns == 3 && count in OUT_SPOTS -> OUT_SPOTS.getValue(count)
+            // Evenly across, stepping down from both sides.
+            else -> List(count) { (2f * it / (count - 1) - 1) to min(it, count - 1 - it) % 3 }
+        }
+        val deep = spots.maxOf { it.second }
+        return spots.map { (across, row) -> Offset(core.x + across * half, if (deep == 1) 606f + 52 * row else 596f + 50 * row) }
     }
 
+    /** Every stream leaves the middle shape's bottom edge straight down, and fans out to its relay. */
     private fun runOut(list: List<RiverMap.Outlet>): List<Strand> {
         val out = ArrayList<Strand>()
-        list.forEachIndexed { i, outlet ->
-            val random = Seeded(outlet.id + "out")
+        // Left to right, so no two cross on the way.
+        val order = list.indices.sortedWith(compareBy({ outlets[it].x }, { outlets[it].y }))
+        val lanes = lanes(list.size * OUT_STRANDS, 1.6f)
+        for (i in order) {
+            val random = Seeded(list[i].id + "out")
             val end = outlets[i]
-            val lane = (i - (list.size - 1) / 2f) * min(9f, 34f / max(1, list.size))
-            val strands = ArrayList<Strand>()
             val starts = ArrayList<Float>()
-            for (k in 0 until 7) {
-                val l = (k - 3) / 3f
-                val meet = Offset(core.x + lane + l * 3.5f, 556f)
-                val p: MutableList<Offset>
-                if (abs(l) < 0.4f) {
-                    p = curve(Offset(core.x + l * 12, core.y + 12), meet, 16)
-                } else {
-                    // Around the outside of the devices below, and back in.
-                    val side = if (l < 0) -1f else 1f
-                    val x = core.x + side * (84 + abs(l) * 5 + lane * 0.12f)
-                    p = curve(Offset(core.x + side * 14, core.y + 6), Offset(x, 478f), 20)
-                    p.join(Offset(x, 498f), 8)
-                    p.join(meet, 26)
-                }
-                p.join(Offset(end.x + l * 3, end.y), 28)
+            val strands = List(OUT_STRANDS) { k ->
+                val l = (k - (OUT_STRANDS - 1) / 2f) / ((OUT_STRANDS - 1) / 2f)
+                val x = core.x + lanes[out.size + k]
+                val p = mutableListOf(Offset(x, core.y + UNIT_EDGE - UNDER), Offset(x, core.y + UNIT_EDGE))
+                p.join(Offset(end.x + l * 3, end.y), 30)
                 val start = p.size - 1
                 p.join(Offset(end.x + l * 44 + (end.x - core.x) * 0.2f, 930f), 14)
-                val strand = Strand(p, i, phase = random.next(0.0, 6.28), tied = start)
-                strands += strand
-                starts += strand.at[start]
+                Strand(p, i, phase = random.next(0.0, 6.28), tied = start).also { starts += it.at[start] }
             }
             // Your readers are past the relay, where your posts go on to.
-            seat(outlet.people, strands, starts)
+            seat(list[i].people, strands, starts)
             out += strands
         }
         return out
@@ -297,9 +284,21 @@ internal class RiverLayout(map: RiverMap, val width: Float) {
     companion object {
         const val HEIGHT = 874f
         const val CORE_Y = 437f
-        const val CORE_RADIUS = 20f
-        const val DEVICE_RADIUS = 16f
-        /** Paired devices drawn around this phone. */
+        /** The middle: one ten-sided shape, and how big it gets opened to show the devices. */
+        const val UNIT_RADIUS = 64f
+        const val UNIT_OPEN_RADIUS = 90f
+        const val UNIT_SIDES = 10
+        /** From its centre to its flat top and bottom edges, where the streams meet it. */
+        val UNIT_EDGE = edge(UNIT_RADIUS)
+        /** How far the streams run on under it, so none ends short of its edge. */
+        private const val UNDER = 8f
+        /** Half the width of the streams at its edge: a little less than the edge. */
+        private const val TRUNK = 17f
+        /** Lines to each relay you post to. */
+        private const val OUT_STRANDS = 7
+        const val CORE_RADIUS = 12f
+        const val DEVICE_RADIUS = 9.5f
+        /** Paired devices drawn with this phone. */
         const val MAX_DEVICES = 6
         const val MAX_GROUPS_PER_SIDE = 24
         /** People drawn on one relay's streams. */
@@ -309,8 +308,44 @@ internal class RiverLayout(map: RiverMap, val width: Float) {
         /** The narrowest world: a phone's. */
         const val MIN_WIDTH = 402f
 
-        private val AROUND = listOf(Offset(-58f, -50f), Offset(58f, 50f), Offset(58f, -50f), Offset(-58f, 50f),
-            Offset(-72f, 0f), Offset(72f, 0f))
+        /** A corner of the middle shape, from its centre. The top and bottom are flat. */
+        fun corner(i: Int, radius: Float): Offset {
+            val turn = i * 2 * PI.toFloat() / UNIT_SIDES
+            return Offset(cos(turn) * radius, sin(turn) * radius)
+        }
+
+        /** From the middle shape's centre to the middle of a side. */
+        fun edge(radius: Float): Float = radius * cos(PI.toFloat() / UNIT_SIDES)
+
+        /** This phone in the middle and the rest evenly round it; two sit side by side. */
+        fun seats(count: Int): List<Offset> = when (count) {
+            0 -> emptyList()
+            1 -> listOf(Offset.Zero)
+            2 -> listOf(Offset(-28f, 0f), Offset(28f, 0f))
+            else -> {
+                val around = count - 1
+                // Level with the phone, or its flat side up, so left and right always match.
+                val first = when (around) { 2, 6 -> 0.0; 4 -> -PI / 4; else -> -PI / 2 }
+                listOf(Offset.Zero) + (0 until around).map {
+                    val turn = first + it * 2 * PI / around
+                    Offset((cos(turn) * 52).toFloat(), (sin(turn) * 50).toFloat())
+                }
+            }
+        }
+
+        /** On a phone, where every name still fits: how far across from the middle, and which row. */
+        private val OUT_SPOTS: Map<Int, List<Pair<Float, Int>>> = run {
+            fun pair(x: Float, row: Int) = listOf(-x to row, x to row)
+            val four = pair(1f, 0) + pair(0.5f, 1)
+            val six = pair(1f, 0) + pair(0.75f, 1) + pair(0.46f, 2)
+            mapOf(4 to four, 5 to four + (0f to 0), 6 to six, 7 to six + (0f to 0))
+        }
+
+        /** [count] lines side by side about the middle, [gap] apart or closer when there are many. */
+        private fun lanes(count: Int, gap: Float): FloatArray {
+            val step = min(gap, 2 * TRUNK / max(1, count - 1))
+            return FloatArray(count) { (it - (count - 1) / 2f) * step }
+        }
 
         fun worldWidth(size: Size): Float =
             if (size.height <= 0) MIN_WIDTH else (HEIGHT * size.width / size.height).coerceIn(MIN_WIDTH, 1700f)

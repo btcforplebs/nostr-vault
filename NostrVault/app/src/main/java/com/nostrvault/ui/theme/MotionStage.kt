@@ -15,6 +15,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.navigation.NavGraphBuilder
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.NavHost
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -117,3 +120,17 @@ internal fun cardTransition(reduced: Boolean): Pair<EnterTransition, ExitTransit
     if (reduced) return fade
     return fade.first + slideInVertically(Motion.control()) { it / 2 } to fade.second + slideOutVertically(Motion.control()) { it / 2 }
 }
+
+/**
+ * Pages inside a panel, one opening over the other with the app's own push:
+ * into depth and back out. Under Reduce Motion they only fade.
+ */
+@Composable
+fun PushNavHost(navController: NavHostController, startDestination: String, modifier: Modifier = Modifier, pages: NavGraphBuilder.() -> Unit) = NavHost(
+    navController, startDestination, modifier,
+    enterTransition = { ShellMotion.growIn(Motion.fade(), from = 0.80f) },
+    exitTransition = { ShellMotion.growOut(Motion.fade(), to = 1.10f) },
+    popEnterTransition = { ShellMotion.growIn(Motion.fade(), from = 1.10f) },
+    popExitTransition = { ShellMotion.growOut(Motion.fade(), to = 0.80f) },
+    builder = pages,
+)

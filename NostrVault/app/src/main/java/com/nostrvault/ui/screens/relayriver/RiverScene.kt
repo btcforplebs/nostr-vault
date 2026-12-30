@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import com.nostrvault.data.model.GlobeCamera
+import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
 
@@ -31,6 +32,13 @@ internal class RiverScene(private val clock: () -> Double = { System.nanoTime() 
     var frame by mutableLongStateOf(0L)
         private set
 
+    /** The middle is opened up and shows the devices. */
+    var open by mutableStateOf(false)
+        private set
+    /** How far it has opened, 0 to 1. */
+    var opened = 0f
+        private set
+
     val camera = RiverCamera()
     var map = RiverMap()
         private set
@@ -52,7 +60,12 @@ internal class RiverScene(private val clock: () -> Double = { System.nanoTime() 
     /** A finger is on it. */
     var touching = false
     /** Under a finger or on the way somewhere: every frame the screen has. */
-    val quick: Boolean get() = touching || camera.flying
+    val quick: Boolean get() = touching || camera.flying || turning
+
+    /** The middle is on its way open or closed. */
+    private val turning: Boolean get() = opened != if (open) 1f else 0f
+    /** The middle shape's size now, in the world's points. */
+    val unitRadius: Float get() = RiverLayout.UNIT_RADIUS + (RiverLayout.UNIT_OPEN_RADIUS - RiverLayout.UNIT_RADIUS) * opened
 
     private var strands: Map<String, List<RiverLayout.Strand>> = emptyMap()
     private val waiting = ArrayDeque<RiverLayout.Strand>()
@@ -105,10 +118,29 @@ internal class RiverScene(private val clock: () -> Double = { System.nanoTime() 
         waiting.clear()
     }
 
+    /** Goes to a part of the river. The middle opens when it is that part, and closes when it isn't. */
     fun fly(to: RiverPlace, size: Size) {
         val target = to.target(layout, size) ?: return
+        turn(open = to == RiverPlace.DEVICES)
         camera.fly(target.center, target.zoom, animated = !reduceMotion)
         touch()
+    }
+
+    fun close() = turn(open = false)
+
+    private fun turn(open: Boolean) {
+        this.open = open
+        if (reduceMotion) opened = if (open) 1f else 0f
+        touch()
+    }
+
+    private fun stepOpening(dt: Double) {
+        // Zoomed back out, there is no room for them: one shape again.
+        if (open && camera.heading.zoom < RiverPlace.OPEN_ABOVE) open = false
+        val goal = if (open) 1f else 0f
+        if (opened == goal) return
+        opened += (goal - opened) * (1 - exp(-dt.toFloat() * 7f))
+        if (reduceMotion || kotlin.math.abs(goal - opened) < 0.004f) opened = goal
     }
 
     fun tick(now: Double) {
@@ -116,6 +148,7 @@ internal class RiverScene(private val clock: () -> Double = { System.nanoTime() 
         lastTick = now
         this.now = now
         camera.step(dt)
+        stepOpening(dt)
         val busy = flights.isNotEmpty() || waiting.isNotEmpty()
         val flows = !reduceMotion && (busy || now - lastTouch <= GlobeCamera.SLEEP_AFTER)
         if (flows) current += dt
@@ -125,7 +158,7 @@ internal class RiverScene(private val clock: () -> Double = { System.nanoTime() 
             flights = flights + Flight(waiting.removeFirst(), now)
         }
         place = RiverPlace.at(camera, layout)
-        if (!flows && !touching && now - lastTouch > 0.6 && !camera.flying) awake = false
+        if (!flows && !touching && now - lastTouch > 0.6 && !camera.flying && !turning) awake = false
         frame++
     }
 
@@ -136,7 +169,10 @@ internal class RiverScene(private val clock: () -> Double = { System.nanoTime() 
             .map { it to RiverLayout.distance(camera.screen(points[it], size), point) }
             .filter { (i, gap) -> gap < reach(i) }
             .minByOrNull { it.second }?.first
-        nearest(layout.devices) { max(22 * dp, RiverLayout.CORE_RADIUS * scale) }?.let { return RiverPick.Device(map.devices[it].id) }
+        if (onUnit(point, size)) {
+            if (!open) return RiverPick.Unit
+            return nearest(layout.devices) { max(24 * dp, RiverLayout.CORE_RADIUS * scale) }?.let { RiverPick.Device(map.devices[it].id) }
+        }
         nearest(layout.groups.map { it.center }) { max(22 * dp, layout.groups[it].radius * scale) }
             ?.let { return RiverPick.Group(map.groups[it].id) }
         nearest(layout.outlets) { 28 * dp }?.let { return RiverPick.Outlet(map.outlets[it].id) }
@@ -145,6 +181,10 @@ internal class RiverScene(private val clock: () -> Double = { System.nanoTime() 
         val source = nearest(layout.sources.take(flowing)) { 26 * dp } ?: nearest(layout.sources) { 18 * dp }
         return source?.let { RiverPick.Source(map.sources[it].id) }
     }
+
+    /** On the middle shape, whatever size it is now. */
+    fun onUnit(point: Offset, size: Size): Boolean =
+        layout.devices.isNotEmpty() && RiverLayout.distance(camera.world(point, size), layout.core) < unitRadius
 
     companion object {
         /** A note's points a second, in the world's own points. */

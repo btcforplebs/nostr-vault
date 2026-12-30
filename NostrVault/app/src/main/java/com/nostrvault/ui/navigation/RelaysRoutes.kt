@@ -11,11 +11,17 @@ import com.nostrvault.ui.screens.settings.RelayStatusScreen
 import com.nostrvault.ui.screens.settings.RelaysAdvancedScreen
 import com.nostrvault.ui.screens.settings.RelaysSimpleScreen
 
-/** Settings › Relays and every page it opens, lifted from [settingsRoutes]. */
-internal fun NavGraphBuilder.relaysRoutes(navController: NavHostController) {
+/**
+ * Settings › Relays and every page it opens: in Settings, and in [MyRelaysPanel].
+ * [onLeave]: Back on the Relays page itself.
+ */
+internal fun NavGraphBuilder.relaysRoutes(
+    navController: NavHostController,
+    onLeave: () -> Unit = { navController.popBackStack() },
+) {
     composable(Screen.Relays.route) {
         RelaysSimpleScreen(
-            onBack = { navController.popBackStack() },
+            onBack = onLeave,
             onOpenAdvanced = { navController.navigate(Screen.RelaysAdvanced.route) },
             onOpenRelay = { url -> navController.navigate(Screen.RelayStatus.createRoute(url)) },
             onOpenFeedSettings = { navController.navigate(Screen.FeedSettings.route) },
