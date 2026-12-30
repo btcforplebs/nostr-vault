@@ -4,6 +4,7 @@
 import { decode } from "nostr-tools/nip19"
 import { meshAway, meshHost } from "../net/mesh-host.js"
 import { naddrOf } from "./naddr.js"
+import { PLAIN_POST, plainCode, shortCode } from "../net/plain-post.js"
 
 export const LONG_FORM_KIND = 30023
 /** The `t` tags that make a long-form post a recipe (zap.cooking writes both). */
@@ -142,12 +143,12 @@ export function parseMarkdown(body) {
   return blocks
 }
 
-const QUOTE_REF = /\[([^\]]*)\]\(\s*nostr:((?:note1|nevent1|naddr1)[a-z0-9]+)\s*\)|(?:nostr:|(?<![A-Za-z0-9_/:.=?&#%+~@-]))((?:note1|nevent1|naddr1)[02-9ac-hj-np-z]+)(?![A-Za-z0-9])/gi
+const QUOTE_REF = /\[([^\]]*)\]\(\s*nostr:((?:note1|nevent1|naddr1)[a-z0-9]+)\s*\)|nostr:((?:note1|nevent1|naddr1)[02-9ac-hj-np-z]+)(?![A-Za-z0-9])/gi
 
 /** An article paragraph or list item split into the text left once its note/nevent/naddr references are cut out,
  *  and those references (the part after "nostr:"), so the reader draws each as a quote card instead of a bare
  *  "nostr:nevent1…" (iPhone QuoteReference.articleQuoteSplit). A markdown link to one keeps its label as text.
- *  Only references that decode count. -> { text, refs } | null when the text quotes nothing. */
+ *  A code without "nostr:" stays in the text, a short link (parseInline). Only references that decode count. -> { text, refs } | null when the text quotes nothing. */
 export function articleQuoteSplit(text) {
   const refs = []
   const rest = text.replace(QUOTE_REF, (m, label, linked, plain) => {
@@ -160,11 +161,14 @@ export function articleQuoteSplit(text) {
   return { text: rest.replace(/ {2,}/g, " ").trim(), refs }
 }
 
-/** Inline markdown -> [{ type: "text" | "strong" | "em" | "code", text } | { type: "link", text, url }].
+const INLINE = /(\*\*|__)(.+?)\1|`([^`]+)`|!?\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)|(?<![\w*])([*_])(?!\s)(.+?)(?<!\s)\6(?![\w*])|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?])/.source + `|(${PLAIN_POST})`
+
+/** Inline markdown -> [{ type: "text" | "strong" | "em" | "code", text } | { type: "link", text, url } |
+ *  { type: "post", text, code }] (a post's code without "nostr:", short in `text`).
  *  Only http(s) links become links; anything else stays as its text. */
 export function parseInline(text) {
   const out = []
-  const re = /(\*\*|__)(.+?)\1|`([^`]+)`|!?\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)|(?<![\w*])([*_])(?!\s)(.+?)(?<!\s)\6(?![\w*])|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?])/g
+  const re = new RegExp(INLINE, "gi")
   let at = 0, m
   while ((m = re.exec(text))) {
     if (m.index > at) out.push({ type: "text", text: text.slice(at, m.index) })
@@ -176,6 +180,7 @@ export function parseInline(text) {
       if (url && meshHost(url)) out.push({ type: "text", text: m[4] && m[4] !== m[5] ? `${m[4]} (${m[5]})` : m[5] })
       else out.push(url ? { type: "link", text: m[4] || url, url } : { type: "text", text: m[4] || m[5] })
     } else if (m[7] !== undefined) out.push({ type: "em", text: m[7] })
+    else if (m[9] !== undefined) { const code = plainCode(m[9]); out.push(code ? { type: "post", text: shortCode(code), code } : { type: "text", text: m[9] }) }
     else out.push(meshHost(m[8]) ? { type: "text", text: m[8] } : { type: "link", text: m[8], url: m[8] })
     at = re.lastIndex
   }

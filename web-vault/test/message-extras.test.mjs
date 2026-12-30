@@ -301,7 +301,7 @@ test("a locked audio file still arriving never takes over from what was played s
 
 test("a song or podcast card plays on a tap, with a play button, and asks for nothing before it", async () => {
   vaultWith(song, podcast)
-  for (const [link, title, audio] of [[naddr(36787, "s"), "My song", "https://music.example/s.mp3"], [naddr(30054, "e"), "Episode 1", "https://music.example/e.mp3"]]) {
+  for (const [link, title, audio] of [[`nostr:${naddr(36787, "s")}`, "My song", "https://music.example/s.mp3"], [`nostr:${naddr(30054, "e")}`, "Episode 1", "https://music.example/e.mp3"]]) {
     asked.length = 0
     const host = await draw(dm(link)), b = buttons(host)[0]
     assert.match(host.text, new RegExp(title)); assert.equal(host.cls("msg-play").length, 1); assert.deepEqual(asked, [])
@@ -315,7 +315,7 @@ test("a song or podcast card plays on a tap, with a play button, and asks for no
 
 test("an episode keeps its place, as from the Podcasts tab, and nothing else from a message does", async () => {
   vaultWith(song, podcast)
-  for (const [t, kept] of [[naddr(36787, "s"), []], [MP3, []], [naddr(30054, "e"), ["nv-audio-resume"]]]) {
+  for (const [t, kept] of [[`nostr:${naddr(36787, "s")}`, []], [MP3, []], [`nostr:${naddr(30054, "e")}`, ["nv-audio-resume"]]]) {
     const host = await draw(dm(t))
     await click(buttons(host)[0])
     await act(() => { FakeAudio.last.duration = 600; FakeAudio.last.currentTime = 90; FakeAudio.last.pause() })
@@ -324,14 +324,14 @@ test("an episode keeps its place, as from the Podcasts tab, and nothing else fro
   assert.equal(Object.values(JSON.parse(stored.get("nv-audio-resume")))[0].seconds, 90)
   assert.deepEqual(Object.keys(JSON.parse(stored.get("nv-audio-resume"))), [`podcast:nostr:${podcast.id}`])
   await act(() => player.stop())
-  await click(buttons(await draw(dm(naddr(30054, "e"))))[0])
+  await click(buttons(await draw(dm(`nostr:${naddr(30054, "e")}`)))[0])
   assert.equal(player.playerState().time, 90)
 })
 
 test("play on a song or podcast that isn't here loads it, then plays it: one tap", async () => {
   relays.set("wss://songs.example", [song, podcast])
   setActionContext({ me: PK, session: { pubkey: PK }, vault, account: { relays: { read: ["wss://songs.example"], write: [] }, follows: [] } })
-  for (const [link, audio] of [[naddr(36787, "s"), "https://music.example/s.mp3"], [naddr(30054, "e"), "https://music.example/e.mp3"]]) {
+  for (const [link, audio] of [[`nostr:${naddr(36787, "s")}`, "https://music.example/s.mp3"], [`nostr:${naddr(30054, "e")}`, "https://music.example/e.mp3"]]) {
     asked.length = 0
     const host = await draw(dm(link)), b = () => buttons(host)[0]
     assert.equal(host.cls("msg-play").length, 1); assert.match(host.text, /Tap to load/); assert.deepEqual(asked, [])
@@ -343,7 +343,7 @@ test("play on a song or podcast that isn't here loads it, then plays it: one tap
   }
   // Something else started while it loaded keeps playing.
   refLoad.forgetRefs(); asked.length = 0
-  const host = await draw(dm(`${naddr(36787, "s")} ${MP3}`)), card = host.cls("msg-card")[0]
+  const host = await draw(dm(`nostr:${naddr(36787, "s")} ${MP3}`)), card = host.cls("msg-card")[0]
   await act(() => { buttons(card)[0].on.click(); buttons(host.cls("msg-audio")[0])[0].on.click() })
   for (let i = 0; i < 100 && !/My song/.test(card.text); i++) await wait(10)
   assert.match(card.text, /My song/)
@@ -357,7 +357,7 @@ test("play on a song the vault brings late, and no relay has, still plays it: on
     refLoad.forgetRefs(); asked.length = 0; vaultWith(song)
     const q = vault.feed.query, held = new Promise(r => { answer = r }); vault.feed.query = async f => { await held; return q(f) }
     setActionContext({ me: PK, session: { pubkey: PK }, vault, account: { relays: { read: ["wss://empty.example"], write: [] }, follows: [] } })
-    const host = await draw(dm(`${naddr(36787, "s")} ${MP3}`)); assert.match(host.text, /Tap to load/); return host
+    const host = await draw(dm(`nostr:${naddr(36787, "s")} ${MP3}`)); assert.match(host.text, /Tap to load/); return host
   }
   const sounds = () => asked.filter(a => a.startsWith("audio")), tap = (host, ...more) => act(() => { buttons(host.cls("msg-card")[0])[0].on.click(); for (const f of more) f() })
   const until = async what => { for (let i = 0; i < 100 && !what(); i++) await wait(10); assert.ok(what()) }

@@ -5,6 +5,7 @@
 // in place. "Open thread" under a conversation goes straight to it. A root still being fetched says so above the
 // replies; a root no relay has gets no line at all, so the replies read as posts. `rootHidden` (blocks.js hiddenWhy):
 // a blocked person's root gets no line either, as on the iPhone; a muted one is a "Post hidden" line with Show.
+// Muted words are one row for the thread, "Thread contains muted words" with Show (net/muted-thread.js).
 import { memoCard } from "./memo-card.js"
 import { useState } from "preact/hooks"
 import { CondensedNote } from "./CondensedNote.jsx"
@@ -12,8 +13,11 @@ import { NoteCard } from "./NoteCard.jsx"
 import { COLLAPSED_REPLIES, latestReplies, repliesOf } from "../net/feed-layout.js"
 import { repostInner, threadRefs } from "../net/thread.js"
 import { lineLimit } from "../net/line-limits.js"
-import { HiddenPost, useHidden } from "./HiddenPost.jsx"
+import { HiddenPost, MutedThreadRow, useHidden } from "./HiddenPost.jsx"
 import { WordHidden } from "./WordHidden.jsx"
+import { useBlocked } from "./QuotedNote.jsx"
+import { hiddenWhy } from "../net/blocks.js"
+import { foldedLines, withRow, wordHidden } from "../net/muted-thread.js"
 
 // `lines`: the root's lines (Settings › Feed Text, Threaded View, 5 by default); a reply shows one fewer.
 // `fullBy`: a pubkey whose lines are always drawn open, the full note with its action bar (By person: every note of
@@ -22,19 +26,30 @@ export function FeedThreadCard({ thread: whole, lines = lineLimit("threaded"), o
   const [unfolded, setUnfolded] = useState(false)
   // A blocked person's root takes its direct replies with it, as the feed's own filter does once it knows who wrote
   // the parent (blocks.js visibleNotes); a root fetched for the card is known only here.
-  const thread = rootHidden === "blocked" ? { ...whole, entries: whole.entries.filter(e => threadRefs(e.note).parent !== whole.rootId) } : whole
-  const [rootWhy, show] = useHidden(rootHidden)
-  const root = rootWhy ? null : thread.root
+  const blocked = useBlocked()
+  const [open, setOpen] = useState(false) // Show on the muted-words row: until the card goes
+  const entries = whole.entries.filter(e => hiddenWhy(e.note, blocked) !== "blocked" && !(rootHidden === "blocked" && threadRefs(e.note).parent === whole.rootId))
+  const thread = entries.length < whole.entries.length ? { ...whole, entries } : whole
+  const [rootStill, show] = useHidden(rootHidden)
   const all = repliesOf(thread)
-  const shown = unfolded ? all : latestReplies(thread, COLLAPSED_REPLIES)
-  const hidden = all.length - shown.length
-  const anchor = (rootHidden === "blocked" ? null : thread.root) ?? all[0]?.note
+  // The first post has a muted word: with replies here the whole thread is the row; alone it keeps its own (WordHidden).
+  if (all.length && !open && (rootHidden === "word" || (!rootHidden && thread.root && wordHidden(thread.root, blocked))))
+    return <article class="note thread-card" data-thread-root={thread.rootId}><MutedThreadRow onShow={() => setOpen(true)} /></article>
+  const rootWhy = open && rootStill === "word" ? null : rootStill
+  const root = rootWhy ? null : thread.root
+  // Replies with one, and every answer under them, are the row. Show opens them all, so none is left in the fold.
+  const folded = open ? new Set() : foldedLines(all, blocked)
+  const readable = folded.size ? all.filter(e => !folded.has(e.note.id)) : all
+  const shown = unfolded ? readable : latestReplies({ ...thread, entries: readable }, COLLAPSED_REPLIES)
+  const hidden = readable.length - shown.length
+  const rows = withRow(all.filter(e => folded.has(e.note.id) || shown.includes(e)), folded, e => e.note.id)
+  const anchor = (rootHidden === "blocked" ? null : thread.root) ?? (readable[0] ?? all[0])?.note
   if (rootHidden === "blocked" && !all.length) return null
-  // A reply only a muted word hides is a "Hidden: muted word" row with Show (WordHidden.jsx); the root's is rootHidden.
-  const line = (note, depth) => <WordHidden key={note.id} event={note}>{(openId && openId === shownId(note)) || (fullBy && note.pubkey === fullBy)
-    ? <OpenNote note={note} depth={depth} memoryOnly={memoryOnly} tapped={!fullBy || note.pubkey !== fullBy} />
-    : <CondensedNote event={note} depth={depth} lines={depth ? Math.max(1, lines - 1) : lines}
-        onOpen={setOpenId && (n => setOpenId(n.id))} />}</WordHidden>
+  const draw = (note, depth) => (openId && openId === shownId(note)) || (fullBy && note.pubkey === fullBy)
+    ? <OpenNote key={note.id} note={note} depth={depth} memoryOnly={memoryOnly} tapped={!fullBy || note.pubkey !== fullBy} />
+    : <CondensedNote key={note.id} event={note} depth={depth} lines={depth ? Math.max(1, lines - 1) : lines}
+        onOpen={setOpenId && (n => setOpenId(n.id))} />
+  const line = (note, depth) => all.length ? draw(note, depth) : <WordHidden key={note.id} event={note}>{draw(note, depth)}</WordHidden>
   return (
     <article class="note thread-card" data-thread-root={thread.rootId}>
       {root ? line(root, 0)
@@ -42,8 +57,8 @@ export function FeedThreadCard({ thread: whole, lines = lineLimit("threaded"), o
         : !rootUnavailable && <div class="thread-missing muted"><BubblesIcon />Loading the start of this thread…</div>}
       {hidden > 0 && <FoldButton icon="M7 4v8a4 4 0 0 0 4 4h8M15 12l4 4-4 4" onClick={() => setUnfolded(true)}>
         Show {hidden} earlier {hidden === 1 ? "reply" : "replies"}</FoldButton>}
-      {shown.map(e => line(e.note, e.depth))}
-      {unfolded && all.length > COLLAPSED_REPLIES && <FoldButton icon="M6 15l6-6 6 6" onClick={() => setUnfolded(false)}>Show fewer replies</FoldButton>}
+      {rows.map(e => e.fold ? <MutedThreadRow key="muted" onShow={() => { setOpen(true); setUnfolded(true) }} /> : line(e.note, e.depth))}
+      {unfolded && readable.length > COLLAPSED_REPLIES && <FoldButton icon="M6 15l6-6 6 6" onClick={() => setUnfolded(false)}>Show fewer replies</FoldButton>}
       {all.length > 0 && anchor && <a class="thread-open-link" href={`#/thread/${anchor.id}`}>Open thread<Chevron /></a>}
     </article>
   )

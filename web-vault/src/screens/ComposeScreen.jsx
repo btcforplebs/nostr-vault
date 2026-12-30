@@ -34,6 +34,8 @@ import { takeKeyboard } from "./compose/keyboard.js"
 import { draftKey, forgetIfSent, idbDrafts, reachedRelay } from "./compose/drafts.js"
 import { stoppable } from "./compose/stoppable-signer.js"
 import { seeded, takeSeed } from "./compose/compose-seed.js"
+import { shownPostTags } from "../net/quote-tags.js"
+import { PlainRefBar } from "../components/PlainRefBar.jsx"
 import { songQuoteTags } from "../readers/song-share.js"
 import { ComposeKinds, composeType } from "./compose/ComposeKinds.jsx"
 import { ArticleCompose } from "./compose/ArticleCompose.jsx"
@@ -130,6 +132,7 @@ export function buildPost({ text, mentions, photos: picked, target, parent, drop
   for (const t of hashtagTags(text)) if (!tags.some(x => x[0] === "t" && x[1] === t[1])) tags.push(t)
   // NIP-18 q tags for the songs the note embeds (SongShare.quoteTags), so other apps count it as a quote of the song.
   for (const t of songQuoteTags(body)) if (!tags.some(x => x[0] === "q" && x[1] === t[1])) tags.push(t)
+  tags.push(...shownPostTags(body, tags)) // and for every other post it shows
   // NIP-30: one emoji tag per custom emoji (picked in the Emoji napplet) still in the text.
   for (const t of emojiTags(text, emojis)) if (!tags.some(x => x[0] === "emoji" && x[1] === t[1])) tags.push(t)
   return { content: base.content, tags }
@@ -521,6 +524,7 @@ function NoteCompose({ ctx, fixed = null, inline = false }) {
           onKeyUp={e => { if (e.key.startsWith("Arrow") && !mention) track(e.currentTarget) }} onClick={e => track(e.currentTarget)}
           onPaste={e => { const files = pastedFiles(e.clipboardData); if (files.length) { e.preventDefault(); addFiles(files) } }} />
         {mention && <MentionPicker ctx={ctx} query={mention.query} onPick={pick} onClose={closePicker} input={box} thread={threadPeople(parent)} />}
+        {!pending && !busy && <PlainRefBar text={text} setText={setText} field={box} />}
         <ComposeAttachments photos={slotOrder(text, photos)} locked={busy} onMove={movePhotoTo} onRetry={id => { const p = photos.find(x => x.id === id); if (p?.file && !sending.current) upload(id, p.file) }} onRemove={removePhoto} />
         {photos.filter(p => p.status === "failed").map(p => <p key={p.id} class="error small compose-photo-error">{p.error}</p>)}
         <div class="compose-tools">

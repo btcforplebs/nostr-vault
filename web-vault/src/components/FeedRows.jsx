@@ -5,7 +5,8 @@
 // it lands, and drops the line if no relay has it. A reply's parent the card lacks is fetched the same way, so the
 // reply sits under it, as in note detail; a parent a block or mute hides stays out. A root someone blocked wrote gets no line; a muted one is a
 // "Post hidden" line with Show (FeedThreadCard rootHidden). A note the feed itself carries that only a muted word hides
-// is a "Hidden: muted word" row with Show (WordHidden.jsx).
+// is a "Hidden: muted word" row with Show (WordHidden.jsx), and a thread's are one row, "Thread contains muted words"
+// (net/muted-thread.js), in either layout.
 import { Fragment } from "preact"
 import { useEffect, useMemo, useState } from "preact/hooks"
 import { Ranked } from "./PopularRankLine.jsx"
@@ -23,6 +24,9 @@ import { isNoteComment } from "../net/feed-kinds.js"
 import { hiddenWhy } from "../net/blocks.js"
 import { useBlocked } from "./QuotedNote.jsx"
 import { WordHidden } from "./WordHidden.jsx"
+import { MutedOpen } from "./muted-open.js"
+import { MutedThreadRow } from "./HiddenPost.jsx"
+import { foldFeed } from "../net/muted-thread.js"
 import { hiddenOnlyByWord } from "../net/word-hidden.js"
 
 /** `rankOf(id)` -> { rank, score } or null: Popular's rank line above a card (PopularRankLine.jsx). `fullBy`: a pubkey
@@ -30,9 +34,13 @@ import { hiddenOnlyByWord } from "../net/word-hidden.js"
 export function FeedRows({ notes, layout, keepFeedOrder = false, memoryOnly = false, fetchRoots, rankOf = null, fullBy = null }) {
   // The open post glides to the tap line (feed-tap.js); the room under the list that takes is TapRoom.jsx's.
   const [openId, setOpenId] = useFeedTap()
+  const blocked = useBlocked()
+  const [opened, setOpened] = useState(() => new Set()) // threads whose muted-words row was opened with Show
   if (layout === "threaded") return <Threads notes={notes} keepFeedOrder={keepFeedOrder} fetchRoots={fetchRoots} memoryOnly={memoryOnly} openId={openId} setOpenId={setOpenId} rankOf={rankOf} fullBy={fullBy} />
   // A reply shows the note it answers above it, unless that note is the very next row (the iPhone's parentIsNext).
-  return notes.map((n, i) => <Fragment key={n.id}><Ranked id={n.id} rankOf={rankOf}><WordHidden event={n} class="note"><NoteCardMemo event={n} memoryOnly={memoryOnly} showParent={!!threadRefs(n).parent && notes[i + 1]?.id !== threadRefs(n).parent} /></WordHidden></Ranked></Fragment>)
+  const next = new Map(notes.map((n, i) => [n.id, notes[i + 1]?.id]))
+  const { items, open } = foldFeed(notes, blocked, opened)
+  return items.map(n => n.fold ? <MutedThreadRow key={`muted-${n.rootId}`} class="note" onShow={() => setOpened(s => new Set(s).add(n.rootId))} /> : <Fragment key={n.id}><Ranked id={n.id} rankOf={rankOf}><MutedOpen.Provider value={open.has(n.id)}><WordHidden event={n} class="note"><NoteCardMemo event={n} memoryOnly={memoryOnly} showParent={!!threadRefs(n).parent && next.get(n.id) !== threadRefs(n).parent} /></WordHidden></MutedOpen.Provider></Ranked></Fragment>)
 }
 
 function Threads({ notes, keepFeedOrder, fetchRoots, memoryOnly, openId, setOpenId, rankOf, fullBy }) {

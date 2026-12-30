@@ -48,7 +48,7 @@
 .dm-bubble { max-width: 78%; align-self: flex-start; padding: 8px 12px; border-radius: 18px 18px 18px 6px; background: var(--s2); }
 .dm-bubble.mine { align-self: flex-end; background: var(--accent-grad); color: var(--on-accent); border-radius: 18px 18px 6px 18px; }
 .dm-bubble .note-text { margin: 0; font: var(--t-body); }
-.dm-bubble.mine .note-text a, .dm-bubble.mine .mention { color: var(--on-accent); text-decoration: underline; }
+.dm-bubble.mine :is(.note-text a, .mention, .nostr-link) { color: var(--on-accent); text-decoration: underline; }
 /* A stranger named in a message (NoteText KnownMention): their short npub, quieter than a name; a tap opens their profile. */
 .dm-bubble .mention-stub, .dm-bubble.mine .mention-stub { color: inherit; opacity: .75; text-decoration: underline; }
 .dm-meta { display: block; margin-top: 2px; font: var(--t-cap); color: var(--text-3); text-align: right; }

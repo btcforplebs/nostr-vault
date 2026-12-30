@@ -1,10 +1,11 @@
 // The Nostr links in a message (one-to-one, private group, group chat): what counts as one, what it is called, and the
 // screen it opens. Nothing here reads a relay. The words are the same on iPhone, Mac, Android and web.
 //   - nostr:npub / nprofile / note / nevent / naddr, in any case, and the same codes with no "nostr:" (an "@" before
-//     either goes with it);
+//     either goes with it). A post's code without it is a short link, not a card (components/PlainRefLink.jsx);
 //   - this app's own share links: https://nostrvault.app/p/<npub> and /thread/<nevent | note | naddr>.
 import { decode } from "nostr-tools/nip19"
 import { parseRef, quoteKey } from "./quotes.js"
+import { PLAIN_POST, bareCode, isPlainPost } from "./plain-post.js"
 import { splitFiles } from "./dm-file.js"
 import { CASHU, INVOICE } from "./message-money.js"
 
@@ -13,11 +14,10 @@ import { CASHU, INVOICE } from "./message-money.js"
 // A group's app link (nostrvault://group?ref=…) is one token too, so it opens the group (postGroupLink).
 const LINKS = String.raw`https?:\/\/[^\s<>"]+|nostrvault:\/\/group\?[^\s<>"]+`
 const FILES = String.raw`blossom:[0-9a-fA-F]{64}\.[A-Za-z0-9]{1,10}(?:\?[^\s<>"]*)?|htree:\/\/nhash1[02-9ac-hj-np-z]{20,}(?:\/[^\s<>"]*)?`
-// A code on its own: not part of a word, a path or an address (npub1…@host, npub1….host).
-const BARE = String.raw`(?<![A-Za-z0-9_/:.=?&#%+~@-])@?(?:npub|nprofile|note|nevent|naddr)1[02-9ac-hj-np-z]{20,}(?![A-Za-z0-9_@]|\.[A-Za-z0-9])`
+const BARE = bareCode("npub|nprofile|note|nevent|naddr")
 
 /** The links in a post's text (NoteText). One capture group, so split() keeps them at the odd places. */
-export const NOTE_TOKEN = new RegExp(`(${LINKS}|nostr:[a-z0-9]+|${FILES})`, "gi")
+export const NOTE_TOKEN = new RegExp(`(${LINKS}|nostr:[a-z0-9]+|${FILES}|${PLAIN_POST})`, "gi")
 /** The links in a message: a post's, codes with no "nostr:", files, invoices and Cashu tokens. */
 const MESSAGE_TOKEN = new RegExp(`(${LINKS}|@?nostr:[a-z0-9]+|${FILES}|${BARE}|${INVOICE}|${CASHU})`, "gi")
 
@@ -32,6 +32,19 @@ export function messageParts(text) {
   })
   return out
 }
+
+const GROUP = 39000 // its code is a group's page, framed or not
+/** The posts a text names with no "nostr:", as codes, once each (PlainRefBar.jsx). One that doesn't read isn't one. */
+export function plainPosts(text) {
+  const out = new Set()
+  String(text ?? "").split(NOTE_TOKEN).forEach((s, i) => {
+    const r = i % 2 && isPlainPost(s) ? messageRef(s) : null
+    if (r && r.kind !== GROUP) out.add(r.ref)
+  })
+  return [...out]
+}
+/** `text` with "nostr:" in front of `code` wherever it stands plain, so it is drawn as the post. */
+export const showPost = (text, code) => text.split(NOTE_TOKEN).map((s, i) => (i % 2 && isPlainPost(s) && s.replace(/^@/, "").toLowerCase() === code ? `nostr:${code}` : s)).join("")
 
 const OWN_HOSTS = new Set(["nostrvault.app", "www.nostrvault.app"])
 

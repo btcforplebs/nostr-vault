@@ -7,6 +7,7 @@
 import { decode, neventEncode, naddrEncode, npubEncode } from "nostr-tools/nip19"
 import { buildThread, flattenThread, replyRefs } from "../src/net/thread.js"
 import { displayTitle, longFormMeta, parseInline, parseMarkdown, plainText, LONG_FORM_KIND } from "../src/readers/longform.js"
+import { PLAIN_POST, plainCode, shortCode } from "../src/net/plain-post.js"
 import { mediaType } from "../src/net/media.js"
 import { meshHost } from "../src/net/mesh-host.js"
 import { readSno, SNO_KIND } from "../src/readers/sno.js"
@@ -60,7 +61,7 @@ export function httpsUrl(s) {
 
 // --- Note text: links, media and nostr: refs split out, as the apps draw a kind 1.
 
-const TOKEN = /(https?:\/\/[^\s<>"]+)|nostr:((?:npub|nprofile|note|nevent|naddr)1[02-9ac-hj-np-z]+)/gi
+const TOKEN = new RegExp(String.raw`(https?:\/\/[^\s<>"]+)|nostr:((?:npub|nprofile|note|nevent|naddr)1[02-9ac-hj-np-z]+)|(${PLAIN_POST})`, "gi")
 
 /** A note's text as parts, its media links pulled out (drawn under the text, as the apps do).
  *  -> { parts: [{ type: "text" | "link" | "mention" | "ref", ... }], media: [{ url, type }] } */
@@ -81,6 +82,8 @@ export function noteParts(content, tags = []) {
       else parts.push({ type: "link", url })
       continue
     }
+    // A post's code without "nostr:" is a short link in the text, as in the app.
+    if (m[3]) { const code = plainCode(m[3]); parts.push(code ? { type: "ref", code, plain: true } : { type: "text", text: m[0] }); continue }
     let d
     try { d = decode(m[2]) } catch { parts.push({ type: "text", text: m[0] }); continue }
     if (d.type === "npub") parts.push({ type: "mention", pubkey: d.data })
@@ -107,7 +110,7 @@ export function mentionedPubkeys(content) {
 /** The note's text for a preview card: mentions as @name, links kept, media links dropped, whitespace folded. */
 export function plainNoteText(content, profiles, limit = 280) {
   const s = noteParts(content).parts.map(p =>
-    p.type === "text" ? p.text : p.type === "link" ? p.url : p.type === "mention" ? `@${nameFor(p.pubkey, profiles)}` : "",
+    p.type === "text" ? p.text : p.type === "link" ? p.url : p.type === "mention" ? `@${nameFor(p.pubkey, profiles)}` : p.plain ? shortCode(p.code) : "",
   ).join("").replace(/\s+/g, " ").trim()
   return s.length > limit ? `${s.slice(0, limit - 1).trimEnd()}…` : s
 }
@@ -194,7 +197,8 @@ function inlineHtml(text) {
   return parseInline(text).map(p =>
     p.type === "strong" ? `<strong>${esc(p.text)}</strong>` : p.type === "em" ? `<em>${esc(p.text)}</em>` :
     p.type === "code" ? `<code>${esc(p.text)}</code>` :
-    p.type === "link" ? `<a href="${esc(p.url)}" rel="nofollow ugc noopener">${esc(p.text)}</a>` : esc(p.text),
+    p.type === "link" ? `<a href="${esc(p.url)}" rel="nofollow ugc noopener">${esc(p.text)}</a>` :
+    p.type === "post" ? `<a class="ref" href="/thread/${esc(p.code)}">${esc(p.text)}</a>` : esc(p.text),
   ).join("")
 }
 
@@ -211,7 +215,7 @@ function noteHtml(ev, profiles) {
     if (p.type === "text") return esc(p.text)
     if (p.type === "link") return `<a href="${esc(p.url)}" rel="nofollow ugc noopener">${esc(p.url.replace(/^https?:\/\//, ""))}</a>`
     if (p.type === "mention") return `<a class="mention" href="nostr:${esc(npubEncode(p.pubkey))}">@${esc(nameFor(p.pubkey, profiles))}</a>`
-    return `<a class="ref" href="/thread/${esc(p.code)}">${esc(p.code.slice(0, 12))}…</a>`
+    return `<a class="ref" href="/thread/${esc(p.code)}">${esc(p.plain ? shortCode(p.code) : `${p.code.slice(0, 12)}…`)}</a>`
   }).join("")
   const mediaHtml = media.map(m => m.type === "video"
     ? `<video src="${esc(m.url)}" controls playsinline preload="metadata"></video>`

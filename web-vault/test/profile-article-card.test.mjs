@@ -30,7 +30,7 @@ test("the card is the Articles feed's card, and a tap opens the article's reader
 
 test("the thread route draws a 30023 with the Markdown reader", () => {
   const thread = readFileSync(new URL("../src/screens/ThreadScreen.jsx", import.meta.url), "utf8")
-  assert.match(thread, /thread\?\.root\?\.kind === 30023 && !rootBlocked\) return <main class="screen"><ArticleReader /)
+  assert.match(thread, /thread\?\.root\?\.kind === 30023 && !rootBlocked && !whole\) return <main class="screen"><ArticleReader /)
   assert.match(readFileSync(new URL("../src/readers/ArticlesScreen.jsx", import.meta.url), "utf8"), /<Markdown body=\{event\.content\} \/>/)
   assert.equal(typeof openArticle, "function")
 })

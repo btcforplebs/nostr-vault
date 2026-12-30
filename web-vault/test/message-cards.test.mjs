@@ -59,7 +59,7 @@ test("drawing a message with every kind of link makes no request at all, in a me
 
 test("a filled card draws its words and still asks nobody: no picture, no profile, no relay", async () => {
   vaultWith(article, post)
-  const host = await draw(dm(`nostr:${naddr(30023)} ${nevent(post)}`))
+  const host = await draw(dm(`nostr:${naddr(30023)} nostr:${nevent(post)}`))
   assert.deepEqual(asked, [])
   assert.deepEqual(host.cls("msg-card-text").map(n => n.text), ["My article", "Hello from a post https://img.example/p.jpg"])
   assert.equal(host.cls("msg-card-label")[0].text, "Article")
@@ -76,7 +76,7 @@ test("a tap on a name nobody has loaded opens the profile", async () => {
 })
 
 test("cards sit under the words, and the same post twice is one card", async () => {
-  const host = await draw(dm(`read ${naddr(30023)}. and\nnostr:${nevent(post)} then ${nip19.noteEncode(post.id)}`))
+  const host = await draw(dm(`read nostr:${naddr(30023)}. and\nnostr:${nevent(post)} then nostr:${nip19.noteEncode(post.id)}`))
   assert.equal(host.cls("msg-card").length, 2)
   assert.equal(host.text, "read and\nthenArticleTap to loadPostTap to load")
 })
@@ -97,7 +97,7 @@ test("an address of a kind that isn't one is never looked up in the vault: drawn
     assert.deepEqual(reads, [], `kind ${kind}`)
   }
   readFrom("wss://mine.example")
-  await draw(dm(naddr(30023)))
+  await draw(dm(`nostr:${naddr(30023)}`))
   assert.ok(reads.length, "an article is looked up")
   assert.ok(reads.every(f => !f.kinds?.some(k => k === 10002 || k === 10050)))
 })
@@ -105,7 +105,7 @@ test("an address of a kind that isn't one is never looked up in the vault: drawn
 test("opening a filled card writes nothing: the thread gets the post in memory", async () => {
   const wrote = [], keep = { ...store([post]), event: async e => { wrote.push(e); return { ok: true } } }
   setQuoteSource({ me: PK, relays: [], vault: { feed: keep, outbox: keep } })
-  const host = await draw(dm(nevent(post)))
+  const host = await draw(dm(`nostr:${nevent(post)}`))
   await act(() => host.all(n => n.localName === "button")[0].on.click())
   await new Promise(r => setTimeout(r, 20))
   assert.equal(location.hash, `#/thread/${post.id}`)
@@ -119,7 +119,7 @@ test("a hidden card gives nothing of the post away: no Ended, no label from its 
   const ended = ev(30311, "", [["d", "l"], ["title", "My stream"], ["status", "ended"], ["streaming", "https://s.example/x.m3u8"]])
   vaultWith(ended)
   const links = [naddr(30311, "l"), nip19.noteEncode(ended.id)]
-  const labels = async () => (await draw(dm(links.join(" ")))).cls("msg-card").map(n => n.text)
+  const labels = async () => (await draw(dm(links.map(l => `nostr:${l}`).join(" ")))).cls("msg-card").map(n => n.text)
   assert.deepEqual(await labels(), ["Live stream · EndedMy stream", "Live stream · EndedMy stream"])
   const had = getBlocks().blocked
   had.add(PK)
@@ -134,7 +134,7 @@ test("200 links in one message are ten cards, and the vault is read for those on
   let reads = 0
   const count = { query: async () => { reads++; return [] }, event: async () => ({ ok: true }) }
   setQuoteSource({ me: PK, relays: [], vault: { feed: count, outbox: count } })
-  const host = await draw(dm(Array.from({ length: 200 }, (_, i) => naddr(30023, `n${i}`)).join(" ")))
+  const host = await draw(dm(Array.from({ length: 200 }, (_, i) => `nostr:${naddr(30023, `n${i}`)}`).join(" ")))
   assert.equal(host.cls("msg-card").length, 10)
   assert.ok(reads <= 40, `${reads} reads`)
   assert.equal(host.text.split("Article").length - 1, 200, "the rest say what they are")
@@ -147,14 +147,14 @@ test("a blocked person's card says so, shows nothing of theirs and doesn't open"
   const had = getBlocks().blocked
   had.add(PK)
   try {
-    const host = await draw(dm(naddr(30023)))
+    const host = await draw(dm(`nostr:${naddr(30023)}`))
     assert.equal(host.text, `Article${hiddenText("blocked", { quote: true })}`)
     assert.equal(host.all(n => n.localName === "button").length, 0)
   } finally { had.delete(PK) }
 })
 
 test("the counting works: a tap on a card does reach for a relay, your own", async () => {
-  const host = await draw(dm(nevent(post)))
+  const host = await draw(dm(`nostr:${nevent(post)}`))
   const b = host.all(n => n.localName === "button")[0]
   await act(() => b.on.click())
   await act(() => new Promise(r => setTimeout(r, 30)))
@@ -209,7 +209,7 @@ test("only the read of the post counts as an answer, not the deletion check", as
 
 test("a card goes back to Tap to load when none of your relays answered", async () => {
   readFrom("wss://silent.example")
-  const host = await draw(dm(nevent(post)))
+  const host = await draw(dm(`nostr:${nevent(post)}`))
   await act(() => host.all(n => n.localName === "button")[0].on.click())
   for (let i = 0; i < 40 && host.cls("msg-card-text")[0].text !== CARD_TEXT.tap; i++) await act(() => new Promise(r => setTimeout(r, 25)))
   readFrom("wss://mine.example")
@@ -245,7 +245,7 @@ test("a deleted post says so and is never asked for again; someone else's deleti
   assert.equal((await refLoad.loadRef(q(nevent(post)), { relays: ["wss://m.example"], ask: net({ "wss://m.example": [post, fake] }) })).ev.id, post.id)
   refLoad.forgetRefs()
   assert.deepEqual(await refLoad.loadRef(q(nevent(post)), { relays: ["wss://m.example"], ask: net({ "wss://m.example": [post, del] }) }), { deleted: true })
-  const host = await draw(dm(nevent(post)))
+  const host = await draw(dm(`nostr:${nevent(post)}`))
   assert.equal(host.cls("msg-card-text")[0].text, CARD_TEXT.deleted)
   assert.equal(host.all(n => n.localName === "button").length, 0, "nothing left to tap")
   // Not found: the author a link names is only its sender's word, so that person's deletion says nothing.

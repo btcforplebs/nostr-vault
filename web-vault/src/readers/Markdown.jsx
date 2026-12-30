@@ -7,6 +7,7 @@ import { MediaLightbox } from "../components/MediaLightbox.jsx"
 import { imageItem } from "../net/note-media.js"
 import { parseMarkdown, parseInline } from "./longform.js"
 import { QuotedNote } from "../components/QuotedNote.jsx"
+import { PlainRefLink } from "../components/PlainRefLink.jsx"
 import { parseRef } from "../net/quotes.js"
 
 export function Markdown({ body }) {
@@ -52,6 +53,7 @@ export function Inline({ text }) {
     if (p.type === "em") return <em key={i}>{p.text}</em>
     if (p.type === "code") return <code key={i}>{p.text}</code>
     if (p.type === "link") return <a key={i} href={p.url} target="_blank" rel="noopener noreferrer" onClick={e => e.stopPropagation()}>{p.text}</a>
+    if (p.type === "post") return <PlainRefLink key={i} token={p.code} />
     return p.text
   })
 }

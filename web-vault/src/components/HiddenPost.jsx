@@ -5,6 +5,7 @@ import { useState } from "preact/hooks"
 
 const TEXT = {
   word: "Hidden: muted word",
+  words: "Thread contains muted words", // the one row for a thread (net/muted-thread.js)
   hashtag: "Post hidden (muted hashtag)",
   thread: "Post hidden (muted thread)",
   blocked: "Post from someone you blocked",
@@ -35,3 +36,6 @@ export function HiddenPost({ why, onShow, quote = false, class: cls = "" }) {
     </div>
   )
 }
+
+/** The one row for a thread's posts with muted words. */
+export const MutedThreadRow = ({ onShow, class: cls = "" }) => <HiddenPost why="words" class={`word-hidden ${cls}`.trim()} onShow={onShow} />

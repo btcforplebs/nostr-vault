@@ -25,20 +25,23 @@ import { rememberNote } from "../desktop/noteIndex.js"
 import { replyRefs, repostedId } from "../net/thread.js"
 import { displayTitle } from "../readers/longform.js"
 import { groupLinksInText, groupPageHash, postGroupLink } from "../net/group-link.js"
+import { PlainRefLink } from "./PlainRefLink.jsx"
+import { PLAIN_POST, plainCode, shortCode } from "../net/plain-post.js"
 import { groupRefOptions } from "../net/groups.js"
 import { canonicalId } from "../net/group-ref.js"
 
 const URL_RE = /https?:\/\/[^\s<>"]+|nostrvault:\/\/group\?[^\s<>"]+/gi
-const NOSTR_RE = /nostr:(npub|nprofile|note|nevent|naddr)1[a-z0-9]+/gi
+const NOSTR_RE = new RegExp(`nostr:(?:npub|nprofile|note|nevent|naddr)1[a-z0-9]+|${PLAIN_POST}`, "gi")
 
 /** The text as one plain paragraph: links and media URLs out (media shows as the thumbnail), nostr: refs shortened. A
  *  .fips link stays in it as text (net/mesh-host.js). */
 export function plainText(content) {
-  return textParts(content).map(p => typeof p === "string" ? p : "@…").join("").replace(/\s+/g, " ").trim()
+  return textParts(content).map(p => typeof p === "string" ? p : p.code ? shortCode(p.code) : "@…").join("").replace(/\s+/g, " ").trim()
 }
 
 /** The plain paragraph as strings and { pubkey } for each @mention, so a line can show the name (the iPhone's
- *  resolveMentionsPlainText). Quoted notes and links drop out: the header's quote mark and the link chip say so. */
+ *  resolveMentionsPlainText). A post's code
+ *  without nostr: is a { code }, drawn as a short link. Quoted notes and links drop out: the header's quote mark and the link chip say so. */
 export function textParts(content) {
   const text = String(content ?? "").replace(URL_RE, u => meshHost(u) && (meshAway(u) || !mediaType(u)) ? u : "").replace(/\s+/g, " ").trim()
   const parts = []
@@ -46,6 +49,7 @@ export function textParts(content) {
   for (const m of text.matchAll(NOSTR_RE)) {
     parts.push(text.slice(at, m.index))
     at = m.index + m[0].length
+    if (!/^nostr:/i.test(m[0])) { const code = plainCode(m[0]); parts.push(code ? { code } : m[0]); continue }
     const pk = mentionPubkey(m[0])
     if (pk !== null) parts.push({ pubkey: pk })
   }
@@ -58,9 +62,9 @@ export function textParts(content) {
 
 // "" for an npub that doesn't decode: still an @, with no name to show.
 function mentionPubkey(ref) {
-  if (!/^nostr:(npub|nprofile)/.test(ref)) return null
+  if (!/^nostr:(npub|nprofile)/i.test(ref)) return null
   try {
-    const d = decode(ref.slice(6))
+    const d = decode(ref.slice(6).toLowerCase())
     return d.type === "npub" ? d.data : d.data.pubkey
   } catch { return "" }
 }
@@ -74,7 +78,7 @@ export function linkUrls(note) {
 export const domainOf = url => { try { return new URL(url).hostname.replace(/^www\./, "") } catch { return url } }
 
 /** It quotes another note: a q tag, or a nostr:note / nevent in its text (the full card's Quote). */
-export const quotes = note => (note.tags ?? []).some(t => t[0] === "q") || /nostr:(note|nevent)1/.test(note.content ?? "")
+export const quotes = note => (note.tags ?? []).some(t => t[0] === "q") || /nostr:(note|nevent)1/i.test(note.content ?? "")
 
 export { fromNostrVault } from "./Badges.jsx"
 
@@ -128,7 +132,7 @@ function Row({ event, note, placeholder, depth = 0, lines, onOpen }) {
           </span>
         </div>
         {parts.length > 0 && <p class={`condensed-text${placeholder ? " muted" : ""}`} style={`-webkit-line-clamp: ${lines ?? 3}`}>
-          {parts.map((p, i) => typeof p === "string" ? p : p.pubkey ? <Mention key={i} pubkey={p.pubkey} memoryOnly /> : <span key={i} class="mention">@…</span>)}
+          {parts.map((p, i) => typeof p === "string" ? p : p.code ? <PlainRefLink key={i} token={p.code} /> : p.pubkey ? <Mention key={i} pubkey={p.pubkey} memoryOnly /> : <span key={i} class="mention">@…</span>)}
         </p>}
         {!parts.length && !media.length && !links.length && !group && <p class="condensed-text muted">(no text)</p>}
         {links.length > 0 && <a class="condensed-link" href={links[0]} target="_blank" rel="noopener noreferrer" title={links.join("\n")}
