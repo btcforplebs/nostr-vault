@@ -191,12 +191,22 @@ internal object BunkerRequest {
     }
 }
 
-/** Does the account's signer open what it surely can: a word sealed here, to this account, by a throwaway key? */
-internal suspend fun DMService.opensOurLine(kind: Int): Boolean = withContext(Dispatchers.IO) {
+/**
+ * Does the account's signer open what it surely can: a line sealed here, to this account, by a throwaway key?
+ *
+ * The line looks like what it stands for. Amber's permissions go by what is inside, not only by the cipher:
+ * it can allow plain words and not events. A gift wrap and its seal hold events, so a plain word opened,
+ * every real message was refused, and Messages called them broken instead of asking for the permission.
+ */
+internal suspend fun DMService.opensOurLine(
+    kind: Int,
+    /** "secret:public" of a new key. Tests replace it: they have no native library. */
+    newKey: () -> String? = { com.nostrvault.relay.HavenBridge.generateKeyPair() },
+): Boolean = withContext(Dispatchers.IO) {
     val me = nostrService.activeHexPubkey
-    val word = "still there?"
     runCatching {
-        val (sk, pk) = com.nostrvault.relay.HavenBridge.generateKeyPair()?.split(":")?.takeIf { it.size == 2 } ?: return@runCatching false
+        val (sk, pk) = newKey()?.split(":")?.takeIf { it.size == 2 } ?: return@runCatching false
+        val word = if (kind == 4) "still there?" else DMRumor().build(pk, me, "still there?")
         val sealed = (if (kind == 4) NIP04Service.encrypt(word, me, sk) else NIP44Service.encrypt(word, me, sk)) ?: return@runCatching false
         val opened = when (dmCryptoMode()) {
             DMCrypto.AMBER ->
