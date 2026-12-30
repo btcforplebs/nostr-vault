@@ -118,6 +118,18 @@ class DMSignerLineTest {
         assertTrue(opensOurs(1059))
     }
 
+    @Test
+    fun `old kind 4 messages open while the signer may not open events`() = runTest {
+        queueWraps(4, SEALED + """{"kind":13}""")
+        repeat(3) { service.pendingDecryptQueue.add(buildJsonObject {
+            put("id", "${it + 5}".repeat(64)); put("kind", 4); put("pubkey", "c".repeat(64)); put("content", SEALED + "words")
+        }) }
+        service.decryptPending()
+        assertEquals("only the refused kind waits", List(4) { 1059 }, service.pendingDecryptQueue.map { it.dmKind() })
+        assertTrue(service.decryptBlocked.value)
+        assertEquals(4, service.pendingDecryptCount.value)
+    }
+
     private fun live(signedIn: Boolean) = service.liveExternalClients.add(
         mockk<WebSocketClient>(relaxed = true) { every { url } returns "$RELAY/"; every { relayAuthAccepted } returns signedIn
             every { connectionState } returns MutableStateFlow(WebSocketClient.ConnectionState.CONNECTED)
@@ -125,7 +137,9 @@ class DMSignerLineTest {
     )
 
     @Test
-    fun `a relay is not asked about again while the live socket there is signed in`() {
+    fun `a relay that was read is not asked about again while the live socket there is signed in`() {
+        val marks = DMReadMarks(null).apply { readUpTo(RELAY, 1); DMStream.entries.forEach { finished(RELAY, it) } }
+        service.readMarks.complete(marks)
         live(signedIn = false)
         service.noteDmSignIn(RELAY, DMReadAuth.Step.Ask("x"))
         assertEquals(setOf(RELAY), service.relaysNeedingSignIn.value)
@@ -135,15 +149,46 @@ class DMSignerLineTest {
     }
 
     @Test
+    fun `the sign-in stays on offer while older messages are still missing`() {
+        fun asks() = service.noteDmSignIn(RELAY, DMReadAuth.Step.Ask("x")).let { service.relaysNeedingSignIn.value }
+        live(signedIn = true)
+        assertEquals("the saved inbox is still loading", setOf(RELAY), asks())
+        val marks = DMReadMarks(null)
+        service.readMarks.complete(marks)
+        assertEquals("not read yet", setOf(RELAY), asks())
+        marks.readUpTo(RELAY, 1)
+        assertEquals("the look back gave up on the signer", setOf(RELAY), asks())
+        val going = readKey(service.switchGeneration, me, RELAY)
+        service.relaysLookedBack.add(going)
+        assertEquals("the look back is going", emptySet<String>(), asks())
+        service.relaysLookedBack.remove(going)
+        assertEquals(setOf(RELAY), asks())
+        DMStream.entries.forEach { marks.finished(RELAY, it) }
+        assertEquals("all of it was read", emptySet<String>(), asks())
+    }
+
+    @Test
+    fun `a look back done on an earlier day says nothing about what came since`() {
+        live(signedIn = true)
+        service.readMarks.complete(DMReadMarks(null).apply { DMStream.entries.forEach { finished(RELAY, it) } })
+        service.noteDmSignIn(RELAY, DMReadAuth.Step.Ask("x"))
+        assertEquals(setOf(RELAY), service.relaysNeedingSignIn.value)
+    }
+
+    @Test
     fun `a tap the signer refuses says what to change, until one is allowed`() {
         val no = DMReadAuth.Step.GiveUp(DMReadAuth.NOT_SIGNED)
         service.noteDmSignIn(RELAY, no)
-        assertFalse("nobody tapped", service.signerRefusedSignIn.value)
+        assertEquals("nobody tapped", emptySet<String>(), service.signerRefusedSignIn.value)
         service.noteDmSignIn(RELAY, no, tapped = true)
-        assertTrue(service.signerRefusedSignIn.value)
+        assertEquals(setOf(RELAY), service.signerRefusedSignIn.value)
         assertEquals("the tap is offered again", setOf(RELAY), service.relaysNeedingSignIn.value)
         service.noteDmSignIn(RELAY, DMReadAuth.Step.Resend(emptyList()), tapped = true)
-        assertFalse(service.signerRefusedSignIn.value)
+        assertEquals(emptySet<String>(), service.signerRefusedSignIn.value)
+        // A yes for one relay leaves the hint of another.
+        service.noteDmSignIn(RELAY, no, tapped = true)
+        service.noteDmSignIn("wss://other.example", DMReadAuth.Step.Resend(emptyList()), tapped = true)
+        assertEquals(setOf(RELAY), service.signerRefusedSignIn.value)
     }
 
     private companion object {

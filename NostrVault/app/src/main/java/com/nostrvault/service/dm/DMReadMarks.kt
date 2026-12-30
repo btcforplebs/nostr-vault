@@ -79,6 +79,9 @@ internal class DMReadMarks(private val file: File?, private val now: () -> Long 
     @Synchronized fun finished(url: String, stream: DMStream) =
         edit(url) { it.copy(older = it.older - stream.key, done = it.done + stream.key) }
 
+    /** Everything new on [url] was read to the end at least once in this app run. */
+    @Synchronized fun wasReadThisRun(url: String): Boolean = DMReadAuth.relayKey(url) in readThisRun
+
     fun isDone(url: String): Boolean = of(url).done.containsAll(ALL)
 
     /** The cache these marks describe is gone: everything is read again. */

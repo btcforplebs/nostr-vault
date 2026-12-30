@@ -91,7 +91,7 @@ class DMInboxViewModel @Inject constructor(
     /** The phone's /chat relay waits for a login Amber must ask about. */
     val chatSignInWaiting: StateFlow<Boolean> = dmService.chatSignInWaiting
     fun signInToChat() = dmService.signInToChat()
-    val signInRefused: StateFlow<Boolean> = dmService.signerRefusedSignIn
+    val signInRefused: StateFlow<Set<String>> = dmService.signerRefusedSignIn
 
     /** Message relays that hold DMs back until a tap lets the signer sign in. */
     val relaysToSignIn: StateFlow<List<String>> = dmService.messageRelaysToSignIn
@@ -407,11 +407,11 @@ private fun DMInboxList(
             // iOS: messages the signer hasn't opened yet, in a banner above the list.
             // A normal drain shows nothing, as on iOS (the old "Decrypting N" pill is gone on purpose).
             when (DMSignerWaiting.banner(chatSignInWaiting, decryptBlocked || retrying, pendingDecrypt)) {
-                DMSignerWaiting.Banner.SIGN_IN -> DMChatSignInBanner(signInRefused, onSignIn = viewModel::signInToChat)
+                DMSignerWaiting.Banner.SIGN_IN -> DMChatSignInBanner(com.nostrvault.service.PHONE_CHAT in signInRefused, onSignIn = viewModel::signInToChat)
                 DMSignerWaiting.Banner.MESSAGES ->
                     DMSignerWaitingBanner(count = pendingDecrypt, amber = viewModel.usesAmber(), onRetry = viewModel::retryWaitingForSigner)
                 DMSignerWaiting.Banner.NONE ->
-                    if (relaysToSignIn.isNotEmpty()) DMRelaySignInBanner(relaysToSignIn, signInRefused, viewModel.usesAmber()) { viewModel.signInToRelays(relaysToSignIn) }
+                    if (relaysToSignIn.isNotEmpty()) DMRelaySignInBanner(relaysToSignIn, relaysToSignIn.any { com.nostrvault.service.DMReadAuth.relayKey(it) in signInRefused }, viewModel.usesAmber()) { viewModel.signInToRelays(relaysToSignIn) }
             }
             if (tooBig > 0) DMTooBigLine(tooBig)
             if (setAside > 0) DMSetAsideLine(setAside, viewModel::retryWaitingForSigner)
