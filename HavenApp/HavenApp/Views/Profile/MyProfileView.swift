@@ -123,7 +123,9 @@ struct MyProfileView: View {
             if active == .pocketRelay { showingLightning = false }
         }
         .onAppear {
-            if tutorialCenter.active == .walletConnect && isOwner { showingLightning = true }
+            // Not one still up from the account just switched away from.
+            if tutorialCenter.active == .walletConnect && isOwner,
+               tutorialCenter.activeAccount == pubkey { showingLightning = true }
             takeWalletRequest()
         }
         .onChange(of: requests.openWallet) { _, _ in takeWalletRequest() }

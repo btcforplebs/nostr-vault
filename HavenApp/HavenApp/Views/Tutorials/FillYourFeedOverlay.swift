@@ -294,6 +294,12 @@ private struct GuideCard<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
+        CappedHeight { card }
+    }
+
+    /// Skip stays put; with large text the rest scrolls instead of running
+    /// off the screen.
+    private var card: some View {
         VStack(alignment: .leading, spacing: 10) {
             if step != nil || onSkip != nil {
                 HStack {
@@ -316,7 +322,11 @@ private struct GuideCard<Content: View>: View {
                     }
                 }
             }
-            content
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) { content }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .scrollBounceBehavior(.basedOnSize)
         }
         .padding(16)
         .background(
@@ -463,7 +473,9 @@ private struct TopicsCard: View {
                 TopicChips(topics: VaultTopics.starter + selected.filter { !VaultTopics.starter.contains($0) },
                            selected: $selected, onMore: { showingMore = true })
             }
-            .frame(maxHeight: 300)
+            // Shorter with a failed save's reason under it, so the way on
+            // stays on screen with large text.
+            .frame(maxHeight: guide.topicSaveError == nil ? 300 : 150)
             .fixedSize(horizontal: false, vertical: true)
             PrimaryButton(title: showPostsTitle, wide: true,
                           disabled: selected.isEmpty || guide.savingTopics) {
@@ -474,6 +486,13 @@ private struct TopicsCard: View {
                     .font(.appSystem(size: 13))
                     .foregroundColor(.red)
                     .fixedSize(horizontal: false, vertical: true)
+                if guide.canGoOnWithoutTopics {
+                    Button(FillYourFeedGuide.withoutTopicsTitle, action: guide.goOnWithoutTopics)
+                        .font(.appBody.weight(.semibold))
+                        .foregroundColor(.accentText)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .cardTextButton()
+                }
             }
         }
         .onAppear {

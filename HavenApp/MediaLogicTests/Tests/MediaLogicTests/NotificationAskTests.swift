@@ -24,4 +24,13 @@ final class NotificationAskTests: XCTestCase {
         XCTAssertEqual(NotificationAsk.action(undecided: true, inApp: true, busy: false, quietFor: quiet - 0.1), .wait)
         XCTAssertEqual(NotificationAsk.action(undecided: true, inApp: true, busy: false, quietFor: quiet), .ask)
     }
+
+    /// The guide opens once the follow list is in: the prompt waits for it,
+    /// but not for ever.
+    func testWaitsForTheFollowListBeforeTheGuide() {
+        XCTAssertTrue(NotificationAsk.guideMayOpen(seen: false, listLoaded: false, waited: 14))
+        XCTAssertFalse(NotificationAsk.guideMayOpen(seen: false, listLoaded: true, waited: 14))
+        XCTAssertFalse(NotificationAsk.guideMayOpen(seen: true, listLoaded: false, waited: 0))
+        XCTAssertFalse(NotificationAsk.guideMayOpen(seen: false, listLoaded: false, waited: NotificationAsk.guideWait))
+    }
 }

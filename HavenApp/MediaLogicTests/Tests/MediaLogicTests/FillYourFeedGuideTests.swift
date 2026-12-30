@@ -132,4 +132,13 @@ final class FillYourFeedGuideTests: XCTestCase {
         XCTAssertEqual(FillYourFeedGuide.reachText(count: 499, cap: 500), "499")
         XCTAssertEqual(FillYourFeedGuide.reachText(count: 12, cap: 500), "12")
     }
+
+    /// Between an account switch and the feed following it, the follow list
+    /// is still the last account's: it isn't counted for the new one.
+    func testTheLastAccountsFollowsDontCount() {
+        XCTAssertFalse(FillYourVaultRule.countsFor(feed: "npubA", active: "npubB"))
+        XCTAssertTrue(FillYourVaultRule.countsFor(feed: "npubB", active: "npubB"))
+        XCTAssertTrue(FillYourVaultRule.countsFor(feed: "", active: "npubB"), "the first account")
+        XCTAssertFalse(FillYourVaultRule.countsFor(feed: "", active: ""))
+    }
 }

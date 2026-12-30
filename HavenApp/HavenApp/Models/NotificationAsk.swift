@@ -14,6 +14,15 @@ enum NotificationAsk {
     static let quietSeconds: TimeInterval = 2
     static let pollSeconds: TimeInterval = 0.5
 
+    /// Longest the prompt waits for a follow list that never loads.
+    static let guideWait: TimeInterval = 40
+
+    /// The Fill your feed guide may still open: it isn't seen yet, and the
+    /// follow list that decides it hasn't loaded.
+    static func guideMayOpen(seen: Bool, listLoaded: Bool, waited: TimeInterval) -> Bool {
+        !seen && !listLoaded && waited < guideWait
+    }
+
     enum Action: Equatable {
         /// Already answered: just read the answer, never prompt.
         case alreadyAnswered

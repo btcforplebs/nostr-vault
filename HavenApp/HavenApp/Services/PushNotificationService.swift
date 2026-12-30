@@ -83,10 +83,13 @@ class PushNotificationService: ObservableObject {
         askTask = Task { @MainActor [weak self] in
             defer { self?.askTask = nil }
             var quietSince: Date?
+            var inAppSince: Date?
             while !Task.isCancelled {
                 let settings = await UNUserNotificationCenter.current().notificationSettings()
                 let undecided = settings.authorizationStatus == .notDetermined
-                let busy = Self.somethingOnScreen
+                if !Self.isInApp { inAppSince = nil } else if inAppSince == nil { inAppSince = Date() }
+                let waited = inAppSince.map { Date().timeIntervalSince($0) } ?? 0
+                let busy = Self.somethingOnScreen || Self.guideMayOpen(waited: waited)
                 if busy || !Self.isInApp { quietSince = nil } else if quietSince == nil { quietSince = Date() }
                 let quietFor = quietSince.map { Date().timeIntervalSince($0) } ?? 0
                 switch NotificationAsk.action(undecided: undecided, inApp: Self.isInApp, busy: busy, quietFor: quietFor) {
@@ -142,6 +145,16 @@ class PushNotificationService: ObservableObject {
     /// start: the prompt must not land on top of it.
     private static var somethingOnScreen: Bool {
         TutorialCenter.shared.active != nil || TutorialCenter.shared.held
+    }
+
+    /// Fill your feed opens once the follow list is in, which can take 15 s:
+    /// the prompt came first and the guide then opened behind it.
+    private static func guideMayOpen(waited: TimeInterval) -> Bool {
+        let feed = FeedService.shared
+        let status = TutorialCenter.shared.status(.fillYourVault, account: ConfigService.shared.activeAccountHexPubkey)
+        return NotificationAsk.guideMayOpen(seen: status != .notStarted,
+                                            listLoaded: feed.hasAttemptedContactLoad && !feed.isLoadingContacts,
+                                            waited: waited)
     }
 
     /// Requests local notification authorization only — no APNs/remote registration.

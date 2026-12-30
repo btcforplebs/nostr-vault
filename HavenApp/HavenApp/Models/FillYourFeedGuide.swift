@@ -81,12 +81,14 @@ enum FillYourFeedGuide {
     /// The topic step's button while its save runs, and after one failed.
     static let savingTopicsTitle = "Saving…"
     static let retryTopicsTitle = "Try again"
+    /// Under it for an account with no relay list, whose save can't work.
+    static let withoutTopicsTitle = "Go on without topics"
 
     /// Under the topic step's button when the interest list (10015) save
     /// failed. Nothing was saved, so the topics stay picked for a retry.
     static func topicSaveFailedText(noRelayList: Bool) -> String {
         noRelayList
-            ? "Your topics weren't saved: your relay list isn't out yet. Try again in a moment."
+            ? "Your topics weren't saved: this account has no relay list yet. Go on without them, or try again in a moment."
             : "Your topics weren't saved: not enough relays answered. Check your connection and try again."
     }
 

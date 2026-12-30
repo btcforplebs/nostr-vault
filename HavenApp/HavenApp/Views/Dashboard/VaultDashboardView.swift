@@ -82,8 +82,10 @@ struct VaultDashboardView: View {
         .onChange(of: exporter.shareURL) { _, url in showingShareSheet = url != nil }
         // The Pocket Relay tutorial starts the first time the dashboard opens.
         .task(id: TutorialCenter.shared.revision) {
-            TutorialCenter.shared.startIfEligible(.pocketRelay, account: NostrService.shared.activeHexPubkey)
+            TutorialCenter.shared.dashboardOpened(account: NostrService.shared.activeHexPubkey)
         }
+        .onDisappear { TutorialCenter.shared.dashboardClosed() }
+        .scrollsToTutorialTargets()
         #if os(iOS)
         .sheet(isPresented: $showingShareSheet, onDismiss: { exporter.shareClosed() }) {
             if let url = exporter.shareURL {
@@ -199,6 +201,7 @@ struct VaultDashboardView: View {
         )
         .animation(Motion.toggle, value: problemText == nil)
         .tutorialAnchor(TutorialContent.relayStatus)
+        .id(TutorialContent.relayStatus)
     }
 
     @ViewBuilder
@@ -296,6 +299,7 @@ struct VaultDashboardView: View {
         .accessibilityValue(Text(config.nostrURL))
         .accessibilityHint(Text("Copies the address"))
         .tutorialAnchor(TutorialContent.relayAddress)
+        .id(TutorialContent.relayAddress)
     }
 
     private var statusMenu: some View {
@@ -624,6 +628,7 @@ struct VaultDashboardView: View {
             showingFullActivity = true
         }
         .tutorialAnchor(TutorialContent.relayActivity)
+        .id(TutorialContent.relayActivity)
     }
 
     // MARK: - Advanced

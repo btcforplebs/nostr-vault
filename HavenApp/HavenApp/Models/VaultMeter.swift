@@ -88,6 +88,14 @@ struct VaultMasterStore {
 /// When "Fill your vault" starts, finishes or is skipped. No UI here, so the
 /// rules are tested on their own; `FillYourVaultCoordinator` applies them.
 enum FillYourVaultRule {
+    /// Whether the feed's follow list is the active account's own. On a
+    /// switch the account changes first and the feed a moment later; counted
+    /// in between, the last account's follows marked a new account's guide
+    /// done. `feed` is empty before the first account is taken over.
+    static func countsFor(feed: String, active: String) -> Bool {
+        !active.isEmpty && (feed.isEmpty || feed == active)
+    }
+
     enum Action: Equatable {
         case none
         /// A new account: show the guide.
