@@ -129,7 +129,7 @@ struct RiverPainter {
     private func devices(in context: inout GraphicsContext, names: inout [CGRect]) {
         for i in layout.devices.indices.reversed() {
             let device = map.devices[i], p = screen(layout.devices[i])
-            let r = (i == 0 ? RiverLayout.coreRadius : RiverLayout.deviceRadius) * min(scale, 2.6)
+            let r = (i == 0 ? RiverLayout.coreRadius : RiverLayout.deviceRadius) * scale
             guard view.insetBy(dx: -r * 2, dy: -r * 2).contains(p) else { continue }
             let tint = device.inReach ? ink.star : Color(white: 0.55)
             if device.inReach {
@@ -148,7 +148,7 @@ struct RiverPainter {
         guard shown > 0 else { return }
         for i in layout.devices.indices {
             let p = screen(layout.devices[i])
-            let r = (i == 0 ? RiverLayout.coreRadius : RiverLayout.deviceRadius) * min(scale, 2.6)
+            let r = (i == 0 ? RiverLayout.coreRadius : RiverLayout.deviceRadius) * scale
             let above = i > 0 && layout.devices[i].y < layout.core.y - 10
             label(map.devices[i].name, detail: camera.zoom > 1.9 ? map.devices[i].status : nil,
                   at: CGPoint(x: p.x, y: above ? p.y - r - (camera.zoom > 1.9 ? 34 : 20) : p.y + r + 4),
@@ -241,6 +241,7 @@ struct RiverPainter {
     private func label(_ text: String, detail: String? = nil, at p: CGPoint, size points: CGFloat, limit: CGFloat = 170,
                        opacity: Double = 1, must: Bool = false, backed: Bool = false, shortens: Bool = false,
                        in context: inout GraphicsContext, names: inout [CGRect]) {
+        var p = p
         guard p.y > topBar || must, p.y < size.height else { return }
         func resolve(_ words: String) -> GraphicsContext.ResolvedText {
             context.resolve(Text(words).font(.system(size: points, weight: .semibold)).foregroundColor(ink.label.opacity(0.95 * opacity)))
@@ -258,6 +259,8 @@ struct RiverPainter {
         }
         let second = under?.measure(in: CGSize(width: 400, height: 40)) ?? .zero
         let width = max(box.width, second.width)
+        // A name at the edge moves in rather than going missing.
+        p.x = min(max(p.x, width / 2 + 4), size.width - width / 2 - 4)
         let frame = CGRect(x: p.x - width / 2, y: p.y, width: width, height: box.height + second.height)
         guard must || (frame.minX > 2 && frame.maxX < size.width - 2 && !names.contains { $0.intersects(frame) }) else { return }
         names.append(frame)

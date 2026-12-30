@@ -93,7 +93,7 @@ final class RelayRiverTests: XCTestCase {
         func line(_ id: String) -> String { RiverMap.line(m.sources.first { $0.id == id }!) }
         XCTAssertEqual(line("wss://a.example.com"), "1 person you follow posts here. You post here too")
         XCTAssertEqual(line("wss://dm.example.com"), "Your messages arrive here")
-        XCTAssertEqual(line("wss://far.example.com"), "1 person you follow posts here. Not read right now")
+        XCTAssertEqual(line("wss://far.example.com"), "1 person you follow posts here")
         XCTAssertEqual(RiverMap.line(m.outlets[0]), "You read and post here. 1 person you follow reads here")
         XCTAssertEqual(RiverMap.line(RiverMap.Group(id: "g", name: "G", relay: "r.example.com", members: nil)), "Lives on r.example.com")
     }

@@ -8,16 +8,15 @@ import UIKit
 /// out at the bottom. Each dot in a stream is someone you follow; the bright
 /// ones that move are real notes arriving. Look only: it changes nothing.
 ///
-/// Opened like the WOT tab's globe: inside a navigation stack, full bleed. It
-/// keeps clear of the floating dock by itself.
+/// Full bleed inside `RelaysTabView`, which keeps the card clear of the dock.
 struct RelayRiverView: View {
     @StateObject private var model = RelayRiverModel()
     @StateObject private var scene = RiverScene()
     @ObservedObject private var power = PowerSaveMode.shared
-    @ObservedObject private var buttonRow = FloatingButtonRow.shared
-    @Environment(\.floatingTabBarHeight) private var tabBarHeight
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var picked: RiverPick?
+    /// Moves the card in and out.
+    @State private var stage = MotionStage()
     @State private var onScreen = false
     @State private var appIsActive = true
     @State private var drag: (center: CGPoint, place: RiverPlace)?
@@ -39,9 +38,6 @@ struct RelayRiverView: View {
                 #if os(macOS)
                 .overlay(alignment: .topLeading) { placeMenu.applyGlassCapsule().padding(16) }
                 #endif
-        }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            Color.clear.frame(height: buttonRow.clearing(tabBarHeight))
         }
         .background(GlobeSpace())
         // Dark in every mode, like the globe.
@@ -95,9 +91,9 @@ struct RelayRiverView: View {
     private func river(_ size: CGSize, topBar: CGFloat) -> some View {
         // Full rate only under a finger or on the way somewhere, as the globe.
         let quick = dragging || pinching
-        return TimelineView(.animation(minimumInterval: quick ? nil : 1 / 30, paused: !scene.awake || !running)) { timeline in
+        return MotionClock(perSecond: quick ? nil : 30, paused: !scene.awake || !running) { date in
             Canvas { context, size in
-                let now = timeline.date.timeIntervalSinceReferenceDate
+                let now = date.timeIntervalSinceReferenceDate
                 scene.tick(now: now, in: size)
                 RiverPainter(map: scene.map, layout: scene.layout, camera: scene.camera, flights: scene.flights, now: now,
                              current: scene.current, size: size, picked: picked, topBar: topBar).draw(in: &context)
@@ -140,12 +136,12 @@ struct RelayRiverView: View {
     @ViewBuilder private var card: some View {
         if let picked, let card = RiverCard(picked, in: model.map, close: { pick(nil) }) {
             card.padding(.horizontal, 16).padding(.bottom, 12)
-                .transition(Motion.travel(.move(edge: .bottom).combined(with: .opacity)))
+                .transition(Motion.cardRise)
         }
     }
 
     private func pick(_ pick: RiverPick?) {
-        withAnimation(reduceMotion ? nil : .snappy) { picked = pick }
+        stage.move { picked = pick }
         scene.touch()
     }
 

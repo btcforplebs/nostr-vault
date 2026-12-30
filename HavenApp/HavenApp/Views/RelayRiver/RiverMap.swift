@@ -134,7 +134,6 @@ struct RiverMap: Equatable {
         if !s.people.isEmpty { parts.append(count(s.people.count, "person you follow posts here", "people you follow post here")) }
         if s.messages { parts.append("your messages arrive here") }
         if s.postsHere { parts.append("you post here too") }
-        if !s.flows { parts.append("not read right now") }
         if parts.isEmpty { parts.append("you read from here") }
         return sentence(parts)
     }
