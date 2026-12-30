@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// "Join a group" (groups rebuild A3): paste an `naddr` (kind 39000), a
+/// "Join or add a relay" (groups rebuild A3): paste an `naddr` (kind 39000), a
 /// NIP-29 `host'group-id`, a `nostrvault://group` link or a whole invite
 /// message (`GroupLink`, which fills in its code), or a relay address with
 /// the group id beside it, plus an invite code if the group gave one. The group is added only once
@@ -9,6 +9,9 @@ import SwiftUI
 struct GroupJoinSheet: View {
     /// Called with the group once it is joined; the inbox opens its chat.
     var onJoined: (GroupRef) -> Void
+    /// A relay's address alone: its chats open in Messages, to look at and join from.
+    var onRelay: (String) -> Void
+    var onCreate: () -> Void
     @ObservedObject private var groups = GroupService.shared
     @Environment(\.dismiss) private var dismiss
     @State private var address = ""
@@ -44,6 +47,12 @@ struct GroupJoinSheet: View {
 
     private var parsed: Result<GroupRef, GroupRef.ParseError>? { parsedLink?.map(\.ref) }
 
+    /// The relay typed on its own, with or without wss://.
+    private var typedRelay: String? {
+        guard groupId.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
+        return GroupRef.relayAlone(address, allowLoopbackWS: GroupService.allowLoopback)
+    }
+
     var body: some View {
         NavigationStack {
             Form {
@@ -74,12 +83,24 @@ struct GroupJoinSheet: View {
                         .textInputAutocapitalization(.never)
                         #endif
                 } footer: {
-                    if case .failure(let error)? = parsed {
+                    if typedRelay != nil {
+                        Text("Look at its chats first, or type a group id to join one.")
+                    } else if case .failure(let error)? = parsed {
                         Text(Self.explain(error)).foregroundColor(.red)
                     } else if case .success(let ref)? = parsed {
                         Text("Group \(ref.groupId) on \(ref.host)")
                     } else {
                         Text("Groups (NIP-29) live on their own relay. Ask the group for its link or address.")
+                    }
+                }
+                if let typedRelay {
+                    Section {
+                        Button {
+                            dismiss()
+                            onRelay(typedRelay)
+                        } label: {
+                            Label("See this relay's chats", systemImage: "server.rack")
+                        }
                     }
                 }
                 if case .success(let link)? = parsedLink {
@@ -97,7 +118,7 @@ struct GroupJoinSheet: View {
                     Section {
                         Label("Requested · waiting for an admin", systemImage: "clock")
                     } footer: {
-                        Text("The group's relay has your request, and it shows in Groups. Nostr Vault can't approve requests yet, so ask an admin for an invite code.")
+                        Text("The group's relay has your request, and it shows under its relay in Messages. Nostr Vault can't approve requests yet, so ask an admin for an invite code.")
                     }
                 }
                 if let failure {
@@ -108,13 +129,25 @@ struct GroupJoinSheet: View {
                         Text("Not joined")
                     }
                 }
+                if groups.canSign, address.isEmpty {
+                    Section {
+                        Button {
+                            dismiss()
+                            onCreate()
+                        } label: {
+                            Label("Create a group", systemImage: "person.3.fill")
+                        }
+                    } header: {
+                        Text("Start your own")
+                    }
+                }
                 if !groups.canSign {
                     Section { Text(GroupService.readOnly).foregroundColor(.secondary) }
                 }
             }
             .formStyle(.grouped)
             .disabled(joining)
-            .navigationTitle("Join a group")
+            .navigationTitle("Join or add a relay")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif

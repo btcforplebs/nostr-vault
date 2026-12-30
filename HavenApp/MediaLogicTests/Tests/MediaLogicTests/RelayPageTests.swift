@@ -188,13 +188,6 @@ final class RelayPageTests: XCTestCase {
         XCTAssertEqual(RelayGroupBook.lastFilters([]).count, 0)
     }
 
-    func testYourGroupRelays() {
-        func ref(_ host: String, _ id: String) -> GroupRef { GroupRef(relayURL: "wss://\(host)", groupId: id) }
-        let list = GroupRelay.list([ref("b.example", "1"), ref("a.example", "1"), ref("b.example", "2")])
-        XCTAssertEqual(list.map(\.host), ["b.example", "a.example"])
-        XCTAssertEqual(list.map(\.line), ["You're in 2 of its groups", "You're in 1 of its groups"])
-    }
-
     // MARK: Open
 
     func testOpenKeepsYourOwnPickForTheWayBack() {

@@ -53,29 +53,6 @@ struct RelayPageInfo: Codable, Equatable {
     }
 }
 
-/// One of the account's group relays, for "Your group relays".
-struct GroupRelay: Identifiable, Equatable {
-    let url: String
-    /// How many of its groups the account is in.
-    let joined: Int
-
-    var id: String { url }
-    var host: String { GroupRef(relayURL: url, groupId: "").host }
-
-    /// Each relay of `refs` once, in their order.
-    static func list(_ refs: [GroupRef]) -> [GroupRelay] {
-        var order: [String] = []
-        var count: [String: Int] = [:]
-        for ref in refs {
-            if count[ref.relayURL] == nil { order.append(ref.relayURL) }
-            count[ref.relayURL, default: 0] += 1
-        }
-        return order.map { GroupRelay(url: $0, joined: count[$0] ?? 0) }
-    }
-
-    var line: String { joined == 1 ? "You're in 1 of its groups" : "You're in \(joined) of its groups" }
-}
-
 /// A group in the relay's own list.
 struct RelayPageGroup: Identifiable, Equatable {
     let ref: GroupRef

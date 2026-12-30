@@ -2,22 +2,16 @@ import SwiftUI
 
 /// One group: its picture, name, and the last message, or why there is none.
 struct GroupRow: View {
-    let entry: GroupList10009.Entry
-    @ObservedObject var groups: GroupService
-    /// Someone wrote since you last opened it (`GroupSeenStore`).
-    var unread = false
-    /// This group's notification setting (`GroupMuteStore`): a quiet group's
-    /// dot is grey and its name carries a bell-slash (or @ for Mentions only).
-    var muting: GroupMuteRule.Setting = .on
+    /// Worked out by `MessagesRelays`; the row redraws when it changes.
+    let chat: MessagesChat
     /// A search hit's matched words, shown instead of the last message.
     var match: String? = nil
     /// A tap on the picture (the group's page); nil leaves it part of the row.
     var onPicture: (() -> Void)? = nil
     @EnvironmentObject var nostrService: NostrService
+    private var groups: GroupService { .shared }
 
-    private var quiet: Bool { GroupMuteRule.isQuiet(muting, now: GroupMuteStore.now) }
-
-    private var state: GroupService.GroupState? { groups.states[entry.ref] }
+    private var state: GroupService.GroupState? { groups.states[chat.ref] }
     private var last: GroupMessage? { state?.timeline.messages.last }
 
     var body: some View {
@@ -32,59 +26,54 @@ struct GroupRow: View {
             }
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 6) {
-                    Text(GroupService.displayName(entry, state: state))
-                        .font(.appSystem(size: 15, weight: unread ? .bold : .semibold))
+                    Text(CleanMode.shown(chat.name))
+                        .font(.appSystem(size: 15, weight: chat.unread > 0 ? .bold : .semibold))
                         .foregroundColor(.primary)
                         .lineLimit(1)
-                    if let symbol = GroupMuteRule.symbol(muting, now: GroupMuteStore.now) {
-                        Image(systemName: symbol)
-                            .font(.appSystem(size: 12, weight: .semibold))
-                            .foregroundColor(.secondary)
-                            .accessibilityLabel(GroupMuteStore.summary(muting))
+                    if chat.quiet {
+                        let muting = GroupMuteStore.shared.current(chat.ref, account: groups.account)
+                        if let symbol = GroupMuteRule.symbol(muting, now: GroupMuteStore.now) {
+                            Image(systemName: symbol)
+                                .font(.appSystem(size: 12, weight: .semibold))
+                                .foregroundColor(.secondary)
+                                .accessibilityLabel(GroupMuteStore.summary(muting))
+                        }
                     }
-                    GroupLivePill(participants: state?.voiceParticipants)
+                    if chat.voice > 0 { GroupLivePill(participants: state?.voiceParticipants) }
                     Spacer(minLength: 0)
-                    if let last {
-                        Text(last.timestamp.formatted(.relative(presentation: .numeric)))
+                    if chat.lastAt > 0 {
+                        Text(Date(timeIntervalSince1970: TimeInterval(chat.lastAt)).formatted(.relative(presentation: .numeric)))
                             .font(.appSystem(size: 12))
                             .foregroundColor(.secondary)
+                            .lineLimit(1)
+                            .layoutPriority(1)
                     }
                 }
                 subtitle
                     .font(.appSystem(size: 13))
-                    .lineLimit(2)
+                    .lineLimit(1)
             }
+            UnreadCount(count: chat.unread, quiet: chat.quiet)
         }
         .padding(.vertical, 10)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
 
-    private var picture: some View {
-        GroupPicture(url: state?.info?.pictureURL, size: 52)
-            .overlay(alignment: .topTrailing) {
-                if unread {
-                    Circle()
-                        .fill(quiet ? Color.secondary : Color.havenPurple)
-                        .frame(width: 14, height: 14)
-                        .overlay(Circle().stroke(Color.platformSecondaryGroupedBackground, lineWidth: 2))
-                        .offset(x: 2, y: -1)
-                }
-            }
-    }
+    private var picture: some View { GroupPicture(url: chat.pictureURL, size: 52) }
 
     @ViewBuilder
     private var subtitle: some View {
         if let match {
             Text(CleanMode.shown(match)).foregroundColor(.secondary)
-        } else if let problem = groups.problem(for: entry.ref) {
+        } else if let problem = chat.problem {
             Label(problem, systemImage: "exclamationmark.triangle.fill")
                 .foregroundColor(.orange)
         } else if let last {
             Text("\(groups.memberName(last.senderPubkey, profiles: nostrService.profiles)): \(lastLine(last))")
                 .foregroundColor(.secondary)
                 .onAppear { nostrService.fetchMissingProfiles(for: [last.senderPubkey]) }
-        } else if state?.loaded == true {
+        } else if chat.loaded {
             Text("No messages yet").foregroundColor(.secondary)
         } else {
             Text("Loading…").foregroundColor(.secondary)

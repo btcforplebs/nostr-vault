@@ -111,6 +111,15 @@ struct GroupRef: Hashable, Codable {
         }
     }
 
+    /// The relay in `text` when it is only that: `wss://relay.example`, or
+    /// its host alone. nil for a link, a `host'id`, or an address refused above.
+    static func relayAlone(_ text: String, allowLoopbackWS: Bool = false) -> String? {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.contains("'"), !text.contains(where: \.isWhitespace) else { return nil }
+        guard text.contains("://") || (text.contains(".") && !text.contains(":")) else { return nil }
+        return try? normalizeRelay(text.contains("://") ? text : "wss://" + text, allowLoopbackWS: allowLoopbackWS).get()
+    }
+
     static func normalizeRelay(_ raw: String, allowLoopbackWS: Bool) -> Result<String, ParseError> {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let parts = URLComponents(string: trimmed),

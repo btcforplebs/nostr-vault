@@ -2,113 +2,71 @@ import XCTest
 @testable import MediaLogic
 
 final class DockTabMenusTests: XCTestCase {
-    private let gang = GroupRef(relayURL: "wss://gang.nostrvault.app", groupId: "abc123")
-    private let other = GroupRef(relayURL: "wss://groups.example", groupId: "g1")
+    private let trail = "wss://trail.example"
+    private let harbor = "wss://harbor.example"
 
     // MARK: Messages
 
-    func testMessagesMenuIsDMThenEachGroupInOrder() {
-        let items = MessagesDockMenu.items(
-            directUnread: false,
-            groups: [.init(ref: gang, name: "Gang", unread: false),
-                     .init(ref: other, name: "Other", unread: false)],
-            showing: nil)
-        XCTAssertEqual(items.map(\.title), ["DM", "Gang", "Other"])
-        XCTAssertEqual(items.first?.id, MessagesDockMenu.directID)
-        XCTAssertFalse(items.contains(where: \.dividerBelow))
+    private func rows(_ unread: [Bool] = [false, false]) -> [MessagesDockMenu.RelayRow] {
+        [.init(url: trail, name: "Trailhead", unread: unread[0]), .init(url: harbor, name: "Harbor House", unread: unread[1])]
+    }
+
+    func testMessagesMenuIsMessagesThenEachRelayInOrder() {
+        let items = MessagesDockMenu.items(directUnread: false, relays: rows(), showing: nil)
+        XCTAssertEqual(items.map(\.title), ["Messages", "Trailhead", "Harbor House"])
+        XCTAssertEqual(items.map(\.dividerBelow), [false, true, false], "one line, between Messages and the relays")
+        XCTAssertEqual(items.map(\.isRelay), [false, true, true])
     }
 
     func testMessagesMenuDotsOnlyWhatIsUnread() {
-        let items = MessagesDockMenu.items(
-            directUnread: true,
-            groups: [.init(ref: gang, name: "Gang", unread: false),
-                     .init(ref: other, name: "Other", unread: true)],
-            showing: nil)
-        XCTAssertEqual(items.map(\.unread), [true, false, true])
+        XCTAssertEqual(MessagesDockMenu.items(directUnread: true, relays: rows([false, true]), showing: nil).map(\.unread),
+                       [true, false, true])
     }
 
-    func testMessagesMenuWithNoGroupsIsDMAlone() {
-        let items = MessagesDockMenu.items(directUnread: false, groups: [], showing: .groups)
-        XCTAssertEqual(items.map(\.title), ["DM"])
-        XCTAssertFalse(items[0].current)
+    func testMessagesMenuWithNoRelaysIsMessagesAlone() {
+        XCTAssertEqual(MessagesDockMenu.items(directUnread: false, relays: [], showing: .inbox).map(\.title), ["Messages"])
     }
 
-    func testDMIsCurrentOnlyWhileItShows() {
-        func dmCurrent(_ showing: MessagesTab?) -> Bool {
-            MessagesDockMenu.items(directUnread: false, groups: [.init(ref: gang, name: "Gang", unread: false)],
-                                   showing: showing)[0].current
+    func testWhatIsOnScreenIsMarked() {
+        func current(_ showing: MessagesDockMenu.Pick?) -> [Bool] {
+            MessagesDockMenu.items(directUnread: false, relays: rows(), showing: showing).map(\.current)
         }
-        XCTAssertTrue(dmCurrent(.direct))
-        XCTAssertFalse(dmCurrent(.groups))
-        XCTAssertFalse(dmCurrent(nil))
+        XCTAssertEqual(current(.inbox), [true, false, false])
+        XCTAssertEqual(current(.relay(harbor)), [false, false, true])
+        XCTAssertEqual(current(nil), [false, false, false])
     }
 
     func testMessagesPickRoundTrips() {
-        let items = MessagesDockMenu.items(
-            directUnread: false,
-            groups: [.init(ref: gang, name: "Gang", unread: false),
-                     .init(ref: other, name: "Other", unread: false)],
-            showing: nil)
-        let refs = [gang, other]
-        XCTAssertEqual(items.map { MessagesDockMenu.pick($0.id, groups: refs) },
-                       [.direct, .group(gang), .group(other)])
-    }
-
-    func testPickOfAGroupThatLeftIsNil() {
-        let id = MessagesDockMenu.items(directUnread: false, groups: [.init(ref: gang, name: "Gang", unread: false)],
-                                        showing: nil)[1].id
-        XCTAssertNil(MessagesDockMenu.pick(id, groups: [other]))
-        XCTAssertNil(MessagesDockMenu.pick("nonsense", groups: [gang]))
-    }
-
-    func testSameGroupIdOnTwoRelaysStaysApart() {
-        let twin = GroupRef(relayURL: "wss://groups.example", groupId: "abc123")
-        let items = MessagesDockMenu.items(
-            directUnread: false,
-            groups: [.init(ref: gang, name: "A", unread: false), .init(ref: twin, name: "B", unread: false)],
-            showing: nil)
-        XCTAssertEqual(MessagesDockMenu.pick(items[2].id, groups: [gang, twin]), .group(twin))
+        let items = MessagesDockMenu.items(directUnread: false, relays: rows(), showing: nil)
+        XCTAssertEqual(items.map { MessagesDockMenu.pick($0.id, relays: [trail, harbor]) },
+                       [.inbox, .relay(trail), .relay(harbor)])
+        XCTAssertNil(MessagesDockMenu.pick(items[1].id, relays: [harbor]), "it left the list")
+        XCTAssertNil(MessagesDockMenu.pick("nonsense", relays: [trail]))
     }
 
     // MARK: WoT
 
     // MARK: Room (17 groups ran off the top, Logen 2026-12-06)
 
-    private func manyGroups(_ n: Int, unread: Set<Int> = []) -> [MessagesDockMenu.GroupRow] {
-        (0..<n).map { .init(ref: GroupRef(relayURL: "wss://g.example", groupId: "g\($0)"), name: "G\($0)",
-                            unread: unread.contains($0)) }
+    private func manyRelays(_ n: Int, unread: Set<Int> = []) -> [MessagesDockMenu.RelayRow] {
+        (0..<n).map { .init(url: "wss://g\($0).example", name: "G\($0)", unread: unread.contains($0)) }
     }
 
-    func testEveryGroupShowsWhenTheyFit() {
-        let rows = MessagesDockMenu.items(directUnread: false, groups: manyGroups(5), showing: nil, maxRows: 6)
-        XCTAssertEqual(rows.map(\.title), ["DM", "G0", "G1", "G2", "G3", "G4"])
+    func testEveryRelayShowsWhenTheyFit() {
+        let rows = MessagesDockMenu.items(directUnread: false, relays: manyRelays(5), showing: nil, maxRows: 6)
+        XCTAssertEqual(rows.map(\.title), ["Messages", "G0", "G1", "G2", "G3", "G4"])
     }
 
-    func testTooManyGroupsEndWithAllGroupsAndNeverPassTheCap() {
-        let rows = MessagesDockMenu.items(directUnread: false, groups: manyGroups(17), showing: nil, maxRows: 8)
-        XCTAssertEqual(rows.count, 8)
-        XCTAssertEqual(rows.first?.id, MessagesDockMenu.directID)
-        XCTAssertEqual(rows.last?.id, MessagesDockMenu.allGroupsID)
-        XCTAssertEqual(rows.dropFirst().dropLast().map(\.title), ["G0", "G1", "G2", "G3", "G4", "G5"])
-        XCTAssertFalse(rows.last!.unread)
+    func testTooManyRelaysNeverPassTheCapAndKeepTheUnread() {
+        let rows = MessagesDockMenu.items(directUnread: false, relays: manyRelays(17, unread: [3, 15, 16]), showing: nil, maxRows: 5)
+        XCTAssertEqual(rows.map(\.title), ["Messages", "G0", "G3", "G15", "G16"])
+        XCTAssertFalse(rows[0].unread)
     }
 
-    func testUnreadGroupsAreKeptFirstInListOrder() {
-        let rows = MessagesDockMenu.items(directUnread: false, groups: manyGroups(17, unread: [3, 15, 16]),
-                                          showing: nil, maxRows: 5)
-        // DM, three slots for groups, All groups: the three unread ones win.
-        XCTAssertEqual(rows.map(\.title), ["DM", "G3", "G15", "G16", "All groups"])
-    }
-
-    func testAllGroupsCarriesTheDotOfAGroupLeftOut() {
-        let rows = MessagesDockMenu.items(directUnread: false, groups: manyGroups(17, unread: [1, 2, 9]),
-                                          showing: nil, maxRows: 4)
-        XCTAssertEqual(rows.map(\.title), ["DM", "G1", "G2", "All groups"])
-        XCTAssertTrue(rows.last!.unread)
-    }
-
-    func testAllGroupsPicksTheGroupsList() {
-        XCTAssertEqual(MessagesDockMenu.pick(MessagesDockMenu.allGroupsID, groups: []), .allGroups)
+    func testMessagesCarriesTheDotOfARelayLeftOut() {
+        let rows = MessagesDockMenu.items(directUnread: false, relays: manyRelays(17, unread: [1, 2, 9]), showing: nil, maxRows: 3)
+        XCTAssertEqual(rows.map(\.title), ["Messages", "G1", "G2"])
+        XCTAssertTrue(rows[0].unread)
     }
 
     func testRoomRows() {

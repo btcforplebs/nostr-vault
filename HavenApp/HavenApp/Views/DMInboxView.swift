@@ -1,32 +1,35 @@
 import SwiftUI
 
-/// The inbox: the Messages tab (Logen 2026-12-02: it took Search's place in
-/// the dock, rail and Mac sidebar). On iOS it sits in the tab's navigation
-/// stack; on the Mac it brings its own.
-/// A conversation asked for (a tapped notification, Your space) comes
+/// What is pushed over the inbox. One value, so a chat asked for while
+/// another page is up takes its place instead of piling on top.
+enum MessagesPage: Hashable {
+    case person(String)
+    /// A relay's chats, by its address; `openedGroup` is pushed over them.
+    case relay(String)
+    case requests
+}
+
+/// Messages: your group relays in a row on top (`MessagesRelaysSection`),
+/// people below. A relay opens on its chats (`RelayChatsList`). On iOS it
+/// sits in the tab's navigation stack; on the Mac it brings its own.
+/// A chat asked for (a tapped notification, a link, the swipe-up) comes
 /// through `DMInboxRoute`.
 struct DMInboxView: View {
     @EnvironmentObject var nostrService: NostrService
     @EnvironmentObject var configService: ConfigService
     @StateObject private var dmService = DMService.shared
     @ObservedObject private var route = DMInboxRoute.shared
-    @ObservedObject private var groups = GroupService.shared
-    /// "Join a group" sheet, and the group it joined, pushed on arrival (A3).
     @State private var showingJoinGroup = false
     @State private var showingCreateGroup = false
-    @State private var openedGroup: GroupRef?
-    @ObservedObject private var groupSeen = GroupSeenStore.shared
-    /// Direct | Groups, the last one picked (Logen 2026-12-03).
-    @AppStorage("messages.tab") private var tabRaw = MessagesTab.direct.rawValue
-    var tab: MessagesTab { MessagesTab.restored(tabRaw) }
-    private var tabBinding: Binding<MessagesTab> {
-        Binding(get: { tab }, set: { tabRaw = $0.rawValue })
-    }
 
-    @State private var openedConversation: String?
-    /// The conversation open in the right pane of the iPad's two-pane inbox.
+    @State private var page: MessagesPage?
+    /// The chat open over its relay's list; `page` is that relay.
+    @State private var openedGroup: GroupRef?
+    /// The chat open in the right pane of the iPad's two-pane inbox: a
+    /// person, or a group's `MessagesChat.tag`.
     @State private var selectedConversation: String?
-    @State private var showingDMThread = false
+    /// The relay whose chats fill the iPad's left pane.
+    @State private var paneRelay: String?
     @State private var showingCompose = false
     /// The inbox's own width: a two-pane layout needs room for both, which a
     /// regular size class alone doesn't promise (Split View, Slide Over).
@@ -35,8 +38,6 @@ struct DMInboxView: View {
     @State private var searchText = ""
     /// The search field shows only after the magnifying glass is tapped.
     @State private var searchShown = false
-    /// Requests pushed over the list (iPhone, Mac).
-    @State private var showingRequests = false
     /// Requests in the left pane instead of the inbox (iPad two-pane).
     @State private var showingRequestsInPane = false
     #if os(iOS)
@@ -58,12 +59,58 @@ struct DMInboxView: View {
 
     /// Opens a conversation: selected into the right pane, or pushed.
     private func open(_ pubkey: String) {
-        tabRaw = MessagesTab.direct.rawValue
         if usesTwoPane {
             selectedConversation = pubkey
         } else {
-            openedConversation = pubkey
+            openedGroup = nil
+            page = .person(pubkey)
         }
+    }
+
+    /// Opens a group's chat with its relay's chats behind it.
+    private func openGroup(_ ref: GroupRef) {
+        if usesTwoPane {
+            showingRequestsInPane = false
+            paneRelay = ref.relayURL
+            selectedConversation = MessagesChat.tag(ref)
+        } else {
+            page = .relay(ref.relayURL)
+            openedGroup = ref
+        }
+    }
+
+    private func openRelay(_ url: String) {
+        openedGroup = nil
+        if usesTwoPane {
+            showingRequestsInPane = false
+            paneRelay = url
+        } else {
+            page = .relay(url)
+        }
+    }
+
+    private func openRequests() {
+        if usesTwoPane {
+            paneRelay = nil
+            showingRequestsInPane = true
+        } else {
+            page = .requests
+        }
+    }
+
+    /// Back to the inbox itself.
+    private func showInbox() {
+        openedGroup = nil
+        page = nil
+        paneRelay = nil
+        showingRequestsInPane = false
+    }
+
+    /// The relay on screen, for the swipe-up's checkmark.
+    private var relayShowing: String? {
+        if usesTwoPane { return paneRelay }
+        if case .relay(let url)? = page { return url }
+        return nil
     }
 
     /// New message: pick the person and their chat opens (B2). Opened once
@@ -77,60 +124,22 @@ struct DMInboxView: View {
         .environmentObject(configService)
     }
 
-    /// Changes when the account, its groups or which of them have loaded change.
-    private var loadedGroupsKey: [String] {
-        [groups.account] + groups.entries.filter { groups.states[$0.ref]?.loaded == true }.map(\.ref.canonicalId)
-    }
-
-    /// Direct | Groups, top-left: in the navigation bar on iOS, a header
-    /// row over the list on the Mac, as the Feed's picker sits.
-    var tabBar: some View {
-        MessagesPickerMenu(selection: tabBinding,
-                           directUnread: dmService.totalUnreadCount > 0,
-                           groups: groups.entries.map { entry in
-                               .init(ref: entry.ref,
-                                     name: GroupService.displayName(entry, state: groups.states[entry.ref]),
-                                     unread: groupSeen.isLoudUnread(entry.ref, account: groups.account, groups: groups))
-                           },
-                           openGroup: openGroup)
-    }
-
-    /// A group picked in the top-left menu: the Groups list behind it, the
-    /// chat pushed over it (or in the iPad's right pane).
-    private func openGroup(_ ref: GroupRef) {
-        tabRaw = MessagesTab.groups.rawValue
-        showingRequestsInPane = false
-        if usesTwoPane {
-            selectedConversation = GroupInboxSection.tag(ref)
-        } else {
-            openedConversation = nil
-            openedGroup = ref
-        }
-    }
-
-    /// A list picked from the Messages tab's swipe-up menu (the dock). The
-    /// pick lands on that list as it is: Requests, the new message sheet and
-    /// a typed search close, so nothing hides or filters it.
-    private func show(_ list: MessagesDockMenu.Pick) {
-        showingRequests = false
-        showingRequestsInPane = false
-        showingDMThread = false
+    /// Asked for by the swipe-up, a link or a notification. It lands as it is:
+    /// the sheets and a typed search close, so nothing hides or filters it.
+    private func show(_ pick: MessagesDockMenu.Pick) {
         showingCompose = false
+        showingJoinGroup = false
+        showingCreateGroup = false
         searchText = ""
         searchShown = false
-        switch list {
-        case .direct:
-            tabRaw = MessagesTab.direct.rawValue
-            openedGroup = nil
-            openedConversation = nil
+        switch pick {
+        case .inbox:
+            showInbox()
             selectedConversation = nil
+        case .relay(let url):
+            openRelay(url)
         case .group(let ref):
             openGroup(ref)
-        case .allGroups:
-            tabRaw = MessagesTab.groups.rawValue
-            openedGroup = nil
-            openedConversation = nil
-            selectedConversation = nil
         }
     }
 
@@ -139,8 +148,7 @@ struct DMInboxView: View {
     /// The tray in the top-right: Requests pushed, or swapped into the iPad's left pane.
     private var requestsButton: some View {
         DMRequestsButton(isActive: usesTwoPane && showingRequestsInPane) {
-            tabRaw = MessagesTab.direct.rawValue
-            if usesTwoPane { showingRequestsInPane.toggle() } else { showingRequests = true }
+            if usesTwoPane, showingRequestsInPane { showingRequestsInPane = false } else { openRequests() }
         }
     }
 
@@ -156,71 +164,36 @@ struct DMInboxView: View {
             dmContentView
             .messagesSearch(text: $searchText, shown: $searchShown)
             .onChange(of: searchShown) { _, shown in if !shown { searchText = "" } }
-            .navigationDestination(isPresented: $showingRequests) {
-                DMRequestsView()
-                    .environmentObject(nostrService)
-                    .environmentObject(configService)
-            }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { paneWidth = $0 }
-            // Rotating, or resizing in Split View, moves the open conversation
-            // between the right pane and the pushed stack instead of losing it.
-            .onChange(of: usesTwoPane) { _, twoPane in
-                if twoPane, let pushed = openedConversation {
-                    openedConversation = nil
-                    selectedConversation = pushed
-                } else if !twoPane, let selected = selectedConversation {
-                    selectedConversation = nil
-                    openedConversation = selected
-                }
-            }
-            .navigationDestination(item: $openedGroup) { ref in
-                GroupChatView(ref: ref)
-                    .environmentObject(nostrService)
-                    // Another chat opened over this one starts afresh, as in the two-pane view.
-                    .id(ref)
-            }
+            // Rotating, or resizing in Split View, moves what is open between
+            // the panes and the pushed stack instead of losing it.
+            .onChange(of: usesTwoPane) { _, twoPane in moveOpen(toPanes: twoPane) }
+            .navigationDestination(item: $page) { pageView($0) }
             .sheet(isPresented: $showingJoinGroup) {
-                GroupJoinSheet { ref in
-                    DispatchQueue.main.async {
-                        tabRaw = MessagesTab.groups.rawValue
-                        if usesTwoPane { selectedConversation = GroupInboxSection.tag(ref) } else { openedGroup = ref }
-                    }
-                }
+                GroupJoinSheet(onJoined: { ref in DispatchQueue.main.async { openGroup(ref) } },
+                               onRelay: { url in DispatchQueue.main.async { openRelay(url) } },
+                               onCreate: { afterSheet { showingCreateGroup = true } })
                 #if os(macOS)
                 .frame(minWidth: 420, minHeight: 360)
                 #endif
             }
             .sheet(isPresented: $showingCreateGroup) {
-                GroupCreateSheet { ref in
-                    DispatchQueue.main.async {
-                        tabRaw = MessagesTab.groups.rawValue
-                        if usesTwoPane { selectedConversation = GroupInboxSection.tag(ref) } else { openedGroup = ref }
-                    }
-                }
+                GroupCreateSheet { ref in DispatchQueue.main.async { openGroup(ref) } }
                 #if os(macOS)
                 .frame(minWidth: 440, minHeight: 520)
                 #endif
             }
-            .navigationDestination(item: $openedConversation) { pubkey in
-                DMThreadView(counterpartyPubkey: pubkey)
-                    .environmentObject(nostrService)
-                    .environmentObject(configService)
-                    .id(pubkey)
-            }
+            .onChange(of: relayShowing, initial: true) { _, url in MessagesRelays.shared.showing = url }
             // Switching account closes the open chat, Requests and the new
             // message sheet, so nothing of the old account's stays open (A5).
             .onChange(of: configService.activeAccountHexPubkey) { _, _ in
-                openedConversation = nil
+                showInbox()
                 selectedConversation = nil
-                showingDMThread = false
                 showingCompose = false
-                showingRequests = false
-                showingRequestsInPane = false
                 searchText = ""
                 searchShown = false
                 showingJoinGroup = false
                 showingCreateGroup = false
-                openedGroup = nil
             }
             // A conversation asked for: on arrival, or while already open.
             .onChange(of: route.request, initial: true) { _, _ in
@@ -233,7 +206,7 @@ struct DMInboxView: View {
             .navigationBarTitleDisplayMode(.inline)
             .hidingMessagesBarTitle()
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) { tabBar }
+                ToolbarItem(placement: .topBarLeading) { MessagesTitlePill() }
                     .hidingSharedToolbarBackground()
                 ToolbarItem(placement: .navigationBarTrailing) {
                     HStack(spacing: 16) {
@@ -276,9 +249,7 @@ struct DMInboxView: View {
                         MessagesSearchButton(shown: $searchShown, size: 15)
                             .keyboardShortcut(vaultPageShowing ? KeyboardShortcut("f", modifiers: .command) : nil)
 
-                        DMRequestsButton(size: 15) {
-                            showingRequests = true
-                        }
+                        DMRequestsButton(size: 15) { openRequests() }
 
                         Button(action: { dmService.markAllAsRead() }) {
                             Image(systemName: "checkmark.circle")
@@ -302,154 +273,177 @@ struct DMInboxView: View {
             #endif
     }
 
-    // MARK: - DM Content
+    // MARK: - Pages
 
     @ViewBuilder
+    private func pageView(_ page: MessagesPage) -> some View {
+        switch page {
+        case .person(let pubkey):
+            DMThreadView(counterpartyPubkey: pubkey)
+                .environmentObject(nostrService)
+                .environmentObject(configService)
+                .id(pubkey)
+        case .relay(let url):
+            relayPage(url)
+        case .requests:
+            DMRequestsView()
+                .environmentObject(nostrService)
+                .environmentObject(configService)
+        }
+    }
+
+    /// A relay's chats, and the chat open over them.
+    private func relayPage(_ url: String) -> some View {
+        RelayChatsList(relay: url) { openJoined($0, from: url) }
+            .id(url)
+            .environmentObject(nostrService)
+            .navigationTitle(CleanMode.shown(RelayPageStore.shared.name(url)))
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .automatic) { RelayChatsButtons(relay: url) }
+            }
+            .modifier(RelayChatsBar(relay: url, width: paneWidth) { if let ref = $0 { openedGroup = ref } })
+            .navigationDestination(item: $openedGroup) { ref in
+                GroupChatView(ref: ref) { openedGroup = $0 }
+                    .environmentObject(nostrService)
+                    // Another chat opened over this one starts afresh, as in the two-pane view.
+                    .id(ref)
+            }
+    }
+
+    /// A row was tapped, or a Join there let you in; a join can take a while,
+    /// so it opens nothing once you have gone elsewhere.
+    private func openJoined(_ ref: GroupRef, from url: String) {
+        guard relayShowing == url, openedGroup == nil else { return }
+        openGroup(ref)
+    }
+
+    /// One sheet can only follow another once that one is down.
+    private func afterSheet(_ action: @escaping () -> Void) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: action)
+    }
+
+    private func moveOpen(toPanes twoPane: Bool) {
+        if twoPane {
+            switch page {
+            case .person(let pubkey)?: selectedConversation = pubkey
+            case .relay(let url)?:
+                paneRelay = url
+                if let openedGroup { selectedConversation = MessagesChat.tag(openedGroup) }
+            case .requests?: showingRequestsInPane = true
+            case nil: break
+            }
+            openedGroup = nil
+            page = nil
+        } else {
+            let selected = selectedConversation, relay = paneRelay, requests = showingRequestsInPane
+            selectedConversation = nil
+            showInbox()
+            if let ref = selected.flatMap(groupTagged) {
+                openGroup(ref)
+            } else if let selected, !selected.hasPrefix("group:") {
+                open(selected)
+            } else if let relay {
+                openRelay(relay)
+            } else if requests {
+                openRequests()
+            }
+        }
+    }
+
+    /// The group a selection names, while it is one of yours.
+    func groupTagged(_ tag: String) -> GroupRef? {
+        guard tag.hasPrefix("group:") else { return nil }
+        return GroupService.shared.entries.first { MessagesChat.tag($0.ref) == tag }?.ref
+    }
+
+    // MARK: - The inbox
+
     private var dmContentView: some View {
         dmContentList
-            .safeAreaInset(edge: .top, spacing: 0) {
-                VStack(spacing: 0) {
-                    #if os(macOS)
-                    tabBar
-                    Divider()
-                    #endif
-                    if tab == .direct { DMInboxBanners(dmService: dmService) }
-                }
-            }
-            .onChange(of: tabRaw) { _, _ in if tab == .groups { showingRequestsInPane = false } }
-            // A group's history is taken as read the first time it loads.
-            .onChange(of: loadedGroupsKey, initial: true) { _, _ in
-                groupSeen.baselineLoaded(account: groups.account, groups: groups)
-            }
+            .safeAreaInset(edge: .top, spacing: 0) { DMInboxBanners(dmService: dmService) }
     }
 
     @ViewBuilder
     private var dmContentList: some View {
         // iPad two-pane searches inside its left column (twoPaneView), so a
         // picked hit opens in the right pane.
-        if isSearching && !usesTwoPane {
+        if usesTwoPane {
+            twoPaneView
+        } else if isSearching {
             DMSearchResultsList(
                 hits: DMSearchHits.find(searchText, inbox: dmService.visibleConversations,
                                         requests: dmService.requestConversations,
                                         profiles: nostrService.profiles),
-                query: searchText,
-                selection: usesTwoPane ? $selectedConversation : nil)
-        } else if tab == .direct && dmService.savedChatsWait && dmService.conversations.isEmpty {
-            // Not "No Messages Yet": the line above says why it's empty.
-            Color.clear
-        } else if tab == .direct && dmService.isLoading && dmService.conversations.isEmpty && !isSearching {
-            // Still coming in: not "No Messages Yet" on launch, a switch or
-            // while the relays don't answer (B7).
-            DMInboxLoadingView()
-        } else if tab == .direct && dmService.visibleConversations.isEmpty
-                    && !(usesTwoPane && (showingRequestsInPane || isSearching)) {
-            GeometryReader { geometry in
-                ScrollView(.vertical, showsIndicators: false) {
-                    VStack(spacing: 20) {
-                        Spacer()
-
-                        ZStack {
-                            Circle()
-                                .fill(Color.havenPurple.opacity(0.08))
-                                .frame(width: 100, height: 100)
-                            Circle()
-                                .fill(Color.havenPurple.opacity(0.05))
-                                .frame(width: 130, height: 130)
-                            Image(systemName: "bubble.left.and.bubble.right")
-                                .font(.appSystem(size: 36, weight: .light))
-                                .foregroundStyle(
-                                    LinearGradient(
-                                        colors: [.accentText, .havenPurpleLight],
-                                        startPoint: .topLeading,
-                                        endPoint: .bottomTrailing
-                                    )
-                                )
-                        }
-
-                        VStack(spacing: 8) {
-                            Text(String(localized: "dm.inbox.empty.title"))
-                                .font(.appSystem(size: 18, weight: .semibold))
-                                .foregroundColor(.primary)
-                            Text(String(localized: "dm.inbox.empty.subtitle"))
-                                .font(.appSystem(size: 14))
-                                .foregroundColor(.secondary)
-                                .multilineTextAlignment(.center)
-                                .lineSpacing(2)
-                        }
-
-                        // Requests left the list for the tray: an empty inbox
-                        // must still say when some are waiting there.
-                        // No count (Logen, 2026-11-04): requests carry no number anywhere.
-                        if !dmService.requestConversations.isEmpty {
-                            Button {
-                                if usesTwoPane { showingRequestsInPane = true } else { showingRequests = true }
-                            } label: {
-                                Label("Requests are waiting", systemImage: "tray")
-                                    .font(.appSystem(size: 15, weight: .semibold))
-                                    .foregroundColor(.accentText)
-                            }
-                            .buttonStyle(.plain)
-                        }
-
-                        DMMutedWordsRow(dmService: dmService)
-                            .frame(maxWidth: 360)
-                            .padding(.horizontal, 24)
-
-                        Spacer()
-                    }
-                    .frame(width: geometry.size.width, height: geometry.size.height)
-                }
-                .refreshable {
-                    dmService.refresh()
-                }
-            }
-            .background(Color.platformWindowBackground.ignoresSafeArea())
-        } else if usesTwoPane {
-            twoPaneView
+                query: searchText)
         } else {
-            ScrollViewReader { proxy in
+            inboxList
+        }
+    }
+
+    private static let topID = "messages-top"
+
+    /// Groups on top, people below: the whole screen, or the iPad's left pane.
+    var inboxList: some View {
+        ScrollViewReader { proxy in
             List {
-                if tab == .groups {
-                    GroupInboxSection(groups: groups, onJoin: { showingJoinGroup = true },
-                                      onCreate: { showingCreateGroup = true })
-                } else {
+                MessagesRelaysSection(onOpen: openRelay, onJoin: { showingJoinGroup = true })
+                    .id(Self.topID)
+                    .chatRow(background: .clear)
+                Text("People")
+                    .font(.appSystem(size: 17, weight: .semibold))
+                    .accessibilityAddTraits(.isHeader)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 8)
+                    .chatRow(background: .clear)
                 if !dmService.requestConversations.isEmpty {
-                    DMRequestsRow { showingRequests = true }
-                        .id(DMRequestsRow.rowId)
-                        .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
-                        .listRowBackground(Color.clear)
-                        .listRowSeparator(.hidden)
+                    DMRequestsRow { openRequests() }
+                        .padding(.horizontal, 16)
+                        .chatRow(background: .clear)
                 }
-                ForEach(dmService.visibleConversations) { conversation in
-                    NavigationLink(destination: DMThreadView(counterpartyPubkey: conversation.id)
-                        .environmentObject(nostrService)
-                        .environmentObject(configService)) {
-                        ConversationRow(conversation: conversation, nostrService: nostrService)
-                    }
-                    .id(conversation.id)
-                    .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
-                    .listRowBackground(Color.platformSecondaryGroupedBackground)
-                    .listRowSeparator(.hidden)
-                }
+                people
                 DMMutedWordsRow(dmService: dmService)
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
-                }
+                    .padding(.horizontal, 16)
+                    .chatRow(background: .clear)
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
             .background(Color.platformWindowBackground.ignoresSafeArea())
-            .refreshable {
-                dmService.refresh()
-            }
-            // Tapping the Messages tab again scrolls the inbox to its top.
+            .refreshable { dmService.refresh() }
+            // Tapping the Messages tab again goes back to the inbox, then to its top.
             .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("MessagesScrollToTop"))) { _ in
-                let first = tab == .groups ? GroupInboxSection.joinRowId
-                    : dmService.requestConversations.isEmpty ? dmService.visibleConversations.first?.id : DMRequestsRow.rowId
-                guard let first else { return }
-                withAnimation(Motion.scrollJump) { proxy.scrollTo(first, anchor: .top) }
+                if page != nil { return showInbox() }
+                withAnimation(Motion.scrollJump) { proxy.scrollTo(Self.topID, anchor: .top) }
             }
+        }
+    }
+
+    @ViewBuilder
+    private var people: some View {
+        let shown = dmService.visibleConversations
+        if !shown.isEmpty {
+            ForEach(shown) { conversation in
+                Button { open(conversation.id) } label: {
+                    ConversationRow(conversation: conversation, nostrService: nostrService)
+                }
+                .buttonStyle(ChatRowButtonStyle(selected: usesTwoPane && conversation.id == selectedConversation))
+                .id(conversation.id)
+                .chatRow()
             }
+        } else if dmService.savedChatsWait && dmService.conversations.isEmpty {
+            // Not "No Messages Yet": the line above says why it's empty.
+            EmptyView()
+        } else if dmService.isLoading && dmService.conversations.isEmpty {
+            // Still coming in: not "No Messages Yet" on launch, a switch or
+            // while the relays don't answer (B7).
+            DMInboxLoadingView()
+                .frame(height: 220)
+                .chatRow(background: .clear)
+        } else {
+            DMInboxEmptyView()
+                .chatRow(background: .clear)
         }
     }
 }
@@ -522,9 +516,8 @@ extension DMInboxView {
     /// so picking one on their behalf would clear an unread they haven't seen.
     var twoPaneView: some View {
         HStack(spacing: 0) {
-            // The tray swaps this column between the inbox and Requests;
-            // a search fills it with hits from both. Direct | Groups is
-            // in the navigation bar's top-left.
+            // The tray swaps this column between the inbox and Requests, a
+            // relay fills it with its chats, a search with hits from all.
             VStack(spacing: 0) {
             if isSearching {
                 DMSearchResultsList(
@@ -533,48 +526,18 @@ extension DMInboxView {
                                             profiles: nostrService.profiles),
                     query: searchText,
                     selection: $selectedConversation)
+            } else if showingRequestsInPane {
+                requestsPane
+            } else if let paneRelay {
+                RelayChatsPaneBar(relay: paneRelay, onBack: { self.paneRelay = nil }) { ref in
+                    if let ref { selectedConversation = MessagesChat.tag(ref) }
+                }
+                RelayChatsList(relay: paneRelay, selected: selectedConversation.flatMap(groupTagged)) {
+                    openJoined($0, from: paneRelay)
+                }
+                .id(paneRelay)
             } else {
-                List(selection: $selectedConversation) {
-                    if tab == .groups && !showingRequestsInPane {
-                        GroupInboxSection(groups: groups, selectable: true, onJoin: { showingJoinGroup = true },
-                                          onCreate: { showingCreateGroup = true })
-                    } else {
-                    Section {
-                        if !showingRequestsInPane, !dmService.requestConversations.isEmpty {
-                            DMRequestsRow { showingRequestsInPane = true }
-                                .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
-                                .listRowSeparator(.hidden)
-                        }
-                        ForEach(showingRequestsInPane ? dmService.requestConversations : dmService.visibleConversations) { conversation in
-                            ConversationRow(conversation: conversation, nostrService: nostrService,
-                                            loadPicture: !showingRequestsInPane)
-                                .tag(conversation.id)
-                                .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
-                                .listRowSeparator(.hidden)
-                        }
-                    } header: {
-                        if showingRequestsInPane {
-                            Text("Requests").font(.appSystem(size: 13, weight: .semibold))
-                        }
-                    } footer: {
-                        if !showingRequestsInPane {
-                            DMMutedWordsRow(dmService: dmService)
-                        }
-                        if showingRequestsInPane {
-                            Text(dmService.requestConversations.isEmpty
-                                 ? "No requests right now."
-                                 : "These people are outside your Web of Trust, so their messages never notify you. Reply to move a conversation to your inbox.")
-                                .font(.appSystem(size: 13))
-                                .foregroundColor(.secondary)
-                        }
-                    }
-                    }
-                }
-                .listStyle(.plain)
-                .scrollContentBackground(.hidden)
-                .refreshable {
-                    dmService.refresh()
-                }
+                inboxList
             }
             }
             .frame(width: DMInboxMetrics.listWidth)
@@ -582,9 +545,8 @@ extension DMInboxView {
             Divider()
 
             Group {
-                if let tag = selectedConversation,
-                   let entry = groups.entries.first(where: { GroupInboxSection.tag($0.ref) == tag }) {
-                    GroupChatView(ref: entry.ref, openAt: DMSearchHits.openAt(tag, query: searchText, profiles: nostrService.profiles))
+                if let tag = selectedConversation, let ref = groupTagged(tag) {
+                    GroupChatView(ref: ref, openAt: DMSearchHits.openAt(tag, query: searchText, profiles: nostrService.profiles))
                         .environmentObject(nostrService)
                         .id(tag)
                 } else if let pubkey = selectedConversation, !pubkey.hasPrefix("group:") {
@@ -604,6 +566,30 @@ extension DMInboxView {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background(Color.platformWindowBackground.ignoresSafeArea())
+    }
+
+    private var requestsPane: some View {
+        List(selection: $selectedConversation) {
+            Section {
+                ForEach(dmService.requestConversations) { conversation in
+                    ConversationRow(conversation: conversation, nostrService: nostrService, loadPicture: false)
+                        .tag(conversation.id)
+                        .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+                        .listRowSeparator(.hidden)
+                }
+            } header: {
+                Text("Requests").font(.appSystem(size: 13, weight: .semibold))
+            } footer: {
+                Text(dmService.requestConversations.isEmpty
+                     ? "No requests right now."
+                     : "These people are outside your Web of Trust, so their messages never notify you. Reply to move a conversation to your inbox.")
+                    .font(.appSystem(size: 13))
+                    .foregroundColor(.secondary)
+            }
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .refreshable { dmService.refresh() }
     }
 }
 
@@ -653,24 +639,11 @@ struct ConversationRow: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            ZStack(alignment: .topTrailing) {
-                if DMRoom.isRoom(conversation.id) {
-                    DMRoomAvatar(members: DMRoom.members(conversation.id), profiles: nostrService.profiles, load: loadPicture)
-                } else {
-                    AvatarView(url: counterpartyProfile?.pictureURL, pubkey: conversation.id, size: 52, load: loadPicture)
-                        .clipShape(Circle())
-                }
-
-                if hasUnread {
-                    Circle()
-                        .fill(Color.havenPurple)
-                        .frame(width: 14, height: 14)
-                        .overlay(
-                            Circle()
-                                .stroke(Color.platformSecondaryGroupedBackground, lineWidth: 2)
-                        )
-                        .offset(x: 2, y: -1)
-                }
+            if DMRoom.isRoom(conversation.id) {
+                DMRoomAvatar(members: DMRoom.members(conversation.id), profiles: nostrService.profiles, load: loadPicture)
+            } else {
+                AvatarView(url: counterpartyProfile?.pictureURL, pubkey: conversation.id, size: 52, load: loadPicture)
+                    .clipShape(Circle())
             }
 
             VStack(alignment: .leading, spacing: 5) {
@@ -687,25 +660,13 @@ struct ConversationRow: View {
                         .foregroundColor(hasUnread ? .accentText : .secondary)
                 }
 
-                HStack(spacing: 8) {
-                    Text(lastMessagePreview)
-                        .font(.appSystem(size: 13, weight: hasUnread ? .medium : .regular))
-                        .foregroundColor(hasUnread ? .primary.opacity(0.8) : .secondary)
-                        .lineLimit(2)
-
-                    if conversation.unreadCount > 1 {
-                        Spacer(minLength: 0)
-
-                        Text("\(conversation.unreadCount)")
-                            .font(.appSystem(size: 11, weight: .bold))
-                            .foregroundColor(.onAccent)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 2)
-                            .background(Color.havenPurple)
-                            .clipShape(Capsule())
-                    }
-                }
+                Text(lastMessagePreview)
+                    .font(.appSystem(size: 13, weight: hasUnread ? .medium : .regular))
+                    .foregroundColor(hasUnread ? .primary.opacity(0.8) : .secondary)
+                    .lineLimit(preview == nil ? 1 : 2)
             }
+
+            UnreadCount(count: conversation.unreadCount)
         }
         .padding(.vertical, 10)
         .contentShape(Rectangle())
