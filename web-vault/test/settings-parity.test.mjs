@@ -84,7 +84,7 @@ test("Settings › Blocked: Public and Private sections, and Block Someone can b
   assert.deepEqual(blockedSections({ publicBlocked: new Set([a, b]), privateBlocked: new Set([b, c]) }), { publicBlocks: [a, b], privateBlocks: [c] })
   assert.deepEqual(blockedSections({}), { publicBlocks: [], privateBlocks: [] })
   const screen = src("screens/SettingsScreen.jsx")
-  assert.match(screen, />Public<\/div>[\s\S]*No public blocks\.[\s\S]*>Private<\/div>[\s\S]*No private blocks\./)
+  assert.match(screen, />Public<\/div>[\s\S]*No public blocks\.[\s\S]*>Private<\/div>[\s\S]*No private blocks\./, "drawn and tapped in blocked-fold.test.mjs")
   const someone = src("screens/settings/BlockSomeone.jsx")
   assert.match(someone, /Block privately/)
   assert.match(someone, /<BlockDialog [^>]*isPrivate=\{canPrivate && priv\}/, "the confirmation starts on the private choice")

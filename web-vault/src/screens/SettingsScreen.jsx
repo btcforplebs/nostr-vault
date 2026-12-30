@@ -165,24 +165,39 @@ function Blocked({ ctx }) {
   const blocks = useBlocks(ctx)
   const { privateNote } = blocks
   const { publicBlocks, privateBlocks } = blockedSections(blocks)
-  const all = [...publicBlocks, ...privateBlocks]
-  useEffect(() => { if (all.length) fetchProfiles(ctx.vault, all, uniq([...ctx.account.relays.read, ...DEFAULT_RELAYS])).catch(() => {}) }, [all.length])
   return (
     <>
       <p class="settings-note muted small">Your block list, the same one your phone uses. Blocked people's notes, replies and messages are hidden. Block someone above by their npub, or from the ⋯ menu on their note or profile.</p>
       <section class="settings-group">
-        <div class="section-label">Public</div>
-        {publicBlocks.length ? publicBlocks.map(pk => <BlockedRow key={pk} ctx={ctx} pubkey={pk} />)
-          : <p class="empty blocked-empty">No public blocks.</p>}
+        {publicBlocks.length ? <BlockedFold key={ctx.session.pubkey} ctx={ctx} title="Public" people={publicBlocks} />
+          : <><div class="section-label">Public</div><p class="empty blocked-empty">No public blocks.</p></>}
         <p class="settings-note muted small">Anyone can see these in your block list.</p>
       </section>
       <section class="settings-group">
-        <div class="section-label">Private</div>
-        {privateBlocks.length ? privateBlocks.map(pk => <BlockedRow key={pk} ctx={ctx} pubkey={pk} />)
-          : <p class="empty blocked-empty">{privateNote ? `Private blocks aren't shown: ${privateNote}.` : "No private blocks."}</p>}
+        {privateBlocks.length ? <BlockedFold key={ctx.session.pubkey} ctx={ctx} title="Private" people={privateBlocks} />
+          : <><div class="section-label">Private</div><p class="empty blocked-empty">{privateNote ? `Private blocks aren't shown: ${privateNote}.` : "No private blocks."}</p></>}
         {privateBlocks.length > 0 && privateStatus(blocks) && <p class="settings-note muted small" role="status">{privateStatus(blocks)}</p>}
         <p class="settings-note muted small">Only you can see these. They are encrypted in your block list.</p>
       </section>
+    </>
+  )
+}
+
+/** One list as a row, "Public · 12", closed each time the page opens (Logen 2026-12-30: no profile pictures until
+ *  asked for). Closed, its people aren't drawn and their profiles and pictures aren't fetched. */
+function BlockedFold({ ctx, title, people }) {
+  const [open, setOpen] = useState(false)
+  const id = `blocked-${title.toLowerCase()}`
+  useEffect(() => { if (open) fetchProfiles(ctx.vault, people, uniq([...ctx.account.relays.read, ...DEFAULT_RELAYS])).catch(() => {}) }, [open, people.length])
+  return (
+    <>
+      <div class="settings-rows blocked-fold">
+        <button type="button" class="settings-row" aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen(v => !v)}>
+          <span class="settings-title">{title} · {people.length}</span>
+          <Chevron />
+        </button>
+      </div>
+      {open && <div id={id} role="group" aria-label={`${title} blocks`}>{people.map(pk => <BlockedRow key={pk} ctx={ctx} pubkey={pk} />)}</div>}
     </>
   )
 }
