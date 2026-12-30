@@ -310,7 +310,9 @@ extension FeedView {
                     }
                 }
                 .reportsFinger(to: MotionStage.feed)
-                .scrollDirectionTracking(feedService: feedService, isAtTop: $isAtTop)
+                .scrollDirectionTracking(feedService: feedService, isAtTop: $isAtTop) { [lines = threadLineTops] in
+                    lines.listOffset = $0
+                }
                 // By person picked or left: the new list starts at the top,
                 // not at the old one's offset (no mode switch runs for it).
                 .onChange(of: byPersonOn) { _, _ in scrollByPerson(proxy, to: .top) }
@@ -343,6 +345,11 @@ extension FeedView {
                     }
                 }
                 .onChange(of: expandedNoteId) { _, openId in
+                    // What a regroup held back above the open post lands now.
+                    if rowStore.aboveOpenWaits {
+                        rowStore.aboveOpenWaits = false
+                        rebuildThreadsIfNeeded()
+                    }
                     // Closing a tapped post releases the auto-load it held back.
                     if openId == nil && isAtTop && configService.config.autoLoadNewPosts
                         && feedService.visiblePendingCount > 0 && !feedService.isLoadingFeed {

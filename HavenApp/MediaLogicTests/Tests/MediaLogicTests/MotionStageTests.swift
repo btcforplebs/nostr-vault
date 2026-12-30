@@ -374,4 +374,14 @@ final class MotionStageTests: XCTestCase {
         stage.dragged()
         XCTAssertFalse(stage.tapHasIt)
     }
+
+    /// A scroll of ours that goes nowhere never reports its end. For taps it
+    /// is over once it hasn't moved the list for as long as the stage waits.
+    func testAScriptedScrollThatDoesNotMoveIsOver() {
+        XCTAssertFalse(MotionLedger.scriptedScrollIsOver(still: 0))
+        XCTAssertFalse(MotionLedger.scriptedScrollIsOver(still: 0.017), "moved a frame ago: still on its way")
+        XCTAssertFalse(MotionLedger.scriptedScrollIsOver(still: MotionLedger.scrollIsOver))
+        XCTAssertTrue(MotionLedger.scriptedScrollIsOver(still: 0.25))
+        XCTAssertEqual(MotionStage.scrollIsOver, MotionLedger.scrollIsOver, "one number for both readers")
+    }
 }

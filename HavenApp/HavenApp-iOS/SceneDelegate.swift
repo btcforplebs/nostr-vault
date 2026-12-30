@@ -413,9 +413,12 @@ enum BannerHitRegions {
 }
 
 private extension View {
+    /// Each pill this banner draws takes touches, and only the pill: the
+    /// banner itself is as wide as the screen, and counted whole it took
+    /// every touch in the band beside a pill (the first post's name).
     func bannerHitRegion(_ name: String) -> some View {
-        onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
-            BannerHitRegions.frames[name] = $0
+        environment(\.pillTouchArea) { id, frame in
+            BannerHitRegions.frames["\(name)/\(id)"] = frame
         }
     }
 }

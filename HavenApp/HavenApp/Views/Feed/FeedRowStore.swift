@@ -39,6 +39,12 @@ final class FeedRowStore: ObservableObject {
     var cacheRebuildWork: DispatchWorkItem?
     var threadRebuildWork: DispatchWorkItem?
     var gapRegroupScheduled = false
+    /// The reader asked for a re-sort (`resortThreads`): the next grouping
+    /// lands whole, also with a post open.
+    var resortAsked = false
+    /// A regroup changed cards above the open post and left them as shown
+    /// (`FeedThreadRegroup.underOpenPost`): they land when it closes.
+    var aboveOpenWaits = false
     /// See FeedView's `frozenThreadKeys`.
     var frozenThreadKeys: [String: Date] = [:]
     /// Rows drawn before they were in `rows`; see `FeedRowDrafts`. Not

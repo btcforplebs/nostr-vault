@@ -62,4 +62,14 @@ final class FeedStayPutTests: XCTestCase {
         XCTAssertFalse(FeedStayPut.holdsOpenPost(top: -306, height: 330, viewportHeight: 780, isAtTop: false))
         XCTAssertTrue(FeedStayPut.holdsOpenPost(top: -150, height: 330, viewportHeight: 780, isAtTop: false))
     }
+
+    /// A jump to the top from the top starts no scroll: one that has nowhere
+    /// to go never ends, and post taps were dropped while it seemed to run.
+    func testAJumpToTheTopOnlyScrollsAListThatIsNotThere() {
+        XCTAssertFalse(FeedStayPut.scrollsToTop(offset: 0))
+        XCTAssertFalse(FeedStayPut.scrollsToTop(offset: 0.3))
+        XCTAssertTrue(FeedStayPut.scrollsToTop(offset: 8), "at the top for the pill, but not on its edge")
+        XCTAssertTrue(FeedStayPut.scrollsToTop(offset: 4000))
+        XCTAssertTrue(FeedStayPut.scrollsToTop(offset: nil), "an OS that doesn't report the list's place")
+    }
 }

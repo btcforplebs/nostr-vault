@@ -126,11 +126,22 @@ extension FeedView {
             showOlderThreads(built, keepFeedOrder: keepFeedOrder)
             return
         }
-        let place = {
-            (feedThreads, frozenThreadKeys) = FeedThreadGrouping.placeThreads(
-                built, frozenKeys: frozenThreadKeys,
-                keepsFeedOrder: keepFeedOrder, isLoading: feedService.isLoadingFeed)
+        let placed = FeedThreadGrouping.placeThreads(
+            built, frozenKeys: frozenThreadKeys,
+            keepsFeedOrder: keepFeedOrder, isLoading: feedService.isLoadingFeed)
+        // A post is open and the reader didn't ask for a re-sort: only what is
+        // under its card lands, so it can't move. Putting it back after the
+        // cards above changed (`holdOpenPost`) came a frame late.
+        if !atOnce, !newPostsDropping, !rowStore.resortAsked, let expandedNoteId,
+           let kept = FeedThreadRegroup.underOpenPost(placed.threads, shown: feedThreads, openNoteId: expandedNoteId) {
+            (feedThreads, frozenThreadKeys) = (kept.threads, placed.keys)
+            if kept.waits { rowStore.aboveOpenWaits = true }
+            fetchMissingRoots(of: feedThreads)
+            return
         }
+        rowStore.resortAsked = false
+        rowStore.aboveOpenWaits = false
+        let place = { (feedThreads, frozenThreadKeys) = placed }
         if !atOnce, !newPostsDropping { holdOpenPost() }
         // New posts dropping in at the top: the new cards come down with them.
         if newPostsDropping, !atOnce { MotionStage.feed.move(place) } else { place() }
@@ -174,6 +185,7 @@ extension FeedView {
     /// account switch, and every return to the app.
     func resortThreads(immediate: Bool = false) {
         frozenThreadKeys = [:]
+        rowStore.resortAsked = true
         rebuildThreadsIfNeeded(immediate: immediate)
     }
 
