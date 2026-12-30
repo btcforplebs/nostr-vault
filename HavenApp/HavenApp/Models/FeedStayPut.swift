@@ -10,6 +10,12 @@ enum FeedStayPut {
     /// only when the reader is still there.
     static func scrollsToTopAfterLoad(isAtTop: Bool) -> Bool { isAtTop }
 
+    /// A jump to the top only scrolls a list that isn't there already. An
+    /// animated scroll to where the list is never reports its end, and post
+    /// taps were dropped for as long as it seemed to run. `offset` is nil
+    /// where the list's place isn't reported: it scrolls as before.
+    static func scrollsToTop(offset: CGFloat?) -> Bool { offset.map { $0 > 0.5 } ?? true }
+
     /// Whether waiting posts go in by themselves now: Auto-load on, some
     /// waiting, no load running, no tapped post open (posts added above would
     /// push it off its landing line). Where the reader is no longer matters.

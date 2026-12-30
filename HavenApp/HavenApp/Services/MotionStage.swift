@@ -16,6 +16,14 @@ struct MotionLedger {
     /// About how long `Motion.tapOpen` takes to come to rest.
     static let settle: CFTimeInterval = 0.45
 
+    /// A scroll of ours that has nowhere to go is announced and never said to
+    /// have ended. One that hasn't moved for this long is over.
+    static let scrollIsOver: CFTimeInterval = 0.2
+
+    /// The same for whoever only hears the scroll's phases (`ScrollMotion`):
+    /// `still` is how long ago it was announced or last moved the list.
+    static func scriptedScrollIsOver(still: CFTimeInterval) -> Bool { still > scrollIsOver }
+
     /// The object belongs to the reader from their first tap or drag on it:
     /// automatic moves are refused from then on (a thread page's landing).
     let readerKeepsIt: Bool
@@ -141,9 +149,7 @@ final class MotionStage {
     private var placedUntil: CFTimeInterval = 0
     private var strayMoves = 0
 
-    /// A scroll of ours that has nowhere to go is announced and never said to
-    /// have ended. One that hasn't moved for this long is over.
-    static let scrollIsOver: CFTimeInterval = 0.2
+    static let scrollIsOver = MotionLedger.scrollIsOver
     /// A place we give the object is reported a frame or two later.
     static let placeShows: CFTimeInterval = 0.1
     /// A spring's last fractions of a point come in after its clock ran out.

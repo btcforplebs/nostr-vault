@@ -48,4 +48,30 @@ enum FeedThreadRegroup {
                 !seen.contains(thread.rootId) && !thread.entries.contains { seen.contains($0.note.id) }
         }
     }
+
+    /// A regroup while a post is open in place: its card and every card above
+    /// it stay exactly as shown, so the open post can't move, not for a frame.
+    /// Under them goes what the new grouping has there, and what was shown
+    /// there before. `waits`: something above changed and was left out; it
+    /// lands when the post closes, as Auto-load's posts do. Nil when the open
+    /// post's card is in neither list: there is nothing to keep.
+    static func underOpenPost<Note: ThreadGroupable>(
+        _ placed: [FeedThread<Note>], shown: [FeedThread<Note>], openNoteId: String
+    ) -> (threads: [FeedThread<Note>], waits: Bool)? {
+        guard let at = shown.firstIndex(where: { $0.entries.contains { $0.note.id == openNoteId } }),
+              let from = placed.firstIndex(where: { $0.rootId == shown[at].rootId }) else { return nil }
+        let kept = shown[...at]
+        var seen = Set(kept.map(\.rootId))
+        for thread in kept { seen.formUnion(thread.entries.map(\.note.id)) }
+        let wasUnder = Set(shown[(at + 1)...].map(\.rootId))
+        let under = placed.enumerated().filter { index, thread in
+            (index > from || wasUnder.contains(thread.rootId)) &&
+                !seen.contains(thread.rootId) && !thread.entries.contains { seen.contains($0.note.id) }
+        }.map(\.element)
+        let same = kept.count + under.count == placed.count && kept.elementsEqual(placed[...from]) { was, now in
+            was.rootId == now.rootId && (was.root == nil) == (now.root == nil) &&
+                was.entries.elementsEqual(now.entries) { $0.note.id == $1.note.id && $0.depth == $1.depth }
+        }
+        return (kept + under, !same)
+    }
 }

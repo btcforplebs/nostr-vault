@@ -416,6 +416,8 @@ final class ThreadLineTops {
     var openHeight: CGFloat = 0
     /// The top of that space, from the list's top edge.
     var contentTop: CGFloat = 0
+    /// How far the list is scrolled from its top; nil where nothing reports it.
+    var listOffset: CGFloat?
     /// The card "Show fewer" folds, held by its end.
     let foldHold = ThreadFoldHold()
     var viewportHeight: CGFloat = 0
