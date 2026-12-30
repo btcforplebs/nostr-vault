@@ -13,6 +13,8 @@ struct RiverLayout {
         let at: [CGFloat]
         /// Which source or outlet it belongs to.
         let relay: Int
+        /// The account's messages come in on it, not the notes it reads.
+        let messages: Bool
         /// People on it, as distances along it.
         var people: [CGFloat] = []
         /// Its own beat, so neighbours don't sway as one.
@@ -23,9 +25,10 @@ struct RiverLayout {
         var length: CGFloat { at.last ?? 0 }
 
         /// `tied`: the point, besides both ends, that holds still (an outlet).
-        init(_ points: [CGPoint], relay: Int, phase: CGFloat, tied: Int? = nil) {
+        init(_ points: [CGPoint], relay: Int, messages: Bool = false, phase: CGFloat, tied: Int? = nil) {
             self.points = points
             self.relay = relay
+            self.messages = messages
             self.phase = phase
             var at: [CGFloat] = [0]
             for i in points.indices.dropFirst() { at.append(at[i - 1] + RiverLayout.distance(points[i], points[i - 1])) }
@@ -61,6 +64,8 @@ struct RiverLayout {
     /// People drawn on one relay's streams.
     static let maxPeople = 90
     static let linesOut = 7
+    /// Message lines from each relay the account's messages arrive on.
+    static let messageLines = 3
 
     let width: CGFloat
     private(set) var sources: [CGPoint] = []
@@ -240,7 +245,9 @@ struct RiverLayout {
     private struct Join {
         let relay: Int
         let y: CGFloat
-        let lines: Int
+        /// Lines for the notes read there, then for the messages.
+        let reading: Int, messages: Int
+        var lines: Int { reading + messages }
     }
 
     private mutating func runIn(_ list: [RiverMap.Source]) {
@@ -249,7 +256,8 @@ struct RiverLayout {
         for (i, source) in list.enumerated() where source.flows {
             let p = sources[i]
             let y = min(338, max(120, p.y + 46 + abs(p.x - core.x) * 0.2))
-            sides[p.x < core.x ? 0 : 1].append(Join(relay: i, y: y, lines: min(6, 2 + source.people.count / 14)))
+            sides[p.x < core.x ? 0 : 1].append(Join(relay: i, y: y, reading: source.reading ? min(6, 2 + source.people.count / 14) : 0,
+                                                      messages: source.messages ? Self.messageLines : 0))
         }
         for k in 0...1 { sides[k].sort { $0.y != $1.y ? $0.y < $1.y : $0.relay < $1.relay } }
         // Every line fits the shape's top edge, and together they fill it from
@@ -261,19 +269,23 @@ struct RiverLayout {
             for join in joins {
                 var random = Seeded(list[join.relay].id + "in")
                 var strands: [Strand] = []
-                for _ in 0..<join.lines {
+                for k in 0..<join.lines {
                     lane += step
                     let off = lane * side + shift
+                    let isMessages = k >= join.reading
                     var p = Self.curve(sources[join.relay], CGPoint(x: core.x + off, y: join.y))
+                    if isMessages, join.reading > 0 { p = Self.apart(p, side) }
                     var y = join.y + 8
                     while y < 345 { p.append(CGPoint(x: core.x + off, y: y)); y += 8 }
                     // Straight down into the top edge.
                     p.append(CGPoint(x: core.x + off, y: 345))
                     p.append(CGPoint(x: core.x + off, y: core.y - 54))
-                    strands.append(Strand(p, relay: join.relay, phase: random.next(in: 0...6.28)))
+                    strands.append(Strand(p, relay: join.relay, messages: isMessages, phase: random.next(in: 0...6.28)))
                 }
-                Self.seat(list[join.relay].people, on: &strands)
-                inflow += strands
+                // The follows post there: they are on the lines you read.
+                var read = Array(strands.prefix(join.reading))
+                Self.seat(list[join.relay].people, on: &read)
+                inflow += read + strands.dropFirst(join.reading)
             }
         }
     }
@@ -363,6 +375,15 @@ struct RiverLayout {
             let t = CGFloat(i) / CGFloat(steps)
             let p = mix(a, c, t), q = mix(c, d, t), r = mix(d, b, t)
             return mix(mix(p, q, t), mix(q, r, t), t)
+        }
+    }
+
+    /// Bends message lines away from the read lines of the same relay on the
+    /// way over, so both colors show. Both ends stay where they are.
+    private static func apart(_ line: [CGPoint], _ side: CGFloat) -> [CGPoint] {
+        line.enumerated().map { i, p in
+            let bend = sin(.pi * CGFloat(i) / CGFloat(line.count - 1))
+            return CGPoint(x: p.x + side * 7 * bend, y: p.y + 7 * bend)
         }
     }
 

@@ -56,7 +56,8 @@ final class RiverScene: ObservableObject {
             flights = []
             waiting = []
             strands = [:]
-            for (i, strand) in layout.inflow.enumerated() { strands[map.sources[strand.relay].id, default: []].append(i) }
+            // What it hears is the feed's, so no note rides a message line.
+            for (i, strand) in layout.inflow.enumerated() where !strand.messages { strands[map.sources[strand.relay].id, default: []].append(i) }
         }
         wake()
     }

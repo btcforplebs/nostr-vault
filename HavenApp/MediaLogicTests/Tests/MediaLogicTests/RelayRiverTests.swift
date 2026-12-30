@@ -181,6 +181,32 @@ final class RelayRiverTests: XCTestCase {
         }
     }
 
+    /// Read from, messages arrive, both: each gets its own lines, and a relay that does both gets both.
+    func testARelayGetsALineForEachThingThatArrives() {
+        let people = (0..<30).map { "p\($0)" }, all = ["read", "messages", "both"].map { "wss://\($0).example.com" }
+        let m = map(.init(read: [all[0], all[2]], messages: [all[1], all[2]]), follows: people,
+                    posts: Dictionary(uniqueKeysWithValues: people.map { ($0, all) }))
+        for width: CGFloat in [402, 1400] {
+            let layout = RiverLayout(m, width: width)
+            func lines(_ id: String, _ messages: Bool) -> [RiverLayout.Strand] {
+                layout.inflow.filter { m.sources[$0.relay].id == id && $0.messages == messages }
+            }
+            XCTAssertEqual(all.map { lines($0, false).count }, [4, 0, 4])
+            XCTAssertEqual(all.map { lines($0, true).count }, [0, RiverLayout.messageLines, RiverLayout.messageLines])
+            // Whoever posts there is on the lines that are read, never on a message line.
+            XCTAssertTrue(layout.inflow.filter(\.messages).allSatisfy { $0.people.isEmpty })
+            XCTAssertEqual(lines(all[2], false).reduce(0) { $0 + $1.people.count }, people.count)
+            // Side by side, each kind together.
+            let ends = (lines(all[2], false) + lines(all[2], true)).map { $0.points.last!.x }
+            XCTAssertTrue(ends == ends.sorted() || ends == ends.sorted(by: >), "\(ends)")
+            // Far enough apart on the way that both colors show.
+            let read = lines(all[2], false).flatMap(\.points)
+            for line in lines(all[2], true) {
+                XCTAssertGreaterThan(line.points[..<23].map { p in read.map { RiverLayout.distance($0, p) }.min()! }.max()!, 5)
+            }
+        }
+    }
+
     /// Logen saw a skewed W: lines that swung out round the middle and back.
     func testNoLineOutSwingsPastItsRelayAndTheWholeFanIsBalanced() {
         for count in 1...9 {
