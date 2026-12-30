@@ -9,6 +9,8 @@ struct GroupChatView: View {
     let ref: GroupRef
     /// The message to open at, from a search result; nil for the newest.
     var openAt: String?
+    /// Opened from its relay's chats: the top left hops to another (nil: the list).
+    var onHop: ((GroupRef?) -> Void)?
     @ObservedObject private var groups = GroupService.shared
     /// Types learnt for bare Blossom links, so they show as photos and videos.
     @ObservedObject private var mediaProbe = ChatMediaTypeProbe.shared
@@ -77,6 +79,7 @@ struct GroupChatView: View {
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
+        .modifier(HopsRelayChats(ref: ref, width: width, hasRoom: groups.voiceSupport(ref)?.hasRoom == true, onHop: onHop))
         .toolbar {
             // The voice room's Join (or Open) beside ⓘ, where the Join bar used to be.
             ToolbarItem(placement: .automatic) {

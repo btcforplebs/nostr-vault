@@ -3,27 +3,10 @@ package com.nostrvault.ui.screens.dm
 import android.content.Context
 import com.nostrvault.data.model.groups.GroupList10009
 import com.nostrvault.data.model.groups.GroupRef
-import com.nostrvault.service.DMConversation
 import com.nostrvault.service.groups.GroupService
 
-/**
- * The two tabs at the top of Messages (Logen 0ae266b3): Direct holds one-to-one
- * threads and multi-person rooms, Groups holds NIP-29 relay groups.
- */
-enum class MessagesTab(val label: String) {
-    DIRECT("DM"), // Apple and web say "DM" (UX pass 2026-12-09)
-    GROUPS("Groups");
-
-    companion object {
-        fun fromSaved(name: String?): MessagesTab = entries.firstOrNull { it.name == name } ?: DIRECT
-    }
-}
-
-/** What decides each tab's unread dot. Pure, so it is unit tested. */
+/** What decides what is unread in Messages. Pure, so it is unit tested. */
 object MessagesTabUnread {
-    /** Direct has a dot while any inbox thread or room has an unread message (Requests don't count). */
-    fun direct(inbox: List<DMConversation>): Boolean = inbox.any { it.unreadCount > 0 }
-
     /**
      * The newest message someone else sent, or null when there is none.
      * A group's messages are oldest first (GroupTimeline), so this reads from
@@ -67,15 +50,11 @@ object MessagesTabUnread {
 }
 
 /**
- * The picked tab and each group's read mark, on this device only. Marks are per
+ * Each group's read mark, on this device only. Marks are per
  * account, so switching accounts never carries one account's reads to another.
  */
 class MessagesTabPrefs(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-
-    var tab: MessagesTab
-        get() = MessagesTab.fromSaved(prefs.getString(TAB_KEY, null))
-        set(value) { prefs.edit().putString(TAB_KEY, value.name).apply() }
 
     fun marks(account: String, refs: List<GroupRef>): Map<GroupRef, Long> = refs.mapNotNull { ref ->
         val key = markKey(account, ref)
@@ -91,7 +70,6 @@ class MessagesTabPrefs(context: Context) {
 
     companion object {
         private const val PREFS = "nv_messages_tabs"
-        private const val TAB_KEY = "tab"
         internal fun markKey(account: String, ref: GroupRef) = "read:$account:${ref.relayUrl}|${ref.groupId}"
     }
 }

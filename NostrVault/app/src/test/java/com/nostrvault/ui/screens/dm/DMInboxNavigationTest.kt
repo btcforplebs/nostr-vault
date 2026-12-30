@@ -1,5 +1,8 @@
 package com.nostrvault.ui.screens.dm
 
+import com.nostrvault.ui.navigation.MessagesDockMenu
+import com.nostrvault.ui.navigation.MessagesDockPicker
+import com.nostrvault.ui.navigation.RelayChatsVisit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -27,33 +30,29 @@ class DMInboxNavigationTest {
         assertEquals("3 message requests are waiting", dmRequestsLine(3))
     }
 
+    @Test fun `Back leaves a relay's chats for Messages`() {
+        assertEquals(DMInboxBack.CLOSE_RELAY, DMInboxBack.of(searching = false, inRequests = false, inRelay = true))
+        assertEquals(DMInboxBack.CLOSE_SEARCH, DMInboxBack.of(searching = true, inRequests = false, inRelay = true))
+    }
+
     // ── A pick from the Messages tab's menu (NV_DOCK_MENUS_BUG_PERF_2026_12_04 bug 2) ──
 
-    @Test fun `a DM pick lands on Direct with the search and Requests closed`() {
-        val landing = DMInboxDockLanding.of(com.nostrvault.ui.navigation.MessagesDockMenu.Pick.Direct)
-        assertEquals(MessagesTab.DIRECT, landing.tab)
-        assertEquals(null, landing.group)
-        assertFalse(landing.searching)
-        assertEquals("", landing.query)
-        assertFalse(landing.inRequests)
-        assertEquals("Back then leaves Messages", DMInboxBack.LEAVE, DMInboxBack.of(landing.searching, landing.inRequests))
+    @Test fun `Messages and a relay both land with the search and Requests closed`() {
+        val relay = "wss://groups.example.com"
+        val picks = mapOf(MessagesDockMenu.Pick.Messages to null, MessagesDockMenu.Pick.Relay(relay) to relay)
+        for ((pick, opens) in picks) {
+            val landing = DMInboxDockLanding.of(pick)
+            assertEquals(opens, landing.relay)
+            assertFalse("Back must not reopen the search", landing.searching)
+            assertEquals("", landing.query)
+            assertFalse(landing.inRequests)
+        }
     }
 
-    @Test fun `a group pick opens it over an unfiltered Groups list`() {
-        val ref = com.nostrvault.data.model.groups.GroupRef("wss://groups.example.com", "alpha")
-        val landing = DMInboxDockLanding.of(com.nostrvault.ui.navigation.MessagesDockMenu.Pick.Group(ref))
-        assertEquals(MessagesTab.GROUPS, landing.tab)
-        assertEquals(ref, landing.group)
-        assertFalse("Back to Groups must not reopen the search", landing.searching)
-        assertEquals("", landing.query)
-        assertFalse(landing.inRequests)
-    }
-
-    @Test fun `All groups opens the Groups list with no group on top`() {
-        val landing = DMInboxDockLanding.of(com.nostrvault.ui.navigation.MessagesDockMenu.Pick.AllGroups)
-        assertEquals(MessagesTab.GROUPS, landing.tab)
-        assertEquals(null, landing.group)
-        assertFalse(landing.searching)
-        assertFalse(landing.inRequests)
+    @Test fun `a visit from Feed asks for its relay and the Messages tab`() {
+        RelayChatsVisit.open("wss://groups.example.com")
+        assertTrue(RelayChatsVisit.waiting.value)
+        assertEquals(MessagesDockMenu.Pick.Relay("wss://groups.example.com"), MessagesDockPicker.take())
+        RelayChatsVisit.waiting.value = false
     }
 }

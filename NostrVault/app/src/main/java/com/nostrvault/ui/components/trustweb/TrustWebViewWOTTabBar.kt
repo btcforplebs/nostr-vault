@@ -37,6 +37,7 @@ internal fun TrustWebViewWOTTabBar(
     onFilter: (TrustMap.Filter) -> Unit,
     filterNote: FilterNoteState,
     liveArcs: LiveArcsState? = null,
+    onFlip: () -> Unit,
 ) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -59,6 +60,7 @@ internal fun TrustWebViewWOTTabBar(
             filters = filters,
             onFilter = onFilter,
             liveArcs = liveArcs,
+            onFlip = onFlip,
         )
         if (crumbs.size > 1) crumbRow(Modifier.fillMaxWidth())
         WotLivePill(

@@ -1,15 +1,15 @@
 import Foundation
 
-/// Stand-in until the new Messages is merged: take that branch's file over
-/// this one. Opens Messages on its groups.
+/// Opens one group relay's chats in Messages, from anywhere (the Groups
+/// feed's Chats button). `relay` is a `GroupRef.relayURL`.
 @MainActor
 enum RelayChatsVisit {
     static func open(relay: String) {
-        UserDefaults.standard.set("groups", forKey: "messages.tab")
-        #if os(iOS)
-        NotificationCenter.default.post(name: .havenOpenDMInbox, object: nil)
-        #else
-        MacWindow.show(tab: .messages)
-        #endif
+        GroupPreviewInbox.shared.shown = nil
+        // Once a sheet is on its way down, so the push lands on the inbox.
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(name: .havenOpenDMInbox, object: nil)
+            DMInboxRoute.shared.open(.relay(relay))
+        }
     }
 }

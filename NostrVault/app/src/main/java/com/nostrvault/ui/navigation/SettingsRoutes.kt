@@ -7,7 +7,6 @@ import com.nostrvault.service.NostrService
 import com.nostrvault.ui.screens.settings.AccountSettingsScreen
 import com.nostrvault.ui.screens.settings.AdvancedSettingsScreen
 import com.nostrvault.ui.screens.settings.AppearanceSettingsScreen
-import com.nostrvault.ui.screens.settings.DockSettingsScreen
 import com.nostrvault.ui.screens.settings.BackupSettingsScreen
 import com.nostrvault.ui.screens.settings.BlockedSettingsScreen
 import com.nostrvault.ui.screens.settings.MutedWordsScreen
@@ -49,16 +48,6 @@ internal fun NavGraphBuilder.settingsRoutes(
     composable(Screen.AppearanceSettings.route) {
         AppearanceSettingsScreen(
             onBack = { navController.popBackStack() },
-        )
-    }
-
-    composable(Screen.DockSettings.route) {
-        DockSettingsScreen(
-            onBack = { navController.popBackStack() },
-            onOpen = { screen ->
-                navController.openDockScreen(screen)
-                navController.popBackStack(screen.route, inclusive = false)
-            },
         )
     }
 

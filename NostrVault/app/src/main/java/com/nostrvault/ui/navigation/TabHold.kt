@@ -8,7 +8,7 @@ import com.nostrvault.data.model.VaultMode
 
 /**
  * A dock button with a hold menu: the Feed tab (feeds), the Vault tab (its
- * pages), Messages (DM and groups), WoT (levels and Search) or the account
+ * pages), Messages (itself and your relays), WoT (levels and Search) or the account
  * picture (accounts). The bar's NavTab draws either the same way; this says which
  * [DockHoldMenu] it drives and what a pick does.
  */
@@ -43,23 +43,24 @@ internal sealed class TabHold {
             }
     }
 
-    /** The Messages tab: DM or a joined group (#3024's twin). */
+    /** The Messages tab: Messages or one of your group relays. */
     class Messages(val onPick: (String) -> Unit) : TabHold() {
         override val isOpen get() = MessagesDockPicker.menu.isOpen
         override val isPressed get() = MessagesDockPicker.menu.isPressed
         override val shownName: String? get() = null
         override fun actions(current: () -> TabHold?) =
-            MessagesDockPicker.menu.listed.ifEmpty { listOf(MessagesDockMenu.DIRECT_ID) }.map { id ->
-                val name = MessagesDockPicker.titles[id] ?: "DM"
+            MessagesDockPicker.menu.listed.ifEmpty { listOf(MessagesDockMenu.MESSAGES_ID) }.map { id ->
+                val name = MessagesDockPicker.titles[id] ?: "Messages"
                 CustomAccessibilityAction(name) { (current() as? Messages)?.onPick?.invoke(id); true }
             }
     }
 
     /** The WoT tab: a level of your web, or Search (#3024's twin). */
-    class Wot(val onPick: (String) -> Unit) : TabHold() {
+    class Wot(private val side: WebSide, val onPick: (String) -> Unit) : TabHold() {
         override val isOpen get() = WotDockPicker.menu.isOpen
         override val isPressed get() = WotDockPicker.menu.isPressed
-        override val shownName get() = WotDockPicker.shownLayer.title
+        /** The river has no levels. */
+        override val shownName get() = if (side == WebSide.TRUST) WotDockPicker.shownLayer.title else null
         override fun actions(current: () -> TabHold?) =
             WotDockPicker.menu.listed.ifEmpty { WotDockMenu.items(WotDockMenu.layers(false, emptySet()), null).map { it.id } }.map { id ->
                 val name = (WotDockMenu.pick(id) as? WotDockMenu.Pick.Layer)?.layer?.title ?: "Search"

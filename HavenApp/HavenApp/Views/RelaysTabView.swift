@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// The Relays screen: your relays as a river (`RelayRiverView`), opened from
-/// the dock, the iPad rail or the Mac rail. Framed as `WOTTabView` frames
-/// the globe, with My Relays where the WOT tab has My Web.
+/// The WoT tab's other side, WoR: your relays as a river (`RelayRiverView`).
+/// Framed as `WOTTabView` frames the globe, with My Relays where that has My
+/// Web and the flip back in the same corner.
 struct RelaysTabView: View {
     @EnvironmentObject var configService: ConfigService
     @Environment(\.floatingTabBarHeight) private var tabBarHeight
@@ -16,6 +16,19 @@ struct RelaysTabView: View {
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     Color.clear.frame(height: buttonRow.clearing(tabBarHeight) + buttonRoom)
                 }
+                .toolbar {
+                    #if os(iOS)
+                    ToolbarItem(placement: .navigationBarTrailing) {
+                        // Padded as the globe's pill, so the flip stays put.
+                        ChromeMorphCapsule(alignment: .trailing, isEnabled: false) {
+                            WebSideFlip(from: .relays).padding(.horizontal, 3).padding(.vertical, 4)
+                        }
+                    }
+                    .hidingSharedToolbarBackground()
+                    #else
+                    ToolbarItem(placement: .primaryAction) { WebSideFlip(from: .relays) }
+                    #endif
+                }
         }
         .overlay(alignment: .bottomTrailing) {
             // Shares the row above the tab bar with the music mini player.
@@ -24,8 +37,8 @@ struct RelaysTabView: View {
                 .modifier(OffOtherKeyboards())
         }
         .onReceive(NotificationCenter.default.publisher(for: .composeFromTabBar)) { note in
-            // The folded tab bar's button, on this tab.
-            guard (note.object as? Int) == DockScreen.relays.tab else { return }
+            // The folded tab bar's button, on this side of the tab.
+            guard (note.object as? Int) == DockScreen.wot.tab, WebSideStore.shared.side == .relays else { return }
             showingMyRelays = true
         }
         .sheet(isPresented: $showingMyRelays) {

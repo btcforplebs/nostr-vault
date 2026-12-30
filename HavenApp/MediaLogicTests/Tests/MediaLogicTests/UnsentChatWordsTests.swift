@@ -122,8 +122,8 @@ final class UnsentChatWordsTests: XCTestCase {
     /// A notification can open one chat over another: nothing carries over.
     func testAChatOpenedOverAnotherStartsAfresh() throws {
         let inbox = try flat("Views/DMInboxView.swift")
-        XCTAssertTrue(inbox.contains("GroupChatView(ref: ref) .environmentObject(nostrService) .id(ref)"))
-        XCTAssertTrue(inbox.contains("DMThreadView(counterpartyPubkey: pubkey) .environmentObject(nostrService) .environmentObject(configService) .id(pubkey) }"))
+        XCTAssertTrue(inbox.contains("GroupChatView(ref: ref) { openedGroup = $0 } .environmentObject(nostrService) .id(ref)"))
+        XCTAssertTrue(inbox.contains("DMThreadView(counterpartyPubkey: pubkey) .environmentObject(nostrService) .environmentObject(configService) .id(pubkey)"))
     }
 
     // MARK: Private chats

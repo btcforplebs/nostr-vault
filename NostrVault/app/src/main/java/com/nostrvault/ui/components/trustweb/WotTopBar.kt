@@ -39,6 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nostrvault.data.model.TrustMap
+import com.nostrvault.ui.navigation.WebSide
 import com.nostrvault.ui.theme.LocalNostrVaultColors
 import com.nostrvault.ui.theme.NostrVaultIcons
 import com.nostrvault.ui.theme.PrimaryText
@@ -67,7 +68,7 @@ private fun compactCount(n: Int): String =
  * The WOT tab's bar: the feed's two glass pills. Left is the layer picker,
  * built like the feed picker (icon, name, chevron; the list and the rare
  * Rebuild at the bottom after a divider). Right are search and the filter
- * icons, as on iOS.
+ * icons, as on iOS, then the flip to your relays.
  */
 @Composable
 internal fun WotTopBar(
@@ -86,6 +87,8 @@ internal fun WotTopBar(
     onFilter: (TrustMap.Filter) -> Unit,
     /** The live arrivals switches; the antenna sits after the filters. */
     liveArcs: LiveArcsState? = null,
+    /** Flips the tab to your relays. */
+    onFlip: () -> Unit,
 ) {
     val accent = LocalNostrVaultColors.current.primary
     var expanded by remember { mutableStateOf(false) }
@@ -152,6 +155,8 @@ internal fun WotTopBar(
                 PillDivider()
                 LiveArcsToggle(liveArcs)
             }
+            PillDivider()
+            WebSideFlip(WebSide.RELAYS, onFlip)
         }
     }
 }

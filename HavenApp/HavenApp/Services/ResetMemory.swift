@@ -25,6 +25,7 @@ enum ResetMemory {
         RelaysFeedStore.shared.forgetForReset()
         GroupsFeedStore.shared.forgetForReset()
         RelayPageStore.shared.forgetForReset()
+        MessagesRelays.shared.forgetForReset()
         MuteListStore.shared.forgetForReset()
         DroppedPostsStore.shared.forgetForReset()
         EmojiPaletteStore.shared.forgetForReset()

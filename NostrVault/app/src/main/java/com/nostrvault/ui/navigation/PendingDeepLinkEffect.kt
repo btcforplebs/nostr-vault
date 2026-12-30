@@ -83,8 +83,12 @@ internal fun PendingDeepLinkEffect(
         target.seedNote?.let {
             feedService.cacheNote(FeedNote.fromEvent(it.id, it.pubkey, it.content, it.tags, it.createdAt, it.kind))
         }
+        // The search link opens the globe, whose search it is.
+        if (target.route == Screen.WOT.route) WebSideStore.get(context).show(WebSide.TRUST)
         val focus = target.relayFocus
         if (focus == null && (target.route == Screen.Dashboard.route || target.route == Screen.DMInbox.route)) {
+            // The inbox a message notification or the dms link names is people, not the relay left open there.
+            if (target.route == Screen.DMInbox.route) MessagesDockPicker.request.value = MessagesDockMenu.Pick.Messages
             // A widget's Media or Relay tap, or the dms link: switch to the
             // Vault or Messages tab as the bottom bar does, so its view models
             // and connection are reused rather than a second copy pushed on top.

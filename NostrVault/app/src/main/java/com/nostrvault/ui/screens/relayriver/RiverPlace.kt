@@ -55,7 +55,8 @@ internal enum class RiverPlace(val title: String, val menuTitle: String, val ico
         val core = layout.core
         return when (this) {
             ALL -> RiverCamera.Look(core, 1f)
-            COMING_IN -> RiverCamera.Look(Offset(core.x, 226f), 1.75f)
+            // Low enough that the middle's name clears My Relays and the dock.
+            COMING_IN -> RiverCamera.Look(Offset(core.x, 306f), 1.75f)
             DEVICES -> {
                 val r = RiverLayout.UNIT_OPEN_RADIUS
                 RiverCamera.Look(core, RiverCamera.fit(Rect(core, r), size).coerceIn(OPEN_ABOVE + 0.1f, 2.4f))

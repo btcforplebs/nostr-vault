@@ -61,20 +61,6 @@ data class RelayPageInfo(
     }
 }
 
-/** One of the account's group relays, for "Your group relays". */
-data class GroupRelay(
-    val url: String,
-    /** How many of its groups the account is in. */
-    val joined: Int,
-) {
-    val line: String get() = if (joined == 1) "You're in 1 of its groups" else "You're in $joined of its groups"
-
-    companion object {
-        /** Each relay of [refs] once, in their order. */
-        fun list(refs: List<GroupRef>): List<GroupRelay> = refs.groupingBy { it.relayUrl }.eachCount().map { (url, n) -> GroupRelay(url, n) }
-    }
-}
-
 /** A group in the relay's own list. */
 data class RelayPageGroup(
     val ref: GroupRef,

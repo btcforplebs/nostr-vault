@@ -56,6 +56,8 @@ struct DockHoldMenuRow: View, Equatable {
     @ViewBuilder private var icon: some View {
         if let hex = entry.avatarHex {
             AvatarView(url: entry.avatarURL, pubkey: hex, size: 24)
+        } else if entry.isRelay {
+            GroupPicture(url: entry.avatarURL, size: 24, mark: entry.symbol)
         } else {
             Image(systemName: entry.symbol)
                 .font(.appSystem(size: 16, weight: .semibold))

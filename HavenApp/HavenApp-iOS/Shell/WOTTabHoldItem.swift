@@ -5,9 +5,12 @@ import SwiftUI
 /// The WoT tab: tap for the globe, swipe up (or hold) and slide onto a level
 /// of your web or Search, let go to open it (`DockHoldMenu`). The levels are
 /// the globe's own top-left menu's, Everyone right above the finger; Search
-/// is on top, past a line.
+/// is on top, past a line. On the river it is WoR, and a pick from the menu
+/// flips back to the globe.
 struct WOTTabHoldItem<Label: View>: View {
     let selected: Bool
+    /// The side the tab shows.
+    let side: WebSide
     /// Selects or reselects the tab (the tab's own tap).
     let onTap: () -> Void
     /// Puts the WoT tab on screen.
@@ -20,8 +23,8 @@ struct WOTTabHoldItem<Label: View>: View {
         DockHoldButton(onTap: onTap, entries: entries, onPick: pick, beside: beside,
                        thumbCentered: true, label: label)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("WoT")
-            .accessibilityValue(WOTDockRoute.shared.current.title)
+            .accessibilityLabel(side.spoken)
+            .accessibilityValue(side == .trust ? WOTDockRoute.shared.current.title : "")
             .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
             .accessibilityHint("Swipe up to pick a level of your web, or Search")
             .accessibilityAction { onTap() }
@@ -35,7 +38,7 @@ struct WOTTabHoldItem<Label: View>: View {
 
     private func entries() -> [DockHoldEntry] {
         let route = WOTDockRoute.shared
-        return WOTDockMenu.items(layers: route.layers, current: selected ? route.current : nil)
+        return WOTDockMenu.items(layers: route.layers, current: selected && side == .trust ? route.current : nil)
             .map(DockHoldEntry.init)
     }
 

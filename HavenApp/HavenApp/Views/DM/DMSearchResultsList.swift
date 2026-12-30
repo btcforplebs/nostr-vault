@@ -73,13 +73,13 @@ struct DMSearchResultsList: View {
             } else if let selection {
                 List(selection: selection) {
                     ForEach(inbox) { row($0).tag($0.id) }
-                    GroupSearchRows(hits: groupHits, groups: groups, selectable: true)
+                    GroupSearchRows(hits: groupHits, selectable: true)
                     ForEach(requests) { row($0).tag($0.id) }
                 }
             } else {
                 List {
                     ForEach(inbox) { link($0) }
-                    GroupSearchRows(hits: groupHits, groups: groups, selectable: false)
+                    GroupSearchRows(hits: groupHits, selectable: false)
                     ForEach(requests) { link($0) }
                 }
             }

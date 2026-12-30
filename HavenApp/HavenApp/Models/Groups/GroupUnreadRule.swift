@@ -1,17 +1,6 @@
 import Foundation
 
-/// The two tabs at the top of Messages (Logen 2026-12-03): Direct holds 1:1
-/// chats and multi-person rooms, Groups holds relay (NIP-29) groups. The last
-/// one picked is remembered by its raw value.
-enum MessagesTab: String, CaseIterable {
-    case direct
-    case groups
-
-    /// The saved choice, or Direct for anything unknown (a first launch).
-    static func restored(_ raw: String) -> MessagesTab { MessagesTab(rawValue: raw) ?? .direct }
-}
-
-/// When a group counts as unread, for the dot on the Groups tab. Groups have
+/// When a group counts as unread, for its count in Messages. Groups have
 /// no read receipts, so this device remembers the newest message time it has
 /// shown you for each group (`seen`) and compares.
 enum GroupUnreadRule {

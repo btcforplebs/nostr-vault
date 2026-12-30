@@ -79,8 +79,10 @@ internal class RiverScene(private val clock: () -> Double = { System.nanoTime() 
         // Devices and groups coming and going must not drop the relays' notes.
         val keeps = map.sources == this.map.sources && width == layout.width
         if (width != layout.width) camera.center += Offset((width - layout.width) / 2, 0f)
+        // No relay moves while more lists load.
+        val seats = if (width == layout.width) this.map.sources.map { it.id }.zip(layout.sources).toMap() else emptyMap()
         this.map = map
-        layout = RiverLayout(map, width)
+        layout = RiverLayout(map, width, seats)
         if (!keeps) {
             dropNotes()
             strands = layout.inflow.groupBy { map.sources[it.relay].id }

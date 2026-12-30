@@ -42,11 +42,4 @@ final class GroupUnreadRuleTests: XCTestCase {
         XCTAssertEqual(GroupUnreadRule.opened([message(1, at: 100, mine: false)], seen: 400), 400)
         XCTAssertEqual(GroupUnreadRule.opened([], seen: nil), 0)
     }
-
-    func testRememberedTabFallsBackToDirect() {
-        XCTAssertEqual(MessagesTab.restored("groups"), .groups)
-        XCTAssertEqual(MessagesTab.restored("direct"), .direct)
-        XCTAssertEqual(MessagesTab.restored(""), .direct)
-        XCTAssertEqual(MessagesTab.restored("search"), .direct)
-    }
 }

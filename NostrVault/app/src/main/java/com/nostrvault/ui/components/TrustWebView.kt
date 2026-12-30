@@ -70,6 +70,8 @@ internal fun TrustWebContent(
     bottomInset: androidx.compose.ui.unit.Dp = 0.dp,
     /** The WOT tab's search: where notes, articles and addresses it finds open. */
     searchNav: WotSearchNav? = null,
+    /** The WOT tab only: flips it to your relays. */
+    onFlip: () -> Unit = {},
 ) {
     val services = rememberTrustPathServices()
     val trust = services.trustPathService()
@@ -651,6 +653,7 @@ internal fun TrustWebContent(
                 onFilter = wotFilters::toggle,
                 filterNote = wotFilters.note,
                 liveArcs = liveArcs,
+                onFlip = onFlip,
             )
             }
             // My Web, where other tabs have Post; it steps aside for a card, the list or search.

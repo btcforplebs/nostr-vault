@@ -22,7 +22,7 @@ final class MessageCardWiringTests: XCTestCase {
     }
 
     func testRowsQuotesAndNotificationsUseTheReadableText() throws {
-        for path in ["HavenApp/Views/DMInboxView.swift", "HavenApp/Views/Groups/GroupInboxSection.swift",
+        for path in ["HavenApp/Views/DMInboxView.swift", "HavenApp/Views/Groups/GroupRow.swift",
                      "HavenApp/Views/DM/DMSearchResultsList.swift",
                      "HavenApp/Services/LocalNotificationService.swift",
                      "HavenApp/Services/LocalNotificationService+Groups.swift",
