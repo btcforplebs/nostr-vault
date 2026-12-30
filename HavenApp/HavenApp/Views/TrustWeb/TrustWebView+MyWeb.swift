@@ -57,22 +57,11 @@ extension TrustWebView {
     /// Also laid out unseen beside the live button, which stops short of it.
     var myWebButton: some View {
         Button { openMyWeb() } label: {
-            HStack(spacing: 6) {
+            FloatingCapsuleLabel(title: "My Web") {
                 Image("WoTTab")
                     .resizable()
                     .frame(width: 18, height: 18)
-                Text("My Web")
-                    .font(.appSystem(size: 14, weight: .bold, design: .rounded))
             }
-            .foregroundColor(.onAccent)
-            .frame(height: FloatingButtonRow.buttonHeight)
-            .padding(.horizontal, 18)
-            .background(
-                Capsule()
-                    .fill(LinearGradient(colors: [Color.havenPurple, Color.havenPurpleLight],
-                                         startPoint: .topLeading, endPoint: .bottomTrailing))
-                    .shadow(color: Color.havenPurple.opacity(0.35), radius: 8, x: 0, y: 4)
-            )
         }
         .buttonStyle(PressScaleButtonStyle())
         .hoverEffect(.lift)
