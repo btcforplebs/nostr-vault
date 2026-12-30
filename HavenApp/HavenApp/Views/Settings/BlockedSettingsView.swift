@@ -12,6 +12,10 @@ struct BlockedSettingsView: View {
     /// Bumped when the mute list's private part is reopened, which the
     /// config doesn't publish.
     @State private var privateRevision = 0
+    /// Both lists start closed each time the page opens, so blocked people's
+    /// pictures stay out of sight until you ask for them.
+    @State private var publicOpen = false
+    @State private var privateOpen = false
 
     /// Public blocks (the mute list's `p` tags) and private ones (its
     /// encrypted part), as two lists.
@@ -61,17 +65,13 @@ struct BlockedSettingsView: View {
 
             let lists = sections
             Section {
-                blockedRows(lists.publicBlocks, empty: "No public blocks.")
-            } header: {
-                Text("Public")
+                blockedList("Public", lists.publicBlocks, isOpen: $publicOpen, empty: "No public blocks.")
             } footer: {
                 Text("Anyone can see these in your block list.")
             }
 
             Section {
-                blockedRows(lists.privateBlocks, empty: "No private blocks.")
-            } header: {
-                Text("Private")
+                blockedList("Private", lists.privateBlocks, isOpen: $privateOpen, empty: "No private blocks.")
             } footer: {
                 Text("Only you can see these. They are encrypted in your block list.")
             }
@@ -81,32 +81,64 @@ struct BlockedSettingsView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("BlockedAccountsUpdated"))) { _ in
             privateRevision += 1
         }
+        .onDisappear {
+            publicOpen = false
+            privateOpen = false
+        }
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
     }
 
+    /// One row with the count that opens and closes the list. The people are
+    /// only built while it is open, so a closed list loads no pictures.
     @ViewBuilder
-    private func blockedRows(_ npubs: [String], empty: String) -> some View {
+    private func blockedList(_ title: String, _ npubs: [String], isOpen: Binding<Bool>, empty: String) -> some View {
         if npubs.isEmpty {
+            Text("\(title) · 0")
+                .accessibilityLabel("\(title), 0 blocked")
+                // The next block starts a closed list, even if this one was open.
+                .onAppear { isOpen.wrappedValue = false }
             Text(empty).foregroundColor(.secondary)
         } else {
-            ForEach(npubs, id: \.self) { npub in
-                let hex = Bech32.decode(npub)?.hexString ?? ""
-                let profile = nostrService.profiles[hex]
-                let displayName = profile?.bestName ?? String(npub.prefix(12)) + "..."
-
+            Button {
+                withAnimation { isOpen.wrappedValue.toggle() }
+            } label: {
                 HStack {
-                    AvatarView(url: profile?.pictureURL, pubkey: hex, size: 32)
-                    VStack(alignment: .leading) {
-                        Text(displayName).fontWeight(.semibold)
-                        Text(npub).font(.appSystem(size: 10, design: .monospaced)).foregroundColor(.secondary).lineLimit(1).truncationMode(.middle)
-                    }
+                    Text("\(title) · \(npubs.count)")
                     Spacer()
-                    Button("Unblock") {
-                        configService.unblockProfile(npub)
-                    }.foregroundColor(.red)
+                    Image(systemName: "chevron.right")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundColor(.secondary)
+                        .rotationEffect(.degrees(isOpen.wrappedValue ? 90 : 0))
                 }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(title), \(npubs.count) blocked")
+            .accessibilityValue(isOpen.wrappedValue ? "Open" : "Closed")
+            if isOpen.wrappedValue {
+                blockedRows(npubs)
+            }
+        }
+    }
+
+    private func blockedRows(_ npubs: [String]) -> some View {
+        ForEach(npubs, id: \.self) { npub in
+            let hex = Bech32.decode(npub)?.hexString ?? ""
+            let profile = nostrService.profiles[hex]
+            let displayName = profile?.bestName ?? String(npub.prefix(12)) + "..."
+
+            HStack {
+                AvatarView(url: profile?.pictureURL, pubkey: hex, size: 32)
+                VStack(alignment: .leading) {
+                    Text(displayName).fontWeight(.semibold)
+                    Text(npub).font(.appSystem(size: 10, design: .monospaced)).foregroundColor(.secondary).lineLimit(1).truncationMode(.middle)
+                }
+                Spacer()
+                Button("Unblock") {
+                    configService.unblockProfile(npub)
+                }.foregroundColor(.red)
             }
         }
     }
