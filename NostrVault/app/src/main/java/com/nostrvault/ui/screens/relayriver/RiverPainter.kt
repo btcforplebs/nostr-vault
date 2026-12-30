@@ -43,10 +43,13 @@ import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 
+/** Nostr purple, as light as a thin line on the night sky needs. */
+internal val MessageColor = Color(0xFFA64DFF)
+
 /**
  * Draws one frame of the river in the globe's own ink: crisp dots and thin
- * lines on the same sky. Notes in are its blue, your posts out its orange,
- * your own shape in the middle white and your group relays green. iOS `RiverPainter`.
+ * lines on the same sky. Notes in are its blue, your messages in
+ * Nostr purple, your posts out its orange, your own shape in the middle white and your group relays green. iOS `RiverPainter`.
  *
  * One per screen: it keeps its buffers, so a frame of thousands of dots and
  * lines makes no garbage for them, and draws them in batches as the globe does.
@@ -123,7 +126,8 @@ internal class RiverPainter(private val text: TextMeasurer) {
         view = Rect(Offset.Zero, size).inflate(12 * dp)
         taken.clear()
         glow(screen(scene.layout.core), 0f, scene.unitRadius * 1.9f * scale, Color.White, 0.13f)
-        streams(scene.layout.inflow, RingColor, 0.24f) { scene.map.sources[it].id }
+        streams(scene.layout.inflow, RingColor, 0.24f, messages = false) { scene.map.sources[it].id }
+        streams(scene.layout.inflow, MessageColor, 0.85f, 1.1f, messages = true) { scene.map.sources[it].id }
         streams(scene.layout.outflow, GlobeAccent, 0.42f) { scene.map.outlets[it].id }
         links()
         notes()
@@ -151,10 +155,13 @@ internal class RiverPainter(private val text: TextMeasurer) {
 
     // Streams
 
-    private inline fun DrawScope.streams(strands: List<RiverLayout.Strand>, color: Color, faint: Float, id: (Int) -> String) {
+    private inline fun DrawScope.streams(
+        strands: List<RiverLayout.Strand>, color: Color, faint: Float, width: Float = 0.7f, messages: Boolean = false, id: (Int) -> String,
+    ) {
         lines.clear(); lit.clear(); small.clear(); big.clear(); litDots.clear()
         val relay = picked?.relay
         for (strand in strands) {
+            if (strand.messages != messages) continue
             val isLit = relay != null && relay == id(strand.relay)
             val into = if (isLit) lit else lines
             var x = 0f
@@ -177,10 +184,10 @@ internal class RiverPainter(private val text: TextMeasurer) {
             }
         }
         val fade = if (picked != null) 0.4f else 1f
-        lines.lines(this, flat, color.copy(alpha = faint * fade), 0.7f * dp)
+        lines.lines(this, flat, color.copy(alpha = faint * fade), width * dp)
         small.points(this, round, color.copy(alpha = 0.55f * fade), 2 * grow)
         big.points(this, round, color.copy(alpha = 0.9f * fade), 3 * grow)
-        lit.lines(this, flat, color.copy(alpha = 0.75f), 1.1f * dp)
+        lit.lines(this, flat, color.copy(alpha = max(0.75f, faint)), (width + 0.4f) * dp)
         litDots.points(this, round, color, 2.8f * grow)
     }
 
@@ -372,11 +379,12 @@ internal class RiverPainter(private val text: TextMeasurer) {
                 continue
             }
             val a = if (isPicked) 1f else dim
-            glow(p, 0f, r * 2.6f, RingColor, 0.4f * a)
-            drawCircle(RingColor.copy(alpha = a), r, p)
+            val tint = if (source.messages && !source.reading) MessageColor else RingColor
+            glow(p, 0f, r * 2.6f, tint, 0.4f * a)
+            drawCircle(tint.copy(alpha = a), r, p)
             // Orange round a relay you post to as well: it is at both ends.
             if (source.postsHere || isPicked) {
-                drawCircle((if (source.postsHere) GlobeAccent else RingColor).copy(alpha = a), r + 3 * dp, p, style = Stroke(1.4f * dp))
+                drawCircle((if (source.postsHere) GlobeAccent else tint).copy(alpha = a), r + 3 * dp, p, style = Stroke(1.4f * dp))
             }
         }
         // Every dot in sight, streaming or not: no name sits on one.

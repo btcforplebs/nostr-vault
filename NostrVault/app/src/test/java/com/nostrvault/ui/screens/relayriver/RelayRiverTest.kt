@@ -221,6 +221,31 @@ class RelayRiverTest {
         }
     }
 
+    /** Read from, messages arrive, both: each gets its own lines, and a relay that does both gets both. */
+    @Test fun `a relay gets a line for each thing that arrives`() {
+        val people = (0 until 30).map { "p$it" }
+        val all = listOf("read", "messages", "both").map { "wss://$it.example.com" }
+        val m = map(RiverMap.Lists(read = listOf(all[0], all[2]), messages = listOf(all[1], all[2])), people, people.associateWith { all })
+        for (width in listOf(402f, 1400f)) {
+            val layout = RiverLayout(m, width)
+            fun lines(id: String, messages: Boolean) = layout.inflow.filter { m.sources[it.relay].id == id && it.messages == messages }
+            assertEquals(listOf(4, 0, 4), all.map { lines(it, false).size })
+            assertEquals(listOf(0, RiverLayout.MESSAGE_LINES, RiverLayout.MESSAGE_LINES), all.map { lines(it, true).size })
+            // Whoever posts there is on the lines that are read, never on a message line.
+            assertTrue(layout.inflow.filter { it.messages }.all { it.people.isEmpty() })
+            assertEquals(people.size, lines(all[2], false).sumOf { it.people.size })
+            // Side by side, each kind together.
+            val kinds = layout.inflow.filter { m.sources[it.relay].id == all[2] }.sortedBy { it.xs.last() }.map { it.messages }
+            assertEquals(1, kinds.zipWithNext().count { (a, b) -> a != b })
+            // Far enough apart on the way that both colors show.
+            val read = lines(all[2], false).flatMap { s -> s.xs.indices.map { Offset(s.xs[it], s.ys[it]) } }
+            for (s in lines(all[2], true)) {
+                assertTrue((0 until 23).maxOf { i -> read.minOf { RiverLayout.distance(it, Offset(s.xs[i], s.ys[i])) } } > 5)
+            }
+        }
+        assertEquals(MessageColor, RiverCardWords.of(RiverPick.Source(all[1]), m)!!.tint)
+    }
+
     @Test fun `every device fits inside the opened middle, apart and balanced`() {
         for (count in 1..9) {
             val layout = RiverLayout(map(devices = count), 402f)
