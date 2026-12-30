@@ -156,7 +156,7 @@ internal class GroupsFeedReader(
             c.connectionState.collect { state -> if (line === c && state == ConnectionState.CONNECTED) connected(c, book) }
         }
         // Never spin forever on a relay that doesn't answer. The line keeps trying.
-        lineJobs += scope.launch(queue) { delay(ANSWER_MS); if (!headDone) gaveUp(Phase.NO_ANSWER) }
+        lineJobs += scope.launch(queue) { delay(ANSWER_MS); if (!headDone && _state.value.phase == Phase.LOADING) gaveUp(Phase.NO_ANSWER) }
         c.connect()
     }
 

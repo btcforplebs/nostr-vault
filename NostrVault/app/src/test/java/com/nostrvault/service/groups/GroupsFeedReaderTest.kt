@@ -175,6 +175,8 @@ class GroupsFeedReaderTest {
         reader.start(url, url, me); runCurrent()
         relays[0].relay("""["CLOSED","gf-new","blocked: invalid query, must have 'h', 'e' or 'a' tag"]"""); runCurrent()
         assertEquals(GroupsFeedReader.Phase.CHATS_ONLY, reader.state.value.phase)
+        advanceTimeBy(GroupsFeedReader.ANSWER_MS + 1); runCurrent()
+        assertEquals("it did answer", GroupsFeedReader.Phase.CHATS_ONLY, reader.state.value.phase)
         assertEquals(Triple(false, false, true), found)
     }
 
