@@ -97,6 +97,9 @@ func rejectForPublishForMe(ctx context.Context, ev *nostr.Event) (bool, string) 
 	if nostr.IsEphemeralKind(ev.Kind) {
 		return true, "blocked: the vault does not send ephemeral events"
 	}
+	if isPickedOnly(ev) {
+		return true, "blocked: this note is for chosen relays only"
+	}
 	if !freshForPublish(ev, time.Now()) {
 		return true, "blocked: too old for the vault to send; send it yourself"
 	}

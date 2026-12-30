@@ -403,6 +403,10 @@ func retryPendingOnce(ctx context.Context, q *blastQueue) {
 			q.remove(ev.ID)
 			continue
 		}
+		if isPickedOnly(&ev) { // queued by a version that didn't know the mark
+			q.remove(ev.ID)
+			continue
+		}
 		if p.QueuedAt < cutoff {
 			slog.Warn("🗑️ dropping a note that never reached a relay", "id", ev.ID)
 			q.remove(ev.ID)
