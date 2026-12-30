@@ -45,7 +45,6 @@ struct RelaysTabView: View {
                     .hidingSharedToolbarBackground()
                     #else
                     ToolbarItem(placement: .primaryAction) { addButton }
-                    ToolbarItem(placement: .primaryAction) { WebSideFlip(from: .relays) }
                     #endif
                 }
         }

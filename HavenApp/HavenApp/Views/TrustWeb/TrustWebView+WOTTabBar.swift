@@ -46,7 +46,6 @@ extension TrustWebView {
             }
             // The Mac has no My Web page: the antenna is a menu of its three switches.
             ToolbarItem(placement: .primaryAction) { LiveStarsMenu() }
-            ToolbarItem(placement: .primaryAction) { WebSideFlip(from: .trust) }
         }
         #endif
     }
