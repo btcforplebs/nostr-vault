@@ -53,3 +53,21 @@ test("the notification question: once, after you're in, never over the tour, aft
   assert.ok(!/requestPermission/.test(ask), "never asks the browser without the tap")
   assert.match(ask, /useEffect\(\(\) => \{ quietSince\.current = Date\.now\(\) \}, \[busy\]\)/, "the 2 s count from when the tour closes")
 })
+
+test("the tour closes with Skip, Done or Escape, and each way out is the one that marks it done", async () => {
+  const tour = src("src/components/WelcomeTour.jsx")
+  assert.match(tour, /class="tour-skip" onClick=\{onDone\}>Skip</, "Skip on every card")
+  assert.match(tour, /last \? onDone\(\) : setI\(i \+ 1\)/, "Done on the last card")
+  assert.match(tour, /if \(e\.key === "Escape"\) onDone\(\)/, "Escape closes it")
+  assert.match(tour, /return \(\) => removeEventListener\("keydown", esc\)/, "and stops listening once it's closed")
+  const main = src("main.jsx")
+  assert.match(main, /<WelcomeTour onDone=\{\(\) => \{ markTourDone\(session\.pubkey\); setTour\(false\) \}\} \/>/, "any way out is kept, so a reload never shows it again")
+})
+
+test("the notification card sits above the phone's Post button, not over it", async () => {
+  const css = src("src/styles/first-run.css")
+  const tabbar = src("src/styles/tabbar.css")
+  // The Post button: 48px tall, 6px above the tab bar (tabbar.css). The card's bottom edge is above its top edge.
+  assert.match(tabbar, /a\.post-button \{[^}]*bottom: calc\(var\(--tabbar-h\) \+ var\(--tabbar-gap\) \+ 6px \+ env\(safe-area-inset-bottom\)\);[^}]*height: 48px/)
+  assert.match(css, /body:has\(a\.post-button\) \.notify-ask \{ bottom: calc\(var\(--tabbar-h\) \+ var\(--tabbar-gap\) \+ 6px \+ 48px \+ 10px \+ env\(safe-area-inset-bottom\)\); \}/)
+})
