@@ -48,7 +48,15 @@ class BootCompletedReceiver : BroadcastReceiver() {
 
         if (autoStartEnabled) {
             Log.i(TAG, "${intent.action} -- starting relay service")
-            RelayForegroundService.start(context)
+            // Android can refuse a start from the background: force-stopped
+            // right after an update, this app is no longer let off that rule
+            // (ForegroundServiceStartNotAllowedException). The vault then
+            // starts when the app is next opened (MainActivity).
+            try {
+                RelayForegroundService.start(context)
+            } catch (e: IllegalStateException) {
+                Log.w(TAG, "${intent.action} -- Android refused the start, the relay waits for the app to open: ${e.message}")
+            }
         } else {
             Log.d(TAG, "${intent.action} -- auto-start disabled, skipping")
         }

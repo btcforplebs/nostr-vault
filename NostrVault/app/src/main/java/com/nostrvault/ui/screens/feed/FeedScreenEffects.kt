@@ -145,9 +145,8 @@ internal fun FeedAutoApplyEffect(
  * land, or quietly when the row left the list.
  */
 internal suspend fun LazyListState.applyHoldingReadRow(rowKeys: () -> List<Any>, apply: () -> Unit) {
-    val first = layoutInfo.visibleItemsInfo.firstOrNull()
-    val key = first?.key
     val oldIndex = firstVisibleItemIndex
+    val key = FeedStayPut.readRow(layoutInfo.visibleItemsInfo.map { it.index to it.key }, oldIndex)
     val offset = firstVisibleItemScrollOffset
     val before = rowKeys().firstOrNull()
     apply()

@@ -34,6 +34,14 @@ internal object FeedStayPut {
     fun keepsReading(isAtTop: Boolean): Boolean = !isAtTop
 
     /**
+     * The key of the row being read, the list's first one below the toolbar
+     * ([firstVisible]). Not simply the first of [drawn] (index to key): rows
+     * behind the toolbar are drawn too, and holding one of those put it at the
+     * top and pushed the reader down a card or two.
+     */
+    fun readRow(drawn: List<Pair<Int, Any>>, firstVisible: Int): Any? = drawn.firstOrNull { it.first == firstVisible }?.second
+
+    /**
      * Where the held row [key] sits after posts went in: its new index, or
      * null when it left the list (a reload) or did not move.
      */
