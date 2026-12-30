@@ -59,6 +59,7 @@ extension TrustWebView {
                              isSelected: searchOpen, color: .havenPurple) { toggleSearch() }
                 .tutorialAnchor(TutorialContent.wotSearch)
             WebSideFlip(from: .trust, width: buttonWidth)
+                .tutorialAnchor(TutorialContent.wotFlip)
         }
         .environment(\.filterButtonWidth, buttonWidth)
     }

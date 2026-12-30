@@ -60,7 +60,7 @@ extension TutorialID {
             return []
             #endif
         case .wot:
-            // Its anchors are the WoT tab's globe, magnifier and layer menu.
+            // Its anchors are the WoT tab's globe, magnifier, layer menu and flip.
             #if os(iOS)
             return TutorialContent.wot
             #else
@@ -142,10 +142,12 @@ enum TutorialContent {
         ),
     ]
 
-    /// The WoT tab's globe, its magnifier and its layer menu.
+    /// The WoT tab's globe, its magnifier, its layer menu and the flip to
+    /// Web of Relays.
     static let wotGlobe = "wot.globe"
     static let wotSearch = "wot.search"
     static let wotLayers = "wot.layers"
+    static let wotFlip = "wot.flip"
 
     /// Tal's three stops (#451) in Tod's copy (nostr-vault Tutorial thread
     /// 2026-10-09): "people you follow", never "graph" or "hops". The list
@@ -166,6 +168,11 @@ enum TutorialContent {
             anchor: wotLayers,
             title: "Layers and rebuild",
             body: "Tap here to light up one part of your web, like only the people you follow. Rebuild your web sits at the bottom: it re-reads who you follow and loads pictures, and can take a few minutes."
+        ),
+        TutorialStep(
+            anchor: wotFlip,
+            title: "Web of Relays",
+            body: "Tap here to flip to your relays: where your notes come in from, and where your posts go out. Tap the same spot to flip back."
         ),
     ]
 
