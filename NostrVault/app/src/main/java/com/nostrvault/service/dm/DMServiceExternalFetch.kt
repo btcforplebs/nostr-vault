@@ -286,7 +286,8 @@ import com.nostrvault.service.DMService.Companion.TAG
 
     private fun DMService.applyReadAuth(step: DMReadAuth.Step, auth: DMReadAuthLink, client: RelayConnection) {
         RelayStatusRecorder.dmReadAuth(auth.url, step)
-        noteDmSignIn(auth.url, step)
+        // The signer can answer after a switch: that says nothing about the account on screen now.
+        if (auth.account == nostrService.activeHexPubkey) noteDmSignIn(auth.url, step, auth.tapped)
         when (step) {
             DMReadAuth.Step.None -> Unit
             is DMReadAuth.Step.Ask -> Log.d(TAG, "DM read: ${auth.url} asks to sign in; waiting for Sign in now")

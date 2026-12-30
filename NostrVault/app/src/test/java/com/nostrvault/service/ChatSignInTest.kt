@@ -162,9 +162,11 @@ class ChatSignInTest {
     @Test
     fun `after a no, nothing opens Amber until the next tap, reconnects included`() {
         connects("one")
+        assertEquals("nobody tapped yet", emptySet<String>(), service.signerRefusedSignIn.value)
         taps()
         screens(2)
         assertEquals(DMSignerWaiting.Banner.SIGN_IN, banner())
+        assertEquals("the banner says what to change in Amber", setOf(PHONE_CHAT), service.signerRefusedSignIn.value)
         connects("one")
         connects("two")
         connects("three")

@@ -294,6 +294,8 @@ class DMService @Inject constructor(
     internal val olderMessages = MutableStateFlow(com.nostrvault.data.model.ChatOlder.MAYBE)
     /** Relays that hold DMs back until a sign-in (DMRelaySignIn.kt). */
     internal val relaysNeedingSignIn = MutableStateFlow<Set<String>>(emptySet())
+    /** Relays whose last "Sign in" tap got a no from the signer: Messages says what to change there ([noteSignInAnswer]). */
+    internal val signerRefusedSignIn = MutableStateFlow<Set<String>>(emptySet())
     /** The socket of one DM read. Tests replace it. */
     internal var dialDmRelay: (String, CoroutineScope) -> com.nostrvault.data.remote.RelayConnection =
         { url, scope -> WebSocketClient(url = url, scope = scope, autoReconnect = false, messageBuffer = 4096) }
@@ -445,12 +447,17 @@ class DMService @Inject constructor(
             // drain (and re-hitting the signer) in a tight loop while blocked.
             if (_decryptBlocked.value && pendingDecryptQueue.size == lastBlockedSize) return@withLock
             _decryptBlocked.value = false
+            // Amber allows events (1059) and plain words (4) apart: a no to one kind doesn't hold up the other.
+            val refused = mutableSetOf<Int>()
+            var refusedIn = switchGeneration
 
             while (true) {
                 // It stays in the queue until it is open, so a kill or an account switch
                 // in the middle of the signer's answer can't lose it.
                 val gen = switchGeneration
-                val ev = pendingDecryptQueue.firstOrNull(bunkerTries::isActive) ?: break
+                // Another account's signer now: it hasn't said no to anything yet.
+                if (refusedIn != gen) { refused.clear(); refusedIn = gen }
+                val ev = pendingDecryptQueue.firstOrNull { it.dmKind() !in refused && bunkerTries.isActive(it) } ?: break
                 val id = ev.dmId()
                 if (id == null || !seenGiftWrapIds.add(id)) { leaveQueue(ev, id, gen); continue }
                 var processed = openQueued(ev, id, gen)
@@ -468,18 +475,19 @@ class DMService @Inject constructor(
                 if (switchGeneration != gen) { seenGiftWrapIds.remove(id); return@withLock }
                 if (!processed) {
                     // Signer can't silently decrypt right now. Put the item back,
-                    // un-claim it, flag blocked, and STOP — do NOT machine-gun the
-                    // signer with an approval Intent per remaining message.
+                    // un-claim it, and STOP asking for this kind — do NOT machine-gun
+                    // the signer with an approval Intent per remaining message.
                     seenGiftWrapIds.remove(id)
                     if (pendingDecryptQueue.remove(ev)) pendingDecryptQueue.add(ev)
-                    lastBlockedSize = pendingDecryptQueue.size
-                    _decryptBlocked.value = true
-                    noteSignerQueue()
-                    if (BuildConfig.DEBUG) Log.w(TAG, "DBG: drain blocked — signer silent-decrypt unavailable, ${pendingDecryptQueue.size} pending")
-                    savePendingQueue()
-                    return@withLock
+                    refused += ev.dmKind()
+                    continue
                 }
                 leaveQueue(ev, id, gen)
+            }
+            if (refused.isNotEmpty()) {
+                lastBlockedSize = pendingDecryptQueue.size
+                _decryptBlocked.value = true
+                if (BuildConfig.DEBUG) Log.w(TAG, "DBG: drain blocked — signer silent-decrypt unavailable, ${pendingDecryptQueue.size} pending")
             }
             noteSignerQueue()
         }

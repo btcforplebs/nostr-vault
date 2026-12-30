@@ -31,8 +31,8 @@ internal fun DMSignerWaitingBanner(count: Int, amber: Boolean, onRetry: () -> Un
 
 /** The phone's own /chat relay waits for a login Amber must ask about (#2901): nothing opens Amber but this tap. */
 @Composable
-internal fun DMChatSignInBanner(onSignIn: () -> Unit) =
-    SignerBanner(DMSignerWaiting.SIGN_IN_TEXT, DMSignerWaiting.SIGN_IN_HINT, "Sign in", onSignIn)
+internal fun DMChatSignInBanner(refused: Boolean, onSignIn: () -> Unit) =
+    SignerBanner(DMSignerWaiting.SIGN_IN_TEXT, DMSignerWaiting.signInHint(refused, amber = true, DMSignerWaiting.SIGN_IN_HINT), "Sign in", onSignIn)
 
 @Composable
 internal fun SignerBanner(text: String, hint: String, action: String, onAction: () -> Unit) {
@@ -72,8 +72,16 @@ internal object DMSignerWaiting {
     const val SIGN_IN_TEXT = "Sign in to load the messages saved on this phone."
     const val SIGN_IN_HINT = "Amber will ask you. Allow it always, and you won't need to tap here again."
 
-    const val HINT = "Turn on auto-sign for Nostr Vault in Amber, then tap Retry."
+    // Amber's own words, as its page for Nostr Vault shows them (7.3). It keeps a "no" even when you connect again.
+    // A relay can have a sign-in card of its own, and its no beats the one for all relays: hence "every".
+    const val HINT = "In Amber, open Nostr Vault and set Decrypt events and Decrypt text messages to Allow, Always. Then tap Retry."
+    const val AMBER_REFUSED = "Amber didn't allow it. In Amber, open Nostr Vault and set every Sign Client authentication to Allow, Always. Then tap Sign in."
+    const val SIGNER_REFUSED = "Your signer didn't allow it. Allow Nostr Vault to sign in there, then tap Sign in."
     const val BUNKER_HINT = "Check that your signer is on and allows Nostr Vault to decrypt, then tap Retry."
+
+    /** [usual], or after a no what to change in the signer. */
+    fun signInHint(refused: Boolean, amber: Boolean, usual: String): String =
+        if (!refused) usual else if (amber) AMBER_REFUSED else SIGNER_REFUSED
 
     /** iOS wording, word for word. */
     fun text(count: Int): String =
