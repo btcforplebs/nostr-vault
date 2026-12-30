@@ -5,6 +5,7 @@ import androidx.lifecycle.SavedStateHandle
 import com.nostrvault.data.local.ConfigStore
 import com.nostrvault.data.model.Draft
 import com.nostrvault.data.model.DraftEvents
+import com.nostrvault.data.model.PickedOnlyMark
 import com.nostrvault.data.model.PostingAccount
 import com.nostrvault.relay.HavenConfig
 import com.nostrvault.service.BroadcastTally
@@ -59,6 +60,7 @@ class ComposeChosenRelaysTest {
     private val drafts = mockk<DraftService>(relaxed = true)
     private val signedTags = mutableListOf<List<List<String>>>()
     private val sentOnlyTo = mutableListOf<List<String>>()
+    private val sentTags = mutableListOf<List<List<String>>>()
     private var goOut: (() -> Unit)? = null
 
     @Before fun setUp() {
@@ -76,6 +78,7 @@ class ComposeChosenRelaysTest {
         coEvery { nostr.publishOnlyTo(any(), any(), any()) } answers {
             val relays = thirdArg<List<String>>()
             sentOnlyTo += relays
+            sentTags += secondArg<NostrEvent>().tags
             relays.map { RelayAnswer(it, true, "") }
         }
         every { pending.isSending(any()) } returns false
@@ -203,6 +206,39 @@ class ComposeChosenRelaysTest {
         assertEquals(1, signedTags.size)
         assertFalse(signedTags.toString(), signedTags.toString().contains(tag))
         assertFalse(signedTags.toString(), signedTags.toString().contains("one.example"))
+    }
+
+    /** The Vault's mark is on every post for chosen relays, once, and on no other. */
+    @Test fun aPostForChosenRelaysIsMarkedForTheVault() {
+        val mark = listOf("nostr-vault", "picked-relays-only")
+        open(fetched(listOf(tag, a))).publish { }
+        goOut!!()
+        composer("relays" to b, "text" to "Live now: Ann").publish { }
+        goOut!!()
+        assertEquals(listOf(1, 1), sentTags.map { tags -> tags.count { it == mark } })
+        assertEquals("signed with it, not signed again", 2, signedTags.size)
+        signedTags.clear()
+        open(fetched()).publish { }
+        goOut!!()
+        assertFalse(PickedOnlyMark.isOn(signedTags.single()))
+        postsEverywhere(1)
+    }
+
+    /** Relays known only after signing: signed again with the mark, never out without it. */
+    @Test fun relaysThatArriveDuringTheCountdownAreMarkedToo() {
+        val plain = fetched()
+        open(plain).publish { }
+        saved.value = DraftEvents.merge(listOf(plain), listOf(fetched(listOf(tag, a), at = 1_792_000_000)))
+        coEvery { nostr.signEventAsync(any(), any(), any(), any(), any(), any(), any(), any()) } returns null
+        goOut!!()
+        assertTrue("not signed, not sent", sentTags.isEmpty())
+        coEvery { nostr.signEventAsync(any(), any(), any(), any(), any(), any(), any(), any()) } answers {
+            NostrEvent("d".repeat(64), me.hex, 1_793_000_001, firstArg<Int>(), thirdArg(), secondArg(), "s")
+        }
+        goOut!!()
+        assertTrue(PickedOnlyMark.isOn(sentTags.single()))
+        assertEquals(listOf(listOf(a)), sentOnlyTo)
+        postsEverywhere(0)
     }
 
     // Rule 5

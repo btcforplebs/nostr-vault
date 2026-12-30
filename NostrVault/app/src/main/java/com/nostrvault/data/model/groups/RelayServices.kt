@@ -174,6 +174,7 @@ object RelayServiceRules {
                     it.streamingUrl?.lowercase() == "$base/stream/live/${it.authorPubkey.lowercase()}.m3u8"
             }
             .sortedWith(compareByDescending<LiveStream> { it.createdAt }.thenByDescending { it.address })
+            .map { it.copy(groupRelay = relayUrl) }
     }
 
     /** `wss://host[:port]` as https, null for a relay that isn't at its host's root. */

@@ -18,6 +18,7 @@ import com.nostrvault.data.model.FeedNote
 import com.nostrvault.data.model.FeedProfile
 import com.nostrvault.data.model.MediaUploadOutcomeMessage
 import com.nostrvault.data.model.NoteTagging
+import com.nostrvault.data.model.PickedOnlyMark
 import com.nostrvault.data.model.PostingAccount
 import com.nostrvault.data.model.QueuedMediaPost
 import com.nostrvault.data.model.stoppedIfRefused
@@ -850,6 +851,8 @@ class ComposeNoteViewModel @Inject constructor(
 
                 // 2d. NIP-92 `imeta`, one per uploaded attachment, in content order.
                 tags.addAll(NoteTagging.imetaTags(mediaDescriptors))
+                // For picked relays only: marked, so no Vault of yours sends it on.
+                tags.addAll(PickedOnlyMark.tags(sendOnlyTo()))
 
                 // 3. Sign and publish — but not as an account switched to during
                 // the upload: that would ask the new account's signer to sign it.

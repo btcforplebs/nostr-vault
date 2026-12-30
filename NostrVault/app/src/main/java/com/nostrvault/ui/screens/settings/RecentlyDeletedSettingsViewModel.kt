@@ -1,5 +1,6 @@
 package com.nostrvault.ui.screens.settings
 
+import com.nostrvault.data.model.PickedOnlyMark
 import com.nostrvault.util.launchToTheEnd
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -46,6 +47,10 @@ class RecentlyDeletedSettingsViewModel @Inject constructor(
     val message: StateFlow<String?> = _message.asStateFlow()
 
     fun undelete(post: DeletedPost) {
+        if (PickedOnlyMark.isOn(post.tags)) {
+            _message.value = PickedOnlyMark.NO_UNDELETE
+            return
+        }
         if (_restoringId.value != null || !store.beginRestore(post.id)) return
         _restoringId.value = post.id
         // To the end: stopped between the post and dropping the copy, a second tap would post it twice.

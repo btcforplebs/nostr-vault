@@ -55,8 +55,11 @@ internal object LiveStreamLeave {
     /** 64 lowercase hex characters: the only shape a profile route takes. */
     fun isPubkey(value: String): Boolean = value.length == 64 && value.all { it in '0'..'9' || it in 'a'..'f' }
 
-    /** Opens the composer with [text] in it. Nothing is posted until the user taps Post. */
-    fun compose(text: String) {
-        PendingDeepLink.post(DeepLinkTarget(Screen.ComposeNote.createRoute(text = text)))
+    /**
+     * Opens the composer with [text] in it. Nothing is posted until the user taps Post.
+     * [groupRelay]: the only relay the note goes to, for a stream opened in Groups.
+     */
+    fun compose(text: String, groupRelay: String? = null) {
+        PendingDeepLink.post(DeepLinkTarget(Screen.ComposeNote.createRoute(text = text, relays = groupRelay?.let(::listOf))))
     }
 }

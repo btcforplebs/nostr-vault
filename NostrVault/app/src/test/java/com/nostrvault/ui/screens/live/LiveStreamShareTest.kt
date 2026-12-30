@@ -40,6 +40,21 @@ class LiveStreamShareTest {
 
 /** A profile route is built only from a real key (Tron, #1308). */
 class LiveStreamLeaveTest {
+    /** Shared from Groups > Live, the note goes only to that group's relay; from anywhere else, as any note. */
+    @Test fun aStreamFromAGroupIsSharedOnlyOnItsRelay() {
+        fun relays(groupRelay: String?): List<String>? {
+            LiveStreamLeave.compose("Live now: Ann", groupRelay)
+            val route = com.nostrvault.ui.navigation.PendingDeepLink.consume()!!.route
+            return com.nostrvault.ui.screens.ComposeRelaysTarget.parse(
+                route.substringAfter("relays=", "").ifEmpty { null }?.let { java.net.URLDecoder.decode(it, "UTF-8") },
+            )
+        }
+        assertEquals(listOf("wss://groups.example"), relays("wss://groups.example"))
+        assertEquals(null, relays(null))
+        val screen = java.io.File("src/main/java/com/nostrvault/ui/screens/LiveStreamScreen.kt").readText()
+        org.junit.Assert.assertTrue(screen.contains("LiveStreamLeave.compose(LiveStreamShare.noteText(stream, hostName), stream.groupRelay)"))
+    }
+
     @Test fun onlyLowercaseHex64IsAPubkey() {
         org.junit.Assert.assertTrue(LiveStreamLeave.isPubkey("a".repeat(64)))
         org.junit.Assert.assertFalse(LiveStreamLeave.isPubkey("a/b"))
