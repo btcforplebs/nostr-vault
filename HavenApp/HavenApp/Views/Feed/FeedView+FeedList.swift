@@ -341,6 +341,7 @@ extension FeedView {
                     }
                 }
                 .onChange(of: expandedNoteId) { _, openId in
+                    threadLineTops.openShapes.opened(openId)
                     // Closing a tapped post releases the auto-load it held back.
                     if openId == nil && isAtTop && configService.config.autoLoadNewPosts
                         && feedService.visiblePendingCount > 0 && !feedService.isLoadingFeed {

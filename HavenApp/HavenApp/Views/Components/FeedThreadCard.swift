@@ -166,7 +166,7 @@ struct FeedThreadCard: View {
                     // In a stack of its own: a modifier in the transition's
                     // own chain is never told that the post leaves.
                     ZStack {
-                        HoldsMediaShapes {
+                        HoldsMediaShapes(kept: lineTops?.openShapes.shapes(for: id)) {
                             openRow(for: entry, rowData: rowDataFor(entry.note))
                         }
                         .leavesUnderLine(lineTops?.lineHeights[id] ?? 0)
@@ -412,6 +412,9 @@ final class ThreadLineTops {
     var lineHeights: [String: CGFloat] = [:]
     /// Moves the list; there from the first tap or fold on.
     var proxy: ScrollViewProxy?
+    /// The open post's picture shapes: they outlive its card, which is built
+    /// anew when its thread gets another root.
+    let openShapes = OpenPostShapes()
     /// How tall the open post is.
     var openHeight: CGFloat = 0
     /// The top of that space, from the list's top edge.
