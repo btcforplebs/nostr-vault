@@ -87,6 +87,8 @@ struct MenuBarView: View {
         case settings
         /// The Web of Trust globe. Mac window only: the iPad has its own tab.
         case wot
+        /// Your relays as a river (RelayRiverView). Mac window only, as WoT.
+        case relays
     }
     
     var body: some View {

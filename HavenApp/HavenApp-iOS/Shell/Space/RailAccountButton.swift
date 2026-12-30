@@ -68,7 +68,7 @@ private struct AccountList: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(ProfileMenuSettings.allCases) { page in
+            ForEach(ProfileMenuSettings.railCases) { page in
                 settingsRow(page)
             }
             .padding(.top, 6)

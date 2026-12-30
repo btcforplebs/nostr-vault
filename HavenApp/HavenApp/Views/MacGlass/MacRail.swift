@@ -103,6 +103,9 @@ struct MacRail: View {
                     MacRailItem(title: "WoT", selected: selectedTab == .wot) { selectedTab = .wot } icon: {
                         Image("WoTTab").renderingMode(.template).resizable().scaledToFit().frame(width: 22, height: 22)
                     }
+                    MacRailItem(title: "Relays", selected: selectedTab == .relays) { selectedTab = .relays } icon: {
+                        Image(systemName: "antenna.radiowaves.left.and.right")
+                    }
                     // The one Vault (MacVaultFold): Media, Emoji and the
                     // dashboard are its pages, as on the phone. It opens the
                     // Vault page you were last on.

@@ -8,7 +8,7 @@ struct ContentView: View {
     @EnvironmentObject var configService: ConfigService
     @EnvironmentObject var relayManager: RelayProcessManager
 
-    @State private var selectedTab = 0
+    @State private var selectedTab = DockLayoutStore.shared.layout.start.tab
     @State private var pendingMentionNoteId: IdentifiableString?
     @State private var pendingProfilePubkey: IdentifiableString?
 
@@ -190,7 +190,7 @@ class AppState: ObservableObject {
     private init() {}
 }
 
-/// ⌘R, ⌘F, ⌘1-5 and ⌘N from an iPad's hardware keyboard. ⌘R
+/// ⌘R, ⌘F, ⌘1-6 and ⌘N from an iPad's hardware keyboard. ⌘R
 /// refreshes whatever the showing tab lists (each tab's view answers for
 /// itself, keyed by its index); ⌘F goes to Search with the field focused.
 /// The Mac binds ⌘R per screen in its toolbars; iOS has no toolbar button
@@ -216,7 +216,7 @@ private struct IPadCommandKeys: ViewModifier {
                         NotificationCenter.default.post(name: .havenFocusSearch, object: nil)
                     }
                     .keyboardShortcut("f", modifiers: .command)
-                    // The dock's order, left to right. Titled, so holding ⌘
+                    // The standard dock's order, whatever order yours is in. Titled, so holding ⌘
                     // lists them by name.
                     Button("Feed") { selectedTab = 0 }
                         .keyboardShortcut("1", modifiers: .command)
@@ -228,10 +228,14 @@ private struct IPadCommandKeys: ViewModifier {
                         .keyboardShortcut("4", modifiers: .command)
                     Button("Vault") { selectedTab = 4 }
                         .keyboardShortcut("5", modifiers: .command)
+                    Button("Relays") { selectedTab = DockScreen.relays.tab }
+                        .keyboardShortcut("6", modifiers: .command)
                     // What the dock's Post button does. A read-only sign-in
                     // can't sign a post, so it does nothing for one.
                     Button("New Post") {
                         guard ConfigService.shared.activeAccountCanSign else { return }
+                        // Relays has no composer of its own: the Feed's.
+                        if selectedTab == DockScreen.relays.tab { selectedTab = 0 }
                         NotificationCenter.default.post(name: .composeFromTabBar, object: selectedTab)
                     }
                     .keyboardShortcut("n", modifiers: .command)

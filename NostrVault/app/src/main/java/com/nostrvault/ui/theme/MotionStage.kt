@@ -1,9 +1,27 @@
 package com.nostrvault.ui.theme
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Modifier
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlin.math.max
 
 /**
  * One running move per object. Asking for a new one stops the old one where
@@ -61,4 +79,41 @@ class MotionHold<T : Any> {
         shown = latest
         return latest
     }
+}
+
+/**
+ * The frame clock for a surface that draws itself, like the relay river: it
+ * calls [tick] with the time in seconds while [awake] (snapshot state), then
+ * sleeps until that turns true again. [restMs] is the least time between two
+ * frames, 0 for every frame the screen has. Runs until cancelled, so run it
+ * only while the surface is on screen.
+ */
+suspend fun runFrameClock(awake: () -> Boolean, onWake: () -> Unit, restMs: () -> Long, tick: (Double) -> Unit) {
+    while (true) {
+        snapshotFlow(awake).first { it }
+        onWake()
+        while (awake()) {
+            val started = withFrameNanos { tick(it / 1e9); it }
+            val rest = restMs()
+            if (rest > 0) delay(max(0L, rest - (System.nanoTime() - started) / 1_000_000))
+        }
+    }
+}
+
+/**
+ * Shows [value] in a card that comes up from below, and keeps the last one on
+ * screen while it leaves. Under Reduce Motion it only fades.
+ */
+@Composable
+fun <T : Any> MotionCard(value: T?, modifier: Modifier = Modifier, content: @Composable (T) -> Unit) {
+    var last by remember { mutableStateOf(value) }
+    if (value != null) last = value
+    val (enter, exit) = cardTransition(Motion.isReduced)
+    AnimatedVisibility(visible = value != null, enter = enter, exit = exit, modifier = modifier) { last?.let { content(it) } }
+}
+
+internal fun cardTransition(reduced: Boolean): Pair<EnterTransition, ExitTransition> {
+    val fade = fadeIn(Motion.control()) to fadeOut(Motion.control())
+    if (reduced) return fade
+    return fade.first + slideInVertically(Motion.control()) { it / 2 } to fade.second + slideOutVertically(Motion.control()) { it / 2 }
 }
