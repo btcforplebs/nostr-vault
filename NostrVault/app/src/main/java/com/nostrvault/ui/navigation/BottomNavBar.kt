@@ -698,8 +698,9 @@ internal fun navBarAccounts(
  * Quick taps on one tab (Logen 26353911). Tapping the tab you are on scrolls
  * its list to the top, as before; a third tap in a row, each within
  * [TAP_GAP_MS] of the last, is a triple-tap: Feed goes to the Following feed
- * and Vault to its main page, both at the top. The count starts over after a
- * triple-tap, after a pause, or on another tab.
+ * and Vault to its main page, both at the top, and WoT flips to your relays or
+ * back ([WebSide], Logen 2026-12-29). The count starts over after a triple-tap,
+ * after a pause, or on another tab.
  */
 internal class TabTapCounter(private val gapMs: Long = TAP_GAP_MS) {
     private var last: Screen? = null
@@ -717,6 +718,9 @@ internal class TabTapCounter(private val gapMs: Long = TAP_GAP_MS) {
     }
 
     companion object {
+        /** The tabs a triple-tap does something on; elsewhere the third tap is one more plain tap. */
+        fun takes(screen: Screen): Boolean = screen == Screen.Feed || screen == Screen.Dashboard || screen == Screen.WOT
+
         /** Longest pause between two taps of one triple-tap. */
         const val TAP_GAP_MS = 400L
     }
