@@ -1,16 +1,22 @@
 package com.nostrvault.tutorials
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
 /**
- * The cards say the same thing on both platforms. Reads the iOS
+ * The cards say the same thing on both platforms, except [OWN_STEPS]. Reads the iOS
  * `TutorialContent.swift` from the same checkout, so a wording change made
  * on one side only fails here instead of drifting.
  */
 class TutorialWordingParityTest {
+    private companion object {
+        /** The one card whose body is each platform's own. */
+        const val OWN_STEPS = "Keep Zeus listening"
+    }
+
     private val swift = File("../../HavenApp/HavenApp/Models/TutorialContent.swift")
 
     /** `static let wotGlobe = "wot.globe"` and friends, by Swift name. */
@@ -41,7 +47,18 @@ class TutorialWordingParityTest {
         val android = TutorialContent.feeds + TutorialContent.wot + TutorialContent.vault +
             TutorialContent.walletConnect + TutorialContent.pocketRelay + TutorialContent.importTour
         assertEquals(android.size, ios.size)
-        android.zip(ios).forEach { (a, i) -> assertEquals(i, a) }
+        android.zip(ios).forEach { (a, i) ->
+            // Zeus stays awake differently on each: only this body may differ.
+            if (i.title == OWN_STEPS) assertEquals(i.copy(body = a.body), a) else assertEquals(i, a)
+        }
+        assertEquals(1, ios.count { it.title == OWN_STEPS })
+    }
+
+    /** "Keep Zeus listening" has Android's steps and none of the iPhone's. */
+    @Test fun zeusCardHasOnlyAndroidSteps() {
+        val body = TutorialContent.walletConnect.single { it.title == OWN_STEPS }.body
+        assertTrue(body, "Persistent Mode" in body)
+        for (word in listOf("iPhone", "Live Activity", "Lock Screen", "quiet sound")) assertFalse(word, word in body)
     }
 
     /** Each iOS anchor constant has an Android one with the same value:
