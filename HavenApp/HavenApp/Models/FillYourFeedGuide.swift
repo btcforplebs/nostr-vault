@@ -33,9 +33,21 @@ enum FillYourFeedGuide {
     /// 1 to 4 follows (joined by scan, or picked fewer people than offered)
     /// it skips # and browses Discover with the meter until 5, so nobody
     /// with a follow list lands on # before 5 (Logen 2026-11-26 70edd8f4).
+    /// At 5 or more (a replay) only the last card is left.
     /// Android: FillYourFeedGuide.afterIntro.
     static func afterIntro(follows: Int) -> FillYourFeedPhase {
-        follows == 0 ? .topics : .browsing
+        if follows >= VaultMeter.goal { return .ready }
+        return follows == 0 ? .topics : .browsing
+    }
+
+    /// Whether a saved meter still belongs on screen. Once the web of trust
+    /// was built (`VaultMasterStore`) it never comes back by itself, also for
+    /// someone who quit before the last card.
+    static func keepsMeter(stored: Bool, built: Bool) -> Bool { stored && !built }
+
+    /// Built: the meter has a close button where the fold arrow was.
+    static func showsClose(_ meter: VaultMeter, canLeave: Bool) -> Bool {
+        meter.stage == .master && canLeave
     }
 
     /// Whether the meter is drawn. It belongs to the guide's people: it is
@@ -125,7 +137,8 @@ enum FillYourFeedGuide {
 }
 
 /// Per account: whether the meter is on. Set on "Let's fill it", cleared by
-/// "Hide the meter", Skip, "Not now" or the last card's button. Kept so a
+/// its close button, "Hide the meter", Skip, "Not now", the last card's
+/// button, or the first launch after 5 follows (`keepsMeter`). Kept so a
 /// relaunch mid-guide resumes on the feed with the meter.
 struct FeedMeterStore {
     let store: TutorialStore

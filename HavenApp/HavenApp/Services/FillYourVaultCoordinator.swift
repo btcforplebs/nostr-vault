@@ -47,6 +47,9 @@ final class FillYourVaultCoordinator: ObservableObject {
     /// Count the last time the rule ran, per account; nil before the list is known.
     private var lastCount: (account: String, count: Int)?
     private var wasActive = false
+    /// Whose guide is on screen, and whose meter state is loaded; nil before.
+    private var guideAccount: String?
+    private var loadedAccount: String?
     /// Discover opened from the ready card, its tutorial waiting for posts.
     private var discoverHandoff = DiscoverHandoff()
 
@@ -100,12 +103,6 @@ final class FillYourVaultCoordinator: ObservableObject {
             .sink { [weak self] in self?.followEngine() }
             .store(in: &cancellables)
 
-        ConfigService.shared.$activeAccountHexPubkey
-            .removeDuplicates()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.loadMeterState() }
-            .store(in: &cancellables)
-
         // The rows the feed draws: Discover's first ones let its tutorial go.
         feed.$filteredNotes.map(\.count).removeDuplicates()
             .receive(on: DispatchQueue.main)
@@ -115,12 +112,14 @@ final class FillYourVaultCoordinator: ObservableObject {
 
     // MARK: - Guide steps
 
-    /// Intro: "Let's fill it".
+    /// Intro: "Let's fill it". Someone already past 5 (a replay) has nothing
+    /// to fill: they get the last card, never a meter that can't move.
     func beginFilling() {
+        let next = FillYourFeedGuide.afterIntro(follows: followsSoFar)
+        guard next != .ready else { phase = next; return }
         meterStore.set(true, account: account)
         meterOn = true
         meterCollapsed = false
-        let next = FillYourFeedGuide.afterIntro(follows: followsSoFar)
         if next == .browsing { FeedService.shared.switchMode(.discovery) }
         phase = next
     }
@@ -191,8 +190,10 @@ final class FillYourVaultCoordinator: ObservableObject {
         if let next { TutorialCenter.shared.replay(next) }
     }
 
-    /// The bolt has crossed the meter: show the web-of-trust card.
+    /// The bolt has crossed the meter: show the web-of-trust card, unless
+    /// the meter was closed (or the account switched) while it ran.
     func showReadyCard() {
+        guard celebrateVaultMaster else { return }
         celebrateVaultMaster = false
         meterCollapsed = false
         phase = .ready
@@ -204,8 +205,8 @@ final class FillYourVaultCoordinator: ObservableObject {
         TutorialCenter.shared.held = celebrateVaultMaster || phase == .ready || discoverHandoff.holds
     }
 
-    /// Skip, "Not now" or "Hide the meter": the guide closes (done past 5,
-    /// skipped below) and the meter goes away.
+    /// Skip, "Not now", the meter's close button or "Hide the meter": the
+    /// guide closes (done past 5, skipped below) and the meter goes away.
     func closeGuide() {
         guard canLeave else { return }
         if TutorialCenter.shared.isActive(.fillYourVault) { close() }
@@ -213,6 +214,7 @@ final class FillYourVaultCoordinator: ObservableObject {
         meterOn = false
         profileCardPubkey = nil
         topicSaveError = nil
+        celebrateVaultMaster = false
         phase = .off
     }
 
@@ -227,10 +229,25 @@ final class FillYourVaultCoordinator: ObservableObject {
     // MARK: - State
 
     private func loadMeterState() {
-        meterOn = meterStore.isOn(account: account)
+        let account = self.account
+        loadedAccount = account
+        // The other account's guide and bolt don't carry over. Its status is
+        // left alone, so an unfinished guide comes back with its account.
+        if wasActive, guideAccount != account {
+            TutorialCenter.shared.stop(.fillYourVault)
+            wasActive = false
+        }
+        celebrateVaultMaster = false
+        // Built once means the meter's job is done. Its switch outlived the
+        // guide whenever the last card was never pressed (quit, account
+        // switch), and the gold bar then came back at every launch.
+        let stored = meterStore.isOn(account: account)
+        meterOn = FillYourFeedGuide.keepsMeter(stored: stored, built: masterStore.isEarned(owner: account))
+        if stored && !meterOn { meterStore.set(false, account: account) }
         required = requiredStore.isRequired(account: account)
-        meterCollapsed = meter.count >= VaultMeter.goal
+        meterCollapsed = false
         profileCardPubkey = nil
+        topicSaveError = nil
         // Another account: the old one's Discover wait doesn't carry over.
         if discoverHandoff.holds {
             discoverHandoff.cancel()
@@ -246,6 +263,7 @@ final class FillYourVaultCoordinator: ObservableObject {
             let active = TutorialCenter.shared.isActive(.fillYourVault)
             defer { self.wasActive = active }
             guard active, !self.wasActive else { return }
+            self.guideAccount = self.account
             let entry = FillYourFeedGuide.entryPhase(meterOn: self.meterOn)
             self.phase = entry
             // Back mid-guide after a relaunch: their topic feed, where they
@@ -260,6 +278,8 @@ final class FillYourVaultCoordinator: ObservableObject {
     private func update() {
         let feed = FeedService.shared
         let account = self.account
+        // First, so nothing below reads the last account's meter.
+        if loadedAccount != account { loadMeterState() }
         meter = VaultMeter(follows: feed.followedPubkeys, owner: account,
                            masterEarned: masterStore.isEarned(owner: account))
 
@@ -282,7 +302,8 @@ final class FillYourVaultCoordinator: ObservableObject {
         switch FillYourVaultRule.onFollowsChanged(
             listKnown: known, previousCount: previous, count: meter.count,
             status: center.status(.fillYourVault, account: account),
-            isActive: center.isActive(.fillYourVault)
+            isActive: center.isActive(.fillYourVault),
+            browsing: phase == .hint || phase == .browsing
         ) {
         case .none: break
         case .start: center.startIfEligible(.fillYourVault, account: account)

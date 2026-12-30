@@ -90,9 +90,10 @@ final class VaultMeterTests: XCTestCase {
 
 final class FillYourVaultRuleTests: XCTestCase {
     private func act(known: Bool = true, prev: Int? = nil, _ count: Int,
-                     _ status: TutorialStatus = .notStarted, active: Bool = false) -> FillYourVaultRule.Action {
+                     _ status: TutorialStatus = .notStarted, active: Bool = false,
+                     browsing: Bool = false) -> FillYourVaultRule.Action {
         FillYourVaultRule.onFollowsChanged(listKnown: known, previousCount: prev, count: count,
-                                           status: status, isActive: active)
+                                           status: status, isActive: active, browsing: browsing)
     }
 
     // The count reads 0 for everyone until the list loads.
@@ -127,6 +128,15 @@ final class FillYourVaultRuleTests: XCTestCase {
     func testReplayPastFiveStaysOpen() {
         XCTAssertEqual(act(prev: nil, 7, .done, active: true), .none)
         XCTAssertEqual(act(prev: 7, 8, .done, active: true), .none)
+    }
+
+    /// The list loaded late, already past 5: only the meter was up, and
+    /// nothing would ever have crossed 5 to finish it.
+    func testAMeterPastFiveFinishesWithoutCrossing() {
+        XCTAssertEqual(act(prev: nil, 7, active: true, browsing: true), .finish)
+        XCTAssertEqual(act(prev: 7, 7, .done, active: true, browsing: true), .finish)
+        XCTAssertEqual(act(prev: nil, 4, active: true, browsing: true), .none)
+        XCTAssertEqual(act(known: false, 7, active: true, browsing: true), .none)
     }
 
     func testClosingByHand() {

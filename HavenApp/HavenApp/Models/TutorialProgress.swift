@@ -117,6 +117,11 @@ struct TutorialProgress {
         close(id, as: .skipped, account: account)
     }
 
+    /// Off the screen with nothing saved: its account was switched away.
+    mutating func stop(_ id: TutorialID) {
+        if active == id { active = nil }
+    }
+
     /// Forget every tutorial's status for this account (and the device-wide
     /// ones), so each shows again on its page.
     mutating func resetAll(account: String) {

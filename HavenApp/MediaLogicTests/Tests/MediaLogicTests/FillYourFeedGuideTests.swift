@@ -72,7 +72,25 @@ final class FillYourFeedGuideTests: XCTestCase {
     func testLetsFillItOpensTopicsOnlyForAKeyThatFollowsNobody() {
         XCTAssertEqual(FillYourFeedGuide.afterIntro(follows: 0), .topics)
         for count in 1...4 { XCTAssertEqual(FillYourFeedGuide.afterIntro(follows: count), .browsing, "\(count)") }
-        XCTAssertEqual(FillYourFeedGuide.afterIntro(follows: 5), .browsing)
+    }
+
+    /// Past 5 there is nothing to fill: a replay goes to the last card.
+    func testLetsFillItPastFiveOpensTheLastCard() {
+        for count in [5, 6, 400] { XCTAssertEqual(FillYourFeedGuide.afterIntro(follows: count), .ready, "\(count)") }
+    }
+
+    /// Logen 2026-12-30: the gold bar came back at every launch.
+    func testMeterNeverComesBackOnceBuilt() {
+        XCTAssertFalse(FillYourFeedGuide.keepsMeter(stored: true, built: true))
+        XCTAssertTrue(FillYourFeedGuide.keepsMeter(stored: true, built: false))
+        XCTAssertFalse(FillYourFeedGuide.keepsMeter(stored: false, built: false))
+    }
+
+    func testMeterHasACloseButtonOnlyOnceBuilt() {
+        XCTAssertTrue(FillYourFeedGuide.showsClose(meter(5), canLeave: true))
+        XCTAssertTrue(FillYourFeedGuide.showsClose(meter(9), canLeave: true))
+        XCTAssertFalse(FillYourFeedGuide.showsClose(meter(4), canLeave: true))
+        XCTAssertFalse(FillYourFeedGuide.showsClose(meter(4), canLeave: false))
     }
 
     func testAFailedTopicSaveSaysWhy() {
