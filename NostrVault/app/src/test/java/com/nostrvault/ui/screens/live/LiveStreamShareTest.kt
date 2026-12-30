@@ -1,6 +1,12 @@
 package com.nostrvault.ui.screens.live
 
+import android.net.Uri
+import io.mockk.every
+import io.mockk.mockkStatic
+import io.mockk.unmockkStatic
+import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Before
 import org.junit.Test
 
 /** "Share as a note": "Live now: <host>" and the stream's naddr, nothing the Live card already draws. */
@@ -40,6 +46,14 @@ class LiveStreamShareTest {
 
 /** A profile route is built only from a real key (Tron, #1308). */
 class LiveStreamLeaveTest {
+    /** The JVM's stub Uri encodes everything to null. This one encodes what it is given, so a wrong relay still shows. */
+    @Before fun encodeRoutes() {
+        mockkStatic(Uri::class)
+        every { Uri.encode(any()) } answers { java.net.URLEncoder.encode(firstArg<String>(), "UTF-8") }
+    }
+
+    @After fun off() = unmockkStatic(Uri::class)
+
     /** Shared from Groups > Live, the note goes only to that group's relay; from anywhere else, as any note. */
     @Test fun aStreamFromAGroupIsSharedOnlyOnItsRelay() {
         fun relays(groupRelay: String?): List<String>? {
