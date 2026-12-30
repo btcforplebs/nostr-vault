@@ -36,6 +36,8 @@ internal class RiverLayout(
         val phase: Float,
         /** The point, besides both ends, that holds still (an outlet). */
         tied: Int? = null,
+        /** The account's messages come in on it, not the notes it reads. */
+        val messages: Boolean = false,
     ) {
         val size = points.size
         val xs = FloatArray(size) { points[it].x }
@@ -208,7 +210,9 @@ internal class RiverLayout(
      */
     private fun runIn(list: List<RiverMap.Source>): List<Strand> {
         class Join(val relay: Int, val y: Float, val left: Boolean) {
-            val strands = min(6, 2 + list[relay].people.size / 14)
+            /** Lines for the notes read there, then for the messages. */
+            val reading = if (list[relay].reading) min(6, 2 + list[relay].people.size / 14) else 0
+            val strands = reading + if (list[relay].messages) MESSAGE_LINES else 0
         }
         val joins = list.indices.filter { list[it].flows }.map {
             Join(it, min(338f, max(120f, sources[it].y + 46 + abs(sources[it].x - core.x) * 0.2f)), left = sources[it].x < core.x)
@@ -221,16 +225,31 @@ internal class RiverLayout(
             val random = Seeded(list[join.relay].id + "in")
             val strands = List(join.strands) { k ->
                 val x = core.x + lanes[out.size + k]
+                // The message lines are the outer ones, on either side.
+                val isMessages = (if (join.left) join.strands - 1 - k else k) >= join.reading
                 val p = curve(sources[join.relay], Offset(x, join.y))
+                if (isMessages && join.reading > 0) apart(p, if (join.left) -1f else 1f)
                 var y = join.y + 8
                 while (y < core.y - UNIT_EDGE) { p += Offset(x, y); y += 8 }
                 p += Offset(x, core.y - UNIT_EDGE + UNDER)
-                Strand(p, join.relay, phase = random.next(0.0, 6.28))
+                Strand(p, join.relay, phase = random.next(0.0, 6.28), messages = isMessages)
             }
-            seat(list[join.relay].people, strands)
+            // The follows post there: they are on the lines you read.
+            seat(list[join.relay].people, strands.filterNot { it.messages })
             out += strands
         }
         return out
+    }
+
+    /**
+     * Bends message lines away from the read lines of the same relay on the way
+     * over, so both colors show. Both ends stay where they are.
+     */
+    private fun apart(line: MutableList<Offset>, side: Float) {
+        for (i in line.indices) {
+            val bend = kotlin.math.sin(Math.PI.toFloat() * i / (line.size - 1))
+            line[i] += Offset(side * 7 * bend, 7 * bend)
+        }
     }
 
     // The bottom
@@ -331,6 +350,8 @@ internal class RiverLayout(
         private const val TRUNK = 17f
         /** Lines to each relay you post to. */
         private const val OUT_STRANDS = 7
+        /** Message lines from each relay the account's messages arrive on. */
+        const val MESSAGE_LINES = 3
         const val CORE_RADIUS = 12f
         const val DEVICE_RADIUS = 9.5f
         /** Paired devices drawn with this phone. */

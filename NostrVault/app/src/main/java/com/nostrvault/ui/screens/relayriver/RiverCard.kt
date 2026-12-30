@@ -50,7 +50,8 @@ internal data class RiverCardWords(
         /** Null when [pick] has left the river. */
         fun of(pick: RiverPick, map: RiverMap): RiverCardWords? = when (pick) {
             is RiverPick.Source -> map.sources.firstOrNull { it.id == pick.id }
-                ?.let { RiverCardWords(Icons.Filled.ArrowDownward, it.name, RiverMap.line(it), RingColor) }
+                ?.let { RiverCardWords(Icons.Filled.ArrowDownward, it.name, RiverMap.line(it),
+                    if (it.messages && !it.reading) MessageColor else RingColor) }
             is RiverPick.Outlet -> map.outlets.firstOrNull { it.id == pick.id }
                 ?.let { RiverCardWords(Icons.Filled.ArrowUpward, it.name, RiverMap.line(it), GlobeAccent) }
             is RiverPick.GroupRelay -> map.groupRelays.firstOrNull { it.id == pick.id }

@@ -85,7 +85,8 @@ internal class RiverScene(private val clock: () -> Double = { System.nanoTime() 
         layout = RiverLayout(map, width, seats)
         if (!keeps) {
             dropNotes()
-            strands = layout.inflow.groupBy { map.sources[it.relay].id }
+            // What it hears is the feed's, so no note rides a message line.
+            strands = layout.inflow.filterNot { it.messages }.groupBy { map.sources[it.relay].id }
         }
         frame++
         touch()
