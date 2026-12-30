@@ -127,11 +127,11 @@ enum GroupsFeedRules {
     static let noteKinds = [1, 6, 1068, 20]
     static var kinds: [Int] { noteKinds + videoKinds }
 
-    /// The newest posts. Pictures and videos are asked for on their own too,
-    /// so a chatty relay still fills Media.
-    static func newest() -> [[String: Any]] {
-        [["kinds": kinds, "limit": firstPage], ["kinds": [20] + videoKinds, "limit": 40]]
-    }
+    static func newest() -> [String: Any] { ["kinds": kinds, "limit": firstPage] }
+
+    /// Asked for on their own too, so a chatty relay still fills Media. Apart
+    /// from `newest`: they go further back, and don't say how far Notes got.
+    static func newestPictures() -> [String: Any] { ["kinds": [20] + videoKinds, "limit": 40] }
 
     static func older(than seconds: Int) -> [String: Any] {
         ["kinds": kinds, "limit": olderPage, "until": max(0, seconds - 1)]
@@ -142,10 +142,6 @@ enum GroupsFeedRules {
     static func isGroupContent(_ tags: [[String]]) -> Bool {
         tags.contains { $0.count >= 2 && $0[0] == "h" }
     }
-
-    /// Whether the saved posts are too far behind what just came: a full
-    /// page of only new ones leaves a hole, so the saved ones go.
-    static func leavesHole(received: Int, overlapped: Bool) -> Bool { received >= firstPage && !overlapped }
 
     /// Posts above the one you are reading: they wait until you are at the top.
     static func waiting(_ next: [String], showing: String?, atTop: Bool) -> Int {

@@ -16,6 +16,8 @@ final class GroupsFeedLine {
 
     let address: String
     private let client = WebSocketClient()
+    private let queue: DispatchQueue
+    private let onOpen: () -> Void
     private var watching = Set<AnyCancellable>()
     /// Sent on every open, in order: the feeds that stay on.
     private var standing: [(sub: String, text: String)] = []
@@ -23,10 +25,13 @@ final class GroupsFeedLine {
     private var asked: [(sub: String, text: String)] = []
     private(set) var isOpen = false
 
-    /// `onFrame` runs on `queue`; `onClosed` and `onFailed` on the main thread.
-    init(address: String, queue: DispatchQueue, onFrame: @escaping (String, Frame) -> Void,
+    /// `onOpen` runs on `queue` on every connect, before anything is asked;
+    /// `onFrame` too. `onFailed` runs on the main thread.
+    init(address: String, queue: DispatchQueue, onOpen: @escaping () -> Void, onFrame: @escaping (String, Frame) -> Void,
          onFailed: @escaping @MainActor () -> Void) {
         self.address = address
+        self.queue = queue
+        self.onOpen = onOpen
         client.isTemporary = true
         client.answerRelayAuth()
         client.messageSubject
@@ -88,6 +93,7 @@ final class GroupsFeedLine {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 self.isOpen = true
+                self.queue.async(execute: self.onOpen)
                 for (_, text) in self.standing + self.asked { client.send(text: text) }
             }
         })
