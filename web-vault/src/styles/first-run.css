@@ -7,5 +7,7 @@
 .tour-skip { border: 0; background: none; color: var(--text-2); }
 .notify-ask { position: fixed; left: 50%; bottom: max(84px, env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 55; width: min(440px, calc(100% - 24px));
   padding: 14px 16px; border-radius: var(--radius); background: var(--s1); color: var(--text); box-shadow: 0 8px 30px rgba(0, 0, 0, .45); }
+/* On the phone layout's feed and own profile the Post button sits 6px above the tab bar: the card goes above it, never over it. */
+body:has(a.post-button) .notify-ask { bottom: calc(var(--tabbar-h) + var(--tabbar-gap) + 6px + 48px + 10px + env(safe-area-inset-bottom)); }
 .notify-ask p { margin: 0; }
 .notify-ask-actions { margin-top: 12px; }
