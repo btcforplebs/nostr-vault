@@ -116,21 +116,46 @@ const CARDS = [
   ["Paste it here", "Tap Paste link from Zeus. Nostr Vault says Connected within a few seconds."],
 ]
 
-test("the Zeus tutorial is the iPhone's and Android's, card for card and byte for byte", () => {
+// "Keep Zeus listening" is the one card that differs (Logen via Tod, 2026-12-30): each phone's card has only its own
+// steps, and the web's has both, because someone on the web can have Zeus on either phone.
+const KEEP = "Keep Zeus listening"
+const APPLE = "../../HavenApp/HavenApp/Models/TutorialContent.swift", ANDROID = "../../NostrVault/app/src/main/java/com/nostrvault/tutorials/TutorialContent.kt"
+/** A phone's own Keep Zeus listening steps, read from its file: the string that follows the title. */
+const keepSteps = text => text.match(new RegExp(`"${KEEP}",\\s*(?:body:\\s*)?"([^"\\n]+)"`))?.[1]
+const lowerFirst = t => t[0].toLowerCase() + t.slice(1)
+/** The web card from the two phones' steps. */
+const keepOnWeb = (apple, android) => `On iPhone, ${apple} On Android, ${lowerFirst(android)}`
+
+test("the Zeus tutorial is the iPhone's and Android's, card for card and byte for byte; Keep Zeus listening has both phones' steps", () => {
   assert.deepEqual(ZEUS_TUTORIAL.map(c => [c.title, c.body]), CARDS)
   assert.equal(ZEUS_HOW, CARDS[3][1])
   const s = readFileSync(new URL("../src/screens/WalletConnect.jsx", import.meta.url), "utf8")
   assert.match(s, /"Paste link from Zeus"/)
   assert.doesNotMatch(s, /\\u2019|’/, "plain ASCII apostrophes")
   // Once the Apple and Android cards are on this branch, they must say the same.
-  for (const f of ["../../HavenApp/HavenApp/Models/TutorialContent.swift", "../../NostrVault/app/src/main/java/com/nostrvault/tutorials/TutorialContent.kt"]) {
+  const steps = {}
+  for (const f of [APPLE, ANDROID]) {
     const url = new URL(f, import.meta.url)
     if (!existsSync(url)) continue
     const other = readFileSync(url, "utf8")
-    if (!other.includes("Keep Zeus listening")) continue
+    if (!other.includes(KEEP)) continue
     for (const [title, body] of CARDS) {
       assert.ok(other.includes(`"${title}"`), `${f}: ${title}`)
+      if (title === KEEP) continue // its own steps only: checked below
       assert.ok(other.includes(body.replaceAll("›", "›")) || other.includes(body.replaceAll("›", "\\u{203A}")), `${f}: ${title} body`)
     }
+    steps[f] = keepSteps(other)
+    assert.ok(steps[f], `${f}: ${KEEP} steps not found`)
   }
+  // The web card is both phones' current steps, each from its own file: a change to either one fails here.
+  if (steps[APPLE] && steps[ANDROID]) assert.equal(CARDS.find(c => c[0] === KEEP)[1], keepOnWeb(steps[APPLE], steps[ANDROID]), `${KEEP}: the web card is not Apple's steps then Android's`)
+})
+
+test("Keep Zeus listening: a change to either phone's steps is caught", () => {
+  const apple = "Zeus stays reachable in the background.", android = "Turn on Persistent Mode, then restart Zeus."
+  assert.equal(keepSteps(`title: "${KEEP}",\n            body: "${apple}"\n`), apple, "Swift's shape")
+  assert.equal(keepSteps(`WALLET_EMPTY, "${KEEP}",\n            "${android}",\n`), android, "Kotlin's shape")
+  assert.equal(keepOnWeb(apple, android), "On iPhone, Zeus stays reachable in the background. On Android, turn on Persistent Mode, then restart Zeus.")
+  assert.notEqual(keepOnWeb(apple + " Open it daily.", android), keepOnWeb(apple, android))
+  assert.notEqual(keepOnWeb(apple, android + " Twice."), keepOnWeb(apple, android))
 })
