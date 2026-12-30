@@ -32,17 +32,25 @@ extension BottomTabBar {
     func wotHoldItem(beside: Bool = false) -> some View {
         WOTTabHoldItem(
             selected: selectedTab == 3,
-            onTap: {
-                if selectedTab == 3 {
-                    NotificationCenter.default.post(name: .wotTabReselected, object: nil)
-                } else {
-                    selectedTab = 3
-                }
-            },
+            side: web.side,
+            onTap: wotTabTapped,
             show: { selectedTab = 3 },
             beside: beside
         ) {
-            tabItemLabel(index: 3, title: "WoT", assetIcon: "WoTTab")
+            wotTabLabel
         }
+    }
+
+    func wotTabTapped() {
+        if selectedTab == 3 {
+            NotificationCenter.default.post(name: .wotTabReselected, object: nil)
+        } else {
+            selectedTab = 3
+        }
+    }
+
+    /// WoT, or WoR while the tab is on the river.
+    var wotTabLabel: some View {
+        tabItemLabel(index: 3, title: web.side.label, webSide: web.side)
     }
 }

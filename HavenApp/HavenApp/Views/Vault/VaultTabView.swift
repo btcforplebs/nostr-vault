@@ -172,9 +172,6 @@ struct VaultModePill: View {
     var zapsOnly = false
     /// The page has no Vault button: the menu is the way to the dashboard.
     var listsDashboard = false
-    #if os(iOS)
-    @ObservedObject private var dock = DockLayoutStore.shared
-    #endif
     @ObservedObject private var section = VaultSection.shared
     @ObservedObject private var dmService = DMService.shared
     @EnvironmentObject var relayManager: RelayProcessManager
@@ -218,16 +215,6 @@ struct VaultModePill: View {
                     Label(VaultDashboard.title, systemImage: VaultDashboard.symbol)
                 }
             }
-
-            #if os(iOS)
-            if dock.needsSettingsInVault {
-                Divider()
-
-                Button { ProfileMenuSheets.shared.show(.app) } label: {
-                    Label(ProfileMenuSettings.app.title, systemImage: ProfileMenuSettings.app.symbol)
-                }
-            }
-            #endif
         } label: {
             HStack(spacing: 0) {
                 Image(systemName: mode.symbol)

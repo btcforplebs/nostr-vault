@@ -50,6 +50,7 @@ final class WOTDockRoute {
 
     func open(_ layer: TrustMap.Layer) {
         pending = layer
+        WebSideStore.shared.show(.trust)
         NotificationCenter.default.post(name: .havenOpenWOTLayer, object: nil)
     }
 

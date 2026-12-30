@@ -46,11 +46,10 @@ struct AccountTabHoldItem<Label: View>: View {
     }
 
     /// Drawn bottom-up, so the settings rows go last: on screen they sit at
-    /// the top, App settings, Dock settings, Mesh settings, Relay settings,
-    /// Mesh browser, then a divider,
-    /// then the accounts.
+    /// the top, App settings, Mesh settings, Relay settings, Mesh browser,
+    /// then a divider, then the accounts.
     private func entries() -> [DockHoldEntry] {
-        accountEntries() + (onRail ? ProfileMenuSettings.railCases : ProfileMenuSettings.allCases).reversed().map { $0.entry }
+        accountEntries() + ProfileMenuSettings.allCases.reversed().map { $0.entry }
     }
 
     private func accountEntries() -> [DockHoldEntry] {
@@ -91,9 +90,6 @@ struct AccountTabHoldItem<Label: View>: View {
 /// iPad rail's list).
 enum ProfileMenuSettings: String, CaseIterable, Identifiable {
     case app = "menu.appSettings"
-    /// The dock's screens and their order (`DockSettingsView`), which has its
-    /// own host (`dockSettings()`).
-    case dock = "menu.dockSettings"
     case mesh = "menu.meshSettings"
     /// Relays page plan A-O11: Settings › Relays as a sheet (`RelaysSheet`).
     case relays = "menu.relaySettings"
@@ -101,15 +97,11 @@ enum ProfileMenuSettings: String, CaseIterable, Identifiable {
     /// a sheet: `ProfileMenuSheets.show` opens the browser itself.
     case browser = "menu.meshBrowser"
 
-    /// A side rail's menus: no dock there, and the rail has its own Edit.
-    static let railCases = allCases.filter { $0 != .dock }
-
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .app: "App settings"
-        case .dock: DockSettingsView.title
         case .mesh: "Vault Mesh"
         case .relays: "Relay settings"
         case .browser: "Mesh browser"
@@ -119,7 +111,6 @@ enum ProfileMenuSettings: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .app: "gearshape"
-        case .dock: "dock.rectangle"
         case .mesh: "point.3.filled.connected.trianglepath.dotted"
         case .relays: "antenna.radiowaves.left.and.right"
         case .browser: "safari"
@@ -146,8 +137,6 @@ final class ProfileMenuSheets: ObservableObject {
     func show(_ page: ProfileMenuSettings) {
         if page == .browser {
             InAppBrowser.openMeshBrowser()
-        } else if page == .dock {
-            DockLayoutStore.shared.isEditing = true
         } else {
             open = page
         }
@@ -184,7 +173,7 @@ private struct ProfileMenuSheetsHost: ViewModifier {
             case .relays:
                 RelaysSheet()
                     .environmentObject(ConfigService.shared)
-            case .browser, .dock:
+            case .browser:
                 // Opened by `show`, never as a sheet.
                 EmptyView()
             }

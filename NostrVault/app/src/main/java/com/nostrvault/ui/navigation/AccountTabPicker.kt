@@ -3,7 +3,6 @@ package com.nostrvault.ui.navigation
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.SettingsInputAntenna
-import androidx.compose.material.icons.filled.Tune
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.ui.Modifier
@@ -25,8 +24,6 @@ object AccountTabPicker {
     val menu = DockHoldMenu<String>()
 
     const val APP_SETTINGS = "menu:app-settings"
-    /** Which screens sit in the dock (Logen 2026-12-29: here and in Settings, no tap and hold). */
-    const val DOCK_SETTINGS = "menu:dock-settings"
     const val MESH_SETTINGS = "menu:mesh-settings"
     const val RELAY_SETTINGS = "menu:relay-settings"
     /** The in-app browser, empty, on the saved sites. */
@@ -34,15 +31,14 @@ object AccountTabPicker {
 
     /**
      * The rows in menu order. The overlay draws them bottom-up, so this reads
-     * top to bottom as: App settings, Dock settings, Vault Mesh, Relay
-     * settings, Mesh browser, a divider, the accounts.
+     * top to bottom as: App settings, Vault Mesh, Relay settings, Mesh
+     * browser, a divider, the accounts.
      */
-    fun items(npubs: List<String>): List<String> = npubs + listOf(MESH_BROWSER, RELAY_SETTINGS, MESH_SETTINGS, DOCK_SETTINGS, APP_SETTINGS)
+    fun items(npubs: List<String>): List<String> = npubs + listOf(MESH_BROWSER, RELAY_SETTINGS, MESH_SETTINGS, APP_SETTINGS)
 
     /** A settings row's or the Mesh browser's name; null for an account. */
     fun settingsLabel(id: String): String? = when (id) {
         APP_SETTINGS -> "App settings"
-        DOCK_SETTINGS -> "Dock settings"
         MESH_SETTINGS -> "Vault Mesh"
         RELAY_SETTINGS -> "Relay settings"
         MESH_BROWSER -> "Mesh browser"
@@ -65,7 +61,6 @@ fun AccountTabPickerOverlay(
             when (id) {
                 AccountTabPicker.APP_SETTINGS ->
                     DockHoldRow(NostrVaultIcons.Settings, "App settings", current = false)
-                AccountTabPicker.DOCK_SETTINGS -> DockHoldRow(Icons.Filled.Tune, "Dock settings", current = false)
                 AccountTabPicker.MESH_SETTINGS -> DockHoldRow(NostrVaultIcons.Mesh, "Vault Mesh", current = false)
                 AccountTabPicker.RELAY_SETTINGS ->
                     DockHoldRow(Icons.Filled.SettingsInputAntenna, "Relay settings", current = false)

@@ -20,8 +20,8 @@ extension TrustWebView {
         .modifier(FloatingButtonSlot())
         .animation(Motion.panel, value: shown)
         .onReceive(NotificationCenter.default.publisher(for: .composeFromTabBar)) { note in
-            // The folded tab bar's button, on this tab.
-            guard (note.object as? Int) == 3 else { return }
+            // The folded tab bar's button, on this side of the tab.
+            guard (note.object as? Int) == 3, WebSideStore.shared.side == .trust else { return }
             closeCard()
             openMyWeb()
         }

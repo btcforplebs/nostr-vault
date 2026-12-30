@@ -64,11 +64,11 @@ and not drawn the same way.
 
 - `name` (optional, any pin): the label at the time it was pinned, so the rail
   can draw it before the list or profile loads. The live name wins once known.
-- **Section ids:** `feed`, `search`, `profile`, `wot`, `relays`, `vault`,
-  `messages`, `notifications`, `relay`, `settings`. They are the web's route
-  names (`desktop/routes.js`), except `relays` (the relay river), which only
-  the iPad has. The iPad rail has `feed`, `messages`, `profile`, `wot`,
-  `relays`, `vault` today.
+- **Section ids:** `feed`, `search`, `profile`, `wot`, `vault`, `messages`,
+  `notifications`, `relay`, `settings`. They are the web's route names
+  (`desktop/routes.js`). The iPad rail has `feed`, `messages`, `profile`,
+  `wot`, `vault` today. Its `wot` is also the relay river (WoR). Test builds
+  saved a `relays` section for a while: no app draws it now.
 - **Sections can move, not go.** The rail is how you get around, so a section
   pin is never removed. A layout that leaves out a section this app has gets it
   back at its default place (as for panels, below).
@@ -80,8 +80,8 @@ and not drawn the same way.
   and a pin `type` it does not know are kept in place and not drawn.
 
 **Default pins:** the sections only, in this order: `feed`, `search`,
-`profile`, `wot`, `relays` (iPad only), `vault`, `messages`, `notifications`,
-`relay`, `settings`. Each app draws the ones it has.
+`profile`, `wot`, `vault`, `messages`, `notifications`, `relay`, `settings`.
+Each app draws the ones it has.
 
 ### Panels
 

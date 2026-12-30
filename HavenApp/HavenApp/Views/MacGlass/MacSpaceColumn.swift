@@ -183,7 +183,7 @@ struct MacSpaceColumn: View {
     // MARK: Web of Trust
 
     private var web: some View {
-        MacSpacePanel(title: "Web of Trust", systemImage: "globe", action: ("Open", { selectedTab = .wot })) {
+        MacSpacePanel(title: "Web of Trust", systemImage: "globe", action: ("Open", { WebSideStore.shared.show(.trust); selectedTab = .wot })) {
             let follows = webCounts.follows
             let trusted = webCounts.trusted
             if follows == 0 {

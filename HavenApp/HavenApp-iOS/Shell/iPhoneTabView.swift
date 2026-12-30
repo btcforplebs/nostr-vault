@@ -281,7 +281,7 @@ struct iPhoneTabView: View {
     }
 
     private var tabs: some View {
-        TabView(selection: GlobeTabs.slot($selectedTab)) {
+        TabView(selection: $selectedTab) {
             Group {
                 // In the split, Feed and Relay do not build their own stack
                 // (NoteSplitPane owns the detail column), so the list column
@@ -325,9 +325,9 @@ struct iPhoneTabView: View {
             .tag(2)
 
             // Tags keep their old meaning for routing: 4 is the relay (now
-            // the Vault tab, with Media inside); 3, Media's old slot, is WOT,
-            // and holds 5, Relays, too.
-            GlobeTabs(selectedTab: selectedTab)
+            // the Vault tab, with Media inside); 3, Media's old slot, is WOT
+            // and its other side, the relay river.
+            WebTabView()
                 .toolbar(.hidden, for: .tabBar)
                 .tag(3)
 
@@ -373,7 +373,6 @@ struct iPhoneTabView: View {
         }
         // App settings / Mesh settings picked from the account menus.
         .profileMenuSheets(cameraStripWidth: layout == .duoClosed ? stripRail?.width ?? 0 : 0)
-        .dockSettings(selectedTab: $selectedTab)
         .onChange(of: selectedTab) { _, tab in
             if tab == 0 { feedService.markViewed() }
         }
@@ -384,7 +383,6 @@ struct iPhoneTabView: View {
         // the bars folded: keep them open there.
         .onChange(of: showsSpace, initial: true) { _, rail in
             ChromeCollapse.shared.setKeepsOpen(!DockInset.chromeFolds(sideRail: rail))
-            DockLayoutStore.shared.isInUse = !rail
         }
         .onDisappear { buttonRow.update(chromeHeight: 0) }
     }

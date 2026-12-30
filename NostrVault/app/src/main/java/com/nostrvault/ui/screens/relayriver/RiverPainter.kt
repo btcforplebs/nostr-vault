@@ -349,7 +349,7 @@ internal class RiverPainter(private val text: TextMeasurer) {
             drawCircle(SpaceBase, r, p)
             drawCircle(GlobeAccent, r, p, style = Stroke((if (isPicked) 2.6f else 1.5f) * dp))
             drawCircle(GlobeAccent, r * 0.42f, p)
-            label(outlet.name, null, p.x, p.y + r + 5 * dp, 12f, must = isPicked, backed = true)
+            label(outlet.name, null, p.x, p.y + r + 5 * dp, 12f, must = isPicked, backing = 0.72f)
         }
     }
 
@@ -379,7 +379,12 @@ internal class RiverPainter(private val text: TextMeasurer) {
                 drawCircle((if (source.postsHere) GlobeAccent else RingColor).copy(alpha = a), r + 3 * dp, p, style = Stroke(1.4f * dp))
             }
         }
-        // Over the dot, since its stream leaves downward. Most used first, so they get the room.
+        // Every dot in sight, streaming or not: no name sits on one.
+        val dots = sources.indices.mapNotNull { i ->
+            screen(spots[i]).takeIf(view::contains)?.let { RiverLayout.Dot(it, RiverLayout.dotRadius(sources[i]) * grow) }
+        }
+        val page = Rect(0f, topBar, size.width, size.height)
+        // Most used first, so they get the room.
         val zoom = scene.camera.zoom
         sources.forEachIndexed { i, source ->
             val isPicked = picked?.relay == source.id
@@ -387,7 +392,10 @@ internal class RiverPainter(private val text: TextMeasurer) {
             val p = screen(spots[i])
             if (!view.contains(p)) return@forEachIndexed
             val people = if (zoom > 1.9f && source.people.isNotEmpty()) RiverMap.count(source.people.size, "person", "people") else null
-            label(source.name, people, p.x, p.y - sourceRadius(source) - 6 * dp, 12f, opacity = if (source.flows) 1f else 0.6f, must = isPicked, above = true)
+            // A stream leaves its relay downward, so its name goes above when it can.
+            label(source.name, people, p.x, p.y, 12f, opacity = if (source.flows) 1f else 0.6f, backing = if (source.flows) 0.5f else 0f) {
+                RiverLayout.namePlate(it, p, RiverLayout.dotRadius(source) * grow, dots, taken, page, under = !source.flows, dp = dp)
+            }
         }
     }
 
@@ -399,13 +407,15 @@ internal class RiverPainter(private val text: TextMeasurer) {
 
     /**
      * A name, only where it covers nothing already drawn, moved a little to keep
-     * it off the screen's edge. [y] is its top, or its bottom when [above].
+     * it off the screen's edge. [y] is its top. [plate] finds the spot for its
+     * size instead, dark plate included, or says there is none.
      */
     private fun DrawScope.label(
         words: String, detail: String?, at: Float, y: Float, points: Float, limit: Float = 170 * dp, opacity: Float = 1f,
-        must: Boolean = false, shortens: Boolean = false, above: Boolean = false, backed: Boolean = false,
+        must: Boolean = false, shortens: Boolean = false, backing: Float = 0f,
+        plate: ((Size) -> Rect?)? = null,
     ) {
-                val widest = if (shortens) max(limit, 64 * dp).toInt() else Constraints.Infinity
+        val widest = if (shortens) max(limit, 64 * dp).toInt() else Constraints.Infinity
         val name = measure(if (words.length > 26) words.take(25) + "…" else words, points, FontWeight.SemiBold, widest)
         if (name.size.width > max(limit, 64 * dp) && !must) return
         val under = detail?.let { measure(it, points - 2, FontWeight.Normal, widest) }
@@ -413,15 +423,17 @@ internal class RiverPainter(private val text: TextMeasurer) {
         val height = (name.size.height + (under?.size?.height ?: 0)).toFloat()
         val room = max(size.width / 2, size.width - width / 2 - 3 * dp)
         val x = at + (at.coerceIn(size.width - room, room) - at).coerceIn(-14 * dp, 14 * dp)
-        val frame = Rect(Offset(x - width / 2, if (above) y - height else y), Size(width, height))
+        val spot = if (plate == null) null else plate(Size(width, height)) ?: return
+        val frame = spot?.let { Rect(it.left + RiverLayout.PLATE_X * dp, it.top + RiverLayout.PLATE_Y * dp, it.right - RiverLayout.PLATE_X * dp, it.bottom - RiverLayout.PLATE_Y * dp) }
+            ?: Rect(Offset(x - width / 2, y), Size(width, height))
         if (frame.top > size.height || (frame.top < topBar && !must)) return
-        if (!must && (frame.left <= 2 * dp || frame.right >= size.width - 2 * dp || taken.any { it.overlaps(frame) })) return
-        taken += frame
+        if (spot == null && !must && (frame.left <= 2 * dp || frame.right >= size.width - 2 * dp || taken.any { it.overlaps(frame) })) return
+        taken += spot ?: frame
         // Over lines that run on past it.
-        if (backed) drawRoundRect(SpaceBase.copy(alpha = 0.72f * opacity), Offset(frame.left - 5 * dp, frame.top - dp),
+        if (backing > 0) drawRoundRect(SpaceBase.copy(alpha = backing * opacity), Offset(frame.left - 5 * dp, frame.top - dp),
             Size(width + 10 * dp, height + 2 * dp), CornerRadius(6 * dp))
-        drawText(name, topLeft = Offset(x - name.size.width / 2f, frame.top), alpha = 0.95f * opacity)
-        if (under != null) drawText(under, topLeft = Offset(x - under.size.width / 2f, frame.top + name.size.height), alpha = 0.62f * opacity)
+        drawText(name, topLeft = Offset(frame.center.x - name.size.width / 2f, frame.top), alpha = 0.95f * opacity)
+        if (under != null) drawText(under, topLeft = Offset(frame.center.x - under.size.width / 2f, frame.top + name.size.height), alpha = 0.62f * opacity)
     }
 
     private companion object {

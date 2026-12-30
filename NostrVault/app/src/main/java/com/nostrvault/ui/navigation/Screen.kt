@@ -7,10 +7,8 @@ package com.nostrvault.ui.navigation
 sealed class Screen(val route: String) {
     // Bottom nav tabs
     data object Feed : Screen("feed")
-    /** The Web of Trust globe centred on you (iOS WOTTabView). */
+    /** The Web of Trust globe centred on you (iOS WOTTabView), or your relays as a river ([WebSide]). */
     data object WOT : Screen("wot")
-    /** Your relays as a river (iOS RelaysTabView); not [Relays], their settings page. */
-    data object RelayRiver : Screen("relay_river")
     data object DMInbox : Screen("dm_inbox")
     data object Profile : Screen("profile/{pubkey}") {
         fun createRoute(pubkey: String) = "profile/$pubkey"
@@ -129,8 +127,6 @@ sealed class Screen(val route: String) {
     // Settings
     data object Settings : Screen("settings")
     data object AppearanceSettings : Screen("settings/appearance")
-    /** Which screens sit in the dock, and their order. */
-    data object DockSettings : Screen("settings/dock")
     data object FeedSettings : Screen("settings/feed")
     data object TutorialsSettings : Screen("settings/tutorials")
     data object AccountSettings : Screen("settings/accounts")

@@ -22,7 +22,7 @@ class ChromeFoldRoutesTest {
 
     @Test
     fun `the rest keep the bar shown`() {
-        for (route in listOf(Screen.WOT.route, Screen.RelayRiver.route, Screen.DMInbox.route, Screen.NoteDetail.route, Screen.MediaSettings.route, null)) {
+        for (route in listOf(Screen.WOT.route, Screen.DMInbox.route, Screen.NoteDetail.route, Screen.MediaSettings.route, null)) {
             assertFalse(route.toString(), foldsChromeOnScroll(route))
         }
     }
