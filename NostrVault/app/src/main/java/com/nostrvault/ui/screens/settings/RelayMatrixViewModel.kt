@@ -4,10 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nostrvault.data.local.ConfigStore
 import com.nostrvault.data.remote.WebSocketClient
-import com.nostrvault.relay.AccountRelayLists
 import com.nostrvault.relay.RelayLastSave
 import com.nostrvault.relay.RelayLastSave.ListKind
-import com.nostrvault.relay.relayListsFor
 import com.nostrvault.relay.HavenConfig
 import com.nostrvault.relay.PublicRelayList
 import com.nostrvault.relay.RelayDraft
@@ -173,11 +171,11 @@ class RelayMatrixViewModel @Inject constructor(
     private suspend fun publishedNow(): RelayDraft.Published {
         var published = lookedUp()
         repeat(RelayLastSave.LOOK_AGAIN) {
-            if (!lastSave.isBehind(accountNpub, published)) return@repeat
+            if (!lastSave.isBehind(accountHex, published)) return@repeat
             delay(RelayLastSave.LOOK_AGAIN_AFTER_MS)
             published = lookedUp()
         }
-        val unsettled = lastSave.isBehind(accountNpub, published) || ListKind.entries.any { lastSave.isWaiting(accountNpub, it) }
+        val unsettled = lastSave.isBehind(accountHex, published) || ListKind.entries.any { lastSave.isWaiting(accountHex, it) }
         return if (unsettled) RelayLastSave.unsettled(published) else published
     }
 
@@ -322,8 +320,8 @@ class RelayMatrixViewModel @Inject constructor(
         }
         // The last Save of the same list isn't answered yet: what is published isn't known. The edits stay.
         val waiting = buildList {
-            if (plan.relayListTags != null && lastSave.isWaiting(accountNpub, ListKind.RELAYS)) add(RelaysPageModel.Words.RELAY_LIST)
-            if (plan.dmRelays != null && lastSave.isWaiting(accountNpub, ListKind.DMS)) add(RelaysPageModel.Words.DM_INBOX)
+            if (plan.relayListTags != null && lastSave.isWaiting(accountHex, ListKind.RELAYS)) add(RelaysPageModel.Words.RELAY_LIST)
+            if (plan.dmRelays != null && lastSave.isWaiting(accountHex, ListKind.DMS)) add(RelaysPageModel.Words.DM_INBOX)
         }
         if (waiting.isNotEmpty()) {
             _saveReport.value = waiting.map { RelaysPageModel.Words.notSaved(it, RelaySaveTrail.WAITING) }
@@ -356,10 +354,10 @@ class RelayMatrixViewModel @Inject constructor(
         }
         // Save edits the newest copy, fetched now; the published copy the screen opened with is what it changed.
         plan.relayListTags?.let {
-            lastSave.began(accountNpub, ListKind.RELAYS)
+            lastSave.began(accountHex, ListKind.RELAYS)
             val settled = notPublished("Relay list", { s -> RelaySaveTrail.relayListRefused(s, saved.published, p) }) { c, now -> c.copy(relayListHeldAt = now) }
             val onDone = { why: String? ->
-                lastSave.settled(accountNpub, ListKind.RELAYS, signedAt(why) { it.relayListUpdatedAt })
+                lastSave.settled(accountHex, ListKind.RELAYS)
                 settled(why)
             }
             // A first list after the confirm: published only while Save's own lookup still finds none.
@@ -367,10 +365,10 @@ class RelayMatrixViewModel @Inject constructor(
             else nostrService.publishOwnerRelayListTagsImpl(it, before = p.relayListBefore, openedAt = p.relayListAt, onDone = onDone, account = accountHex)
         }
         plan.dmRelays?.let {
-            lastSave.began(accountNpub, ListKind.DMS)
+            lastSave.began(accountHex, ListKind.DMS)
             val settled = notPublished("DM inbox", { s -> RelaySaveTrail.dmListRefused(s, saved.published, p) }) { c, now -> c.copy(dmRelaysHeldAt = now) }
             val onDone = { why: String? ->
-                lastSave.settled(accountNpub, ListKind.DMS, signedAt(why) { it.dmRelaysUpdatedAt })
+                lastSave.settled(accountHex, ListKind.DMS)
                 settled(why)
             }
             // A first DM inbox list after the confirm: published only while Save's own lookup still finds none.
@@ -378,10 +376,6 @@ class RelayMatrixViewModel @Inject constructor(
             else nostrService.publishDMRelayList(it, before = p.dmsBefore, openedAt = p.dmListAt, onDone = onDone, account = accountHex)
         }
     }
-
-    /** created_at of the list just posted, as stampOwnRelayListPost put it in the config; null when it didn't go out. */
-    private fun signedAt(why: String?, stamp: (AccountRelayLists) -> Long?): Long? =
-        if (why != null) null else stamp(configStore.config.value.relayListsFor(accountNpub))
 
     // ── Probe ────────────────────────────────────────────────────
 
