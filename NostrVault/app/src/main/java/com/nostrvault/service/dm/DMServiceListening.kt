@@ -70,6 +70,7 @@ import com.nostrvault.service.DMService.Companion.TAG
         visibleConversation = null
         warnedNoDmKey.set(false)
         relaysNeedingSignIn.value = emptySet()
+        signerRefusedSignIn.value = false
         olderMessages.value = com.nostrvault.data.model.ChatOlder.MAYBE
         startListening()
         readAfterSwitch()
@@ -310,6 +311,7 @@ import com.nostrvault.service.DMService.Companion.TAG
         }
         // The socket reconnected or the account switched while the signer answered.
         if (chatSignIn.challenge != challenge) return
+        if (!silentOnly) noteSignInAnswer(signed = authEvent != null)
         if (authEvent == null) {
             // Only Amber has a screen to open; a bunker or a missing key is not helped by this tap.
             // A login already sent on this connection (a repeated challenge) needs none either.

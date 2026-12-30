@@ -294,6 +294,8 @@ class DMService @Inject constructor(
     internal val olderMessages = MutableStateFlow(com.nostrvault.data.model.ChatOlder.MAYBE)
     /** Relays that hold DMs back until a sign-in (DMRelaySignIn.kt). */
     internal val relaysNeedingSignIn = MutableStateFlow<Set<String>>(emptySet())
+    /** The last "Sign in" tap got a no from the signer: Messages says what to change there ([noteSignInAnswer]). */
+    internal val signerRefusedSignIn = MutableStateFlow(false)
     /** The socket of one DM read. Tests replace it. */
     internal var dialDmRelay: (String, CoroutineScope) -> com.nostrvault.data.remote.RelayConnection =
         { url, scope -> WebSocketClient(url = url, scope = scope, autoReconnect = false, messageBuffer = 4096) }

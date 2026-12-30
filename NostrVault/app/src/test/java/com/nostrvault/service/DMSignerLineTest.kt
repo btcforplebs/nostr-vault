@@ -2,6 +2,7 @@ package com.nostrvault.service
 
 import com.nostrvault.data.local.ConfigStore
 import com.nostrvault.data.local.CredentialStore
+import com.nostrvault.data.remote.WebSocketClient
 import com.nostrvault.relay.HavenConfig
 import io.mockk.coEvery
 import io.mockk.every
@@ -117,5 +118,36 @@ class DMSignerLineTest {
         assertTrue(opensOurs(1059))
     }
 
-    private companion object { const val SEALED = "sealed:" }
+    private fun live(signedIn: Boolean) = service.liveExternalClients.add(
+        mockk<WebSocketClient>(relaxed = true) { every { url } returns "$RELAY/"; every { relayAuthAccepted } returns signedIn
+            every { connectionState } returns MutableStateFlow(WebSocketClient.ConnectionState.CONNECTED)
+        },
+    )
+
+    @Test
+    fun `a relay is not asked about again while the live socket there is signed in`() {
+        live(signedIn = false)
+        service.noteDmSignIn(RELAY, DMReadAuth.Step.Ask("x"))
+        assertEquals(setOf(RELAY), service.relaysNeedingSignIn.value)
+        live(signedIn = true)
+        service.noteDmSignIn(RELAY, DMReadAuth.Step.Ask("x"))
+        assertEquals(emptySet<String>(), service.relaysNeedingSignIn.value)
+    }
+
+    @Test
+    fun `a tap the signer refuses says what to change, until one is allowed`() {
+        val no = DMReadAuth.Step.GiveUp(DMReadAuth.NOT_SIGNED)
+        service.noteDmSignIn(RELAY, no)
+        assertFalse("nobody tapped", service.signerRefusedSignIn.value)
+        service.noteDmSignIn(RELAY, no, tapped = true)
+        assertTrue(service.signerRefusedSignIn.value)
+        assertEquals("the tap is offered again", setOf(RELAY), service.relaysNeedingSignIn.value)
+        service.noteDmSignIn(RELAY, DMReadAuth.Step.Resend(emptyList()), tapped = true)
+        assertFalse(service.signerRefusedSignIn.value)
+    }
+
+    private companion object {
+        const val RELAY = "wss://relay.example"
+        const val SEALED = "sealed:"
+    }
 }

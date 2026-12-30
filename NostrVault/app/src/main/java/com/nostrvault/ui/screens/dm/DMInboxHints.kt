@@ -56,8 +56,8 @@ internal fun DMSetAsideLine(count: Int, onTryAgain: () -> Unit) =
  * only on the relay's own page, so the messages were missing without a word.
  */
 @Composable
-internal fun DMRelaySignInBanner(relays: List<String>, onSignIn: () -> Unit) =
-    SignerBanner(DMInboxHints.signIn(relays), DMInboxHints.SIGN_IN_HINT, "Sign in", onSignIn)
+internal fun DMRelaySignInBanner(relays: List<String>, refused: Boolean, amber: Boolean, onSignIn: () -> Unit) =
+    SignerBanner(DMInboxHints.signIn(relays), DMSignerWaiting.signInHint(refused, amber, DMInboxHints.SIGN_IN_HINT), "Sign in", onSignIn)
 
 internal object DMInboxHints {
     const val REQUESTS = "Message requests from people outside your web"

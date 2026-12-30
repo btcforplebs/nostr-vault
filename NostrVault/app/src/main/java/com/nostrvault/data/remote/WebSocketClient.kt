@@ -38,7 +38,7 @@ import java.util.concurrent.TimeUnit
  * - StateFlow for connection state
  */
 class WebSocketClient(
-    private val url: String,
+    val url: String,
     private val scope: CoroutineScope,
     private val trustLocalhost: Boolean = false,
     /**
