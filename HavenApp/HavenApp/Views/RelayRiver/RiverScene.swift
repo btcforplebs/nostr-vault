@@ -16,6 +16,10 @@ final class RiverScene: ObservableObject {
     }
 
     var camera = RiverCamera()
+    /// The middle: one shape, or open with its devices in it.
+    @Published private(set) var isOpen = false
+    /// On its way between the two, 0 to 1.
+    private(set) var openness: CGFloat = 0
     private(set) var layout = RiverLayout(RiverMap(), width: 402)
     private(set) var map = RiverMap()
     private(set) var flights: [Flight] = []
@@ -84,8 +88,24 @@ final class RiverScene: ObservableObject {
         waiting = []
     }
 
+    /// Opens the middle and goes up to it.
+    func open(in size: CGSize) {
+        isOpen = true
+        if reduceMotion { openness = 1 }
+        camera.fly(to: layout.core, zoom: RiverPlace.openZoom(in: size), animated: !reduceMotion)
+        wake()
+    }
+
+    func close() {
+        guard isOpen else { return }
+        isOpen = false
+        if reduceMotion { openness = 0 }
+        wake()
+    }
+
     func fly(to place: RiverPlace, in size: CGSize) {
         guard let target = place.target(layout, in: size) else { return }
+        close()
         camera.fly(to: target.center, zoom: target.zoom, animated: !reduceMotion)
         wake()
     }
@@ -95,6 +115,11 @@ final class RiverScene: ObservableObject {
         lastTick = now
         self.now = now
         camera.step(dt: dt)
+        let goal: CGFloat = isOpen ? 1 : 0
+        openness += (goal - openness) * (1 - exp(-CGFloat(dt) * 8))
+        if abs(goal - openness) < 0.004 { openness = goal }
+        // Zoomed back out, it is one shape again.
+        let leaves = isOpen && camera.heading.zoom < RiverPlace.openZoom(in: size) * 0.7
         let resting = now - lastTouch > GlobeCamera.sleepAfter
         let flows = drifts && !reduceMotion && (!resting || !flights.isEmpty || !waiting.isEmpty)
         if flows { current += dt }
@@ -104,17 +129,24 @@ final class RiverScene: ObservableObject {
             flights.append(Flight(strand: waiting.removeFirst(), born: now))
         }
         let place = RiverPlace.at(camera, layout, in: size)
-        let done = !flows && now - lastTouch > 0.6 && !camera.flying && flights.isEmpty && waiting.isEmpty
-        guard place != self.place || (done && awake) else { return }
+        let done = !flows && now - lastTouch > 0.6 && !camera.flying && openness == goal && flights.isEmpty && waiting.isEmpty
+        guard place != self.place || leaves || (done && awake) else { return }
         // Not from inside the draw: publishing mid-update is undefined.
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             if self.place != place { self.place = place }
+            if leaves { self.close() }
             if done, self.awake, self.lastTick == now { self.awake = false }
         }
     }
 
     // MARK: Taps
+
+    /// On the shape in the middle, as big as it is now.
+    func inShape(_ point: CGPoint, in size: CGSize) -> Bool {
+        let r = isOpen ? RiverLayout.openRadius : RiverLayout.shapeRadius
+        return !map.devices.isEmpty && RiverLayout.distance(camera.world(point, in: size), layout.core) < r
+    }
 
     /// What a tap lands on, within a fingertip.
     func hit(_ point: CGPoint, in size: CGSize) -> RiverPick? {
@@ -123,7 +155,8 @@ final class RiverScene: ObservableObject {
         func nearest(_ points: [CGPoint], reach: (Int) -> CGFloat) -> Int? {
             points.indices.filter { gap(points[$0]) < reach($0) }.min { gap(points[$0]) < gap(points[$1]) }
         }
-        if let i = nearest(layout.devices, reach: { _ in max(22, RiverLayout.coreRadius * scale) }) { return .device(map.devices[i].id) }
+        if isOpen, let i = nearest(layout.devices, reach: { _ in max(22, RiverLayout.coreRadius * scale) }) { return .device(map.devices[i].id) }
+        if inShape(point, in: size) { return nil }
         if let i = nearest(layout.groups.map(\.center), reach: { max(22, self.layout.groups[$0].radius * scale) }) {
             return .group(map.groups[i].id)
         }
@@ -193,12 +226,18 @@ enum RiverPlace: CaseIterable, Equatable {
         }
     }
 
+    /// The open shape fills the screen's width.
+    static func openZoom(in size: CGSize) -> CGFloat {
+        let r = RiverLayout.openRadius
+        return min(2.6, max(1.6, RiverCamera.fit(CGRect(x: -r, y: -r, width: 2 * r, height: 2 * r), in: size)))
+    }
+
     func target(_ layout: RiverLayout, in size: CGSize) -> (center: CGPoint, zoom: CGFloat)? {
         let core = layout.core
         switch self {
         case .all: return (core, 1)
         case .comingIn: return (CGPoint(x: core.x, y: 268), 1.75)
-        case .devices: return (core, 2.3)
+        case .devices: return (core, Self.openZoom(in: size))
         case .goingOut: return (CGPoint(x: core.x, y: 622), 1.25)
         case .groupsLeft, .groupsRight:
             let left = self == .groupsLeft

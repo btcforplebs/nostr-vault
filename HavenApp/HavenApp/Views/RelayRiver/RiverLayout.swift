@@ -48,18 +48,24 @@ struct RiverLayout {
     }
 
     static let height: CGFloat = 874
-    static let coreRadius: CGFloat = 20
-    static let deviceRadius: CGFloat = 16
+    /// The one ten-sided shape in the middle: your vault's relay and its mesh
+    /// devices. Center to corner, closed and open.
+    static let shapeRadius: CGFloat = 64, openRadius: CGFloat = 90
+    /// Half of its flat top and bottom edges, where every stream comes and goes.
+    static let edge: CGFloat = 17
+    static let coreRadius: CGFloat = 15
+    static let deviceRadius: CGFloat = 12
     /// Paired devices drawn around this one.
     static let maxDevices = 6
     static let maxGroupsPerSide = 24
     /// People drawn on one relay's streams.
     static let maxPeople = 90
+    static let linesOut = 7
 
     let width: CGFloat
     private(set) var sources: [CGPoint] = []
     private(set) var outlets: [CGPoint] = []
-    /// This device first.
+    /// This device first, as they sit inside the open shape.
     private(set) var devices: [CGPoint] = []
     private(set) var groups: [(center: CGPoint, radius: CGFloat)] = []
     private(set) var inflow: [Strand] = []
@@ -96,9 +102,25 @@ struct RiverLayout {
     /// None until the first read is in: one spot for each device, never more.
     private mutating func placeDevices(_ count: Int) {
         guard count > 0 else { return }
-        let around = [CGPoint(x: -58, y: -50), CGPoint(x: 58, y: 50), CGPoint(x: 58, y: -50), CGPoint(x: -58, y: 50),
-                      CGPoint(x: -72, y: 0), CGPoint(x: 72, y: 0)]
-        devices = [core] + around.prefix(count - 1).map { CGPoint(x: core.x + $0.x, y: core.y + $0.y) }
+        let others = min(count - 1, Self.maxDevices)
+        // One other: side by side. More: around this one.
+        guard others > 1 else {
+            devices = [-34, 34].prefix(count).map { CGPoint(x: core.x + (count == 1 ? 0 : $0), y: core.y - 6) }
+            return
+        }
+        let first: CGFloat = others % 2 == 0 && others != 4 ? 0 : (others == 4 ? .pi / 4 : -.pi / 2)
+        devices = [CGPoint(x: core.x, y: core.y - 6)] + (0..<others).map { i in
+            let turn = first + 2 * .pi * CGFloat(i) / CGFloat(others)
+            return CGPoint(x: core.x + cos(turn) * 56, y: core.y - 6 + sin(turn) * 56)
+        }
+    }
+
+    /// The shape's corners round `center`: ten, with a flat top and bottom.
+    static func corners(_ center: CGPoint, _ radius: CGFloat) -> [CGPoint] {
+        (0..<10).map { i in
+            let turn = (CGFloat(i) + 0.5) * .pi / 5 - .pi / 2
+            return CGPoint(x: center.x + cos(turn) * radius, y: center.y + sin(turn) * radius)
+        }
     }
 
     /// Groups alternate left and right, so both sides always fill evenly.
@@ -135,60 +157,119 @@ struct RiverLayout {
 
     // MARK: The top
 
-    /// The river's own bend, left and right down the middle.
-    func bend(_ y: CGFloat) -> CGFloat {
-        core.x + 24 * sin((y - 345) / 78) * Self.smooth(0, 90, abs(y - 345))
-    }
-
     private mutating func placeSources(_ list: [RiverMap.Source], _ seats: [String: CGPoint]) {
-        var taken = list.compactMap { seats[$0.id] }
+        // Streaming relays come first and take the room they need.
+        let flowing = list.prefix { $0.flows }.count
+        var taken = list.prefix(flowing).compactMap { seats[$0.id] }
+        // Where the names go at first sight. No later dot sits on one.
+        var plates: [CGRect] = []
+        let page = CGRect(x: 0, y: 122, width: width, height: Self.height - 122)
+        func covers(_ p: CGPoint, _ radius: CGFloat) -> Bool {
+            plates.contains { Self.touches($0, p, radius) } || sources.prefix(flowing).contains { Self.distance($0, p) < 16 }
+        }
         for (i, source) in list.enumerated() {
+            if i == flowing { taken += list.dropFirst(flowing).compactMap { seats[$0.id] }.filter { !covers($0, Self.mostRadius) } }
             var random = Seeded(source.id)
             // The relays worth a name keep clear of the edges and the top bar.
             let named = i < 10
-            if let seat = seats[source.id] { sources.append(seat); continue }
+            let radius = Self.dotRadius(source)
+            func plate(_ p: CGPoint) -> CGRect? {
+                Self.namePlate(Self.nameSize(source.name), at: p, radius: radius, dots: taken.map { ($0, Self.mostRadius) }, names: plates, in: page)
+            }
+            // A faint one steps aside when a stream's name needs its place.
+            if let seat = seats[source.id], source.flows || !covers(seat, Self.mostRadius) {
+                sources.append(seat)
+                if source.flows, let own = plate(seat) { plates.append(own) }
+                continue
+            }
             let xs = named ? 58...(width - 58) : -24...(width + 24)
             let ys: ClosedRange<CGFloat> = named ? 132...300 : -60...306
-            var best = CGPoint(x: width / 2, y: 0), far: CGFloat = -1
-            for _ in 0..<14 {
+            var best = CGPoint(x: width / 2, y: 0), far: CGFloat = -1, own: CGRect?
+            for _ in 0..<40 {
                 let p = CGPoint(x: random.next(in: xs), y: random.next(in: ys))
-                if p.y > 70, abs(p.x - bend(p.y)) < (named ? 52 : 26) + max(0, p.y - 120) * 0.12 { continue }
-                let clear = taken.map { Self.distance($0, p) }.min() ?? 1000
-                if clear > far { far = clear; best = p }
+                if p.y > 70, abs(p.x - core.x) < (named ? 52 : 26) + max(0, p.y - 120) * 0.12 { continue }
+                var clear = taken.map { Self.distance($0, p) }.min() ?? 1000
+                // Room for its name comes first, then room from the others.
+                let room = source.flows ? plate(p) : nil
+                if covers(p, Self.mostRadius) { clear *= 0.001 } else if source.flows, room == nil { clear *= 0.01 }
+                if clear > far { far = clear; best = p; own = room }
             }
             sources.append(best)
             taken.append(best)
+            if let own { plates.append(own) }
         }
     }
 
+    // MARK: Incoming names
+
+    /// How far a relay's dot reaches at first sight, its ring included.
+    static func dotRadius(_ source: RiverMap.Source) -> CGFloat {
+        1.5 + min(4.5, sqrt(CGFloat(source.people.count)) * 0.42) + (source.flows ? 3.7 : 0)
+    }
+    /// The biggest a dot gets, for the ones still filling with people.
+    private static let mostRadius: CGFloat = 9.7
+
+    /// Room for a name before it is measured, a little generous.
+    static func nameSize(_ name: String) -> CGSize { CGSize(width: CGFloat(min(name.count, 26)) * 6.6, height: 15) }
+
+    /// Where a relay's name goes, its dark plate included: above its dot, then
+    /// beside it on the outer side, the inner side, then under it. The first
+    /// spot on the page that touches no dot, its own included, and no other
+    /// name. Nil when there is none: the name waits for a closer look.
+    static func namePlate(_ text: CGSize, at p: CGPoint, radius: CGFloat, dots: [(center: CGPoint, radius: CGFloat)],
+                          names: [CGRect], in page: CGRect, under: Bool = false) -> CGRect? {
+        let w = text.width + 10, h = text.height + 4, gap = radius + 2
+        // At the edge, a name above or under moves in rather than going missing.
+        let x = min(max(p.x - w / 2, page.minX + 2), page.maxX - w - 2)
+        let above = CGPoint(x: x, y: p.y - gap - h), below = CGPoint(x: x, y: p.y + gap)
+        let left = CGPoint(x: p.x - gap - w, y: p.y - h / 2), right = CGPoint(x: p.x + gap, y: p.y - h / 2)
+        let beside = p.x < page.midX ? [left, right] : [right, left]
+        return ((under ? [below] : []) + [above] + beside + [below]).lazy
+            .map { CGRect(origin: $0, size: CGSize(width: w, height: h)) }
+            .first { box in
+                page.contains(box) && !touches(box, p, radius) && !names.contains { $0.intersects(box) }
+                    && !dots.contains { touches(box, $0.center, $0.radius) }
+            }
+    }
+
+    static func touches(_ box: CGRect, _ dot: CGPoint, _ radius: CGFloat) -> Bool {
+        hypot(max(box.minX - dot.x, 0, dot.x - box.maxX), max(box.minY - dot.y, 0, dot.y - box.maxY)) < radius
+    }
+
+    /// Where a relay's lines meet the river, and how many it has.
+    private struct Join {
+        let relay: Int
+        let y: CGFloat
+        let lines: Int
+    }
+
     private mutating func runIn(_ list: [RiverMap.Source]) {
-        for side in [CGFloat(-1), 1] {
-            // Whoever joins later joins on the outside, so no two cross.
-            let joins = list.indices.filter { list[$0].flows && (sources[$0].x < bend(max(60, sources[$0].y))) == (side < 0) }
-                .map { i in (relay: i, y: min(338, max(120, sources[i].y + 46 + abs(sources[i].x - core.x) * 0.2))) }
-                .sorted { $0.y != $1.y ? $0.y < $1.y : $0.relay < $1.relay }
-            let counts = joins.map { min(6, 2 + list[$0.relay].people.count / 14) }
-            // The trunk stays between the devices beside it, however many run.
-            let step = min(0.62, 27 / CGFloat(max(1, counts.reduce(0, +))))
-            var lane: CGFloat = 0.3
-            for (join, count) in zip(joins, counts) {
+        // Whoever joins later joins on the outside, so no two cross.
+        var sides: [[Join]] = [[], []]
+        for (i, source) in list.enumerated() where source.flows {
+            let p = sources[i]
+            let y = min(338, max(120, p.y + 46 + abs(p.x - core.x) * 0.2))
+            sides[p.x < core.x ? 0 : 1].append(Join(relay: i, y: y, lines: min(6, 2 + source.people.count / 14)))
+        }
+        for k in 0...1 { sides[k].sort { $0.y != $1.y ? $0.y < $1.y : $0.relay < $1.relay } }
+        // Every line fits the shape's top edge, and together they fill it from
+        // its middle, however the relays are shared between the sides.
+        let lines = sides.map { CGFloat($0.map(\.lines).reduce(0, +)) }
+        let step = min(1.6, 2 * Self.edge / max(1, lines[0] + lines[1])), shift = (lines[0] - lines[1]) * step / 2
+        for (joins, side) in zip(sides, [CGFloat(-1), 1]) {
+            var lane = -step / 2
+            for join in joins {
                 var random = Seeded(list[join.relay].id + "in")
                 var strands: [Strand] = []
-                for _ in 0..<count {
+                for _ in 0..<join.lines {
                     lane += step
-                    let off = lane * side
-                    var p = Self.curve(sources[join.relay], CGPoint(x: bend(join.y) + off, y: join.y))
+                    let off = lane * side + shift
+                    var p = Self.curve(sources[join.relay], CGPoint(x: core.x + off, y: join.y))
                     var y = join.y + 8
-                    while y < 345 { p.append(CGPoint(x: bend(y) + off, y: y)); y += 8 }
-                    if lane < 13 {
-                        // The middle of the river runs straight down into you.
-                        p += Self.curve(p[p.count - 1], CGPoint(x: core.x + off * 0.8, y: core.y - 14), 14).dropFirst()
-                    } else {
-                        // The rest pass the devices above and come in beside you.
-                        let out = core.x + side * (22 + lane * 0.62)
-                        p += Self.curve(p[p.count - 1], CGPoint(x: out, y: core.y - 26), 22).dropFirst()
-                        p += Self.curve(p[p.count - 1], CGPoint(x: core.x + side * 14, y: core.y + random.next(in: -4...12)), 18).dropFirst()
-                    }
+                    while y < 345 { p.append(CGPoint(x: core.x + off, y: y)); y += 8 }
+                    // Straight down into the top edge.
+                    p.append(CGPoint(x: core.x + off, y: 345))
+                    p.append(CGPoint(x: core.x + off, y: core.y - 54))
                     strands.append(Strand(p, relay: join.relay, phase: random.next(in: 0...6.28)))
                 }
                 Self.seat(list[join.relay].people, on: &strands)
@@ -199,42 +280,49 @@ struct RiverLayout {
 
     // MARK: The bottom
 
+    /// More relays than one row holds on a phone, from -1 to 1 across, and
+    /// the row. The same spots as Android's river.
+    private static let outSpots: [Int: [(across: CGFloat, row: Int)]] = [
+        4: [(-1, 0), (-0.5, 1), (0.5, 1), (1, 0)],
+        5: [(-1, 0), (-0.5, 1), (0, 0), (0.5, 1), (1, 0)],
+        6: [(-1, 0), (-0.75, 1), (-0.46, 2), (0.46, 2), (0.75, 1), (1, 0)],
+        7: [(-1, 0), (-0.75, 1), (-0.46, 2), (0, 0), (0.46, 2), (0.75, 1), (1, 0)],
+    ]
+
+    /// Mirrored left and right, none straight under another.
     private mutating func placeOutlets(_ count: Int) {
         guard count > 0 else { return }
-        let columns = max(1, min(count, Int((width - 40) / 112)))
-        let rows = (count + columns - 1) / columns
-        let top: CGFloat = rows == 1 ? 650 : 606, gap = rows == 1 ? 0 : min(52, 104 / CGFloat(rows - 1))
-        for i in 0..<count {
-            let row = i / columns, column = i % columns
-            let inRow = min(columns, count - row * columns)
-            let spread = min(width - 120, CGFloat(inRow - 1) * 220)
-            let t = inRow == 1 ? 0 : CGFloat(column) / CGFloat(inRow - 1) - 0.5
-            // Neighbours sit a little higher and lower, so names have room.
-            let dip: CGFloat = rows == 1 ? (column % 2 == 0 ? 0 : 34) : (column % 2 == 0 ? 0 : 12)
-            let nudge: CGFloat = inRow == 1 && row > 0 ? 40 : 0
-            outlets.append(CGPoint(x: core.x + t * spread + nudge, y: top + CGFloat(row) * gap + dip))
+        let columns = max(1, Int((width - 40) / 112)), half = (width - 120) / 2
+        func fromEnd(_ i: Int) -> Int { min(i, count - 1 - i) }
+        if count <= columns {
+            let pitch = min(220, 2 * half / CGFloat(max(1, count - 1)))
+            outlets = (0..<count).map { i in
+                // Close neighbours sit a little higher and lower, so names have room.
+                CGPoint(x: core.x + (CGFloat(i) - CGFloat(count - 1) / 2) * pitch, y: pitch < 150 && fromEnd(i) % 2 == 1 ? 684 : 650)
+            }
+            return
         }
+        // Past those, evenly across, stepping down from both sides.
+        let spots = (columns == 3 ? Self.outSpots[count] : nil)
+            ?? (0..<count).map { (2 * CGFloat($0) / CGFloat(count - 1) - 1, fromEnd($0) % 3) }
+        let two = spots.allSatisfy { $0.row < 2 }
+        outlets = spots.map { CGPoint(x: core.x + $0.across * half, y: two ? 606 + 52 * CGFloat($0.row) : 596 + 50 * CGFloat($0.row)) }
     }
 
     private mutating func runOut(_ list: [RiverMap.Outlet]) {
-        for (i, outlet) in list.enumerated() {
+        // Left to right along the bottom edge as the relays stand, so no two cross.
+        let order = list.indices.sorted { (outlets[$0].x, $0) < (outlets[$1].x, $1) }
+        let lines = Self.linesOut, total = CGFloat(max(1, list.count * lines - 1))
+        for (rank, i) in order.enumerated() {
+            let outlet = list[i], end = outlets[i]
             var random = Seeded(outlet.id + "out")
-            let end = outlets[i], lane = (CGFloat(i) - CGFloat(list.count - 1) / 2) * min(9, 34 / CGFloat(max(1, list.count)))
             var strands: [Strand] = [], starts: [CGFloat] = []
-            for k in 0..<7 {
+            for k in 0..<lines {
                 let l = (CGFloat(k) - 3) / 3
-                let meet = CGPoint(x: core.x + lane + l * 3.5, y: 556)
-                var p: [CGPoint]
-                if abs(l) < 0.4 {
-                    p = Self.curve(CGPoint(x: core.x + l * 12, y: core.y + 12), meet, 16)
-                } else {
-                    // Around the outside of the devices below, and back in.
-                    let side: CGFloat = l < 0 ? -1 : 1, x = core.x + side * (84 + abs(l) * 5 + lane * 0.12)
-                    p = Self.curve(CGPoint(x: core.x + side * 14, y: core.y + 6), CGPoint(x: x, y: 478), 20)
-                    p += Self.curve(p[p.count - 1], CGPoint(x: x, y: 498), 8).dropFirst()
-                    p += Self.curve(p[p.count - 1], meet, 26).dropFirst()
-                }
-                p += Self.curve(p[p.count - 1], CGPoint(x: end.x + l * 3, y: end.y), 28).dropFirst()
+                let x = core.x + (CGFloat(rank * lines + k) / total - 0.5) * 2 * Self.edge
+                // Straight out of the bottom edge, then over to its relay.
+                var p = [CGPoint(x: x, y: core.y + 54), CGPoint(x: x, y: 512)]
+                p += Self.curve(p[1], CGPoint(x: end.x + l * 3, y: end.y), 28).dropFirst()
                 let start = p.count - 1
                 p += Self.curve(p[p.count - 1], CGPoint(x: end.x + l * 44 + (end.x - core.x) * 0.2, y: 930), 14).dropFirst()
                 strands.append(Strand(p, relay: i, phase: random.next(in: 0...6.28), tied: start))

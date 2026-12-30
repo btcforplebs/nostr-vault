@@ -8,7 +8,8 @@ import UIKit
 /// out at the bottom. Each dot in a stream is someone you follow; the bright
 /// ones that move are real notes arriving. Look only: it changes nothing.
 ///
-/// Full bleed inside `RelaysTabView`, which keeps the card clear of the dock.
+/// Full bleed inside `RelaysTabView`, which keeps the card clear of the dock
+/// and of My Relays.
 struct RelayRiverView: View {
     @StateObject private var model = RelayRiverModel()
     @StateObject private var scene = RiverScene()
@@ -32,7 +33,12 @@ struct RelayRiverView: View {
         GeometryReader { geo in
             let full = CGSize(width: geo.size.width + geo.safeAreaInsets.leading + geo.safeAreaInsets.trailing,
                               height: geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom)
-            river(full, topBar: geo.safeAreaInsets.top + 40)
+            #if os(macOS)
+            let topBar = geo.safeAreaInsets.top + 60
+            #else
+            let topBar = geo.safeAreaInsets.top
+            #endif
+            river(full, topBar: topBar)
                 .ignoresSafeArea()
                 .overlay(alignment: .bottom) { card }
                 #if os(macOS)
@@ -96,7 +102,8 @@ struct RelayRiverView: View {
                 let now = date.timeIntervalSinceReferenceDate
                 scene.tick(now: now, in: size)
                 RiverPainter(map: scene.map, layout: scene.layout, camera: scene.camera, flights: scene.flights, now: now,
-                             current: scene.current, size: size, picked: picked, topBar: topBar).draw(in: &context)
+                             current: scene.current, size: size, picked: picked, openness: scene.openness,
+                             topBar: topBar).draw(in: &context)
             }
         }
         .contentShape(Rectangle())
@@ -112,7 +119,10 @@ struct RelayRiverView: View {
             ForEach(places, id: \.self) { place in
                 Button(place.menuTitle) { go(place, in: size) }
             }
-            ForEach(model.map.devices) { device in Button("\(device.name), \(device.status)") { pick(.device(device.id)) } }
+            Button(scene.isOpen ? "Close \(RiverMap.middle)" : "Open \(RiverMap.middle)") { toggleMiddle(in: size) }
+            ForEach(model.map.devices) { device in
+                Button("\(device.name), \(device.status)") { scene.open(in: size); pick(.device(device.id)) }
+            }
             ForEach(model.map.groups.prefix(20)) { group in Button(group.name) { pick(.group(group.id)) } }
             ForEach(model.map.outlets) { outlet in Button("Posting to \(outlet.name)") { pick(.outlet(outlet.id)) } }
         }
@@ -147,7 +157,11 @@ struct RelayRiverView: View {
 
     private func go(_ place: RiverPlace, in size: CGSize) {
         pick(nil)
-        scene.fly(to: place, in: size)
+        if place == .devices { scene.open(in: size) } else { scene.fly(to: place, in: size) }
+    }
+
+    private func toggleMiddle(in size: CGSize) {
+        go(scene.isOpen ? .all : .devices, in: size)
     }
 
     // MARK: Gestures
@@ -207,8 +221,14 @@ struct RelayRiverView: View {
             .exclusively(before: SpatialTapGesture().onEnded { tap in
                 let hit = scene.hit(tap.location, in: size)
                 #if os(iOS)
-                if hit != nil { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+                if hit != nil || scene.inShape(tap.location, in: size) { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
                 #endif
+                // The middle opens on a tap; a tap beside it closes it again.
+                if scene.inShape(tap.location, in: size) {
+                    if !scene.isOpen { return go(.devices, in: size) }
+                } else if scene.isOpen {
+                    scene.fly(to: .all, in: size)
+                }
                 pick(hit)
             })
     }

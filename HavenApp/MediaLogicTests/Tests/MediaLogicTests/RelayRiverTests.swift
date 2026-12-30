@@ -118,22 +118,119 @@ final class RelayRiverTests: XCTestCase {
         XCTAssertEqual(seeded.next(in: 0...1), RiverLayoutTestsKnown.first, accuracy: 0.000001)
     }
 
-    func testStreamsRunFromTheirRelayIntoThisDeviceAndOutToTheirOutlet() {
+    /// Tod saw "nostr.wine" on the dot of the relay above it.
+    func testNoIncomingNameTouchesAnyDotOnAPhone() {
+        let real = ["relay.damus.io", "relay.primal.net", "nostr.wine", "nos.lol", "relay.ditto.pub", "relay.snort.social", "offchain.pub"]
+        let page = CGRect(x: 0, y: 122, width: 402, height: 752)
+        for round in 0..<60 {
+            let hosts = round == 0 ? real : real.map { "\($0.prefix(9))\(round).example.com" }
+            // Forty more relays that nothing is read from stand around them.
+            let people = (0..<300).map { "p\($0)" }
+            let posts = Dictionary(uniqueKeysWithValues: people.enumerated().map { i, p in (p, ["wss://\(hosts[i % 7])", "wss://far\(round)x\(i % 40).example.com"]) })
+            let m = map(.init(read: hosts.map { "wss://\($0)" }), follows: people, posts: posts)
+            // Every other time all of them already stood there, not streaming yet.
+            let early = map(.init(), follows: people, posts: posts)
+            let seats = round % 2 == 0 ? [:] : Dictionary(uniqueKeysWithValues: zip(early.sources.map(\.id), RiverLayout(early, width: 402).sources))
+            let layout = RiverLayout(m, width: 402, seats: seats)
+            let dots = zip(layout.sources, m.sources).map { (center: $0, radius: RiverLayout.dotRadius($1)) }
+            XCTAssertEqual(m.sources.filter(\.flows).count, 7)
+            XCTAssertEqual(dots.count, 47)
+            var plates: [CGRect] = []
+            for (i, source) in m.sources.enumerated() where source.flows {
+                guard let plate = RiverLayout.namePlate(RiverLayout.nameSize(source.name), at: dots[i].center, radius: dots[i].radius,
+                                                        dots: dots, names: plates, in: page) else { continue }
+                XCTAssertTrue(page.contains(plate))
+                for dot in dots {
+                    let near = CGPoint(x: min(max(dot.center.x, plate.minX), plate.maxX), y: min(max(dot.center.y, plate.minY), plate.maxY))
+                    XCTAssertGreaterThanOrEqual(RiverLayout.distance(near, dot.center), dot.radius, "round \(round): \(source.name)")
+                }
+                XCTAssertFalse(plates.contains { $0.intersects(plate) })
+                plates.append(plate)
+            }
+            // Hiding a name is the last resort. Relays that keep an old spot have less room.
+            XCTAssertGreaterThanOrEqual(plates.count, round == 0 ? 7 : round % 2 == 0 ? 6 : 5, "round \(round)")
+        }
+    }
+
+    func testStreamsRunStraightInAtTheTopAndStraightOutAtTheBottom() {
         for width: CGFloat in [402, 655, 1400] {
-            let layout = RiverLayout(busy, width: width)
+            let layout = RiverLayout(busy, width: width), core = layout.core
+            // The flat edge is as wide as the streams need.
+            let corners = RiverLayout.corners(core, RiverLayout.shapeRadius)
+            XCTAssertEqual(corners.count, 10)
+            XCTAssertGreaterThan(corners.map(\.y).max()! - core.y, 54)
+            XCTAssertGreaterThan(RiverLayout.shapeRadius * sin(.pi / 10), RiverLayout.edge)
             for s in layout.inflow {
                 XCTAssertEqual(s.points[0], layout.sources[s.relay])
-                XCTAssertLessThan(RiverLayout.distance(s.points.last!, layout.core), RiverLayout.coreRadius)
+                let end = s.points.suffix(2)
+                XCTAssertEqual(end.first!.x, end.last!.x)
+                XCTAssertLessThanOrEqual(abs(end.last!.x - core.x), RiverLayout.edge + 0.01)
+                XCTAssertEqual(end.last!.y, core.y - 54)
                 XCTAssertEqual(s.loose.first, 0)
                 XCTAssertEqual(s.loose.last, 0)
             }
             for s in layout.outflow {
-                XCTAssertLessThan(RiverLayout.distance(s.points[0], layout.core), RiverLayout.coreRadius)
+                XCTAssertEqual(s.points[0].x, s.points[1].x)
+                XCTAssertLessThanOrEqual(abs(s.points[0].x - core.x), RiverLayout.edge + 0.01)
+                XCTAssertEqual(s.points[0].y, core.y + 54)
                 let gap = s.points.map { RiverLayout.distance($0, layout.outlets[s.relay]) }.min()!
                 XCTAssertLessThan(gap, 4)
             }
             for strand in layout.inflow + layout.outflow {
                 XCTAssertTrue(strand.people.allSatisfy { $0 >= 0 && $0 <= strand.length })
+            }
+        }
+    }
+
+    /// Logen saw a skewed W: lines that swung out round the middle and back.
+    func testNoLineOutSwingsPastItsRelayAndTheWholeFanIsBalanced() {
+        for count in 1...9 {
+            let write = (0..<count).map { "wss://w\($0).example.com" }
+            for width: CGFloat in [402, 655] {
+                let layout = RiverLayout(map(.init(write: write)), width: width), x = layout.core.x
+                XCTAssertEqual(layout.outlets.map { $0.x - x }.reduce(0, +), 0, accuracy: 0.01)
+                XCTAssertEqual(layout.outflow.map { $0.points[0].x - x }.reduce(0, +), 0, accuracy: 0.01)
+                // Mirrored, and on a phone no line has to pass another's relay.
+                for spot in layout.outlets {
+                    XCTAssertTrue(layout.outlets.contains { abs($0.x + spot.x - 2 * x) < 0.01 && $0.y == spot.y })
+                }
+                XCTAssertEqual(Set(layout.outlets.map { Int(($0.x * 10).rounded()) }).count, count)
+                for s in layout.outflow where count <= 7 {
+                    for (i, spot) in layout.outlets.enumerated() where i != s.relay {
+                        let end = s.points.firstIndex { $0.y >= layout.outlets[s.relay].y }!
+                        let near = s.points[...end].map { RiverLayout.distance($0, spot) }.min()!
+                        XCTAssertGreaterThan(near, 20, "\(count) relays, \(width) wide: \(s.relay) passes \(i)")
+                    }
+                }
+                for s in layout.outflow {
+                    let reach = max(RiverLayout.edge, abs(layout.outlets[s.relay].x - x) + 3)
+                    let before = s.points.filter { $0.y <= layout.outlets[s.relay].y }
+                    XCTAssertTrue(before.allSatisfy { abs($0.x - x) <= reach + 0.01 })
+                }
+            }
+        }
+    }
+
+    /// The same rows as Android's river.
+    func testFourAndFivePostingRelaysOnAPhone() {
+        func spots(_ n: Int) -> [[CGFloat]] {
+            let layout = RiverLayout(map(.init(write: (0..<n).map { "wss://w\($0).example.com" })), width: 402)
+            return layout.outlets.map { [$0.x - 201, $0.y] }.sorted { ($0[1], $0[0]) < ($1[1], $1[0]) }
+        }
+        XCTAssertEqual(spots(4), [[-141, 606], [141, 606], [-70.5, 658], [70.5, 658]])
+        XCTAssertEqual(spots(5), [[-141, 606], [0, 606], [141, 606], [-70.5, 658], [70.5, 658]])
+    }
+
+    func testDevicesFitInsideTheOpenShapeApartFromEachOther() {
+        for count in 1...9 {
+            let layout = RiverLayout(map(.init(), devices: count), width: 402)
+            XCTAssertEqual(layout.devices.count, min(count, RiverLayout.maxDevices + 1))
+            for (i, a) in layout.devices.enumerated() {
+                // The flat sides are nearer than the corners.
+                XCTAssertLessThan(RiverLayout.distance(a, layout.core) + RiverLayout.deviceRadius, RiverLayout.openRadius * cos(.pi / 10))
+                for b in layout.devices.dropFirst(i + 1) {
+                    XCTAssertGreaterThan(RiverLayout.distance(a, b), RiverLayout.coreRadius + RiverLayout.deviceRadius)
+                }
             }
         }
     }
@@ -145,7 +242,7 @@ final class RelayRiverTests: XCTestCase {
         }
     }
 
-    func testGroupsFillBothSidesWithoutTouchingEachOtherOrTheDevices() {
+    func testGroupsFillBothSidesWithoutTouchingEachOtherOrTheOpenShape() {
         for width: CGFloat in [402, 655, 1400] {
             for count in [1, 2, 3, 5, 8, 13, 24, 48, 60] {
                 let layout = RiverLayout(map(.init(), groups: count, devices: 7), width: width)
@@ -158,9 +255,7 @@ final class RelayRiverTests: XCTestCase {
                     for b in layout.groups.dropFirst(i + 1) {
                         XCTAssertGreaterThan(RiverLayout.distance(a.center, b.center), a.radius + b.radius)
                     }
-                    for d in layout.devices {
-                        XCTAssertGreaterThan(RiverLayout.distance(a.center, d), a.radius + RiverLayout.deviceRadius)
-                    }
+                    XCTAssertGreaterThan(RiverLayout.distance(a.center, layout.core), a.radius + RiverLayout.openRadius)
                 }
             }
         }

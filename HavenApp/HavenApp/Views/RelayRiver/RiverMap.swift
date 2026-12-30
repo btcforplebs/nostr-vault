@@ -127,6 +127,10 @@ struct RiverMap: Equatable {
 
     // MARK: Words
 
+    /// The middle's name, in Logen's words, on the two lines the shape has room for.
+    static let middleLines = ["My vault's relay", "and mesh devices"]
+    static let middle = middleLines.joined(separator: " ")
+
     static func count(_ n: Int, _ one: String, _ many: String) -> String { "\(n.formatted()) \(n == 1 ? one : many)" }
 
     static func line(_ s: Source) -> String {
