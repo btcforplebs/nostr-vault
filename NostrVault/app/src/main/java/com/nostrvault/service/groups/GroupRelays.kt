@@ -6,17 +6,15 @@ import com.nostrvault.data.model.groups.GroupRef
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -165,15 +163,20 @@ class GroupRelays internal constructor(
         if (now.account.isNotEmpty()) toSave.value = now.account to next
     }
 
-    @OptIn(ExperimentalCoroutinesApi::class)
-    private suspend fun save() = toSave.map { it }.collectLatest { rows ->
-        val (account, relays) = rows ?: return@collectLatest
-        delay(saveAfterMs)
-        val copy = withContext(work) { GroupRelayRows.toSave(relays) }
-        // Back on main, where an account is removed: a removed one is never written again.
-        if (account != groups.account) return@collectLatest
-        if (account == savedFor) saved = copy
-        groups.prefs.edit().putString(key(account), json.encodeToString(copy)).apply()
+    /** At most once in [saveAfterMs], however busy the groups are. */
+    private suspend fun save() {
+        var last: List<RelayChats>? = null
+        toSave.filterNotNull().collect {
+            delay(saveAfterMs)
+            val (account, relays) = toSave.value ?: return@collect
+            if (relays === last) return@collect
+            val copy = withContext(work) { GroupRelayRows.toSave(relays) }
+            // Back on main, where an account is removed: a removed one is never written again.
+            if (account != groups.account) return@collect
+            last = relays
+            if (account == savedFor) saved = copy
+            groups.prefs.edit().putString(key(account), json.encodeToString(copy)).apply()
+        }
     }
 
     companion object {
