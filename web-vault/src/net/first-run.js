@@ -15,7 +15,13 @@ export const TOUR = [
 ]
 const TOUR_KEY = "nv-tour-done" // per account, so sign-out (haven/vault.js accountKeys) forgets it
 export const tourDone = (pk, storage = globalThis.localStorage) => { try { return storage?.getItem(`${TOUR_KEY}:${pk}`) === "1" } catch { return true } }
-export const markTourDone = (pk, storage = globalThis.localStorage) => { try { storage?.setItem(`${TOUR_KEY}:${pk}`, "1") } catch {} }
+export const markTourDone = (pk, storage = globalThis.localStorage) => { try { storage?.setItem(`${TOUR_KEY}:${pk}`, "1"); storage?.removeItem(`${TOUR_OWED}:${pk}`) } catch {} }
+// Kept the moment an account's first steps finish (StartStep), so a window reloaded or closed before the first notes
+// drew still gets its tour once they do. Only that writes it: an account brought in, or switched to, is never owed one.
+const TOUR_OWED = "nv-tour-owed" // per account too
+export const oweTour = (pk, storage = globalThis.localStorage) => { try { storage?.setItem(`${TOUR_OWED}:${pk}`, "1") } catch {} }
+/** Does this account still have its tour to see? Made here (in this page load or an earlier one) and never closed. */
+export const tourOwed = (pk, storage = globalThis.localStorage) => { try { return storage?.getItem(`${TOUR_OWED}:${pk}`) === "1" && !tourDone(pk, storage) } catch { return false } }
 
 // The notification question (Apple NotificationAsk): once per browser, after you're in, never over the tour or the
 // first-run screens, after 2 s with nothing else up. The switch is set by the answer, never turned on before it.

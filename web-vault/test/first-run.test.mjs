@@ -3,7 +3,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
-import { BRING_ACCOUNT, TOUR, tourDone, markTourDone, notifyAction, notifyAsked, markNotifyAsked, QUIET_MS, NOTIFY_ASKED } from "../src/net/first-run.js"
+import { BRING_ACCOUNT, TOUR, tourDone, markTourDone, oweTour, tourOwed, notifyAction, notifyAsked, markNotifyAsked, QUIET_MS, NOTIFY_ASKED } from "../src/net/first-run.js"
 
 const mem = () => { const m = new Map(); return { m, get length() { return m.size }, key: i => [...m.keys()][i] ?? null, getItem: k => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: k => m.delete(k) } }
 const src = f => readFileSync(new URL(`../${f}`, import.meta.url), "utf8")
@@ -32,6 +32,28 @@ test("the tour: once per new account, kept per account so sign-out forgets it", 
   const main = src("main.jsx")
   assert.match(main, /if \(madeHere && !tourDone\(session\.pubkey\)\) setTour\(true\)/, "only an account made here")
   assert.match(main, /<NotifyAsk busy=\{tour\} \/>/, "the notification question waits for the tour")
+})
+
+test("a reload or a closed window before the first notes doesn't lose the tour; once closed it never comes back", async () => {
+  const { accountKeys } = await import("../src/haven/vault.js")
+  const s = mem(), A = "a".repeat(64), B = "b".repeat(64)
+  assert.equal(tourOwed(A, s), false, "an existing account is never owed one")
+  oweTour(A, s)
+  assert.equal(tourOwed(A, s), true, "kept, so the next page load still shows it")
+  assert.equal(tourOwed(B, s), false, "another account after a switch isn't")
+  assert.ok(accountKeys(A, s).includes(`nv-tour-owed:${A}`), "sign-out forgets it")
+  markTourDone(A, s)
+  assert.equal(tourOwed(A, s), false, "finished, skipped or Escape: never again")
+  assert.equal(accountKeys(A, s).includes(`nv-tour-owed:${A}`), false)
+  oweTour(A, s)
+  assert.equal(tourOwed(A, s), false, "done wins even if the mark came back")
+  const broken = { getItem() { throw new Error("no storage") }, setItem() { throw new Error("no storage") } }
+  assert.equal(tourOwed(A, broken), false, "storage that can't be read shows no tour")
+  const main = src("main.jsx")
+  assert.match(main, /const madeHere = !!firstEvents \|\| tourOwed\(session\.pubkey\)/, "this page load or an earlier one")
+  const step = src("src/screens/new-person/StartStep.jsx")
+  assert.match(step, /oweTour\(session\.pubkey\)[^\n]*\n\s*endNewPerson\(session\.pubkey\)\n\s*onDone\(events\)/, "owed before the steps end, only when this page made the account's first events")
+  assert.equal((step.match(/oweTour\(/g) ?? []).length, 1, "not for an account a relay already knew (onDone(null))")
 })
 
 test("the notification question: once, after you're in, never over the tour, after 2 s of quiet", () => {
