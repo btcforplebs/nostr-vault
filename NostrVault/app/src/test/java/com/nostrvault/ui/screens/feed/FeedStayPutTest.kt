@@ -74,4 +74,12 @@ class FeedStayPutTest {
         assertFalse(src.contains("autoLoad() && isAtTop()"))
         assertTrue(src.contains("applyHoldingReadRow"))
     }
+
+    /** Posts going in above the reader, also right after Show fewer, moved the feed down by the cards behind the toolbar. */
+    @Test
+    fun `the row held is the one below the toolbar, not one drawn behind it`() {
+        val drawn = listOf(8 to "behind1", 9 to "behind2", 10 to "read", 11 to "next")
+        assertEquals("read", FeedStayPut.readRow(drawn, firstVisible = 10))
+        assertEquals(null, FeedStayPut.readRow(emptyList(), firstVisible = 0))
+    }
 }

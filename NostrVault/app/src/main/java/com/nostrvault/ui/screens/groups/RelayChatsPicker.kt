@@ -3,6 +3,7 @@ package com.nostrvault.ui.screens.groups
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -25,10 +27,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -86,7 +91,7 @@ internal fun RelayChatsPicker(
         ) {
             GroupPicture(iconUrl, 32.dp, NostrVaultIcons.SettingsMediaServers)
             Column(Modifier.weight(1f, fill = false).padding(start = 8.dp)) {
-                Text(relay, color = SecondaryText, fontSize = 11.sp, lineHeight = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(relay, color = SecondaryText, style = LocalTextStyle.current.merge(RelayNameLook), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(shown, color = PrimaryText, fontSize = 15.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Icon(NostrVaultIcons.ChevronDown, null, tint = PrimaryText, modifier = Modifier.padding(start = 2.dp, end = 4.dp).size(16.dp))
@@ -119,7 +124,18 @@ internal fun RelayChatsPicker(
 @Composable
 private fun PickerRow(spec: DockHoldRow, onClick: () -> Unit) = DockHoldMenuRow(spec = spec, hovered = false, onClick = onClick)
 
-/** The bar over a relay's chats: Back, the picker, then Feed (once there is one) and About. */
+/** How the bar over a relay's chats fits: a tablet's list column is narrower than most phones. */
+internal object RelayChatsBarFit {
+    /** All of the bar but the relay's name and the word Feed: Back, the gaps, the pictures and About. */
+    const val REST_DP = 272f
+    /** Feed keeps its word while the relay's whole name still fits beside it. */
+    fun showsFeedWord(barDp: Float, nameDp: Float, wordDp: Float): Boolean = barDp - REST_DP - wordDp >= nameDp
+}
+
+/**
+ * The bar over a relay's chats: Back, the picker, then Feed (once there is one) and About.
+ * When the relay's name is too long for that, Feed drops its word first (as Chats does in GroupsFeedBar).
+ */
 @Composable
 internal fun RelayChatsToolbar(
     relayName: String,
@@ -129,32 +145,51 @@ internal fun RelayChatsToolbar(
     onBack: () -> Unit,
 ) {
     val accent = LocalNostrVaultColors.current.primary
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
-    ) {
-        GlassPill {
-            IconButton(onClick = onBack, modifier = Modifier.size(40.dp)) {
-                Icon(NostrVaultIcons.Back, "Back to Messages", tint = PrimaryText, modifier = Modifier.size(22.dp))
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val style = LocalTextStyle.current
+    val shown = CleanMode.shown(relayName)
+    val (nameDp, wordDp) = remember(shown, density, style, measurer) {
+        fun width(text: String, look: TextStyle) =
+            with(density) { measurer.measure(text, style.merge(look), maxLines = 1).size.width.toDp().value }
+        width(shown, RelayNameLook) to width("Feed", FeedWordLook)
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth().statusBarsPadding()) {
+        val feedWord = RelayChatsBarFit.showsFeedWord(maxWidth.value, nameDp, wordDp)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+        ) {
+            GlassPill {
+                IconButton(onClick = onBack, modifier = Modifier.size(40.dp)) {
+                    Icon(NostrVaultIcons.Back, "Back to Messages", tint = PrimaryText, modifier = Modifier.size(22.dp))
+                }
             }
-        }
-        Spacer(Modifier.width(8.dp))
-        // Takes what the buttons leave, so a long name is cut and never pushes them off a small phone.
-        Row(Modifier.weight(1f)) {
-            RelayChatsPicker(relayName, iconUrl, chats, open = null, title = "Chats", moves = moves)
-        }
-        Spacer(Modifier.width(8.dp))
-        GlassPill {
-            if (GroupsFeedVisit.ready) TextButton(onClick = moves.onFeed) {
-                Icon(NostrVaultIcons.TabFeed, null, tint = accent, modifier = Modifier.size(20.dp))
-                Text("Feed", color = accent, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 6.dp))
+            Spacer(Modifier.width(8.dp))
+            // Takes what the buttons leave, so a long name is cut and never pushes them off a small phone.
+            Row(Modifier.weight(1f)) {
+                RelayChatsPicker(relayName, iconUrl, chats, open = null, title = "Chats", moves = moves)
             }
-            IconButton(onClick = moves.onAbout, modifier = Modifier.size(40.dp)) {
-                Icon(NostrVaultIcons.Info, "About ${CleanMode.shown(relayName)}", tint = accent, modifier = Modifier.size(24.dp))
+            Spacer(Modifier.width(8.dp))
+            GlassPill {
+                if (GroupsFeedVisit.ready) {
+                    if (feedWord) TextButton(onClick = moves.onFeed) {
+                        Icon(NostrVaultIcons.TabFeed, null, tint = accent, modifier = Modifier.size(20.dp))
+                        Text("Feed", color = accent, style = style.merge(FeedWordLook), modifier = Modifier.padding(start = 6.dp))
+                    } else IconButton(onClick = moves.onFeed, modifier = Modifier.size(40.dp)) {
+                        Icon(NostrVaultIcons.TabFeed, "Feed", tint = accent, modifier = Modifier.size(24.dp))
+                    }
+                }
+                IconButton(onClick = moves.onAbout, modifier = Modifier.size(40.dp)) {
+                    Icon(NostrVaultIcons.Info, "About $shown", tint = accent, modifier = Modifier.size(24.dp))
+                }
             }
         }
     }
 }
+
+private val RelayNameLook = TextStyle(fontSize = 11.sp, lineHeight = 13.sp)
+private val FeedWordLook = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
 
 /** A chat's title: the same picker, naming the chat. */
 @Composable
