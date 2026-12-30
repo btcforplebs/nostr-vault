@@ -8,7 +8,7 @@ struct GroupSearchHit: Identifiable {
     let excerpt: String?
     /// The matched message, which the chat opens at.
     var messageID: String? = nil
-    var id: String { GroupInboxSection.tag(entry.ref) }
+    var id: String { MessagesChat.tag(entry.ref) }
 }
 
 extension GroupService {
@@ -44,15 +44,13 @@ extension GroupService {
 /// Mac, or selected into the right pane on iPad.
 struct GroupSearchRows: View {
     let hits: [GroupSearchHit]
-    @ObservedObject var groups: GroupService
     let selectable: Bool
     @EnvironmentObject var nostrService: NostrService
 
     var body: some View {
         ForEach(hits) { hit in
-            let row = GroupRow(entry: hit.entry, groups: groups,
-                               unread: GroupSeenStore.shared.isUnread(hit.entry.ref, account: groups.account, groups: groups),
-                               muting: GroupMuteStore.shared.current(hit.entry.ref, account: groups.account),
+            let row = GroupRow(chat: MessagesRelays.shared.chat(hit.entry.ref)
+                                   ?? MessagesChat(ref: hit.entry.ref, name: hit.entry.name ?? hit.entry.ref.groupId),
                                match: hit.excerpt)
             Group {
                 if selectable {

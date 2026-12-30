@@ -19,6 +19,8 @@ final class RelayPageReader: ObservableObject {
     /// Nobody answered at the relay's address.
     @Published private(set) var unreachable = false
 
+    /// Messages shows only the groups: what else the relay runs isn't looked up.
+    private let groupsOnly: Bool
     private var book: RelayGroupBook
     private var relayKey = GroupRouting.RelayKey.unknown
     private var socket: RelayPageSocket?
@@ -29,19 +31,20 @@ final class RelayPageReader: ObservableObject {
 
     private enum Sub { static let list = "rp-list", voice = "rp-voice", last = "rp-last-", live = "rp-live" }
 
-    init(relayURL: String) {
+    init(relayURL: String, groupsOnly: Bool = false) {
+        self.groupsOnly = groupsOnly
         self.relayURL = relayURL
         book = RelayGroupBook(relayURL: relayURL)
     }
 
     func start() {
         guard checks == nil else { return }
-        let url = relayURL
+        let url = relayURL, onlyGroups = groupsOnly
         checks = Task { [weak self] in
             guard await RelayPageChecks.allows(url), !Task.isCancelled else { self?.unreachable = true; return }
             let store = RelayPageStore.shared
             let kept = store.answer(url)
-            var info = kept == nil ? nil : store.info(url)
+            var info = kept == nil && !onlyGroups ? nil : store.recentInfo(url)
             if info == nil {
                 info = await RelayPageChecks.info(url).info
                 guard !Task.isCancelled else { return }
@@ -55,6 +58,7 @@ final class RelayPageReader: ObservableObject {
             }
             self.unreachable = false
             self.connect(info)
+            if self.groupsOnly { return }
             if let kept { self.show(kept); return }
             let result = await RelayPageChecks.run(url, info: info)
             guard !Task.isCancelled else { return }

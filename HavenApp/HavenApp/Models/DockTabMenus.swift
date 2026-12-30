@@ -12,77 +12,70 @@ struct DockMenuItem: Equatable {
     var current = false
     /// A thin line under this row, as drawn.
     var dividerBelow = false
+    /// A group relay: its own picture replaces the symbol.
+    var isRelay = false
+    var picture: URL?
 }
 
 // MARK: - Messages
 
-/// Swipe up on Messages: DM first, then every joined group by name, a red
-/// dot on each with something unread. The same lists, names and dots as the
-/// Messages screen's top-left menu (`MessagesPickerMenu`).
+/// Swipe up on Messages: Messages, then your group relays past a line, the
+/// most recently active nearest the finger, a red dot on each with something
+/// unread. The same relays, order and names as the row on top of Messages
+/// (`MessagesRelays`).
 enum MessagesDockMenu {
-    static let directID = "direct"
-    static let groupPrefix = "group:"
-    /// The row that opens the Groups list, when not every group fits.
-    static let allGroupsID = "groups"
+    static let inboxID = "inbox"
+    static let relayPrefix = "relay:"
 
-    struct GroupRow: Equatable {
-        let ref: GroupRef
+    struct RelayRow: Equatable {
+        let url: String
         let name: String
+        var icon: URL?
         let unread: Bool
     }
 
+    /// What Messages is asked to show: a menu row, or a chat from a link,
+    /// a notification or a group's page.
     enum Pick: Equatable {
-        case direct
+        case inbox
+        case relay(String)
         case group(GroupRef)
-        /// The Groups list (the menu had no room for every group).
-        case allGroups
     }
 
-    /// `showing` is the list on screen when Messages is the tab you are on,
-    /// nil otherwise; only DM can be marked current (a group opens over the
-    /// Groups list, which has no row here).
+    /// `showing` is what Messages is on when it is the tab you are on, nil
+    /// otherwise.
     ///
-    /// `maxRows` is how many rows fit on screen. With more groups than fit
-    /// (about 17 on an iPhone ran off the top), the unread groups are kept
-    /// first, then the rest in list order, and the top row is All groups,
-    /// which opens the Groups list and carries the dot of any group left out.
-    static func items(directUnread: Bool, groups: [GroupRow], showing: MessagesTab?,
-                      maxRows: Int = .max) -> [DockMenuItem] {
-        var rows = [DockMenuItem(id: directID, title: "DM", symbol: "bubble.left.and.bubble.right",
-                                 unread: directUnread, current: showing == .direct)]
-        let shown = fitting(groups, room: maxRows - 1)
-        rows += shown.map {
-            DockMenuItem(id: groupPrefix + $0.ref.canonicalId, title: $0.name, symbol: "person.2",
-                         unread: $0.unread)
-        }
-        if shown.count < groups.count {
-            let leftOut = groups.filter { g in !shown.contains { $0.ref == g.ref } }
-            rows.append(DockMenuItem(id: allGroupsID, title: "All groups", symbol: "ellipsis.circle",
-                                     unread: leftOut.contains(where: \.unread)))
-        }
-        return rows
+    /// `maxRows` is how many rows fit on screen. With more relays than fit,
+    /// the unread ones are kept first, then the rest, all in their order, and
+    /// the Messages row carries the dot of any left out: its screen has them all.
+    static func items(directUnread: Bool, relays: [RelayRow], showing: Pick?, maxRows: Int = .max) -> [DockMenuItem] {
+        let shown = fitting(relays, room: maxRows - 1)
+        let leftOut = shown.count < relays.count
+            && relays.contains { r in r.unread && !shown.contains { $0.url == r.url } }
+        return [DockMenuItem(id: inboxID, title: "Messages", symbol: "bubble.left.and.bubble.right",
+                             unread: directUnread || leftOut, current: showing == .inbox)]
+            + shown.enumerated().map { i, relay in
+                DockMenuItem(id: relayPrefix + relay.url, title: relay.name, symbol: "server.rack",
+                             unread: relay.unread, current: showing == .relay(relay.url),
+                             dividerBelow: i == 0, isRelay: true, picture: relay.icon)
+            }
     }
 
-    /// The groups that fit in `room` rows, in list order: all of them when
-    /// they fit, otherwise one row goes to All groups and the rest are
-    /// filled unread first.
-    static func fitting(_ groups: [GroupRow], room: Int) -> [GroupRow] {
-        guard groups.count > room else { return groups }
-        let take = max(0, room - 1)
-        let unread = groups.indices.filter { groups[$0].unread }
-        let read = groups.indices.filter { !groups[$0].unread }
-        let kept = Set((unread + read).prefix(take))
-        return groups.indices.filter(kept.contains).map { groups[$0] }
+    static func fitting(_ relays: [RelayRow], room: Int) -> [RelayRow] {
+        guard relays.count > room else { return relays }
+        let unread = relays.indices.filter { relays[$0].unread }
+        let read = relays.indices.filter { !relays[$0].unread }
+        let kept = Set((unread + read).prefix(max(0, room)))
+        return relays.indices.filter(kept.contains).map { relays[$0] }
     }
 
-    /// The row's id back to what it opens; nil for a group that has left
+    /// The row's id back to what it opens; nil for a relay that has left
     /// the list since the menu opened.
-    static func pick(_ id: String, groups: [GroupRef]) -> Pick? {
-        if id == directID { return .direct }
-        if id == allGroupsID { return .allGroups }
-        guard id.hasPrefix(groupPrefix) else { return nil }
-        let canonical = String(id.dropFirst(groupPrefix.count))
-        return groups.first { $0.canonicalId == canonical }.map(Pick.group)
+    static func pick(_ id: String, relays: [String]) -> Pick? {
+        if id == inboxID { return .inbox }
+        guard id.hasPrefix(relayPrefix) else { return nil }
+        let url = String(id.dropFirst(relayPrefix.count))
+        return relays.contains(url) ? .relay(url) : nil
     }
 }
 
@@ -152,8 +145,7 @@ enum DockMenuPlacement {
 
 /// How many hold-menu rows fit in the room the screen leaves: the rows are
 /// 42 pt with 2 pt between them, inside 6 pt of padding, 10 pt clear of the
-/// tab and 12 pt clear of the safe area's top. Never fewer than 3 (DM, one
-/// group, All groups).
+/// tab and 12 pt clear of the safe area's top. Never fewer than 3.
 enum DockMenuRoom {
     static let rowHeight: Double = 44
     static let chrome: Double = 6 * 2 + 10 + 12

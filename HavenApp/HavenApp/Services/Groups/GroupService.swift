@@ -141,6 +141,7 @@ final class GroupService: ObservableObject {
             #endif
             followUnreadBadge(into: &lifecycle)
             followLiveBadge(into: &lifecycle)
+            MessagesRelays.shared.start()
         }
         let active = ConfigService.shared.activeAccountHexPubkey
         guard started, active == account else {
@@ -183,9 +184,10 @@ final class GroupService: ObservableObject {
         outgoing = Self.unsent(account: next)
         entries = []
         updateRelayKeys()
-        guard !next.isEmpty else { return }
+        guard !next.isEmpty else { return MessagesRelays.shared.refresh() }
         requested = GroupRequestStore.load(account: next).requests
         apply(GroupListStore.load(account: next).shown)
+        MessagesRelays.shared.refresh()
         Task { await refreshList() }
     }
 

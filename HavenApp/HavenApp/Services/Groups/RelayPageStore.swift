@@ -30,6 +30,12 @@ final class RelayPageStore: ObservableObject {
 
     func info(_ relayURL: String) -> RelayPageInfo? { entries[relayURL]?.info }
 
+    /// Its info page as read within the last day.
+    func recentInfo(_ relayURL: String, now: Date = Date()) -> RelayPageInfo? {
+        guard let entry = entries[relayURL], now.timeIntervalSince(entry.usedAt) < Self.keptFor else { return nil }
+        return entry.info
+    }
+
     /// The relay's own name, or its host.
     func name(_ relayURL: String) -> String {
         if let name = entries[relayURL]?.info.name, !name.isEmpty { return name }

@@ -3,7 +3,7 @@ import SwiftUI
 // MARK: - Messages and WoT swipe-up menus
 
 /// The Messages and WoT tabs with their swipe-up menus (Logen 2026-12-03):
-/// a tap is still the tab's tap; a swipe up opens DM and the groups, or the
+/// a tap is still the tab's tap; a swipe up opens Messages and your relays, or the
 /// web's levels and Search (`MessagesTabHoldItem`, `WOTTabHoldItem`).
 extension BottomTabBar {
     func messagesHoldItem(beside: Bool = false) -> some View {

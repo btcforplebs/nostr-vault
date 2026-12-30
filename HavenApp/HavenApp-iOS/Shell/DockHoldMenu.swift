@@ -15,6 +15,8 @@ struct DockHoldEntry: Identifiable, Equatable {
     /// Set for an account row: its picture replaces the symbol.
     var avatarHex: String?
     var avatarURL: URL?
+    /// A group relay: `avatarURL` is its picture, or a neutral mark without one.
+    var isRelay = false
     /// A thin line under this row, as drawn: it ends a group (the account
     /// menu's settings rows, above the accounts).
     var dividerBelow = false
