@@ -14,8 +14,10 @@ import { cleanRelays, MAX_RELAYS } from "./relays-feed.js"
 // to themselves (haven-go/picked_only.go). Without it their two-way sync uploads the post to the owner's other relays.
 export const PICKED_ONLY_TAG = Object.freeze(["nostr-vault", "picked-relays-only"])
 
+export const isPickedOnly = tags => (tags ?? []).some(t => t[0] === PICKED_ONLY_TAG[0] && t[1] === PICKED_ONLY_TAG[1])
+
 /** `tags` with the mark, never twice. */
-export const markPickedOnly = tags => tags.some(t => t[0] === PICKED_ONLY_TAG[0] && t[1] === PICKED_ONLY_TAG[1]) ? tags : [...tags, [...PICKED_ONLY_TAG]]
+export const markPickedOnly = tags => isPickedOnly(tags) ? tags : [...tags, [...PICKED_ONLY_TAG]]
 
 const now = () => Math.floor(Date.now() / 1000)
 const NOT_KEPT = { ok: true, message: "", skipped: true }
