@@ -7,6 +7,7 @@ extension FeedView {
     var groupsFeedView: some View {
         var actions = feedActionsValue
         actions.fetchMissingNote = { GroupsFeedModel.shared.lookUp($0) }
+        actions.hidesMissingParents = true
         actions.retryMissingNote = { GroupsFeedModel.shared.lookUp($0) }
         return GroupsFeedView(isAtTop: isAtTop) { note in
             groupsFeedRow(note)

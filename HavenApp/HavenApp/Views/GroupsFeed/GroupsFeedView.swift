@@ -32,7 +32,7 @@ struct GroupsFeedView<Row: View, Grid: View, TrustItems: View>: View {
     var body: some View {
         following
             .task(id: store.page.relays) { await GroupsFeedRelayIcons.shared.load(store.page.relays.compactMap(\.icon)) }
-            .onReceive(feedService.ownFeedRefresh) { model.reload() }
+            .onReceive(feedService.ownFeedRefresh) { model.refresh() }
             .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("BlockedAccountsUpdated"))) { _ in model.pruneBlocked() }
             .onReceive(TrustPathService.webChanged) { model.regate() }
             .onChange(of: configService.config.globalShowsEveryone) { _, _ in model.regate() }

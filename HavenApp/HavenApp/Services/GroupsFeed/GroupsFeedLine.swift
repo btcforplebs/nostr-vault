@@ -21,7 +21,7 @@ final class GroupsFeedLine {
     private var standing: [(sub: String, text: String)] = []
     /// One-time questions not answered yet, sent again after a drop.
     private var asked: [(sub: String, text: String)] = []
-    private var isOpen = false
+    private(set) var isOpen = false
 
     /// `onFrame` runs on `queue`; `onClosed` and `onFailed` on the main thread.
     init(address: String, queue: DispatchQueue, onFrame: @escaping (String, Frame) -> Void,
@@ -61,6 +61,12 @@ final class GroupsFeedLine {
         guard let text = Self.req(sub, filters) else { return }
         standing.append((sub, text))
         if isOpen { client.send(text: text) }
+    }
+
+    /// Asks a standing question again on the open line.
+    func renew(_ sub: String) {
+        guard isOpen, let text = standing.first(where: { $0.sub == sub })?.text else { return }
+        client.send(text: text)
     }
 
     /// Asked once; `done` when it was answered.

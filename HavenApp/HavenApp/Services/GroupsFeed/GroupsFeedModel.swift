@@ -41,6 +41,10 @@ final class GroupsFeedModel: ObservableObject {
     private var latest = GroupsFeedBook.Shown()
     private var end = FeedPageEnd()
     private var headDone = false
+    private var dialled = Date.distantPast
+    /// Refreshes asked on the open line, and the last one answered.
+    private var asking = 0
+    private var answered = 0
     private var generation = 0
     private var page = 0
     private var autoPages = 0
@@ -123,6 +127,7 @@ final class GroupsFeedModel: ObservableObject {
             self.gaveUp(.failed)
         }
         self.line = line
+        dialled = Date()
         line.keep(Sub.head, GroupsFeedRules.newest())
         if address == relay { line.keep(Sub.live, RelayServiceRules.liveFilters) }
         line.open()
@@ -152,7 +157,23 @@ final class GroupsFeedModel: ObservableObject {
         lookups.end()
     }
 
-    /// Pull to refresh, or Try again: a new line, what is on screen stays.
+    /// Pull to refresh, or back on the feed: asked again on the line that is
+    /// open. A new one only when it is down or doesn't answer.
+    func refresh() {
+        guard let line else { return reload() }
+        // Still opening: that is the refresh.
+        if !headDone, Date().timeIntervalSince(dialled) < 10 { return }
+        guard line.isOpen, headDone else { return reload() }
+        asking += 1
+        let (gen, ask) = (generation, asking)
+        line.renew(Sub.head)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
+            guard let self, self.generation == gen, self.asking == ask, self.answered < ask else { return }
+            self.reload()
+        }
+    }
+
+    /// Try again: a new line, what is on screen stays.
     func reload() {
         guard !address.isEmpty else { return }
         close()
@@ -280,6 +301,7 @@ final class GroupsFeedModel: ObservableObject {
         if sub == Sub.live { GroupsFeedLive.shared.listed(on: address); return }
         if sub.hasPrefix(Sub.find) { line?.done(sub); lookups.ended(sub); return }
         if sub == Sub.head {
+            answered = asking
             if let refused { gaveUp(.closed(reason: refused)); return }
             headDone = true
             queue.async { [weak self, book] in

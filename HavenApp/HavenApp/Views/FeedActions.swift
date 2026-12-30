@@ -96,6 +96,9 @@ struct FeedActions {
 
     // Missing content fetching
     var fetchMissingNote: (String) -> Void = { _ in }
+    /// No loading rows or Retry above a reply whose parent isn't on hand: one
+    /// relay's feed (Groups) often hasn't got it.
+    var hidesMissingParents = false
     /// Same as `fetchMissingNote`, but bypasses the 30s retry throttle — for a
     /// user-initiated Retry tap, not the automatic on-appear fetch.
     var retryMissingNote: (String) -> Void = { _ in }
