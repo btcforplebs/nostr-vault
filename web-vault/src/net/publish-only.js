@@ -10,6 +10,13 @@ import { checkSigned } from "./sync.js"
 import { withRelayHints } from "./relay-hints.js"
 import { cleanRelays, MAX_RELAYS } from "./relays-feed.js"
 
+// The mark the iPhone and Android add too (PickedOnlyMark.swift / .kt): the owner's vaults keep a post that carries it
+// to themselves (haven-go/picked_only.go). Without it their two-way sync uploads the post to the owner's other relays.
+export const PICKED_ONLY_TAG = Object.freeze(["nostr-vault", "picked-relays-only"])
+
+/** `tags` with the mark, never twice. */
+export const markPickedOnly = tags => tags.some(t => t[0] === PICKED_ONLY_TAG[0] && t[1] === PICKED_ONLY_TAG[1]) ? tags : [...tags, [...PICKED_ONLY_TAG]]
+
 const now = () => Math.floor(Date.now() / 1000)
 const NOT_KEPT = { ok: true, message: "", skipped: true }
 
@@ -19,7 +26,7 @@ export async function publishOnly(vault, signer, pubkey, kind, content, urls, ta
   const to = cleanRelays(urls, MAX_RELAYS)
   if (!to.length) throw new Error("No relays picked for this post, so it wasn't sent.")
   const hinted = await withRelayHints(tags, kind, { vault, relays: to })
-  const template = { kind, created_at: now(), tags: appendClientTag(hinted, kind), content }
+  const template = { kind, created_at: now(), tags: appendClientTag(markPickedOnly(hinted), kind), content }
   const event = checkSigned(await signer.signEvent(template), template, pubkey)
   return sendOnly(event, to, publish)
 }
