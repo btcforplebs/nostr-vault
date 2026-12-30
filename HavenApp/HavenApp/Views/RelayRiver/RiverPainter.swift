@@ -259,8 +259,8 @@ struct RiverPainter {
         }
         let second = under?.measure(in: CGSize(width: 400, height: 40)) ?? .zero
         let width = max(box.width, second.width)
-        // A name at the edge moves in rather than going missing.
-        p.x = min(max(p.x, width / 2 + 4), size.width - width / 2 - 4)
+        // The name of something at the edge moves in rather than going missing.
+        if p.x >= 0, p.x <= size.width { p.x = min(max(p.x, width / 2 + 4), size.width - width / 2 - 4) }
         let frame = CGRect(x: p.x - width / 2, y: p.y, width: width, height: box.height + second.height)
         guard must || (frame.minX > 2 && frame.maxX < size.width - 2 && !names.contains { $0.intersects(frame) }) else { return }
         names.append(frame)
