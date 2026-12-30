@@ -46,6 +46,11 @@ data class LiveStream(
     val authorPubkey: String = hostPubkey,
     /** Who the event names as host, whether or not they count as live. Kept for blocking. */
     val namedHost: String = hostPubkey,
+    /**
+     * The group relay it was opened from (RelayServiceRules.liveCandidates):
+     * "Share as a note" goes only there, also after minimizing. Null elsewhere.
+     */
+    val groupRelay: String? = null,
 ) {
     /**
      * Following and the Web of Trust: who signed the stream or its host is one

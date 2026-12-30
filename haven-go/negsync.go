@@ -477,8 +477,8 @@ func (s *outboxNegStore) QuerySync(ctx context.Context, f nostr.Filter) ([]*nost
 }
 
 // QueryEvents is the up-direction source: only broadcastable events may leave
-// the device. Gift wraps, ephemeral kinds, NIP-70 protected events and
-// anything by a brought-over account (copy-brought.json) are dropped — they may be listed as haves in the vector, but they are never
+// the device. Gift wraps, ephemeral kinds, NIP-70 protected events, posts for
+// chosen relays only, group messages (picked_only.go) and anything by a brought-over account (copy-brought.json) are dropped — they may be listed as haves in the vector, but they are never
 // yielded for upload.
 func (s *outboxNegStore) QueryEvents(ctx context.Context, f nostr.Filter) (chan *nostr.Event, error) {
 	ch, err := s.outbox.QueryEvents(ctx, f)
@@ -492,7 +492,7 @@ func (s *outboxNegStore) QueryEvents(ctx context.Context, f nostr.Filter) (chan 
 	go func() {
 		defer close(out)
 		for ev := range ch {
-			if ev.Kind == nostr.KindGiftWrap || nostr.IsEphemeralKind(ev.Kind) || nip70.IsProtected(*ev) {
+			if ev.Kind == nostr.KindGiftWrap || nostr.IsEphemeralKind(ev.Kind) || nip70.IsProtected(*ev) || staysWhereSent(ev) {
 				continue
 			}
 			if _, b := brought[ev.PubKey]; b {

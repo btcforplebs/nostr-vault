@@ -2,6 +2,7 @@ package com.nostrvault.service
 
 import android.util.Log
 import com.nostrvault.data.model.FeedNote
+import com.nostrvault.data.model.PickedOnlyMark
 import com.nostrvault.service.NostrService.Companion.TAG
 import com.nostrvault.service.deleted.DeletedPost
 import com.nostrvault.service.deleted.DeletedPostsStore
@@ -55,7 +56,7 @@ import kotlin.coroutines.resume
      * signed event again ([undeletesSent]) instead of a second post.
      */
     suspend fun NostrService.undelete(post: DeletedPost, store: DeletedPostsStore, feedService: FeedService): Boolean {
-        if (post.pubkey != activeHexPubkey) return false
+        if (post.pubkey != activeHexPubkey || PickedOnlyMark.isOn(post.tags)) return false
         val event = undeletesSent[post.id] ?: signUndelete(post)?.also { undeletesSent[post.id] = it } ?: return false
         val outcome = suspendCancellableCoroutine { cont ->
             postEvent(event) { if (cont.isActive) cont.resume(it) }

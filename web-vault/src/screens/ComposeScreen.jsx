@@ -9,7 +9,7 @@
 // Write / Preview switch on a phone, where the keyboard owns the bottom half).
 import { useCallback, useEffect, useRef, useState } from "preact/hooks"
 import { publishNote, republish, sameUnsent } from "../net/sync.js"
-import { publishOnly, republishOnly } from "../net/publish-only.js"
+import { markPickedOnly, publishOnly, republishOnly } from "../net/publish-only.js"
 import { composeRelays } from "../net/relays-feed.js"
 import { RelaysOnlyLine } from "./compose/RelaysOnlyLine.jsx"
 import { NOTE_SENT_EVENT, composeTarget, findNote, quoteOf, replyTags } from "../net/actions.js"
@@ -467,7 +467,7 @@ function NoteCompose({ ctx, fixed = null, inline = false }) {
     try {
       // The same note again after no relay took it: that signed note is sent again, not a second one (it's already in
       // this browser's vault).
-      const again = sameUnsent(unsent.current, { content, tags }) ? unsent.current : null
+      const again = sameUnsent(unsent.current, { content, tags: onlyTo ? markPickedOnly(tags) : tags }) ? unsent.current : null
       const sent = onlyTo ? await (again ? republishOnly(again, onlyTo) : publishOnly(ctx.vault, signer, ctx.session.pubkey, 1, content, onlyTo, tags))
         : again ? await republish(again, ctx.account.relays.write)
         : await publishNote(ctx.vault, signer, ctx.session.pubkey, content, ctx.account.relays.write, tags)

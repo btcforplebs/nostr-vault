@@ -142,6 +142,8 @@ final class RelayPageTests: XCTestCase {
         XCTAssertEqual(live([stream("a", address: "https://groups.example/stream/live/\(host).m3u8?x=1")]), [])
         XCTAssertEqual(live([stream("a")], blocked: [host]), [])
         XCTAssertEqual(Rules.liveCandidates([stream("a")], relayURL: url + "/path", blocked: []).count, 0)
+        XCTAssertEqual(Rules.liveCandidates([stream("a")], relayURL: url, blocked: []).map(\.groupRelay), [url], "a note sharing it goes only there")
+        XCTAssertNil(stream("a").groupRelay, "not from Groups")
     }
 
     // MARK: Groups

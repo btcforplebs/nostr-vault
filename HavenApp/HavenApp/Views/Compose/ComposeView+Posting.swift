@@ -243,6 +243,9 @@ extension ComposeView {
             // NIP-92 `imeta`, one per uploaded attachment, in content order.
             tags.append(contentsOf: NoteTagging.imetaTags(for: mediaDescriptors))
 
+            // For picked relays only: marked, so no Vault of yours sends it on.
+            tags.append(contentsOf: PickedOnlyMark.tags(for: effectiveTargetRelays))
+
             // 3. Mine PoW + Sign — but not as an account switched to during the
             // upload: that would ask the new account's signer to sign this note.
             let accountUnchanged = await MainActor.run {

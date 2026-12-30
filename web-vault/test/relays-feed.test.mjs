@@ -3,12 +3,15 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
-import { finalizeEvent, generateSecretKey, getPublicKey } from "nostr-tools/pure"
+import { finalizeEvent, generateSecretKey, getPublicKey, verifyEvent } from "nostr-tools/pure"
 import { MAX_RELAYS, relaysFeedUrl, cleanRelays, loadRelaysFeed, saveRelaysFeed, yourRelays, relaysLabel, composeHrefFor, composeRelays, addressRelays,
   setComposeRelays, composeRelaysNow, onComposeRelays, withRelays } from "../src/net/relays-feed.js"
 import { feedRelays, feedFilter, feedKey, trustScoped, liveFilters, liveKeeps, fetchStrangerFeed, FEED_ORDER } from "../src/net/feeds.js"
 import { composeType } from "../src/screens/compose/compose-types.js"
-import { publishOnly, republishOnly } from "../src/net/publish-only.js"
+import { pool } from "../src/net/pool.js"
+import { publishKind, sameUnsent } from "../src/net/sync.js"
+import { POLL_KIND } from "../src/components/polls.js"
+import { markPickedOnly, PICKED_ONLY_TAG, publishOnly, republishOnly } from "../src/net/publish-only.js"
 
 const memStorage = () => { const m = new Map(); return { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: k => m.delete(k), keys: () => [...m.keys()] } }
 const ME = "a".repeat(64), OTHER = "b".repeat(64)
@@ -154,6 +157,40 @@ test("publishOnly sends to exactly the picked relays: no vault copy, no fallback
   await assert.rejects(publishOnly(vault, { signEvent: async t => { signed = true; return finalizeEvent(t, sk) } }, pk, 1, "x", ["junk"], [], { publish }))
   assert.equal(signed, false, "nothing is signed with no relay to send to")
   assert.doesNotMatch(src("net/publish-only.js"), /sendToInboxes|publishRelays|RECOMMENDED_RELAYS|outbox\.event/)
+})
+
+test("a note and a poll for the picked relays carry the mark the vaults go by; an ordinary post doesn't", async t => {
+  const sk = generateSecretKey(), pk = getPublicKey(sk)
+  const signer = { signEvent: async t => finalizeEvent(t, sk) }
+  const marks = ev => ev.tags.filter(t => t[0] === "nostr-vault")
+  const publish = urls => urls.map(() => Promise.resolve("ok"))
+  for (const [kind, tags] of [[1, [["t", "x"]]], [POLL_KIND, [["option", "1", "yes"], ["relay", "wss://a.com"]]]]) {
+    const { event } = await publishOnly({}, signer, pk, kind, "hello", ["wss://a.com"], tags, { publish })
+    assert.deepEqual(marks(event), [["nostr-vault", "picked-relays-only"]], `kind ${kind}`)
+    assert.ok(verifyEvent(event), "signed with the mark in it")
+    for (const [name, value] of tags) assert.ok(event.tags.some(x => x[0] === name && x[1] === value))
+  }
+  assert.deepEqual(markPickedOnly([[...PICKED_ONLY_TAG]]), [["nostr-vault", "picked-relays-only"]], "never twice")
+
+  t.mock.method(pool, "publish", publish) // publishKind has no stub of its own: nothing leaves this test
+  const vault = { outbox: { event: async () => ({ ok: true, message: "" }), query: async () => [] } }
+  for (const kind of [1, POLL_KIND]) {
+    const { event } = await publishKind(vault, signer, pk, kind, "hello", [], [["t", "x"]])
+    assert.deepEqual(marks(event), [], `ordinary kind ${kind}`)
+  }
+})
+
+test("Post again after no relay took it sends the same marked note, and never crosses between marked and ordinary", async () => {
+  const sk = generateSecretKey(), pk = getPublicKey(sk)
+  const signer = { signEvent: async t => finalizeEvent(t, sk) }
+  const publish = urls => urls.map(() => Promise.reject(new Error("offline")))
+  const tags = [["t", "x"]]
+  const { event } = await publishOnly({}, signer, pk, 1, "hello", ["wss://a.com"], tags, { publish })
+  assert.ok(sameUnsent(event, { content: "hello", tags: markPickedOnly(tags) }))
+  assert.ok(!sameUnsent(event, { content: "hello", tags }), "a marked note isn't sent again as an ordinary one")
+  const ordinary = finalizeEvent({ kind: 1, created_at: 1, tags, content: "hello" }, sk)
+  assert.ok(!sameUnsent(ordinary, { content: "hello", tags: markPickedOnly(tags) }), "nor an unmarked one to the picked relays")
+  assert.match(src("screens/ComposeScreen.jsx"), /sameUnsent\(unsent\.current, \{ content, tags: onlyTo \? markPickedOnly\(tags\) : tags \}\)/)
 })
 
 test("the Post buttons and the composers are wired to the Relays feed", () => {

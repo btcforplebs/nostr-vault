@@ -136,6 +136,8 @@ class RelayPageTest {
         assertTrue(live(stream("a", address = "https://groups.example/stream/live/$host.m3u8?x=1")).isEmpty())
         assertTrue(live(stream("a"), blocked = setOf(host)).isEmpty())
         assertTrue(live(stream("a"), on = "$url/path").isEmpty())
+        assertEquals("a note sharing it goes only there", listOf(url), rules.liveCandidates(listOf(stream("a")), url, emptySet()).map { it.groupRelay })
+        assertNull("not from Groups", stream("a").groupRelay)
     }
 
     private var n = 0

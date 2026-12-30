@@ -264,6 +264,7 @@ enum RelayServiceRules {
                     && $0.streamingURL?.absoluteString.lowercased() == "\(base)/stream/live/\($0.authorPubkey.lowercased()).m3u8"
             }
             .sorted { ($0.createdAt, $0.address) > ($1.createdAt, $1.address) }
+            .map { var stream = $0; stream.groupRelay = relayURL; return stream }
     }
 
     /// `wss://host[:port]` as https, nil for a relay that isn't at its host's root.

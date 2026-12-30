@@ -105,6 +105,8 @@ struct QueuedMediaPost: Codable, Identifiable, Equatable {
                 byteCount: $0.byteCount
             )
         }))
+        // Here, not in `baseTags`: a post queued by an older build is marked too.
+        tags.append(contentsOf: PickedOnlyMark.tags(for: targetRelays))
         return (content, tags)
     }
 }

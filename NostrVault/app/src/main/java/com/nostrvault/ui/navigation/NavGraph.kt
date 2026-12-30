@@ -392,10 +392,11 @@ fun NostrVaultNavHost(
             val canSign = com.nostrvault.ui.components.rememberCanSign()
             val onCondensedAction: (() -> Unit)? = if (opensVaultDashboard) {
                 { feedService.requestRelayDashboard() }
-            } else if (canSign) {
-                { navController.navigate(Screen.ComposeNote.createRoute()) }
             } else {
-                null
+                // On the Feed tab, what its Post button does: in Groups and Relays only to the relays there.
+                com.nostrvault.ui.screens.feed.FeedPencil.action(currentRoute, canSign, com.nostrvault.ui.screens.feed.FeedPencil.post) {
+                    navController.navigate(Screen.ComposeNote.createRoute())
+                }
             }
 
             val density = LocalDensity.current

@@ -502,7 +502,7 @@ fun LiveStreamScreen(
                     LiveShareButton(
                         stream = stream,
                         hostName = hostName,
-                        onShareAsNote = { leaveFor { LiveStreamLeave.compose(LiveStreamShare.noteText(stream, hostName)) } },
+                        onShareAsNote = { leaveFor { LiveStreamLeave.compose(LiveStreamShare.noteText(stream, hostName), stream.groupRelay) } },
                         onOpenHost = { openProfile(stream.hostPubkey) },
                         onCopied = { viewModel.showStatus("Link copied") },
                     )

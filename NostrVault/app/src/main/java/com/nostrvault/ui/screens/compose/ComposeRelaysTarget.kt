@@ -2,6 +2,7 @@ package com.nostrvault.ui.screens
 
 import com.nostrvault.data.local.RelaysFeedRelays
 import com.nostrvault.data.model.FeedNote
+import com.nostrvault.data.model.PickedOnlyMark
 import com.nostrvault.service.BroadcastTally
 import com.nostrvault.service.NostrEvent
 import com.nostrvault.service.NostrService
@@ -26,6 +27,22 @@ object ComposeRelaysTarget {
     /** What a post with media only on this phone gets instead of the media queue. */
     const val NEEDS_HOSTED_MEDIA =
         "A Relays feed post can only go out once its media is on an outside media server. Try again when one is reachable."
+
+    private const val NOT_MARKED =
+        "Not posted. This note is now only for chosen relays, and it couldn't be signed again for them. The draft is kept."
+
+    /**
+     * [event] with its mark ([PickedOnlyMark]): never out without it, or a
+     * Vault would send it on. Only a post whose relays became known after it
+     * was signed (another device's copy of its draft) has to be signed again.
+     */
+    private suspend fun marked(nostrService: NostrService, event: NostrEvent): NostrEvent? {
+        if (PickedOnlyMark.isOn(event.tags)) return event
+        return runCatching { nostrService.signEventAsync(event.kind, event.content, event.tags + PickedOnlyMark.tags(emptyList())) }
+            .getOrNull()?.takeIf { it.pubkey == event.pubkey }
+    }
+
+    private fun noteOf(e: NostrEvent) = FeedNote.fromEvent(e.id, e.pubkey, e.content, e.tags, e.createdAt, e.kind)
 
     /**
      * The route's `relays` argument as relay addresses; null, no argument, is
@@ -88,13 +105,19 @@ object ComposeRelaysTarget {
         onFailed: (String) -> Unit,
     ) {
         scope.launch {
+            val marked = marked(nostrService, event)
+            if (marked == null) {
+                onFailed(NOT_MARKED)
+                onOutcome(BroadcastTally.Outcome.REFUSED)
+                return@launch
+            }
             val addresses = addresses(relays)
-            val answers = runCatching { nostrService.publishOnlyTo(event, addresses) }
+            val answers = runCatching { nostrService.publishOnlyTo(marked, addresses) }
                 .getOrElse { e -> addresses.map { RelayAnswer(it, false, e.message ?: "send failed") } }
             val failed = refusal(relays) ?: failure(answers)
             if (failed == null) {
                 onSent()
-                RelaysFeedPosted.accepted(note, answers.filter { it.accepted }.map { it.url })
+                RelaysFeedPosted.accepted(if (marked === event) note else noteOf(marked), answers.filter { it.accepted }.map { it.url })
                 onOutcome(BroadcastTally.Outcome.ACCEPTED)
             } else {
                 onFailed(failed)

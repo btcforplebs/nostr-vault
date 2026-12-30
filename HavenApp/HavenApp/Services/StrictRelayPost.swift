@@ -27,6 +27,11 @@ enum StrictRelayPost {
     /// or timed out. No relays at all is refused, never the normal fan-out.
     static func send(_ event: NostrEvent, to relays: [String], nostrService: NostrService,
                      completion: @escaping (Result) -> Void) {
+        // Never out without its mark: a Vault would send it on.
+        guard PickedOnlyMark.isOn(event.tags) else {
+            completion(Result(accepted: false, refusals: relays.map { ($0, "not sent, post it again") }))
+            return
+        }
         var tally = BroadcastTally(relayCount: relays.count)
         guard tally.outcome == nil else {
             completion(Result(accepted: false, refusals: []))

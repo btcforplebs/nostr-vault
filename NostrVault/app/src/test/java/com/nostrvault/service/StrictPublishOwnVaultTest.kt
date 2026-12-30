@@ -2,6 +2,7 @@ package com.nostrvault.service
 
 import com.nostrvault.data.local.ConfigStore
 import com.nostrvault.data.model.FeedNote
+import com.nostrvault.data.model.PickedOnlyMark
 import com.nostrvault.data.remote.LookupSocketPool
 import com.nostrvault.data.remote.RelayConnection
 import com.nostrvault.data.remote.WebSocketClient.ConnectionState
@@ -54,7 +55,7 @@ class StrictPublishOwnVaultTest {
     private var accepts = true
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val nostr = mockk<NostrService>(relaxed = true)
-    private val event = NostrEvent(ID, "f".repeat(64), 1_793_000_000, 1, emptyList(), "gm", "s")
+    private val event = NostrEvent(ID, "f".repeat(64), 1_793_000_000, 1, PickedOnlyMark.tags(emptyList()), "gm", "s")
     private val config = HavenConfig(
         ownerNpub = "npub1owner",
         desktopVaults = listOf(DesktopVault(id = "a", httpsURL = "https://mac.example.com", order = 0)),
