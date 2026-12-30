@@ -20,6 +20,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -366,6 +368,14 @@ object Motion {
                 repeatMode = RepeatMode.Reverse,
             )
         }
+
+    // ---------------------------------------------------------------------
+    // Scrolling
+    // ---------------------------------------------------------------------
+
+    /** Up to the top of a list; at once under Reduce Motion. */
+    suspend fun toTop(list: LazyListState) = if (isReduced) list.scrollToItem(0) else list.animateScrollToItem(0)
+    suspend fun toTop(grid: LazyGridState) = if (isReduced) grid.scrollToItem(0) else grid.animateScrollToItem(0)
 
     // ---------------------------------------------------------------------
     // Staggering

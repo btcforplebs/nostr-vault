@@ -56,6 +56,7 @@ import com.nostrvault.ui.screens.groups.GroupRelayViewModel
 import com.nostrvault.ui.screens.groups.GroupWebFoldViewModel
 import com.nostrvault.ui.screens.groups.rememberGroupPageWeb
 import com.nostrvault.ui.theme.LocalNostrVaultColors
+import com.nostrvault.ui.theme.Motion
 import com.nostrvault.ui.theme.NostrVaultIcons
 import com.nostrvault.ui.theme.OnAccent
 import com.nostrvault.ui.theme.PrimaryText
@@ -110,8 +111,8 @@ internal fun GroupsFeed(
         else listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
         when {
             there -> viewModel.reload()
-            grid -> gridState.animateScrollToItem(0)
-            else -> { viewModel.showWaiting(); listState.animateScrollToItem(0) }
+            grid -> Motion.toTop(gridState)
+            else -> { viewModel.showWaiting(); Motion.toTop(listState) }
         }
     }
     LaunchedEffect(viewModel) { viewModel.toTop.collect { toTop() } }
@@ -197,7 +198,7 @@ internal fun GroupsFeed(
             whenFolded = true,
             modifier = Modifier.align(Alignment.TopCenter).padding(top = contentPadding.calculateTopPadding() + 12.dp).zIndex(1f).newPostsFold(),
         ) {
-            NewPostsPill(count = waiting, onClick = { viewModel.showWaiting(); scope.launch { listState.animateScrollToItem(0) } })
+            NewPostsPill(count = waiting, onClick = { viewModel.showWaiting(); scope.launch { Motion.toTop(listState) } })
         }
     }
 }
