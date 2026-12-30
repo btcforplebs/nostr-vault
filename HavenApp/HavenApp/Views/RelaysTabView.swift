@@ -51,7 +51,6 @@ struct RelaysTabView: View {
         #if os(iOS)
         .hoverEffect(.lift)
         #endif
-        .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text("My Relays"))
         .accessibilityHint(Text("Opens your relay settings"))
     }
