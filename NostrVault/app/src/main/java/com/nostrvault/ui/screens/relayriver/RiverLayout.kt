@@ -95,7 +95,7 @@ internal class RiverLayout(
         }
     }
 
-    /** A group's circle, and its people going round inside it. */
+    /** A group relay's circle, and the people in your groups there, going round inside it. */
     class Circle(val center: Offset, val radius: Float, members: List<String>) {
         val people = min(MAX_CROWD, members.size)
         /** How far out each one goes, as a part of the radius. */
@@ -118,7 +118,7 @@ internal class RiverLayout(
      * until the first read is in, and never more spots than devices.
      */
     val devices: List<Offset> = seats(min(map.devices.size, MAX_DEVICES + 1)).map { core + it }
-    val groups: List<Circle> = placeGroups(map.groups)
+    val groups: List<Circle> = placeGroups(map.groupRelays)
     val sources: List<Offset>
     val outlets: List<Offset>
     val inflow: List<Strand>
@@ -131,7 +131,7 @@ internal class RiverLayout(
         outflow = runOut(map.outlets)
     }
 
-    /** The area the groups on one side fill: what a zoom into it shows. */
+    /** The area the group relays on one side fill: what a zoom into it shows. */
     fun side(left: Boolean): Rect {
         val inner = 94f
         val outer = min(width / 2 - 10, 620f)
@@ -139,8 +139,8 @@ internal class RiverLayout(
         return Rect(Offset(x, 348f), Size(outer - inner, 180f))
     }
 
-    /** Groups alternate left and right, so both sides always fill evenly. */
-    private fun placeGroups(list: List<RiverMap.Group>): List<Circle> {
+    /** Group relays alternate left and right, so both sides always fill evenly. */
+    private fun placeGroups(list: List<RiverMap.GroupRelay>): List<Circle> {
         val shown = min(list.size, MAX_GROUPS_PER_SIDE * 2)
         // Both sides use the fuller one's grid, so every circle is one size.
         val most = (shown + 1) / 2
@@ -148,7 +148,7 @@ internal class RiverLayout(
         val right = cells(shown / 2, most, side(left = false), towardRight = false)
         return (0 until shown).map {
             val (center, radius) = if (it % 2 == 0) left[it / 2] else right[it / 2]
-            Circle(center, radius, list[it].members.orEmpty())
+            Circle(center, radius, list[it].people)
         }
     }
 
@@ -338,7 +338,7 @@ internal class RiverLayout(
         const val MAX_GROUPS_PER_SIDE = 24
         /** People drawn on one relay's streams. */
         const val MAX_PEOPLE = 90
-        /** People drawn in one group's circle. */
+        /** People drawn in one group relay's circle. */
         const val MAX_CROWD = 120
         /** The narrowest world: a phone's. */
         const val MIN_WIDTH = 402f

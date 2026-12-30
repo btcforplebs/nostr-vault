@@ -101,7 +101,7 @@ private val MENU_HEIGHT = 56.dp
 
 /**
  * Your relays as a river, the Web of Trust's sister: notes come in at the top,
- * run into your own shape in the middle with your groups on both sides, and
+ * run into your own shape in the middle with your group relays on both sides, and
  * your posts go out at the bottom. A tap on the middle opens it to show your
  * devices. Each dot in a stream is someone you follow; the bright ones that
  * move are real notes arriving. The river only shows: My Relays opens the
@@ -244,8 +244,8 @@ private fun River(
                         CustomAccessibilityAction("${device.name}, ${device.status}") { onGo(RiverPlace.DEVICES); onPick(RiverPick.Device(device.id)); true }
                     } + map.outlets.take(8).map { outlet ->
                         CustomAccessibilityAction("Posting to ${outlet.name}") { onPick(RiverPick.Outlet(outlet.id)); true }
-                    } + map.groups.map { group ->
-                        CustomAccessibilityAction(group.name) { onPick(RiverPick.Group(group.id)); true }
+                    } + map.groupRelays.map { relay ->
+                        CustomAccessibilityAction(relay.name) { onPick(RiverPick.GroupRelay(relay.id)); true }
                     }
                 ).take(31)
             },

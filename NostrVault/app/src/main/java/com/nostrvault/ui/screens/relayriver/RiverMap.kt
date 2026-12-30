@@ -2,20 +2,23 @@ package com.nostrvault.ui.screens.relayriver
 
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.vector.ImageVector
+import com.nostrvault.data.model.groups.GroupRef
 import com.nostrvault.relay.RelayBlocklist
 import com.nostrvault.relay.RelayMatrix
+import com.nostrvault.service.groups.RelayChats
 
 /**
  * What the relay river shows, worked out from what this phone already knows:
  * the account's relay lists, its follows' published relay lists, its own
- * devices and its groups. Nothing here asks a relay anything, and nothing is
+ * devices and its group relays. Nothing here asks a relay anything, and nothing is
  * made up: a relay no one lists is not on the river. iOS `RiverMap`.
  */
 @Immutable
 data class RiverMap(
     val sources: List<Source> = emptyList(),
     val outlets: List<Outlet> = emptyList(),
-    val groups: List<Group> = emptyList(),
+    /** In the order of the row on top of Messages. */
+    val groupRelays: List<GroupRelay> = emptyList(),
     /** This phone first; the rest are the account's own paired devices. */
     val devices: List<Device> = emptyList(),
     /** Relays the follows post to in all, drawn or not. */
@@ -50,14 +53,36 @@ data class RiverMap(
         val readsHere: Boolean,
     )
 
-    data class Group(
+    /** A relay the account has groups on: one of the row on top of Messages. */
+    data class GroupRelay(
         val id: String,
         val name: String,
-        /** The one relay it lives on. */
-        val relay: String,
-        /** Null until its relay says who is in it (it may hide that). */
-        val members: List<String>?,
-    )
+        val host: String,
+        /** The account's groups there, in Messages' order. */
+        val groups: List<Group>,
+        /** Everyone in them, each counted once. */
+        val people: List<String>,
+    ) {
+        data class Group(
+            val id: String,
+            val name: String,
+            /** Null until the relay says who is in it (it may hide that). */
+            val people: Int?,
+        )
+
+        companion object {
+            /** [members] is who is in a group, null while unknown; [shown] is Clean mode. */
+            fun of(relay: RelayChats, members: (GroupRef) -> List<String>?, shown: (String) -> String = { it }): GroupRelay {
+                val everyone = sortedSetOf<String>()
+                val groups = relay.chats.distinctBy { it.ref.canonicalId }.map { chat ->
+                    val people = members(chat.ref)?.toSet()
+                    everyone += people.orEmpty()
+                    Group(chat.ref.canonicalId, shown(chat.name), people?.size)
+                }
+                return GroupRelay(relay.url, shown(relay.name), GroupRef(relay.url, "").host, groups, everyone.toList())
+            }
+        }
+    }
 
     data class Device(
         val id: String,
@@ -87,7 +112,7 @@ data class RiverMap(
         get() = listOf(
             count(sources.count { it.flows }, "relay flows in", "relays flow in"),
             count(devices.size, "device", "devices"),
-            count(groups.size, "group", "groups"),
+            count(groupRelays.size, "group relay", "group relays"),
             "your posts go out to " + count(outlets.size, "relay", "relays"),
         ).joinToString(", ")
 
@@ -155,10 +180,8 @@ data class RiverMap(
             if (o.people.isNotEmpty()) add(count(o.people.size, "person you follow reads here", "people you follow read here"))
         })
 
-        fun line(g: Group): String {
-            val home = "Lives on ${g.relay}"
-            return g.members?.let { count(it.size, "person", "people") + ". " + home } ?: home
-        }
+        fun line(g: GroupRelay): String =
+            count(g.groups.size, "group", "groups") + if (g.name == g.host) "" else " on ${g.host}"
 
         private fun sentence(parts: List<String>): String = parts.joinToString(". ") { it.replaceFirstChar(Char::uppercase) }
     }

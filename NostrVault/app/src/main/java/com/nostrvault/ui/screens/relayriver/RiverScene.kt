@@ -76,7 +76,7 @@ internal class RiverScene(private val clock: () -> Double = { System.nanoTime() 
 
     fun load(map: RiverMap, width: Float) {
         if (map == this.map && width == layout.width) return
-        // Devices and groups coming and going must not drop the relays' notes.
+        // Devices and group relays coming and going must not drop the relays' notes.
         val keeps = map.sources == this.map.sources && width == layout.width
         if (width != layout.width) camera.center += Offset((width - layout.width) / 2, 0f)
         // No relay moves while more lists load.
@@ -176,7 +176,7 @@ internal class RiverScene(private val clock: () -> Double = { System.nanoTime() 
             return nearest(layout.devices) { max(24 * dp, RiverLayout.CORE_RADIUS * scale) }?.let { RiverPick.Device(map.devices[it].id) }
         }
         nearest(layout.groups.map { it.center }) { max(22 * dp, layout.groups[it].radius * scale) }
-            ?.let { return RiverPick.Group(map.groups[it].id) }
+            ?.let { return RiverPick.GroupRelay(map.groupRelays[it].id) }
         nearest(layout.outlets) { 28 * dp }?.let { return RiverPick.Outlet(map.outlets[it].id) }
         // A relay with a stream wins over a faint one beside it.
         val flowing = map.sources.count { it.flows }

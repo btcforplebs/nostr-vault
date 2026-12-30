@@ -15,11 +15,12 @@ import com.nostrvault.relay.desktopVaultsInEffect
 import com.nostrvault.relay.relayListsFor
 import com.nostrvault.service.FeedService
 import com.nostrvault.service.NostrService
+import com.nostrvault.service.groups.GroupRelays
 import com.nostrvault.service.groups.GroupService
 import com.nostrvault.service.relayloading.engineOwnsFollowing
 import com.nostrvault.ui.screens.devices.DevicesRules
 import com.nostrvault.ui.screens.devices.icon
-import com.nostrvault.ui.screens.groups.GroupsViewModel
+import com.nostrvault.util.CleanMode
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
@@ -44,6 +45,7 @@ class RelayRiverViewModel @Inject constructor(
     private val nostrService: NostrService,
     private val feedService: FeedService,
     private val groupService: GroupService,
+    private val messagesRelays: GroupRelays,
     private val mesh: FipsMeshManager,
 ) : ViewModel() {
     /** Null until it is first on screen. */
@@ -59,7 +61,7 @@ class RelayRiverViewModel @Inject constructor(
         try {
             merge(
                 configStore.config, configStore.activeAccountHexPubkey, nostrService.outboxRelays, nostrService.relayLists,
-                feedService.followedPubkeys, feedService.relayStates, groupService.entries, groupService.states, mesh.status,
+                feedService.followedPubkeys, feedService.relayStates, messagesRelays.relays, groupService.states, mesh.status,
             ).map { }.conflate().collect {
                 traffic.listen(feedService.feedClients, this)
                 _map.value = read(tablet)
@@ -86,16 +88,15 @@ class RelayRiverViewModel @Inject constructor(
             ),
             feedService.followedPubkeys.value, nostrService.outboxRelays.value, nostrService.relayLists.value,
         )
-        RiverMap(ends.sources, ends.outlets, groups(), devices(config, mesh.status.value, tablet), ends.known)
+        RiverMap(ends.sources, ends.outlets, groupRelays(), devices(config, mesh.status.value, tablet), ends.known)
     }
 
-    private fun groups(): List<RiverMap.Group> {
+    /** The relays on top of Messages, in the same order and by the same names. */
+    private fun groupRelays(): List<RiverMap.GroupRelay> {
         val states = groupService.states.value
-        return groupService.entries.value.map { entry ->
-            val state = states[entry.ref]
-            RiverMap.Group(entry.ref.canonicalId, GroupsViewModel.displayName(entry, state), entry.ref.host,
-                state?.members?.map { it.pubkey }?.sorted())
-        }.distinctBy { it.id }.sortedWith(compareBy({ it.name.lowercase() }, { it.id }))
+        return messagesRelays.relays.value.map { relay ->
+            RiverMap.GroupRelay.of(relay, { ref -> states[ref]?.members?.map { it.pubkey } }, CleanMode::shown)
+        }
     }
 
     private companion object {
