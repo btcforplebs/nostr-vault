@@ -2,6 +2,7 @@ package com.nostrvault.relay
 
 import com.nostrvault.relay.RelayLastSave.ListKind
 import com.nostrvault.ui.screens.settings.RelaysPageModel
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -18,7 +19,7 @@ class RelayLastSaveTest {
         assertTrue(last.isWaiting("me", ListKind.RELAYS))
         assertFalse(last.isWaiting("me", ListKind.DMS))
         assertFalse(last.isWaiting("other", ListKind.RELAYS))
-        last.settled("me", ListKind.RELAYS, signedAt = null)
+        last.settled("me", ListKind.RELAYS)
         assertFalse(last.isWaiting("me", ListKind.RELAYS))
         assertFalse("refused: nothing to wait for on the relays", last.isBehind("me", found(1)))
     }
@@ -31,17 +32,22 @@ class RelayLastSaveTest {
 
     @Test fun `a lookup without the last Save is behind until the relays have it`() {
         last.began("me", ListKind.RELAYS)
-        last.settled("me", ListKind.RELAYS, signedAt = 1_005)
+        last.signed("me", ListKind.RELAYS, 1_005)
+        last.settled("me", ListKind.RELAYS)
         assertTrue(last.isBehind("me", found(900)))
         assertTrue(last.isBehind("me", found(null)))
         assertFalse(last.isBehind("me", found(1_005)))
         assertFalse("another app's newer list", last.isBehind("me", found(1_200)))
         assertFalse(last.isBehind("other", found(900)))
-        last.settled("me", ListKind.DMS, signedAt = 1_006)
+        last.signed("me", ListKind.DMS, 1_006)
         assertTrue(last.isBehind("me", found(1_005, dmAt = 900)))
-        // Never reached them: what is published counts again.
-        time += RelayLastSave.REACH_S
-        assertFalse(last.isBehind("me", found(900)))
+        // However late: an index relay can hold the older copy for hours.
+        time += 86_400
+        assertTrue(last.isBehind("me", found(900, dmAt = 1_006)))
+        // A later Save that wasn't signed leaves the record alone.
+        last.began("me", ListKind.RELAYS)
+        last.settled("me", ListKind.RELAYS)
+        assertEquals(1_005L, last.signedAt("me", ListKind.RELAYS))
     }
 
     @Test fun `a lookup that is behind can't be saved from`() {

@@ -266,10 +266,12 @@ internal const val RELAY_LIST_BATCH_MS = 50L
      * ends the lookup early, the relays still asking counted as silent (Settings > Relays: a copy found and both
      * settling indexers answered, [com.nostrvault.relay.RelayDraft.canEndEarly]). [graceAfterFoundMs]: once a copy is
      * found, end that long after, newest found winning, silent relays given up on (Logen 98fe1822).
+     * [notBefore]: this phone's last Save of the list. An older copy ends nothing early, so a relay still holding
+     * one can't beat the relays that have the Save; it is returned only when no newer one turned up in time.
      */
     internal suspend fun NostrService.lookupNewestReplaceableImpl(
         kind: Int, pubkey: String, alsoAsk: List<String>, timeoutMs: Long = 6_000, dTag: String? = null,
-        endWhen: ((Boolean, Set<String>) -> Boolean)? = null, graceAfterFoundMs: Long? = null,
+        endWhen: ((Boolean, Set<String>) -> Boolean)? = null, graceAfterFoundMs: Long? = null, notBefore: Long? = null,
     ): ReplaceableLookup {
         val targets = (configStore.config.value.activeBlastrRelays + alsoAsk)
             .map { it.trim() }
@@ -297,7 +299,7 @@ internal const val RELAY_LIST_BATCH_MS = 50L
                         if (!ListMerge.notAhead(ev.createdAt)) { ahead.set(true); return@askReplaceable }
                         best.updateAndGet { cur -> if (cur == null || ev.createdAt > cur.createdAt) ev else cur }
                         newestBy.merge(url, ev) { a, b -> if (b.createdAt > a.createdAt) b else a }
-                        if (graceAfterFoundMs != null && grace.get() == null) {
+                        if (graceAfterFoundMs != null && grace.get() == null && com.nostrvault.relay.RelayDraft.hasLastSave(ev.createdAt, notBefore)) {
                             val g = lookup.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
                                 kotlinx.coroutines.delay(graceAfterFoundMs)
                                 jobs.forEach { it.cancel() }
@@ -310,7 +312,7 @@ internal const val RELAY_LIST_BATCH_MS = 50L
                         answeredBy.add(url)
                     }
                     if (ask.reached) reachedBy.add(url)
-                    if (endWhen != null && endWhen(best.get() != null, answeredBy.toSet())) {
+                    if (endWhen != null && endWhen(best.get()?.let { com.nostrvault.relay.RelayDraft.hasLastSave(it.createdAt, notBefore) } == true, answeredBy.toSet())) {
                         jobs.filter { it != coroutineContext[kotlinx.coroutines.Job] }.forEach { it.cancel() }
                     }
                 }.also(jobs::add)

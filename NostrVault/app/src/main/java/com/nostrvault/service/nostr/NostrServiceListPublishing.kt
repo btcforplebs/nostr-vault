@@ -1,5 +1,7 @@
 package com.nostrvault.service
 
+import com.nostrvault.relay.RelayLastSave
+import com.nostrvault.relay.RelayLastSave.ListKind
 import com.nostrvault.relay.blastrRelaysForAccount
 import com.nostrvault.relay.desktopVaultMeshNpubs
 import com.nostrvault.relay.desktopVaultsInEffect
@@ -158,15 +160,15 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
                 Log.w(TAG, "kind 10002: newest copy not settled at Save (${lookup?.answered}/${lookup?.asked}); not published")
                 return@launch onDone(RelayListPublish.NOT_READ)
             }
-            if (com.nostrvault.relay.RelayDraft.staleAtSave(before.any { it.size >= 2 && it[0] == "r" }, openedAt, lookup.event?.createdAt)) {
-                Log.w(TAG, "kind 10002: Save found no copy or one older than the screen's (${lookup.event?.createdAt} < $openedAt); not published")
+            if (com.nostrvault.relay.RelayDraft.staleAtSave(before.any { it.size >= 2 && it[0] == "r" }, openedAt, lookup.event?.createdAt, RelayLastSave.shared.signedAt(owner, ListKind.RELAYS))) {
+                Log.w(TAG, "kind 10002: Save found no copy or one older than the screen's or the last Save (${lookup.event?.createdAt}, opened $openedAt); not published")
                 return@launch onDone(RelayListPublish.STALE)
             }
             val next = com.nostrvault.relay.RelayDraft.rebaseRelayList(before, tags, lookup.event?.tags.orEmpty())
             if (lookup.event != null && next == lookup.event.tags) return@launch onDone(null)
             val why = RelayListPublish.signThenPost({
                 RelayListPublish.signedBy(owner, signEventAsync(kind = 10002, content = lookup.event?.content.orEmpty(), tags = next, forceOwner = forceOwner, notBefore = ListMerge.notBefore(lookup.event)))
-            }, ::postEvent)
+            }) { postSavedRelayList(it, ListKind.RELAYS) }
             if (why != null) Log.w(TAG, "kind 10002: not signed at Save: $why")
             onDone(why)
         }
@@ -250,8 +252,8 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
                 Log.w(TAG, "kind 10050: newest copy not settled at Save (${lookup?.answered}/${lookup?.asked}); not published")
                 return@launch onDone(RelayListPublish.NOT_READ)
             }
-            if (com.nostrvault.relay.RelayDraft.staleAtSave(before.isNotEmpty(), openedAt, lookup.event?.createdAt)) {
-                Log.w(TAG, "kind 10050: Save found no copy or one older than the screen's (${lookup.event?.createdAt} < $openedAt); not published")
+            if (com.nostrvault.relay.RelayDraft.staleAtSave(before.isNotEmpty(), openedAt, lookup.event?.createdAt, RelayLastSave.shared.signedAt(owner, ListKind.DMS))) {
+                Log.w(TAG, "kind 10050: Save found no copy or one older than the screen's or the last Save (${lookup.event?.createdAt}, opened $openedAt); not published")
                 return@launch onDone(RelayListPublish.STALE)
             }
             val newest = lookup.event?.tags.orEmpty().filter { !(it.size >= 2 && (it[0] == "relay" || it[0] == "r") && isLoopbackRelay(it[1])) }
@@ -277,7 +279,18 @@ import com.nostrvault.service.NostrService.Companion.isLoopbackRelay
         // to deliver our DMs.
         return RelayListPublish.signThenPost({
             RelayListPublish.signedBy(account, signEventAsync(kind = 10050, content = "", tags = tags, forceOwner = forceOwner, notBefore = notBefore))
-        }, ::postEvent)
+        }) { postSavedRelayList(it, ListKind.DMS) }
+    }
+
+    /**
+     * A list Save just signed: to the account's own relays as any event, and to the index relays, which every
+     * lookup trusts ([com.nostrvault.relay.RelayDraft.indexTargets]). Those are sent to on the side: one that
+     * fails or refuses only logs, and changes nothing about how the Save ended.
+     */
+    private fun NostrService.postSavedRelayList(event: NostrEvent, list: ListKind) {
+        RelayLastSave.shared.signed(event.pubkey, list, event.createdAt)
+        postEvent(event)
+        com.nostrvault.relay.RelayDraft.indexTargets(configStore.config.value.blockedRelays).forEach { fireAndForgetPublish(event, it) }
     }
 
     /**

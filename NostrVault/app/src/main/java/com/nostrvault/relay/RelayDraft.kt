@@ -81,6 +81,15 @@ object RelayDraft {
      */
     val INDEXERS = SETTLING_INDEXERS + "wss://index.hzrd149.com"
 
+    /**
+     * Where a Save also sends its list, besides the account's own relays: the [SETTLING_INDEXERS] lookups trust, or
+     * they keep answering with the copy before it. Never one on Never connect ([blocked]).
+     */
+    fun indexTargets(blocked: List<String>): List<String> = SETTLING_INDEXERS.filterNot { RelayBlocklist.isBlocked(it, blocked) }
+
+    /** A copy signed at [foundAt] is no older than this phone's last Save ([lastSaveAt], null: none): only then may it end a lookup. */
+    fun hasLastSave(foundAt: Long?, lastSaveAt: Long?): Boolean = lastSaveAt == null || (foundAt != null && foundAt >= lastSaveAt)
+
     /** Also asked for the owner's own lists in Settings > Relays: a big relay many apps write to. Never settles a "none". */
     val LIST_LOOKUPS = listOf("wss://relay.primal.net")
 
@@ -423,10 +432,12 @@ object RelayDraft {
      * null), or found one older than the copy the screen opened with
      * ([openedAt]). The indexers can answer "none" or hold an old copy of a
      * list that lives on the owner's own relays; rebasing onto that would
-     * drop rows the screen never touched (Tron, #1458).
+     * drop rows the screen never touched (Tron, #1458). True as well when the
+     * copy found is older than this phone's last Save of the list
+     * ([lastSaveAt]), or none was: signing from it would undo that Save.
      */
-    fun staleAtSave(openedWithList: Boolean, openedAt: Long?, foundAt: Long?): Boolean =
-        openedWithList && (foundAt == null || (openedAt != null && foundAt < openedAt))
+    fun staleAtSave(openedWithList: Boolean, openedAt: Long?, foundAt: Long?, lastSaveAt: Long? = null): Boolean =
+        !hasLastSave(foundAt, lastSaveAt) || openedWithList && (foundAt == null || (openedAt != null && foundAt < openedAt))
 
     /**
      * Save edits the newest kind 10002, fetched right before it is signed,
