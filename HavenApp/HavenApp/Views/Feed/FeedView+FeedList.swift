@@ -476,8 +476,8 @@ extension FeedView {
             if configService.activeAccountCanSign {
             ChromeFold(anchor: .bottomTrailing) {
                 Group {
-                    if feedService.feedMode == .groups {
-                        GroupsFeedPostButton { openComposer() } label: { postButtonFace(open: false) }
+                    if !NewPost.hasFan(in: feedService.feedMode) {
+                        PlainPostButton(feed: feedService.feedMode, action: openComposer) { postButtonFace(open: false) }
                     } else {
                         // Hold or slide up for the post-type fan; a tap is as before.
                         PostFanButton(
@@ -534,28 +534,19 @@ extension FeedView {
 
     /// The post button writes what the feed shows: a diVine in diVines, an
     /// article in Articles, a recipe in Recipes, a listing in Marketplace,
-    /// a note everywhere else. In the Relays feed the note goes only to the
-    /// relays the feed reads (nothing picked yet: the picker opens instead),
-    /// and in the Groups feed only to the relay on screen, or nowhere.
+    /// a note everywhere else (`NewPost`: in the Relays and Groups feeds only
+    /// to the relays on screen, or nowhere).
     private func openComposer() {
         if let composer = ModeComposer(feedMode: feedService.feedMode) {
             modeComposer = composer
-        } else if feedService.feedMode == .relays {
-            let relays = RelaysFeedStore.shared.selection.selected
-            if relays.isEmpty {
-                RelaysFeedStore.shared.showingPicker = true
-            } else {
-                composeContext = ComposeContext(replyTo: nil, quoteTo: nil, targetRelays: relays)
-            }
-        } else if feedService.feedMode == .groups {
-            composeContext = GroupsFeedPost.compose()
         } else {
-            composeContext = ComposeContext(replyTo: nil, quoteTo: nil)
+            composeContext = NewPost.context(from: feedService.feedMode)
         }
     }
 
     /// A type picked from the Post fan: that composer, whatever the feed
-    /// shows. Song and Episode open the Audio sheet on that type.
+    /// shows. Song and Episode open the Audio sheet on that type. The Relays
+    /// and Groups feeds have no fan (`NewPost.hasFan`).
     private func openComposer(kind: PostFanKind) {
         if let audio = kind.audioKind {
             AudioPublishSheetState.shared.open(audio)

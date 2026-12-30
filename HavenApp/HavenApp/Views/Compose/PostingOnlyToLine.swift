@@ -1,17 +1,14 @@
 import SwiftUI
 
-/// Under the editor of a post started from the Relays feed: where it goes.
+/// Under the editor of a post started from the Relays or Groups feed: where it
+/// goes, and which of its relays can't take it.
 /// Read-only (the picker lives on the feed); a tap shows the full list.
 struct PostingOnlyToLine: View {
     let relays: [String]
     @State private var expanded = false
 
-    private var hosts: [String] { relays.map(RelaysFeedSelection.host) }
-
-    private var summary: String {
-        if relays.isEmpty { return "No relays picked: this post can't be sent" }
-        if hosts.count <= 2 || expanded { return "Posting only to " + hosts.joined(separator: ", ") }
-        return "Posting only to \(hosts[0]), \(hosts[1]) and \(hosts.count - 2) more"
+    private func summary(expanded: Bool) -> String {
+        RelaysFeedPost.summary(relays, expanded: expanded, isBlocked: RelayBlocklist.isBlocked)
     }
 
     var body: some View {
@@ -20,7 +17,7 @@ struct PostingOnlyToLine: View {
                 Image(systemName: FeedMode.relays.symbolName)
                     .font(.appSystem(size: 12, weight: .semibold))
                     .accessibilityHidden(true)
-                Text(summary)
+                Text(summary(expanded: expanded))
                     .font(.appSystem(size: 12))
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
@@ -33,7 +30,7 @@ struct PostingOnlyToLine: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(Text("Posting only to " + hosts.joined(separator: ", ")))
+        .accessibilityLabel(Text(summary(expanded: true)))
         .accessibilityIdentifier("compose.postingOnlyTo")
     }
 }

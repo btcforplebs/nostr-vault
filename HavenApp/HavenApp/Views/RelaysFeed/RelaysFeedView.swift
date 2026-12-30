@@ -60,6 +60,7 @@ struct RelaysFeedView<Row: View>: View {
         .sheet(isPresented: $store.showingPicker) {
             RelayPickerSheet(store: store, model: model) { model.refresh() }
         }
+        .modifier(NewPostRefusal())
     }
 
     private func start() {
