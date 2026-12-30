@@ -5,12 +5,12 @@ extension TrustWebView {
 
     /// Clipped to its box everywhere but the WOT tab, where it runs to the
     /// screen's edges.
-    /// The WoT tutorial's first card points at the middle of the globe, you
-    /// and the faces nearest you. The whole globe is nearly the screen's
-    /// height, which leaves the card no room above or below it.
+    /// The WoT tutorial's first card points at you, in the middle of the
+    /// globe: always there, also with nobody followed yet. A bigger ring
+    /// went round an empty patch with only a few follows.
     var globeTutorialAnchor: some View {
         GeometryReader { geo in
-            let side = min(geo.size.width, geo.size.height) * 0.5
+            let side = min(min(geo.size.width, geo.size.height) * 0.28, 120)
             Color.clear
                 .frame(width: side, height: side)
                 .tutorialAnchor(TutorialContent.wotGlobe)

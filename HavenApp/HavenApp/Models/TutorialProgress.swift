@@ -57,6 +57,20 @@ struct TutorialProgress {
     /// up. Fill your vault is already done by then, so nothing else is
     /// active, but no page tutorial may start over that card.
     var held = false
+    /// Tutorials waiting for the part of the screen their card points at,
+    /// and the card each is on. One is put here when its page is left
+    /// half-way, so the next page's tutorial can start; it comes back with
+    /// the page. Kept for this launch only: an unfinished one starts over
+    /// after a relaunch.
+    private(set) var waiting: [TutorialID: Waiting] = [:]
+
+    struct Waiting: Equatable {
+        var step = 0
+        /// Asked for in Settings: comes back even though it was done before.
+        var replayed = false
+    }
+    /// The active one was asked for in Settings or by another's Next button.
+    private(set) var activeIsReplay = false
 
     init(store: TutorialStore) {
         self.store = store
@@ -95,13 +109,41 @@ struct TutorialProgress {
     mutating func startIfEligible(_ id: TutorialID, account: String) -> Bool {
         guard isEligible(id, account: account) else { return false }
         active = id
+        activeIsReplay = false
+        waiting[id] = nil
         return true
+    }
+
+    /// A page asked for `id` before what its card points at was on screen.
+    mutating func wait(_ id: TutorialID, account: String) {
+        guard waiting[id] == nil, status(id, account: account) == .notStarted else { return }
+        waiting[id] = Waiting()
+    }
+
+    /// The active tutorial's page was left: it waits there on `step`.
+    mutating func putAway(step: Int) {
+        guard let id = active, !id.isPerAccount, !id.runsDuringSetup else { return }
+        waiting[id] = Waiting(step: step, replayed: activeIsReplay)
+        active = nil
+    }
+
+    /// What a waiting tutorial points at is on screen: it shows, unless
+    /// something else is up. Returns the card it was on.
+    mutating func resume(_ id: TutorialID, account: String) -> Int? {
+        guard let entry = waiting[id], active == nil, !held, !account.isEmpty,
+              entry.replayed || isEligible(id, account: account) else { return nil }
+        waiting[id] = nil
+        active = id
+        activeIsReplay = entry.replayed
+        return entry.step
     }
 
     /// From Settings: shows `id` now, replacing whatever is on screen. Its
     /// saved status is left alone until it's finished or skipped again.
     mutating func replay(_ id: TutorialID) {
         active = id
+        activeIsReplay = true
+        waiting[id] = nil
     }
 
     /// Done, and so is everything it covers. Only call this when the cards
@@ -129,12 +171,14 @@ struct TutorialProgress {
             store.set(nil, forKey: Self.key(id, account: account))
         }
         active = nil
+        waiting = [:]
     }
 
     private mutating func close(_ id: TutorialID, as status: TutorialStatus, account: String) {
         if !account.isEmpty {
             store.set("\(status.rawValue)@\(id.version)", forKey: Self.key(id, account: account))
         }
+        waiting[id] = nil
         if active == id { active = nil }
     }
 }

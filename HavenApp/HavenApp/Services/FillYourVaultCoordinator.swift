@@ -47,6 +47,7 @@ final class FillYourVaultCoordinator: ObservableObject {
     /// Count the last time the rule ran, per account; nil before the list is known.
     private var lastCount: (account: String, count: Int)?
     private var wasActive = false
+    private var seenRevision = 0
     /// Whose guide is on screen, and whose meter state is loaded; nil before.
     private var guideAccount: String?
     private var loadedAccount: String?
@@ -160,6 +161,17 @@ final class FillYourVaultCoordinator: ObservableObject {
         }
     }
 
+    /// The topics can't be saved for an account with no relay list, however
+    /// often it tries: on without them. To Global with nobody followed yet,
+    /// since Discover is built from who you follow.
+    var canGoOnWithoutTopics: Bool { topicSaveError != nil && FeedService.activeAccountHasNoRelayList }
+
+    func goOnWithoutTopics() {
+        topicSaveError = nil
+        FeedService.shared.switchMode(followsSoFar == 0 ? .global : .discovery)
+        phase = .browsing
+    }
+
     private func openTopicFeed() {
         topicSaveError = nil
         FeedService.shared.switchMode(.hashtags)
@@ -230,6 +242,7 @@ final class FillYourVaultCoordinator: ObservableObject {
 
     private func loadMeterState() {
         let account = self.account
+        if loadedAccount != nil { TutorialCenter.shared.accountSwitched() }
         loadedAccount = account
         // The other account's guide and bolt don't carry over. Its status is
         // left alone, so an unfinished guide comes back with its account.
@@ -262,6 +275,7 @@ final class FillYourVaultCoordinator: ObservableObject {
             guard let self else { return }
             let active = TutorialCenter.shared.isActive(.fillYourVault)
             defer { self.wasActive = active }
+            self.recheckAfterReset(active: active)
             guard active, !self.wasActive else { return }
             self.guideAccount = self.account
             let entry = FillYourFeedGuide.entryPhase(meterOn: self.meterOn)
@@ -275,15 +289,31 @@ final class FillYourVaultCoordinator: ObservableObject {
         }
     }
 
+    /// Show All Again forgets this guide too. The others wait for it, so
+    /// decide on it now: done quietly for an account past 5, shown to the
+    /// rest. Its old cards and meter go first.
+    private func recheckAfterReset(active: Bool) {
+        let revision = TutorialCenter.shared.revision
+        guard revision != seenRevision else { return }
+        seenRevision = revision
+        guard !active, TutorialCenter.shared.status(.fillYourVault, account: account) == .notStarted else { return }
+        celebrateVaultMaster = false
+        phase = .off
+        update()
+    }
+
     private func update() {
         let feed = FeedService.shared
         let account = self.account
         // First, so nothing below reads the last account's meter.
         if loadedAccount != account { loadMeterState() }
-        meter = VaultMeter(follows: feed.followedPubkeys, owner: account,
+        // The feed still holds the last account's follows: nothing of this
+        // one's to count yet. It publishes again once it has moved over.
+        let isOwnFeed = FillYourVaultRule.countsFor(feed: feed.loadedSnapshotNpub, active: feed.currentSnapshotKey())
+        meter = VaultMeter(follows: isOwnFeed ? feed.followedPubkeys : [], owner: account,
                            masterEarned: masterStore.isEarned(owner: account))
 
-        let known = feed.followListIsKnown && !account.isEmpty
+        let known = isOwnFeed && feed.followListIsKnown && !account.isEmpty
         let previous = lastCount?.account == account ? lastCount?.count : nil
         if known { lastCount = (account, meter.count) }
         if known, required, meter.count >= VaultMeter.goal {

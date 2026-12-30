@@ -138,7 +138,7 @@ enum TutorialContent {
         TutorialStep(
             anchor: feedToolbar,
             title: "Global and your web of trust",
-            body: "On Global, a shield appears here. It keeps Global to your web of trust (people you follow and the people they follow), so spam stays out. Tap it to see everyone. Tap WoT to see your web."
+            body: "Switch to Global and a shield shows up here. It keeps Global to your web of trust (people you follow and the people they follow), so spam stays out. Tap it to see everyone."
         ),
     ]
 
@@ -155,7 +155,7 @@ enum TutorialContent {
         TutorialStep(
             anchor: wotGlobe,
             title: "Your web of trust",
-            body: "These faces are the people you follow. The ones you interact with most sit in front. Tap a face to see how they reach you, then tap Their web to turn the globe to the people they follow."
+            body: "You're in the middle, and the people you follow sit around you. Tap a face to see how they reach you, then tap Their web to turn the globe to the people they follow."
         ),
         TutorialStep(
             anchor: wotSearch,
@@ -165,7 +165,7 @@ enum TutorialContent {
         TutorialStep(
             anchor: wotLayers,
             title: "Layers and rebuild",
-            body: "Tap here to light up Everyone, Following or Hop 2, or zoom out to Hop 3, 4 or 5. Rebuild your web sits at the bottom: it re-reads who you follow and loads pictures, and can take a few minutes."
+            body: "Tap here to light up one part of your web, like only the people you follow. Rebuild your web sits at the bottom: it re-reads who you follow and loads pictures, and can take a few minutes."
         ),
     ]
 
@@ -199,8 +199,8 @@ enum TutorialContent {
     /// Only shown with no wallet linked: its cards point at the empty card.
     /// Zeus set-up with its real button names (RESEARCH/NV_ZEUS_NWC_FIT_2026_12_13.md
     /// §5, Logen 2026-12-13); ends at Connected, no test zap (Logen 2026-12-11).
-    /// Same 6 cards on Android and web (TutorialWordingParityTest), so the
-    /// "Keep Zeus listening" card covers iPhone and Android in one.
+    /// Same 6 cards on Android and web (TutorialWordingParityTest), except
+    /// "Keep Zeus listening": each platform's card has only its own steps.
     static let walletConnect: [TutorialStep] = [
         TutorialStep(
             anchor: walletEmpty,
@@ -225,7 +225,7 @@ enum TutorialContent {
         TutorialStep(
             anchor: walletEmpty,
             title: "Keep Zeus listening",
-            body: "On iPhone, Zeus stays reachable in the background by playing a quiet sound and showing a Live Activity on the Lock Screen. Don't swipe it away, and open it once after a restart. On Android, turn on Persistent Mode in Zeus's Nostr Wallet Connect settings, then restart Zeus."
+            body: "Zeus stays reachable in the background by playing a quiet sound and showing a Live Activity on the Lock Screen. Don't swipe it away, and open it once after a restart."
         ),
         TutorialStep(
             anchor: walletConnectButton,

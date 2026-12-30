@@ -318,4 +318,92 @@ final class TutorialProgressTests: XCTestCase {
         XCTAssertEqual(TutorialContent.importTour.count, 5)
         XCTAssertTrue(TutorialContent.importTour.allSatisfy { $0.anchor == nil })
     }
+
+    // MARK: Leaving a page (round 2)
+
+    private func ready() -> TutorialProgress {
+        var progress = TutorialProgress(store: MemoryStore())
+        progress.finish(.fillYourVault, account: alice)
+        return progress
+    }
+
+    /// An unfinished tutorial left behind doesn't hold up the next page's,
+    /// and comes back on the card it was on.
+    func testLeavingAPageLetsTheNextOneStart() {
+        var progress = ready()
+        progress.startIfEligible(.feeds, account: alice)
+        progress.putAway(step: 1)
+        XCTAssertNil(progress.active)
+        XCTAssertEqual(progress.status(.feeds, account: alice), .notStarted)
+
+        XCTAssertTrue(progress.startIfEligible(.wot, account: alice))
+        XCTAssertNil(progress.resume(.feeds, account: alice), "one at a time")
+        progress.finish(.wot, account: alice)
+        XCTAssertEqual(progress.resume(.feeds, account: alice), 1)
+        XCTAssertEqual(progress.active, .feeds)
+        XCTAssertTrue(progress.waiting.isEmpty)
+    }
+
+    /// A replay comes back too, though it was done before; one that was only
+    /// waiting for its page and got done meanwhile doesn't.
+    func testAReplayComesBack() {
+        var progress = ready()
+        progress.finish(.wot, account: alice)
+        progress.replay(.wot)
+        progress.putAway(step: 2)
+        XCTAssertEqual(progress.resume(.wot, account: alice), 2)
+        progress.putAway(step: 2)
+        XCTAssertEqual(progress.resume(.wot, account: alice), 2, "still a replay the second time")
+        progress.finish(.wot, account: alice)
+        XCTAssertNil(progress.resume(.wot, account: alice))
+
+        progress.wait(.wot, account: alice)
+        XCTAssertNil(progress.waiting[.wot], "already seen")
+    }
+
+    /// Waiting for a page doesn't get round Fill your feed or its last card.
+    func testWaitingKeepsTheGate() {
+        var progress = TutorialProgress(store: MemoryStore())
+        progress.wait(.feeds, account: alice)
+        XCTAssertNil(progress.resume(.feeds, account: alice))
+        progress.finish(.fillYourVault, account: alice)
+        progress.held = true
+        XCTAssertNil(progress.resume(.feeds, account: alice))
+        progress.held = false
+        XCTAssertEqual(progress.resume(.feeds, account: alice), 0)
+    }
+
+    func testFillYourFeedIsNeverPutAway() {
+        var progress = TutorialProgress(store: MemoryStore())
+        progress.startIfEligible(.fillYourVault, account: alice)
+        progress.putAway(step: 0)
+        XCTAssertEqual(progress.active, .fillYourVault)
+    }
+
+    func testShowAllAgainForgetsTheWaitingOnes() {
+        var progress = ready()
+        progress.replay(.feeds)
+        progress.putAway(step: 1)
+        progress.resetAll(account: alice)
+        XCTAssertTrue(progress.waiting.isEmpty)
+    }
+
+    // MARK: Words
+
+    func testCardsNameTheDeviceTheyAreOn() {
+        let words = (TutorialContent.vault + TutorialContent.pocketRelay + TutorialContent.importTour)
+            .map(TutorialDevice.iPad.words).flatMap { [$0.title, $0.body] }
+        XCTAssertTrue(words.contains("Your vault, on this iPad"))
+        for text in words {
+            XCTAssertFalse(text.replacingOccurrences(of: "spare phone", with: "").contains("phone"), text)
+        }
+        XCTAssertEqual(TutorialContent.vault.map(TutorialDevice.phone.words), TutorialContent.vault)
+    }
+
+    /// Each platform's Zeus card has its own steps only.
+    func testZeusCardHasNoAndroidSteps() {
+        for step in TutorialContent.walletConnect {
+            XCTAssertFalse(step.body.contains("Android") || step.body.contains("Persistent Mode"), step.title)
+        }
+    }
 }

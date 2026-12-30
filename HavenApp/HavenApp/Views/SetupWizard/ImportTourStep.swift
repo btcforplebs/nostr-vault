@@ -35,7 +35,7 @@ struct ImportTourStep: View {
     /// from Settings → Import.
     static let importStartDate = "2023-01-01"
 
-    private var lessons: [TutorialStep] { TutorialContent.importTour }
+    private var lessons: [TutorialStep] { TutorialContent.importTour.map(TutorialCenter.device.words) }
     /// The small orange label over each lesson (mockup).
     static let kickers = ["WHY IMPORT", "HOW IT WORKS", "RELAYS", "OPTIONAL", "FEEDS"]
     private var lastIndex: Int { lessons.count }  // the Ready card

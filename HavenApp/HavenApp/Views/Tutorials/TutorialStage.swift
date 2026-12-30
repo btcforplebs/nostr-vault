@@ -11,45 +11,71 @@ struct TutorialStage: View {
 
     @ObservedObject private var center = TutorialCenter.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The card's height as laid out, nil while none shows.
+    @State private var cardHeight: CGFloat?
 
     var body: some View {
         GeometryReader { proxy in
             let origin = proxy.frame(in: .global).origin
             ZStack(alignment: .topLeading) {
-                // A card that points at something waits until that thing is
-                // on screen: replayed from Settings, the feed is still
-                // sliding back into view.
-                if let id = center.active, let step = center.currentStep, center.covered.isEmpty,
-                   step.anchor == nil || step.anchor.flatMap({ center.anchors[$0] }) != nil {
-                    let anchor = step.anchor
-                        .flatMap { center.anchors[$0] }
-                        .map { $0.offsetBy(dx: -origin.x, dy: -origin.y) }
-                    let placement = TutorialCardPlacement(anchor: anchor, in: proxy.size)
+                if center.showsCard, let id = center.active, let step = center.currentStep {
+                    let anchor = center.targetFrame.map { $0.offsetBy(dx: -origin.x, dy: -origin.y) }
+                    let placement = TutorialCardPlacement(anchor: anchor, cardHeight: cardHeight ?? 0, in: proxy.size)
                     if let anchor {
                         highlight(anchor)
                     }
-                    card(id: id, step: step, placement: placement)
-                        .frame(width: placement.width)
-                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { onCardFrame($0) }
-                        .padding(placement.edge)
-                        .frame(width: proxy.size.width, height: proxy.size.height, alignment: placement.alignment)
-                        .transition(.opacity)
-                        .id("\(id.rawValue).\(center.stepIndex)")
+                    CappedHeight(max: TutorialCardPlacement.maxHeight(in: proxy.size)) {
+                        card(id: id, step: step, placement: placement)
+                    }
+                    .frame(width: placement.width)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { cardHeight = $0 }
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { onCardFrame($0) }
+                    .offset(x: placement.origin.x, y: placement.origin.y)
+                    // Its height decides its place: not drawn before it is known.
+                    .opacity(cardHeight == nil ? 0 : 1)
+                    .transition(.opacity)
+                    .id("\(id.rawValue).\(center.stepIndex)")
                 }
             }
             .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
         }
         .animation(reduceMotion ? nil : Motion.toggle, value: center.stepIndex)
         .animation(reduceMotion ? nil : Motion.toggle, value: center.active)
-        .onChange(of: isShowingCard) { _, showing in
-            if !showing { onCardFrame(nil) }
+        #if os(iOS)
+        .task(id: center.targetFrame != nil) { await stepAsideForMenus() }
+        #endif
+        .onChange(of: center.showsCard) { _, showing in
+            if !showing {
+                cardHeight = nil
+                onCardFrame(nil)
+            }
         }
     }
 
-    private var isShowingCard: Bool {
-        guard let step = center.currentStep, center.covered.isEmpty else { return false }
-        return step.anchor == nil || step.anchor.flatMap({ center.anchors[$0] }) != nil
+    #if os(iOS)
+    /// The card draws over everything, the menu it just told you to open
+    /// too: it steps aside while a menu is up. SwiftUI doesn't say when one
+    /// opens or closes, so this looks, and only while a card has a target.
+    private func stepAsideForMenus() async {
+        guard center.targetFrame != nil else { return }
+        while !Task.isCancelled {
+            center.setCovered(Self.menuCover, Self.menuIsUp)
+            try? await Task.sleep(for: .milliseconds(80))
+        }
+        center.setCovered(Self.menuCover, false)
     }
+
+    private static let menuCover = "menu"
+
+    private static var menuIsUp: Bool {
+        UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows)
+            .contains { window in
+                window.subviews.contains { String(describing: type(of: $0)).contains("ContextMenu") }
+            }
+    }
+    #endif
 
     private var account: String { NostrService.shared.activeHexPubkey }
 
@@ -79,13 +105,21 @@ struct TutorialStage: View {
                     .cardTextButton()
                     .accessibilityHint(Text("Closes this tutorial. Replay it from Settings, Tutorials."))
             }
-            Text(step.title)
-                .font(.appHeadline)
-                .foregroundColor(.ink)
-            Text(step.body)
-                .font(.appSubheadline)
-                .foregroundColor(.ink.opacity(0.85))
+            // Only the words scroll, and only when large text leaves no room:
+            // Skip and Next stay in reach.
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(step.title)
+                        .font(.appHeadline)
+                        .foregroundColor(.ink)
+                    Text(step.body)
+                        .font(.appSubheadline)
+                        .foregroundColor(.ink.opacity(0.85))
+                }
                 .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .scrollBounceBehavior(.basedOnSize)
             HStack {
                 if center.stepIndex > 0 {
                     Button("Back") { center.back() }
@@ -151,57 +185,18 @@ private struct CardTextButtonStyle: ButtonStyle {
     }
 }
 
-/// Where a card sits and where its tail points. Below the anchor when the
-/// anchor is in the top half of the screen, above it otherwise, kept on
-/// screen; the tail sits on the edge facing the anchor, under its middle.
-/// With no anchor: low and centred, no tail. Edges are set rather than a
-/// centre, so the card's real height never matters and it can't cover what
-/// it points at.
-struct TutorialCardPlacement {
-    enum TailEdge { case top, bottom }
-    struct Tail: Equatable {
-        let edge: TailEdge
-        /// The tip's x, from the card's leading edge.
-        let x: CGFloat
+/// Its content's own height, up to `max` or what the screen offers.
+struct CappedHeight: Layout {
+    var max: CGFloat?
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let card = subviews.first else { return .zero }
+        let own = card.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+        return CGSize(width: own.width, height: min(own.height, max ?? proposal.height ?? own.height))
     }
 
-    static let maxWidth: CGFloat = 340
-    static let margin: CGFloat = 16
-    /// The ring's outset plus a little air, so the tip stops just short of it.
-    static let ringGap: CGFloat = 10
-    static let tailHeight: CGFloat = 10
-    static let tailHalfWidth: CGFloat = 11
-    static let cornerRadius: CGFloat = 18
-
-    let width: CGFloat
-    let minX: CGFloat
-    let alignment: Alignment
-    let edge: EdgeInsets
-    let tail: Tail?
-
-    init(anchor: CGRect?, in size: CGSize) {
-        width = min(Self.maxWidth, size.width - 2 * Self.margin)
-        guard let anchor else {
-            minX = (size.width - width) / 2
-            alignment = .bottomLeading
-            edge = EdgeInsets(top: 0, leading: minX, bottom: 120, trailing: 0)
-            tail = nil
-            return
-        }
-        let center = min(max(anchor.midX, width / 2 + Self.margin), size.width - width / 2 - Self.margin)
-        minX = center - width / 2
-        let inset = Self.cornerRadius + Self.tailHalfWidth
-        let tipX = min(max(anchor.midX - minX, inset), width - inset)
-        let gap = Self.ringGap + Self.tailHeight
-        if anchor.midY < size.height / 2 {
-            alignment = .topLeading
-            edge = EdgeInsets(top: anchor.maxY + gap, leading: minX, bottom: 0, trailing: 0)
-            tail = Tail(edge: .top, x: tipX)
-        } else {
-            alignment = .bottomLeading
-            edge = EdgeInsets(top: 0, leading: minX, bottom: size.height - anchor.minY + gap, trailing: 0)
-            tail = Tail(edge: .bottom, x: tipX)
-        }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
     }
 }
 
@@ -232,5 +227,27 @@ struct TutorialCardShape: Shape {
         p.addArc(tangent1End: CGPoint(x: rect.minX, y: rect.minY), tangent2End: CGPoint(x: rect.maxX, y: rect.minY), radius: r)
         p.closeSubpath()
         return p
+    }
+}
+
+extension View {
+    /// Brings the part of a scrolling page the card points at into view.
+    /// The targets carry their anchor name as `.id`.
+    func scrollsToTutorialTargets() -> some View { modifier(TutorialTargetScroll()) }
+}
+
+private struct TutorialTargetScroll: ViewModifier {
+    @ObservedObject private var center = TutorialCenter.shared
+
+    func body(content: Content) -> some View {
+        ScrollViewReader { reader in
+            content.onChange(of: center.currentStep?.anchor, initial: true) { _, target in
+                guard let target else { return }
+                // A page that just opened has nothing laid out to scroll to yet.
+                DispatchQueue.main.async {
+                    reader.scrollTo(target, anchor: UnitPoint(x: 0.5, y: 0.15))
+                }
+            }
+        }
     }
 }
