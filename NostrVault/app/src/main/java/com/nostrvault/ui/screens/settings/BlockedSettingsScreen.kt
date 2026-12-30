@@ -1,5 +1,6 @@
 package com.nostrvault.ui.screens.settings
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -8,6 +9,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
@@ -45,9 +50,6 @@ class BlockedSettingsViewModel @Inject constructor(
 ) : ViewModel() {
     val config: StateFlow<HavenConfig> = configStore.config
     val profiles: StateFlow<Map<String, FeedProfile>> = nostrService.profiles
-
-    fun profileFor(npub: String): FeedProfile? =
-        nostrService.npubToHex(npub)?.let { profiles.value[it] }
 
     fun hexFor(npub: String): String = nostrService.npubToHex(npub) ?: ""
 
@@ -111,16 +113,10 @@ fun BlockedSettingsScreen(
     viewModel: BlockedSettingsViewModel = hiltViewModel(),
 ) {
     val config by viewModel.config.collectAsState()
-    // Recompose names/avatars as profiles arrive.
-    val profiles by viewModel.profiles.collectAsState()
     val colors = LocalNostrVaultColors.current
 
-    val blocked = config.blockedForActiveAccount()
     val lists = BlockedPeople.sections(config)
-
-    LaunchedEffect(blocked) {
-        viewModel.ensureProfiles(blocked)
-    }
+    val account = config.activeOrOwnerNpub()
 
     var input by remember { mutableStateOf("") }
     var privately by remember { mutableStateOf(false) }
@@ -205,21 +201,22 @@ fun BlockedSettingsScreen(
             Spacer(Modifier.height(24.dp))
 
             // ── Public / Private ──────────────────────────────────
-            BlockedSection(
-                title = "Public",
-                note = "Anyone can see these in your block list.",
-                empty = "No public blocks.",
-                npubs = lists.publicBlocks,
-                viewModel = viewModel,
-            )
-            Spacer(Modifier.height(24.dp))
-            BlockedSection(
-                title = "Private",
-                note = "Only you can see these. They are encrypted in your block list.",
-                empty = "No private blocks.",
-                npubs = lists.privateBlocks,
-                viewModel = viewModel,
-            )
+            // Closed on every visit and after an account switch, never remembered.
+            key(account) {
+                BlockedSection(
+                    title = "Public",
+                    note = "Anyone can see these in your block list.",
+                    empty = "No public blocks.",
+                    npubs = lists.publicBlocks,
+                ) { BlockedPeopleRows(lists.publicBlocks, viewModel) }
+                Spacer(Modifier.height(24.dp))
+                BlockedSection(
+                    title = "Private",
+                    note = "Only you can see these. They are encrypted in your block list.",
+                    empty = "No private blocks.",
+                    npubs = lists.privateBlocks,
+                ) { BlockedPeopleRows(lists.privateBlocks, viewModel) }
+            }
 
             Spacer(Modifier.height(32.dp))
         }
@@ -227,35 +224,77 @@ fun BlockedSettingsScreen(
 }
 
 
-/** One of the Blocked page's lists (iOS: BlockedSettingsView's Public / Private sections). */
+/**
+ * One of the Blocked page's lists (iOS: BlockedSettingsView's Public / Private
+ * sections). It starts folded away; [people] is only composed while it is open,
+ * so a closed list shows and loads no names or pictures.
+ */
 @Composable
-private fun BlockedSection(
+internal fun BlockedSection(
     title: String,
     note: String,
     empty: String,
     npubs: List<String>,
-    viewModel: BlockedSettingsViewModel,
+    people: @Composable () -> Unit,
 ) {
-    SectionLabel(title)
     if (npubs.isEmpty()) {
+        SectionLabel(title)
         EmptyRow(empty)
     } else {
-        npubs.forEach { npub ->
-            val profile = viewModel.profileFor(npub)
-            AccountRow(
-                npub = npub,
-                hex = viewModel.hexFor(npub),
-                displayName = profile?.bestName ?: (npub.take(12) + "..."),
-                pictureURL = profile?.pictureURL,
-                secondaryLine = npub,
-            ) {
-                TextButton(onClick = { viewModel.unblock(npub) }) {
-                    Text("Unblock", color = ErrorRed)
-                }
+        // Forgotten once the list is empty, so the next block doesn't show in an open list.
+        var open by remember { mutableStateOf(false) }
+        FoldRow(title, npubs.size, open) { open = !open }
+        if (open) people()
+    }
+    Text(text = note, color = SecondaryText, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+}
+
+/** "Public · 12" and an arrow. TalkBack: "Public, 12 blocked", Open or Closed. */
+@Composable
+private fun FoldRow(title: String, count: Int, open: Boolean, onToggle: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClickLabel = if (open) "Close" else "Open", role = Role.Button, onClick = onToggle)
+            .semantics { stateDescription = if (open) "Open" else "Closed" }
+            .heightIn(min = 48.dp),
+    ) {
+        Text(
+            text = "$title · $count",
+            color = PrimaryText,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.weight(1f).semantics { contentDescription = "$title, $count blocked" },
+        )
+        Icon(
+            imageVector = if (open) NostrVaultIcons.ChevronUp else NostrVaultIcons.ChevronDown,
+            contentDescription = null,
+            tint = SecondaryText,
+        )
+    }
+}
+
+@Composable
+private fun BlockedPeopleRows(npubs: List<String>, viewModel: BlockedSettingsViewModel) {
+    LaunchedEffect(npubs) { viewModel.ensureProfiles(npubs) }
+    // Recompose names/avatars as profiles arrive.
+    val profiles by viewModel.profiles.collectAsState()
+    npubs.forEach { npub ->
+        val hex = viewModel.hexFor(npub)
+        val profile = profiles[hex]
+        AccountRow(
+            npub = npub,
+            hex = hex,
+            displayName = profile?.bestName ?: (npub.take(12) + "..."),
+            pictureURL = profile?.pictureURL,
+            secondaryLine = npub,
+        ) {
+            TextButton(onClick = { viewModel.unblock(npub) }) {
+                Text("Unblock", color = ErrorRed)
             }
         }
     }
-    Text(text = note, color = SecondaryText, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
 }
 
 @Composable
