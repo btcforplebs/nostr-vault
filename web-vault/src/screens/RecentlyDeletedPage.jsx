@@ -7,7 +7,7 @@ import { imageItem } from "../net/note-media.js"
 import { imagesOf } from "../net/vault-lists.js"
 import { ago } from "../components/time.js"
 import { READ_ONLY } from "../signer/readonly.js"
-import { deletedPosts, undelete, forgetDeleted, UNDELETE_NOTE, KEEP_DAYS } from "../net/recently-deleted.js"
+import { deletedPosts, undelete, undeleteProblem, forgetDeleted, UNDELETE_NOTE, KEEP_DAYS } from "../net/recently-deleted.js"
 import { SkeletonRows } from "../components/FeedExtras.jsx"
 
 export function RecentlyDeletedPage({ ctx }) {
@@ -35,7 +35,7 @@ function DeletedRow({ ctx, post, onDone }) {
   const again = async () => {
     setBusy("undelete"); setErr("")
     try { await undelete(ctx, post); onDone("Posted again.") }
-    catch (e) { setErr(`Couldn't post it again: it wasn't signed, or no relay took it (${e?.message ?? e}). The copy is kept here.`) }
+    catch (e) { setErr(undeleteProblem(e)) }
     finally { setBusy("") }
   }
   const forget = async () => { setBusy("forget"); await forgetDeleted(ctx, post).catch(() => {}); setBusy(""); onDone("") }
