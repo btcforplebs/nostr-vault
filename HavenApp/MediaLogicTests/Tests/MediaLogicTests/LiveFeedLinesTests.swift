@@ -82,13 +82,14 @@ final class LiveFeedLinesTests: XCTestCase {
         for path in ["Views/Search/HashtagFeedModel.swift", "Views/RelaysFeed/RelaysFeedModel.swift", "Services/LiveChatService.swift"] {
             XCTAssertTrue(try source(path).contains("client.keepOpen("), path)
         }
-        for path in ["Views/HashtagsFeedViews.swift", "Views/RelaysFeed/RelaysFeedView.swift"] {
+        for path in ["Views/HashtagsFeedViews.swift", "Views/RelaysFeed/RelaysFeedView.swift",
+                     "Views/GroupsFeed/GroupsFeedView.swift"] {
             let view = try source(path)
             XCTAssertTrue(view.contains(".onReceive(feedService.ownFeedRefresh)"), path)
             XCTAssertTrue(view.contains("model.pruneBlocked()"), path)
         }
         XCTAssertTrue(try source("Services/Feed/FeedService+Lifecycle.swift")
-            .contains("if feedMode == .hashtags || feedMode == .relays { ownFeedRefresh.send() }"))
+            .contains("if feedMode == .hashtags || feedMode == .relays || feedMode == .groups { ownFeedRefresh.send() }"))
         XCTAssertTrue(try source("Services/LiveChatService.swift").contains("FeedEventTime.isSane(createdAt)"))
     }
 }

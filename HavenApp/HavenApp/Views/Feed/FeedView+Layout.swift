@@ -9,7 +9,7 @@ extension FeedView {
         switch feedService.feedMode {
         case .following, .discovery, .global, .popular, .catchUp, .underrated, .hashtags:
             return true
-        case .media, .relays, .articles, .recipes, .marketplace, .live, .reels, .music, .polls:
+        case .media, .relays, .groups, .articles, .recipes, .marketplace, .live, .reels, .music, .polls:
             return false
         }
     }

@@ -82,7 +82,7 @@ final class FactoryResetSettingsTests: XCTestCase {
         XCTAssertTrue(try AppSource.read("Services/ResetLeftovers.swift").contains("ResetMemory.clear()"))
         let memory = try AppSource.read("Services/ResetMemory.swift")
         for store in ["ValueStreamService", "PendingPayments", "AudioResumeStore", "AccountUnreadStore", "GroupSeenStore",
-                      "GroupMuteStore", "RelayFeedVisit", "RelaysFeedStore", "RelayPageStore", "MuteListStore",
+                      "GroupMuteStore", "RelayFeedVisit", "GroupsFeedStore", "RelaysFeedStore", "RelayPageStore", "MuteListStore",
                       "DroppedPostsStore", "EmojiPaletteStore", "HomeVaultSender", "DesktopVaultStatusStore"] {
             XCTAssertTrue(memory.contains("\(store).shared.forgetForReset()"), store)
         }

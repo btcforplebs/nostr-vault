@@ -192,6 +192,8 @@ extension FeedView {
             } else if feedService.feedMode == .relays {
                 RelaysFeedChip()
                 trustScopeButton
+            } else if feedService.feedMode == .groups {
+                GroupsFeedBar()
             } else if feedService.feedMode == .music {
                 AudioToolbarButtons()
             } else if feedService.feedMode == .live {

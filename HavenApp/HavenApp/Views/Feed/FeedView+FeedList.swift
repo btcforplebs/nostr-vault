@@ -128,6 +128,8 @@ extension FeedView {
                             hashtagsFeedView(proxy)
                         } else if feedService.feedMode == .relays {
                             relaysFeedView
+                        } else if feedService.feedMode == .groups {
+                            groupsFeedView
                         } else if feedService.feedMode == .music {
                             AudioBrowserView()
                         } else if feedService.feedMode == .live {
@@ -377,6 +379,10 @@ extension FeedView {
                     rebuildThreadsIfNeeded()
                 }
 
+                if feedService.feedMode == .groups {
+                    GroupsFeedNewPostsPill(folds: foldsNewPostsPill) { jumpToTop(proxy) }
+                }
+
                 // Floating "New Posts" indicator — shown when auto-load is off,
                 // or when auto-load is on but the user has scrolled down.
                 // It folds away with the bars; folded, `foldedNewPostsPill`
@@ -512,7 +518,8 @@ extension FeedView {
     /// The post button writes what the feed shows: a diVine in diVines, an
     /// article in Articles, a recipe in Recipes, a listing in Marketplace,
     /// a note everywhere else. In the Relays feed the note goes only to the
-    /// relays the feed reads (nothing picked yet: the picker opens instead).
+    /// relays the feed reads (nothing picked yet: the picker opens instead),
+    /// and in the Groups feed only to the relay on screen.
     private func openComposer() {
         if let composer = ModeComposer(feedMode: feedService.feedMode) {
             modeComposer = composer
@@ -523,6 +530,8 @@ extension FeedView {
             } else {
                 composeContext = ComposeContext(replyTo: nil, quoteTo: nil, targetRelays: relays)
             }
+        } else if feedService.feedMode == .groups, let relays = groupsFeedTargets {
+            composeContext = ComposeContext(replyTo: nil, quoteTo: nil, targetRelays: relays)
         } else {
             composeContext = ComposeContext(replyTo: nil, quoteTo: nil)
         }

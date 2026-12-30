@@ -141,6 +141,7 @@ final class GroupService: ObservableObject {
             #endif
             followUnreadBadge(into: &lifecycle)
             followLiveBadge(into: &lifecycle)
+            GroupsFeedStore.shared.start()
         }
         let active = ConfigService.shared.activeAccountHexPubkey
         guard started, active == account else {

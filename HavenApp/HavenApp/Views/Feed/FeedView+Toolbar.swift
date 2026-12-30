@@ -223,6 +223,8 @@ extension FeedView {
                 // Which relays, and the Web of Trust shield (Logen Q2).
                 RelaysFeedChip()
                 trustScopeButton
+            } else if feedService.feedMode == .groups {
+                GroupsFeedBar()
             } else if feedService.feedMode == .music {
                 AudioToolbarButtons()
             } else if feedService.feedMode == .live {
@@ -439,9 +441,16 @@ extension FeedView {
                     // Width only: the pill's vertical padding makes it
                     // taller than the bar's proposal, which must not
                     // demote the row to the menu.
-                    ViewThatFits(in: .horizontal) {
-                        feedTrailingToolbarInline
-                        feedTrailingToolbarMenu
+                    Group {
+                        if feedService.feedMode == .groups {
+                            // Shortens itself to fit.
+                            GroupsFeedBar()
+                        } else {
+                            ViewThatFits(in: .horizontal) {
+                                feedTrailingToolbarInline
+                                feedTrailingToolbarMenu
+                            }
+                        }
                     }
                     .padding(.horizontal, 3)
                 }
