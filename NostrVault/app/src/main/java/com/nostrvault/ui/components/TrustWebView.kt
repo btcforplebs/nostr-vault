@@ -649,10 +649,6 @@ internal fun TrustWebContent(
                 crumbRow = { crumbRow(it) },
                 liveRebuild = liveRebuild,
                 mappingWeb = mappingWeb,
-                filters = wotFilters.on,
-                onFilter = wotFilters::toggle,
-                filterNote = wotFilters.note,
-                liveArcs = liveArcs,
                 onFlip = onFlip,
             )
             }

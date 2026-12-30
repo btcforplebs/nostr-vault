@@ -17,6 +17,7 @@ import com.nostrvault.service.FeedService
 import com.nostrvault.service.NostrService
 import com.nostrvault.service.groups.GroupRelays
 import com.nostrvault.service.groups.GroupService
+import com.nostrvault.service.groups.RelayFeedVisit
 import com.nostrvault.service.relayloading.engineOwnsFollowing
 import com.nostrvault.ui.screens.devices.DevicesRules
 import com.nostrvault.ui.screens.devices.icon
@@ -36,8 +37,9 @@ import kotlinx.coroutines.withContext
 
 /**
  * Reads the river's real data from what the app already holds, and again
- * whenever that changes while the river is on screen. It only reads: no
- * setting is written and no relay is asked. iOS `RelayRiverModel`.
+ * whenever that changes while the river is on screen. It asks no relay
+ * anything and changes no relay list (that is [RiverRelaySave]); a card's
+ * Relay feed is all it opens. iOS `RelayRiverModel`.
  */
 @HiltViewModel
 class RelayRiverViewModel @Inject constructor(
@@ -47,6 +49,7 @@ class RelayRiverViewModel @Inject constructor(
     private val groupService: GroupService,
     private val messagesRelays: GroupRelays,
     private val mesh: FipsMeshManager,
+    private val visits: RelayFeedVisit,
 ) : ViewModel() {
     /** Null until it is first on screen. */
     private val _map = MutableStateFlow<RiverMap?>(null)
@@ -71,6 +74,20 @@ class RelayRiverViewModel @Inject constructor(
         } finally {
             traffic.stop()
         }
+    }
+
+    /** Shows the relay [id] in the Relays feed, with the way back to the relays picked there. False when it can't be read. */
+    fun openFeed(id: String, name: String): Boolean = visits.open(addressOf(id), name)
+
+    /**
+     * The relay [id] as it was written: the river's own spelling is all lower
+     * case, and a path may not be. The account's lists first, then its follows'.
+     */
+    fun addressOf(id: String): String {
+        val config = configStore.config.value
+        val own = config.activeFeedRelays + config.activeBlastrRelays + config.dmInboxRelays
+        val theirs = feedService.followedPubkeys.value.asSequence().flatMap { nostrService.outboxRelays.value[it].orEmpty() }
+        return (own.asSequence() + theirs).firstOrNull { RiverMap.key(it) == id }?.trim() ?: id
     }
 
     /** Thousands of follows' lists: counted off the main thread. */

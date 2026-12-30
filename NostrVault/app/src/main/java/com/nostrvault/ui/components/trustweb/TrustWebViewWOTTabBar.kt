@@ -33,10 +33,6 @@ internal fun TrustWebViewWOTTabBar(
     crumbRow: @Composable (Modifier) -> Unit,
     liveRebuild: Boolean,
     mappingWeb: Boolean,
-    filters: Set<TrustMap.Filter>,
-    onFilter: (TrustMap.Filter) -> Unit,
-    filterNote: FilterNoteState,
-    liveArcs: LiveArcsState? = null,
     onFlip: () -> Unit,
 ) {
     Column(
@@ -57,9 +53,6 @@ internal fun TrustWebViewWOTTabBar(
             searchOpen = searchOpen,
             onSearch = onSearch,
             onList = onList,
-            filters = filters,
-            onFilter = onFilter,
-            liveArcs = liveArcs,
             onFlip = onFlip,
         )
         if (crumbs.size > 1) crumbRow(Modifier.fillMaxWidth())

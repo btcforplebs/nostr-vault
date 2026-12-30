@@ -88,6 +88,9 @@ internal object MyWebWords {
         else -> "Your vault hasn't seen your followers yet"
     }
 
+    /** What a tap on a With you row does, for TalkBack: a second one turns it off. */
+    fun filterTap(on: Boolean): String = if (on) "Turn it off" else "Show them on the globe"
+
     /** [ago] is "3 hours ago", or null when the web has never been saved. */
     fun rebuilt(rebuilding: Boolean, ago: String?): String = when {
         rebuilding -> "Rebuilding now…"
@@ -133,7 +136,8 @@ internal class MyWebNumbers(
 
 /**
  * My Web: what the WOT tab's globe holds, in numbers, and who is new in it. A
- * count row puts that part of your web on the globe and closes the sheet; a
+ * count row puts that part of your web on the globe and closes the sheet (a
+ * With you row that is on turns off again); a
  * face opens that person's card (iOS `MyWebDashboardView`). Its Live stars
  * section holds the globe's three live switches (Logen 11/19).
  */
@@ -188,16 +192,18 @@ internal fun MyWebSheet(
                 DashSection(title = "With you") {
                     CountRow(TrustMap.Filter.TALK.icon, TrustMap.Filter.TALK.title,
                         "Replies, reposts, likes and zaps, either way",
-                        filters.count(TrustMap.Filter.TALK), selected = TrustMap.Filter.TALK in filters.on) {
-                        filters.turnOn(TrustMap.Filter.TALK)
+                        filters.count(TrustMap.Filter.TALK), selected = TrustMap.Filter.TALK in filters.on,
+                        clickLabel = MyWebWords.filterTap(TrustMap.Filter.TALK in filters.on)) {
+                        filters.toggle(TrustMap.Filter.TALK)
                         onDismiss()
                     }
                     DashDivider()
                     val back = filters.count(TrustMap.Filter.FOLLOWS_BACK)
                     CountRow(TrustMap.Filter.FOLLOWS_BACK.icon, TrustMap.Filter.FOLLOWS_BACK.title,
                         MyWebWords.followsBackDetail(back, numbers.follows, filters.followsBackChecking),
-                        back, selected = TrustMap.Filter.FOLLOWS_BACK in filters.on) {
-                        filters.turnOn(TrustMap.Filter.FOLLOWS_BACK)
+                        back, selected = TrustMap.Filter.FOLLOWS_BACK in filters.on,
+                        clickLabel = MyWebWords.filterTap(TrustMap.Filter.FOLLOWS_BACK in filters.on)) {
+                        filters.toggle(TrustMap.Filter.FOLLOWS_BACK)
                         onDismiss()
                     }
                 }
@@ -267,14 +273,17 @@ private fun Headline(everyone: Int) {
 
 /** A count that, tapped, shows those people on the globe. */
 @Composable
-private fun CountRow(icon: ImageVector, title: String, detail: String, count: Int?, selected: Boolean, onClick: () -> Unit) {
+private fun CountRow(
+    icon: ImageVector, title: String, detail: String, count: Int?, selected: Boolean,
+    clickLabel: String = "Show them on the globe", onClick: () -> Unit,
+) {
     val primary = LocalNostrVaultColors.current.primary
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(role = Role.Button, onClickLabel = "Show them on the globe", onClick = onClick)
+            .clickable(role = Role.Button, onClickLabel = clickLabel, onClick = onClick)
             .semantics(mergeDescendants = true) {
                 this.selected = selected
                 stateDescription = count?.let { "${MyWebWords.count(it)} people" } ?: "Not known yet"
