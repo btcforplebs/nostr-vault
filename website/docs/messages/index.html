@@ -162,7 +162,27 @@
                 <p>The picker at the top left switches between <strong>Direct</strong> (one-to-one and small group messages) and
                     <strong>Groups</strong> (group chats on a relay, <a href="#groups">below</a>). Hold the Messages tab, or slide up
                     from it, to jump straight to your DMs or to one group; a red dot marks any with something new.</p>
+                <p><span class="tag tag-test">Android 3.5.4</span> Android has no such picker any more: groups and people are
+                    <a class="inline" href="#group-relays">on one page</a>.</p>
                 <p>Before 3.3.2, iPhone, iPad and Mac kept Messages under the Vault tab.</p>
+                </section>
+
+                <section id="group-relays">
+                <p class="eyebrow">Android only</p>
+                <h2 id="your-group-relays-on-top-of-messages-android-3-5-4">Your group relays, on top of Messages <span class="tag tag-test">Android 3.5.4</span></h2>
+                <p>Messages opens with your group relays in a row, the newest activity first, each with its unread count. People are
+                    below.</p>
+                <ul>
+                    <li><strong>Tap a relay</strong> for its chats. The name at the top left switches to another chat there, on the list
+                        and inside each chat. <strong>More chats here</strong> lists the relay's other groups.</li>
+                    <li><span class="ui">Feed</span> at the top right opens the relay in the
+                        <a class="inline" href="/docs/feeds/#groups">Groups feed</a>. The &#9432; button opens the relay's own page: who is
+                        streaming, your groups there and what else it offers.</li>
+                    <li><span class="ui">Join</span> in the row has <strong>Join a group</strong> and <strong>Create a group</strong>.</li>
+                    <li><strong>Hold the Messages tab</strong>, or slide up from it, for Messages and your relays.</li>
+                    <li><strong>Search</strong> (the magnifier) finds people, messages, your groups by name, and the group messages
+                        already on your phone. Your words stay on the phone.</li>
+                </ul>
                 </section>
 
                 <section id="new">
@@ -255,6 +275,8 @@
                         Mac and Android).</li>
                     <li>The inbox and conversation header show names, not short keys.</li>
                     <li>A new message doesn't pull you to the bottom while you read older ones.</li>
+                    <li><span class="tag tag-test">Android 3.5.4</span> Chats open at the newest message and load older ones as you scroll up. A message
+                        that reaches you more than once shows once. Older private messages that were missed now load.</li>
                 </ul>
                 </section>
 
@@ -276,6 +298,15 @@
                     time you open it. The web app sends NIP-17 only.</p>
                 <p>With a signer app, some messages may wait for it ("N messages are waiting for your signer to open them"). Open
                     the signer, approve, and tap <strong>Retry</strong>.</p>
+                <h3 id="amber">Messages and Amber <span class="tag tag-test">Android 3.5.4</span></h3>
+                <p>If Amber isn't allowed to open your messages yet, they wait, and Messages says what to change:</p>
+                <ol>
+                    <li>In Amber, open Nostr Vault and set <strong>Decrypt events</strong> and <strong>Decrypt text messages</strong> to
+                        Allow, Always.</li>
+                    <li>Back in Messages, tap <span class="ui">Retry</span>.</li>
+                </ol>
+                <p>If a message relay needs you to sign in first, tap <span class="ui">Sign in</span>. If Amber refuses, set every
+                    <strong>Sign Client authentication</strong> there to Allow, Always, then tap <span class="ui">Sign in</span> again.</p>
                 </section>
 
                 <section id="relays">
@@ -312,7 +343,7 @@
                 <p class="eyebrow">Group chats</p>
                 <h2 id="groups">Groups</h2>
                 <p>Groups are chats that live on a relay (NIP-29), so they work with other Nostr apps such as Flotilla. Open
-                    <strong>Messages</strong> and pick <strong>Groups</strong>.</p>
+                    <strong>Messages</strong> and pick <strong>Groups</strong> (Android 3.5.4: tap a relay in the row on top).</p>
                 <ul>
                     <li><strong>Join with one tap.</strong> Open a group link and you see a preview first: name, photo, about, how
                         many members, whether it's open or closed, and people you follow who are in it. Opening a link never joins
@@ -321,9 +352,9 @@
                         <strong>Requested &middot; waiting for an admin</strong>, with <strong>Cancel request</strong>. Nostr Vault
                         can't approve requests yet, so for a closed group ask an admin for an invite code (since 3.3.3 the apps say
                         so).</li>
-                    <li><strong>Join a group</strong> at the top of Groups takes a pasted link, an <code>naddr</code>, a
+                    <li><strong>Join a group</strong> at the top of Groups (Android 3.5.4: under <strong>Join</strong> in the row) takes a pasted link, an <code>naddr</code>, a
                         <code>host'group-id</code> or a whole invite.</li>
-                    <li><strong>Share a group.</strong> Any member can tap <strong>Share group</strong> in Group info. It shares a
+                    <li><strong>Share a group.</strong> Any member can tap <strong>Share group</strong> in Group info (Android 3.5.4: the group's page). It shares a
                         <code>nostrvault.app/g/&hellip;</code> link, which anyone can open in a browser to see the group and join on
                         the web, plus the <code>nostr:naddr</code> for other apps. It never includes an invite code.</li>
                     <li><strong>Create a group</strong> (web: <strong>New group</strong>): name, about, photo and invite only, on

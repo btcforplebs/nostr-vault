@@ -197,6 +197,16 @@
                     Advanced &rarr; Used only on this device instead of a published list.</p>
                 </section>
 
+                <section id="well-known">
+                <h2 id="look-for-messages-on-well-known-relays-android-3-5-4">Look for messages on well-known relays <span class="tag tag-test">Android 3.5.4</span></h2>
+                <p>Someone's app may have sent you a message on a relay that isn't in your lists. On Android,
+                    <span class="path">Settings &rarr; Relays &rarr; Advanced</span> has
+                    <span class="ui">Check well-known relays for messages</span>. It's off by default and counts for the whole phone. The
+                    page lists the relays.</p>
+                <p>With it on, your vault also looks there when you open the app. Those relays can see that this device checks messages
+                    for your account, but not what they say. Old-style (NIP-04) messages show who wrote to whom.</p>
+                </section>
+
                 <section id="accounts">
                 <h2 id="relays-per-account-3-5-3">Relays per account <span class="tag tag-test">3.5.3</span></h2>
                 <p> With more than one account on a device, each has its own relays. The Relays page shows, saves and publishes those of
@@ -259,6 +269,9 @@
                 <p>On a Mac since 3.3.3, the profile picture in the window's top bar has <span class="ui">Relay settings</span> in
                     its menu too.</p>
                 </section>
+
+                <p>On Android you can also see your relays <a class="inline" href="/docs/web-of-trust/#river">as a river</a>.
+                    <span class="tag tag-test">Android 3.5.4</span></p>
 
                 <h2 id="next">Next</h2>
                 <ul>

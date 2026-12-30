@@ -6,14 +6,14 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>What's new — Nostr Vault Docs</title>
-    <meta name="description" content="Nostr Vault release notes for iPhone, iPad, Mac, Android, the web and Linux, from 3.5.3 back to the 2.7.2 builds, with what changed on each platform.">
+    <meta name="description" content="Nostr Vault release notes for iPhone, iPad, Mac, Android, the web and Linux, from 3.5.4 back to the 2.7.2 builds, with what changed on each platform.">
     <link rel="canonical" href="https://nostrvault.app/docs/whats-new/">
     <meta name="theme-color" content="#000000">
     <meta property="og:type" content="article">
     <meta property="og:site_name" content="Nostr Vault">
     <meta property="og:url" content="https://nostrvault.app/docs/whats-new/">
     <meta property="og:title" content="What's new — Nostr Vault Docs">
-    <meta property="og:description" content="Nostr Vault release notes for iPhone, iPad, Mac, Android, the web and Linux, from 3.5.3 back to the 2.7.2 builds, with what changed on each platform.">
+    <meta property="og:description" content="Nostr Vault release notes for iPhone, iPad, Mac, Android, the web and Linux, from 3.5.4 back to the 2.7.2 builds, with what changed on each platform.">
     <meta property="og:image" content="https://nostrvault.app/assets/og-image.jpg">
     <meta name="twitter:card" content="summary_large_image">
     <link rel="icon" type="image/png" href="/assets/haven_icon.png">
@@ -149,12 +149,55 @@
             <p class="docs-lede">Release notes for every app, newest first, with the platforms each change is on.</p>
 
             <article class="docs-article">
+                <section id="v3-5-4">
+                <p class="eyebrow">Android only &middot; 3.5.4 (182)</p>
+                <h2 id="3-5-4">3.5.4</h2>
+                <p>Out now on Android, version 3.5.4 (182): on <a href="https://zapstore.dev/apps/com.nostrvault.app">Zapstore</a> and
+                    <a href="https://github.com/btcforplebs/nostr-vault/releases/tag/v3.5.4-b182">GitHub</a>. iPhone, iPad and Mac have <a class="inline" href="#v3-5-3">3.5.3</a>.</p>
+                <ul>
+                    <li><strong>Groups feed.</strong> A new feed for one of your group relays at a time, with its notes, media, live
+                        streams and voice rooms. It's in the feed picker. See
+                        <a class="inline" href="/docs/feeds/#groups">The Groups feed</a>.</li>
+                    <li><strong>Posts stay on the relays you picked.</strong> In Groups, your post goes only to the relay on screen. In the
+                        Relays feed, it goes only to the relays you picked. A vault of yours on another device can still pass the post on
+                        until that device gets its own update. See
+                        <a class="inline" href="/docs/feeds/#groups-post">Where your post goes</a>.</li>
+                    <li><strong>Messages opens with your group relays</strong> in a row on top and people below. Every group and every
+                        group relay has its own page. See <a class="inline" href="/docs/messages/#group-relays">Your group relays</a>.</li>
+                    <li><strong>Private messages.</strong> Older ones that were missed now load, and each message shows once. Chats open at
+                        the newest message and stay where you're reading.</li>
+                    <li><strong>Amber.</strong> If Amber isn't allowed to open your messages, Messages now says which Amber setting to
+                        change, instead of saying they couldn't be opened. The sign-in note also comes back less often. See <a class="inline" href="/docs/messages/#amber">Messages and Amber</a>.</li>
+                    <li><strong>See your relays as a river.</strong> Tap WoT three times, or the button at its top right. Notes flow in,
+                        pass your devices and groups, and your posts flow out. See
+                        <a class="inline" href="/docs/web-of-trust/#river">Web of Relays</a>.</li>
+                    <li><strong>Vault Mesh.</strong> Photos and files now sync both ways between your devices, every 15 minutes while the
+                        app is open. A copy that gets cut off carries on by itself. The other device needs 3.5.4 too. See
+                        <a class="inline" href="/docs/mesh/sync/#both-ways">Files go both ways</a>.</li>
+                    <li><strong>Mesh sites open on any port</strong> with Vault Mesh on, without another app. Tap the star to save a site.
+                        See <a class="inline" href="/docs/mesh/fips-node/#browser">Mesh sites</a>.</li>
+                    <li><strong>Search.</strong> Messages finds your group chats, and the Vault search covers every account on your
+                        phone.</li>
+                    <li><strong>Posting.</strong> If the server doesn't have your photo after the upload, your post waits instead of going
+                        out without it. The app also tells you when a post went back to Drafts.</li>
+                    <li><strong>Boosts and streamed sats</strong> follow a song's own split, and each account has its own switch for
+                        streaming sats. See <a class="inline" href="/docs/podcasts/#boost">Boost and streaming sats</a>.</li>
+                    <li><strong>New Posts button.</strong> It counts what a tap adds to the feed you're in.</li>
+                    <li><strong>Zaps</strong> are paid by the wallet you had linked when you tapped.</li>
+                    <li><strong>Removing an account</strong> also deletes its messages from this phone.</li>
+                    <li><strong>Well-known relays.</strong> <span class="path">Settings &rarr; Relays &rarr; Advanced</span> can check them
+                        for your messages. It's off by default. See
+                        <a class="inline" href="/docs/relays/#well-known">Look for messages on well-known relays</a>.</li>
+                </ul>
+                </section>
+
                 <section id="v3-5-3">
                 <p class="eyebrow">iPhone, iPad and Mac 3.5.3 &middot; Android 3.5.3 (169) &middot; Linux 3.5.3 &middot; the web</p>
                 <h2 id="3-5-3">3.5.3</h2>
                 <h3 id="v3-5-3-android">Android</h3>
-                <p>Out now, version 3.5.3 (169): on <a href="https://zapstore.dev/apps/com.nostrvault.app">Zapstore</a> and
-                    <a href="https://github.com/btcforplebs/nostr-vault/releases/tag/v3.5.3-b169">GitHub</a>.</p>
+                <p>Version 3.5.3 (169) is on
+                    <a href="https://github.com/btcforplebs/nostr-vault/releases/tag/v3.5.3-b169">GitHub</a>. The current Android version is
+                    <a class="inline" href="#v3-5-4">3.5.4</a>.</p>
                 <ul>
                     <li><strong>Make a meme.</strong> A new button when you write a post: pick a template or a GIF, type on it and
                         attach it. See <a class="inline" href="/docs/media/#memes">Make a meme</a>.</li>

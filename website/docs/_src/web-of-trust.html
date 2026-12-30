@@ -12,7 +12,7 @@
   "labels": {
     "ios": ["WoT", "Web of Trust", "Everyone", "Following", "Hop 2", "Hop 3", "Needs a desktop Vault", "A desktop Vault unlocks the far rings", "Found by your desktop Vault", "Pair a desktop Vault to see distant connections", "Not now", "Rebuild your web", "Talk with you", "Follow you back", "Find someone", "My Web", "See their web", "Open in WoT", "Profile", "Who Can Reach You", "Follow Distance", "Minimum Followers", "Refresh Trust List", "Your Web of Trust", "New in your web", "Who you can see", "With you", "Upkeep", "Plebs vs Zombies", "Outside your web", "Live stars", "Friends of friends", "Likes, reposts and zaps", "Reach", "Your web", "Your web + a few one hop out", "Nuclear unfollow", "Private block", "Show list", "Undo", "Blocked", "Block privately", "Public", "Private", "Watch", "Join on HiveTalk", "Live", "Live now", "Save ranking for the web", "Save", "Desktop Vault", "Maybe in this room"],
     "mac": ["Save ranking for the web", "Your space", "Trust ranking"],
-    "android": ["WoT", "Everyone", "Following", "Hop 2", "Hop 3", "Needs a desktop Vault", "A desktop Vault unlocks the far rings", "Found by your desktop Vault", "Not now", "Rebuild your web", "Find someone", "My Web", "See their web", "Who Can Reach You", "Follow Distance", "Minimum Followers", "Refresh Trust List", "Your Web of Trust", "New in your web", "Who you can see", "With you", "Upkeep", "Outside your web", "Live stars", "Friends of friends", "Likes, reposts and zaps", "Nuclear unfollow", "Private block", "Blocked", "Block privately", "Public", "Private", "Live", "Live now", "Watch", "Join on HiveTalk", "Maybe in this room", "Save ranking for the web", "Save", "Desktop Vault"],
+    "android": ["WoR", "Web of relays", "My Relays", "All relays", "Coming in", "Your devices", "Your groups", "Going out", "WoT", "Everyone", "Following", "Hop 2", "Hop 3", "Needs a desktop Vault", "A desktop Vault unlocks the far rings", "Found by your desktop Vault", "Not now", "Rebuild your web", "Find someone", "My Web", "See their web", "Who Can Reach You", "Follow Distance", "Minimum Followers", "Refresh Trust List", "Your Web of Trust", "New in your web", "Who you can see", "With you", "Upkeep", "Outside your web", "Live stars", "Friends of friends", "Likes, reposts and zaps", "Nuclear unfollow", "Private block", "Blocked", "Block privately", "Public", "Private", "Live", "Live now", "Watch", "Join on HiveTalk", "Maybe in this room", "Save ranking for the web", "Save", "Desktop Vault"],
     "web": ["WoT", "Web of Trust", "Globe", "Everyone", "Following", "Hop 2", "Search people, notes, hashtags...", "Follow you back", "My Web", "See their web", "Rebuild your web", "Reach", "Your web", "+ a few one hop out", "Nuclear unfollow", "Private block", "Blocked", "Block privately", "Who Can Reach You", "Minimum Followers", "Refresh Trust List", "Show anyway", "Follower Counts from Vertex", "Your ranking", "Add file", "Replace", "Remove", "Hop 3", "Hop 4", "Hop 5", "Live", "Live now", "Watch", "Join on HiveTalk", "Maybe in this room"]
   }
 }
@@ -123,6 +123,26 @@
     web globe draws nothing while still.</p>
 </section>
 
+<section id="river">
+<p class="eyebrow">Android only</p>
+<h2>Web of Relays: your relays as a river <span class="tag tag-test">Android 3.5.4</span></h2>
+<p>The WoT tab has a second side. Tap <strong>WoT</strong> in the tab bar three times, or the last button at the globe's
+    top right. The tab then says <strong>WoR</strong> and stays on that side until you flip it back the same way.</p>
+<ul>
+    <li><strong>Notes flow in</strong> at the top from the relays you read. The small dots are people you follow; the
+        bright ones that move are notes arriving now.</li>
+    <li><strong>In the middle</strong> is your vault with your mesh devices. Tap it to see the devices. Your groups are on
+        both sides.</li>
+    <li><strong>Your posts flow out</strong> at the bottom, to the relays you post to.</li>
+    <li><strong>Tap</strong> a relay, device or group for a line about it. Drag and pinch to look around, or use the menu
+        at the top left: <strong>All relays</strong>, <strong>Coming in</strong>, <strong>Your devices</strong>,
+        <strong>Your groups</strong> or <strong>Going out</strong>.</li>
+    <li><span class="ui">My Relays</span> opens your <a class="inline" href="/docs/relays/">relay lists</a> over the
+        river.</li>
+</ul>
+<p>The river only shows what's there. It posts nothing, changes no setting and opens no connection of its own.</p>
+</section>
+
 <section id="path">
 <p class="eyebrow">Why someone is here</p>
 <h2>Trust paths and their web</h2>
@@ -229,7 +249,8 @@
 <section id="platforms">
 <h2>On each device</h2>
 <ul>
-    <li><strong>iPhone, iPad and Android</strong> have everything on this page.</li>
+    <li><strong>iPhone, iPad and Android</strong> have everything on this page, except
+        <a class="inline" href="#river">Web of Relays</a>, which only Android has.</li>
     <li><strong>The web app</strong> has a WoT tab with the <strong>Globe</strong>, the Everyone, Following,
         Hop 2 and Hop 3 to 5 layers, search, <strong>Follow you back</strong>, trust
         cards with <strong>See their web</strong>, <!--if:web--><strong>My Web</strong> with <strong>Rebuild your web</strong>, and

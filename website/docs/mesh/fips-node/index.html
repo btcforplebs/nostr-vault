@@ -193,15 +193,21 @@
                 <p>On iPhone, iPad, Mac and Android, a link to a site on someone's node (<code>npub1&hellip;.fips</code>) opens in Nostr
                     Vault's own browser over the mesh. From 3.5 (Android from 3.5.3):</p>
                 <ul>
-                    <li><strong>Any port works</strong>, for example <code>npub1&hellip;.fips:4881</code>. Ports other than 80 go
-                        through FIPS Node, so without it running the page says <span class="ui">This port needs FIPS Node</span>.
+                    <li><strong>Any port works</strong>, for example <code>npub1&hellip;.fips:4881</code>. On iPhone, iPad and Mac,
+                        ports other than 80 go through FIPS Node, so without it running the page says <span class="ui">This port needs FIPS Node</span>.
                         Port 80 still works on a device that doesn't have FIPS Node. On iPhone and iPad, if it's installed but off, the
                         page says <span class="ui">Turn on FIPS Node</span>. Other <code>.fips</code> names and ordinary web addresses are unchanged.</li>
+                    <li><span class="tag tag-test">Android 3.5.4</span> <strong>No other app needed on Android.</strong> With Vault Mesh on, any port opens through
+                        Nostr Vault itself. If FIPS Node is running and lets Nostr Vault use it, the page goes through that. If the page says
+                        <span class="ui">The mesh is off</span>, turn on <span class="ui">Connect to my devices</span> in Vault Mesh's More
+                        options.</li>
+                    <li><span class="tag tag-test">Android 3.5.4</span> <strong>Save a site.</strong> Tap the star at the bottom of the browser and give the site a
+                        name. The list button beside it opens <span class="ui">Saved sites</span>. The list stays on this phone.</li>
                     <li><strong>Sites hosted from a Mac, iPhone, iPad or Android phone</strong> are at that device's FIPS Node npub, for example
                         <code>npub1&hellip;.fips:8080</code>. See <a href="/docs/mesh/host-a-site/">Host a site over the mesh</a>.</li>
                     <li><span class="tag tag-test">3.5.3</span> A link from a web page or another mesh site asks <strong>Open this mesh site?</strong> first. </li>
                     <li><strong>Mesh browser</strong> opens the browser empty, ready for an address: swipe up on your profile picture
-                        in the tab bar on iPhone, or pick it in the account list on iPad.</li>
+                        in the tab bar on iPhone and Android (<span class="tag tag-test">Android 3.5.4</span>), or pick it in the account list on iPad.</li>
                     <li>With <a href="/docs/mesh/advanced/#middle">Public helper servers</a> on, the mesh also links to two nodes of
                         the public FIPS network (the same two FIPS Node picks), so a <code>.fips</code> site that isn't on one of your
                         own devices can load.</li>
@@ -228,7 +234,7 @@
 
                 <h2 id="platforms">On each platform</h2>
                 <ul>
-                    <li><strong>iPhone and iPad:</strong> everything above.</li>
+                    <li><strong>iPhone and iPad:</strong> everything above, except the parts tagged Android.</li>
                     <li><strong>Mac:</strong> uses FIPS Node to reach your devices, and keeps its own engine for everyone else.</li>
                     <li><strong>Android:</strong> notices the FIPS app once you let Nostr Vault use it, and tells your devices about
                         this phone's node, so they can reach it there. It doesn't carry its own copies through the FIPS app yet.</li>

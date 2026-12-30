@@ -7,7 +7,7 @@
   "eyebrow": "Help",
   "h1": "What's new in <span>Nostr Vault</span>",
   "lede": "Release notes for every app, newest first, with the platforms each change is on.",
-  "description": "Nostr Vault release notes for iPhone, iPad, Mac, Android, the web and Linux, from 3.5.3 back to the 2.7.2 builds, with what changed on each platform.",
+  "description": "Nostr Vault release notes for iPhone, iPad, Mac, Android, the web and Linux, from 3.5.4 back to the 2.7.2 builds, with what changed on each platform.",
   "labels": {
     "ios": ["Paste link from Zeus", "Use it", "Not now", "Waiting for Zeus…", "Open Zeus", "Report", "Song", "Episode", "Publish as me", "Boost", "Stream sats while listening", "Boosted by people you follow", "Listening now", "Sync now", "Join a group", "Create a group", "Join with code", "Request to join", "Share group", "Direct", "Groups", "Active recently", "Voice room", "Message Requests", "Carded", "Uncarded", "Follower Counts from Vertex", "Sign in now", "Relay settings", "Podcasts", "Leave the mesh?", "Open Links in Nostr Vault", "Your Devices", "Back to your web", "Build your wider network", "Show message text", "Save", "Copy from my other vault", "Look up and back up my lists", "Catch Up", "Underrated", "Import media", "Live now", "On this day", "Your space", "Edit rail", "Picture in Picture", "Delete Account", "Leave Nostr Forever", "Bookmark", "Bookmarks", "Requests", "Hide Nostr Vault logo on posts", "Save for later", "Send privately", "Create an account", "Bring an account", "Add a comment (optional)", "Plebs vs Zombies", "Preview", "Edit", "Mesh", "Desktop vault · full history", "Sync now", "Open in Fanfares", "Already unlocked?", "Save", "Delete from media servers", "Delete everywhere", "Share as a note", "No signing key", "Private block", "Block Someone", "Block privately", "Public", "Private", "Nuclear unfollow", "Show list", "Are you sure?", "Backup saved ✓", "Zapped", "Sending…", "Not sent", "Try again", "Dark", "Light", "Accent", "In your vault", "Relay details", "Photo not found", "Outside your web", "Blocked", "Reach", "Your web", "Your web + a few one hop out", "Sent, waiting for your wallet", "Zap…", "Remove", "New Message", "Your old sets", "Find emoji sets", "Add Genmoji", "Make Genmoji", "Copy", "Share", "Appearance", "Mesh settings", "Desktop Vaults", "Pull", "Why?", "Only you", "1 hop", "2 hops", "Show a code for another device", "Who told you about Nostr Vault?", "Pay in wallet app", "Audio", "Bookmark privately", "Room", "Reposts", "Add Account", "Live", "Recent"],
     "mac": ["Paste link from Zeus", "Use it", "Not now", "Waiting for Zeus…", "Open Zeus", "Report", "Sync now", "Relay settings", "Boost", "Open Nostr Vault", "New Note", "Open Links in Nostr Vault", "Show message text", "Your Devices", "Mesh", "Desktop vault · full history", "Open in Fanfares", "Already unlocked?", "Private block", "Block Someone", "Block privately", "Public", "Private", "Nuclear unfollow", "Show list", "Are you sure?", "Backup saved ✓", "Zapped", "Sending…", "Not sent", "Try again", "Dark", "Light", "Accent", "In your vault", "Relay details", "Photo not found", "Outside your web", "Blocked", "Reach", "Your web", "Your web + a few one hop out", "Sent, waiting for your wallet", "Zap…", "Remove", "Appearance", "Mesh settings", "Desktop Vaults", "Run in background", "Pay in wallet app"],
@@ -17,12 +17,55 @@
 }
 -->
 
+<section id="v3-5-4">
+<p class="eyebrow">Android only &middot; 3.5.4 (182)</p>
+<h2>3.5.4</h2>
+<p>Out now on Android, version 3.5.4 (182): on <a href="https://zapstore.dev/apps/com.nostrvault.app">Zapstore</a> and
+    <a href="https://github.com/btcforplebs/nostr-vault/releases/tag/v3.5.4-b182">GitHub</a>. iPhone, iPad and Mac have <a class="inline" href="#v3-5-3">3.5.3</a>.</p>
+<ul>
+    <li><strong>Groups feed.</strong> A new feed for one of your group relays at a time, with its notes, media, live
+        streams and voice rooms. It's in the feed picker. See
+        <a class="inline" href="/docs/feeds/#groups">The Groups feed</a>.</li>
+    <li><strong>Posts stay on the relays you picked.</strong> In Groups, your post goes only to the relay on screen. In the
+        Relays feed, it goes only to the relays you picked. A vault of yours on another device can still pass the post on
+        until that device gets its own update. See
+        <a class="inline" href="/docs/feeds/#groups-post">Where your post goes</a>.</li>
+    <li><strong>Messages opens with your group relays</strong> in a row on top and people below. Every group and every
+        group relay has its own page. See <a class="inline" href="/docs/messages/#group-relays">Your group relays</a>.</li>
+    <li><strong>Private messages.</strong> Older ones that were missed now load, and each message shows once. Chats open at
+        the newest message and stay where you're reading.</li>
+    <li><strong>Amber.</strong> If Amber isn't allowed to open your messages, Messages now says which Amber setting to
+        change, instead of saying they couldn't be opened. The sign-in note also comes back less often. See <a class="inline" href="/docs/messages/#amber">Messages and Amber</a>.</li>
+    <li><strong>See your relays as a river.</strong> Tap WoT three times, or the button at its top right. Notes flow in,
+        pass your devices and groups, and your posts flow out. See
+        <a class="inline" href="/docs/web-of-trust/#river">Web of Relays</a>.</li>
+    <li><strong>Vault Mesh.</strong> Photos and files now sync both ways between your devices, every 15 minutes while the
+        app is open. A copy that gets cut off carries on by itself. The other device needs 3.5.4 too. See
+        <a class="inline" href="/docs/mesh/sync/#both-ways">Files go both ways</a>.</li>
+    <li><strong>Mesh sites open on any port</strong> with Vault Mesh on, without another app. Tap the star to save a site.
+        See <a class="inline" href="/docs/mesh/fips-node/#browser">Mesh sites</a>.</li>
+    <li><strong>Search.</strong> Messages finds your group chats, and the Vault search covers every account on your
+        phone.</li>
+    <li><strong>Posting.</strong> If the server doesn't have your photo after the upload, your post waits instead of going
+        out without it. The app also tells you when a post went back to Drafts.</li>
+    <li><strong>Boosts and streamed sats</strong> follow a song's own split, and each account has its own switch for
+        streaming sats. See <a class="inline" href="/docs/podcasts/#boost">Boost and streaming sats</a>.</li>
+    <li><strong>New Posts button.</strong> It counts what a tap adds to the feed you're in.</li>
+    <li><strong>Zaps</strong> are paid by the wallet you had linked when you tapped.</li>
+    <li><strong>Removing an account</strong> also deletes its messages from this phone.</li>
+    <li><strong>Well-known relays.</strong> <span class="path">Settings &rarr; Relays &rarr; Advanced</span> can check them
+        for your messages. It's off by default. See
+        <a class="inline" href="/docs/relays/#well-known">Look for messages on well-known relays</a>.</li>
+</ul>
+</section>
+
 <section id="v3-5-3">
 <p class="eyebrow">iPhone, iPad and Mac 3.5.3 &middot; Android 3.5.3 (169) &middot; Linux 3.5.3 &middot; the web</p>
 <h2>3.5.3</h2>
 <h3 id="v3-5-3-android">Android</h3>
-<p>Out now, version 3.5.3 (169): on <a href="https://zapstore.dev/apps/com.nostrvault.app">Zapstore</a> and
-    <a href="https://github.com/btcforplebs/nostr-vault/releases/tag/v3.5.3-b169">GitHub</a>.</p>
+<p>Version 3.5.3 (169) is on
+    <a href="https://github.com/btcforplebs/nostr-vault/releases/tag/v3.5.3-b169">GitHub</a>. The current Android version is
+    <a class="inline" href="#v3-5-4">3.5.4</a>.</p>
 <ul>
     <li><strong>Make a meme.</strong> A new button when you write a post: pick a template or a GIF, type on it and
         attach it. See <a class="inline" href="/docs/media/#memes">Make a meme</a>.</li>
