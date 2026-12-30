@@ -11,6 +11,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -51,6 +52,8 @@ fun SettingsScreen(
     viewModel: AdvancedSettingsViewModel = hiltViewModel(),
 ) {
     val config by viewModel.config.collectAsState()
+    var feedbackOpen by rememberSaveable { mutableStateOf(false) }
+    if (feedbackOpen) SendFeedbackScreen(onClose = { feedbackOpen = false })
     Scaffold(
         topBar = {
             // iPhone opens Settings as a sheet: inline title, "Close" on the left.
@@ -117,7 +120,7 @@ fun SettingsScreen(
 
             // ── ABOUT ─────────────────────────────────────────────
             item { SettingsSectionHeader("About") }
-            item { AboutSection() }
+            item { AboutSection(onSendFeedback = { feedbackOpen = true }) }
 
             // Room to scroll the last section above the tab bar (iOS 60pt).
             item { Spacer(Modifier.height(60.dp)) }
@@ -190,7 +193,7 @@ val SETTINGS_GROUPS: List<SettingsGroup> = listOf(
 )
 
 @Composable
-private fun AboutSection() {
+private fun AboutSection(onSendFeedback: () -> Unit) {
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
     // Centred, with a divider before the support block and before the
@@ -245,6 +248,8 @@ private fun AboutSection() {
             color = SecondaryText,
             fontSize = 8.sp,
         )
+        Spacer(Modifier.height(8.dp))
+        SendFeedbackButton(onSendFeedback)
         HorizontalDivider(color = SeparatorColor, modifier = Modifier.padding(vertical = 8.dp))
         Text(
             text = "Privacy Policy",
