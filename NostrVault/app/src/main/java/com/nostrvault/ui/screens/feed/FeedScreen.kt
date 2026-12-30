@@ -19,6 +19,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
 import com.nostrvault.data.model.FeedLayoutMode
 import com.nostrvault.data.model.FeedMode
+import com.nostrvault.data.model.groups.GroupsFeedPost
 import com.nostrvault.data.model.ReelsScope
 import com.nostrvault.ui.components.ThreadLineAnchor
 import com.nostrvault.ui.components.GlassScaffold
@@ -114,13 +115,18 @@ fun FeedScreen(
     val postAction: () -> Unit = {
         // Nothing picked: pick first. An empty set made the route drop `relays`, so the post went everywhere (Apple: never).
         if (feedMode == FeedMode.RELAYS) relaysViewModel.selected.value.let { if (it.isEmpty()) relaysViewModel.openPicker() else onComposeRelays(it) }
-        // In Groups, only to the relay on screen.
-        else if (feedMode == FeedMode.GROUPS) groupsViewModel.postsTo()?.let(onComposeRelays) ?: onCompose()
+        // In Groups, only to the relay on screen; on Never Connect, nowhere.
+        else if (feedMode == FeedMode.GROUPS) when (val to = groupsViewModel.postsTo()) {
+            is GroupsFeedPost.Only -> onComposeRelays(listOf(to.relay))
+            GroupsFeedPost.Nowhere -> Unit
+            GroupsFeedPost.AsUsual -> onCompose()
+        }
         else modeComposer?.let(onComposeMode) ?: onCompose()
     }
     // Only whether there is a relay: the page itself is read by the bar and the feed.
     val hasGroupRelay by remember(groupsViewModel) { groupsViewModel.page.map { it.relay != null }.distinctUntilChanged() }
         .collectAsState(groupsViewModel.page.value.relay != null)
+    val groupsPost by groupsViewModel.post.collectAsState(groupsViewModel.postsTo())
     val relaysListState = rememberLazyListState()
     /** Song or Episode picked from the Post fan, while it opens (PostFanAudio.kt). */
     var audioPick by remember { mutableStateOf<PostFanType?>(null) }
@@ -502,7 +508,8 @@ fun FeedScreen(
         },
         floatingActionButton = {
             // A read-only sign-in can't sign a post, so it gets no Post.
-            if (canSign) FeedPostButton(
+            // Nor does a group relay on Never Connect: a post there would have nowhere to go.
+            if (canSign && !(feedMode == FeedMode.GROUPS && groupsPost == GroupsFeedPost.Nowhere)) FeedPostButton(
                 feedMode = feedMode,
                 modeComposer = modeComposer,
                 meterLift = meterLift,

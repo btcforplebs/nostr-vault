@@ -12,6 +12,7 @@ import com.nostrvault.data.model.groups.GroupList10009
 import com.nostrvault.data.model.groups.GroupRef
 import com.nostrvault.data.model.groups.GroupsFeedPage
 import com.nostrvault.data.model.groups.GroupsFeedPlaces
+import com.nostrvault.data.model.groups.GroupsFeedPost
 import com.nostrvault.data.model.groups.GroupsFeedRoom
 import com.nostrvault.data.model.groups.GroupsFeedSpot
 import com.nostrvault.data.model.groups.RelayService
@@ -46,6 +47,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -277,8 +279,13 @@ class GroupsFeedViewModel @Inject constructor(
     fun recheckLive() { viewModelScope.launch(queue) { live.recheck() } }
     fun fetchProfiles(pubkeys: List<String>) = nostrService.fetchMissingProfiles(pubkeys)
 
-    /** Where a post started here goes: this relay alone. Null with none to post to: a post as usual. */
-    fun postsTo(): List<String>? = page.value.relay?.url?.takeIf { !RelayBlocklist.isBlocked(it) }?.let(::listOf)
+    /** Where a post started here goes, as of now. */
+    fun postsTo(): GroupsFeedPost = GroupsFeedPost.from(page.value) { RelayBlocklist.isBlocked(it) }
+
+    /** The same, followed: Post hides when the relay goes on Never Connect. */
+    val post: Flow<GroupsFeedPost> = combine(page, configStore.config.map { it.blockedRelays }.distinctUntilChanged()) { page, blocked ->
+        GroupsFeedPost.from(page) { RelayBlocklist.isBlocked(it, blocked) }
+    }.distinctUntilChanged()
 
     private var checking: Job? = null
     private fun checkServices(relay: String?) {
