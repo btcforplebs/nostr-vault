@@ -137,7 +137,7 @@ internal fun WotTopBar(
                     tint = if (searchOpen) accent else SecondaryText, modifier = Modifier.size(22.dp))
             }
             PillDivider()
-            WebSideFlip(WebSide.RELAYS, onFlip)
+            Box(Modifier.tutorialAnchor(TutorialContent.WOT_FLIP)) { WebSideFlip(WebSide.RELAYS, onFlip) }
         }
     }
 }
