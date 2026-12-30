@@ -31,6 +31,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nostrvault.service.groups.GroupSending
+import com.nostrvault.ui.components.PlainRefBar
+import com.nostrvault.ui.components.showPost
 import com.nostrvault.ui.theme.ErrorRed
 import com.nostrvault.ui.theme.LocalNostrVaultColors
 import com.nostrvault.ui.theme.NostrVaultIcons
@@ -52,6 +54,7 @@ internal fun GroupComposer(
     onPasteImage: (Uri) -> Unit,
     canSign: Boolean,
     canSend: Boolean,
+    sending: Boolean,
     error: String?,
     onSend: () -> Unit,
     /** "Uploading 2 of 5…" while a message's photos go up. */
@@ -70,6 +73,7 @@ internal fun GroupComposer(
         }
         tray()
         if (status != null) Text(status, color = SecondaryText, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+        PlainRefBar(draft.text.toString(), isShown = !sending, onShow = draft::showPost)
         Row(verticalAlignment = Alignment.Bottom) {
             attach()
             TextField(

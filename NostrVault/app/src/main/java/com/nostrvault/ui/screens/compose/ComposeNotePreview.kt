@@ -70,7 +70,7 @@ internal fun ComposeNoteViewModel.previewNote(draft: ComposeNoteDraft): FeedNote
 
 private const val PREVIEW_ID = "compose-preview"
 
-/** The notes [content] quotes by a pasted `note1` / `nevent1`, bare or with `nostr:`. */
+/** The notes [content] quotes by a `nostr:note1` / `nostr:nevent1` in the text. */
 internal fun pastedNotes(content: String): List<QuoteRef.EventPointer> =
     QuoteRef.pastedNotes(content, HavenBridge::decodeNote, HavenBridge::decodeNeventPointer)
 
@@ -126,7 +126,7 @@ internal fun ComposeNotePreview(viewModel: ComposeNoteViewModel, modifier: Modif
     val quoted by viewModel.feedService.quotedNotes.collectAsState()
     val quotedNote by viewModel.quotedNote.collectAsState()
     val note = viewModel.previewNote(draft)
-    // A pasted note1 / nevent: look it up as the feed does, so its card fills in.
+    // A quoted note1 / nevent: look it up as the feed does, so its card fills in.
     LaunchedEffect(note.quotedEventIds) {
         if (note.quotedEventIds.isNotEmpty()) {
             viewModel.feedService.fetchMissingQuotedNotes(note.quotedEventIds)

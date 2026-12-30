@@ -39,16 +39,11 @@ object BareNostrRefs {
      * inside a URL (`njump.me/nevent1…`) stays part of the URL. A leading `@`
      * is dropped: the mention draws its own.
      */
-    fun prefixBarePeople(content: String): String = prefixed(content) { it is Target.Profile }
-
-    /** The same for a bare note, nevent or naddr: what a post being written names ([QuoteRef.writtenIdentifiers]). */
-    fun prefixBarePosts(content: String): String = prefixed(content) { it != null && it !is Target.Profile }
-
-    private fun prefixed(content: String, wanted: (Target?) -> Boolean): String {
+    fun prefixBarePeople(content: String): String {
         if (!content.contains('1')) return content
         return BARE.replace(content) { m ->
             val bech = m.groupValues[1]
-            if (wanted(target(bech))) "nostr:$bech" else m.value
+            if (target(bech) is Target.Profile) "nostr:$bech" else m.value
         }
     }
 
