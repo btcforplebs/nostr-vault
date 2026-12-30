@@ -107,7 +107,7 @@ fun FeedThreadCard(
     // Muted words fold into one row; the card draws the rest as if they weren't there.
     val mutedFold = rememberMutedThreadFold(thread)
     if (mutedFold?.whole == true) {
-        ThreadCardFrame(Modifier.animateContentSize(), modifier, shown) {
+        ThreadCardFrame(modifier, shown) {
             MutedThreadRow(onShow = { RevealedMutedThreads.reveal(thread.rootId) })
         }
         return
@@ -162,7 +162,7 @@ fun FeedThreadCard(
     // frame by frame; this one would trail behind it. It keeps the folds.
     val tapMoves by remember(thread, lineAnchor) { derivedStateOf { lineAnchor?.movesIn(thread) == true } }
 
-    ThreadCardFrame(if (tapMoves) Modifier else Modifier.animateContentSize(), modifier, shown) {
+    ThreadCardFrame(modifier, shown, resizes = !tapMoves) {
         val root = thread.root
         if (root != null) {
             ThreadCardLine(
@@ -259,16 +259,24 @@ fun FeedThreadCard(
     }
 }
 
-/** The card around a thread's lines. Opened with Show, its muted posts draw as posts. */
+/**
+ * The card around a thread's lines. Opened with Show, its muted posts draw as
+ * posts. [resizes] off leaves the height to whatever else is moving it.
+ */
 @Composable
-private fun ThreadCardFrame(resize: Modifier, modifier: Modifier, shown: Boolean, content: @Composable ColumnScope.() -> Unit) {
+private fun ThreadCardFrame(
+    modifier: Modifier,
+    shown: Boolean,
+    resizes: Boolean = true,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     val isOled = LocalOledMode.current
     val themeColor = LocalNostrVaultColors.current.primary
     val uncarded = isUncarded
     CompositionLocalProvider(LocalMutedThreadShown provides shown) {
         Column(
             modifier = modifier
-                .then(resize)
+                .then(if (resizes) Modifier.animateContentSize() else Modifier)
                 .then(if (uncarded) Modifier else Modifier
                     .background(SecondaryGroupedBg, RoundedCornerShape(12.dp))
                     .border(
