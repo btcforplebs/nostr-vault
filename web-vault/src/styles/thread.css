@@ -32,5 +32,3 @@
 
 /* The first post wasn't found: the message, then Try again (ThreadRootMissing.jsx). */
 .thread-root-missing p { margin: 0 0 14px; }
-/* "Thread contains muted words" (net/muted-thread.js): in line with the posts around it. */
-.thread-screen .word-hidden { margin: 0 var(--gutter) 12px; }
