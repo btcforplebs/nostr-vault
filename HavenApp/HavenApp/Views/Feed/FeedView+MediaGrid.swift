@@ -86,7 +86,7 @@ extension FeedView {
         }
     }
 
-    private func gridCell(for note: FeedNote, url: URL) -> some View {
+    func gridCell(for note: FeedNote, url: URL) -> some View {
         GeometryReader { geo in
             ZStack(alignment: .topTrailing) {
                 // A video shows its whole frame on a dark tile, a photo fills

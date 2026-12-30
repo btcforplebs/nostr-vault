@@ -334,10 +334,12 @@ class PendingPostManager: ObservableObject {
         StrictRelayPost.send(event, to: relays, nostrService: nostrService) { result in
             self.finishConfirmation(confirmationId, outcome: result.accepted ? .accepted : .refused)
             if result.accepted {
-                RelaysFeedModel.shared.insertPosted(FeedNote(
+                let note = FeedNote(
                     id: event.id, pubkey: event.pubkey, content: event.content,
                     createdAt: Date(timeIntervalSince1970: TimeInterval(event.created_at)),
-                    tags: event.tags, kind: event.kind))
+                    tags: event.tags, kind: event.kind)
+                RelaysFeedModel.shared.insertPosted(note)
+                GroupsFeedModel.shared.insertPosted(note, relays: relays)
                 if let draftId { Task { await DraftService.shared.deleteDraft(id: draftId) } }
             } else {
                 ErrorNotificationManager.shared.show(result.failureMessage)

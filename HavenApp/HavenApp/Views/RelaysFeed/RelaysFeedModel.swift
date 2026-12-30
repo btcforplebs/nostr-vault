@@ -383,7 +383,7 @@ final class RelaysFeedModel: ObservableObject {
     /// A usable post and its raw JSON (for reposting it), or nil. Runs off
     /// the main thread: every signature is checked, since a relay can send
     /// anything under any author.
-    nonisolated static func note(from ev: [String: Any], blocked: Set<String>, mutes: MuteList) -> (FeedNote, String)? {
+    nonisolated static func note(from ev: [String: Any], blocked: Set<String>, mutes: MuteList, kinds: [Int] = RelaysFeedModel.kinds) -> (FeedNote, String)? {
         guard let id = ev["id"] as? String,
               let pubkey = ev["pubkey"] as? String,
               let content = ev["content"] as? String,

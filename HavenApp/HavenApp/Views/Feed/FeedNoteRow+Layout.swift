@@ -125,6 +125,9 @@ extension FeedNoteRow {
                 .buttonStyle(.plain)
                 .fixedSize(horizontal: false, vertical: true)
                 .transition(Self.arrivalTransition)
+            } else if actions.hidesMissingParents {
+                // "reply to …" says it is one; the parent comes in if it is found.
+                EmptyView()
             } else if parentFetchFailed {
                 // The parent never arrived — likely not on any connected relay.
                 HStack(spacing: 10) {

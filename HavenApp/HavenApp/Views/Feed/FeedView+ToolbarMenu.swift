@@ -119,6 +119,8 @@ extension FeedView {
                 }
                 Divider()
                 trustScopeMenuItems
+            } else if feedService.feedMode == .groups {
+                GroupsFeedFoldedMenuItems()
             } else if feedService.feedMode == .music {
                 AudioToolbarMenuItems()
             } else if feedService.feedMode == .live {

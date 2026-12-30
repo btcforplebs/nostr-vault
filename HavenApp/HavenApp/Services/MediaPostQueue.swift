@@ -240,6 +240,7 @@ final class MediaPostQueue: ObservableObject {
                 guard await StrictRelayPost.accepted(event, by: relays, nostrService: nostr) else { return false }
                 self.signedForChosen[id] = nil
                 RelaysFeedModel.shared.insertPosted(note)
+                GroupsFeedModel.shared.insertPosted(note, relays: relays)
             }
             return true
         })

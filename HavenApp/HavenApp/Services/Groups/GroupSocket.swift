@@ -197,7 +197,8 @@ final class GroupSocket {
     // MARK: - Relay key
 
     private func fetchRelayKey() {
-        guard relayKey == .unknown, relayKeyTask == nil,
+        // On Never Connect: not even its info page is asked for.
+        guard relayKey == .unknown, relayKeyTask == nil, !RelayBlocklist.isBlocked(url),
               let ws = URL(string: url), let info = RelayInfoDocument.url(forRelay: ws) else { return }
         relayKeyTask = Task { @MainActor [weak self] in
             var req = URLRequest(url: info, timeoutInterval: 8)

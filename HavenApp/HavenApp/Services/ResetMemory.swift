@@ -23,6 +23,7 @@ enum ResetMemory {
         // The visit first: it keeps the relays picked before it.
         RelayFeedVisit.shared.forgetForReset()
         RelaysFeedStore.shared.forgetForReset()
+        GroupsFeedStore.shared.forgetForReset()
         RelayPageStore.shared.forgetForReset()
         MessagesRelays.shared.forgetForReset()
         MuteListStore.shared.forgetForReset()

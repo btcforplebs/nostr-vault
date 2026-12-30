@@ -36,6 +36,7 @@ extension GroupService {
     func relayInviteSupport(_ ref: GroupRef) async -> RelayMembership.Support {
         let url = ref.relayURL
         if let known = relayInvite.support[url] { return known }
+        guard !RelayBlocklist.isBlocked(url) else { return .none }
         if let task = relayInvite.supportTasks[url] { return await task.value }
         let gen = generation
         let task = Task { @MainActor () -> RelayMembership.Support in

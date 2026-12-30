@@ -69,7 +69,11 @@ struct GroupRelayServicesSection: View {
         GroupRelayServiceRow(symbol: feed.kind.symbol, title: CleanMode.shown(feed.title), detail: feed.kind.detail,
                              who: feed.readers.map { $0 == .anyone ? "Anyone can read" : "Members only" },
                              button: feed.readers == .anyone ? "Open" : nil) {
-            if RelayFeedVisit.shared.open(feed.address(on: relayURL), title: "\(feed.title) · \(store.name(relayURL))") {
+            // A relay you're on has a feed of its own; any other opens in the Relays feed.
+            if GroupService.shared.entries.contains(where: { $0.ref.relayURL == relayURL }) {
+                GroupsFeedVisit.open(relay: relayURL, feed: feed)
+                onLeave()
+            } else if RelayFeedVisit.shared.open(feed.address(on: relayURL), title: "\(feed.title) · \(store.name(relayURL))") {
                 onLeave()
             }
         }
