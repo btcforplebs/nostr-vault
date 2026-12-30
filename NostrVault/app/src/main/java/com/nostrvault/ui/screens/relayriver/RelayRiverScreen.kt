@@ -63,13 +63,17 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.currentStateAsState
+import com.nostrvault.ui.components.FloatingPillButton
 import com.nostrvault.ui.components.GlassPill
 import com.nostrvault.ui.components.SpaceBase
 import com.nostrvault.ui.components.SpaceBrush
 import com.nostrvault.ui.navigation.DockHoldMenuRow
 import com.nostrvault.ui.navigation.DockHoldRow
 import com.nostrvault.ui.navigation.DockMenuPopup
+import com.nostrvault.ui.navigation.DockScreen
+import com.nostrvault.ui.navigation.FloatingButtonRow
 import com.nostrvault.ui.navigation.FloatingNavBarInset
+import com.nostrvault.ui.navigation.MyRelaysPanel
 import com.nostrvault.ui.theme.Motion
 import com.nostrvault.ui.theme.MotionCard
 import com.nostrvault.ui.theme.NostrVaultIcons
@@ -87,9 +91,11 @@ private val MENU_HEIGHT = 56.dp
 
 /**
  * Your relays as a river, the Web of Trust's sister: notes come in at the top,
- * pass your devices with your groups on both sides, and your posts go out at
- * the bottom. Each dot in a stream is someone you follow; the bright ones that
- * move are real notes arriving. Look only: it changes nothing. iOS `RelayRiverView`.
+ * run into your own shape in the middle with your groups on both sides, and
+ * your posts go out at the bottom. A tap on the middle opens it to show your
+ * devices. Each dot in a stream is someone you follow; the bright ones that
+ * move are real notes arriving. The river only shows: My Relays opens the
+ * Relays page, where the lists are changed. iOS `RelayRiverView`.
  */
 @Composable
 fun RelayRiverScreen(viewModel: RelayRiverViewModel = hiltViewModel()) {
@@ -100,8 +106,9 @@ fun RelayRiverScreen(viewModel: RelayRiverViewModel = hiltViewModel()) {
     var size by remember { mutableStateOf(Size.Zero) }
     var picked by remember { mutableStateOf<RiverPick?>(null) }
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
-    // False behind another tab, another app or the lock screen: nothing is read, heard or drawn.
-    val running = lifecycle.isAtLeast(Lifecycle.State.RESUMED)
+    var myRelaysOpen by remember { mutableStateOf(false) }
+    // False behind another tab, My Relays, another app or the lock screen: nothing is read, heard or drawn.
+    val running = lifecycle.isAtLeast(Lifecycle.State.RESUMED) && !myRelaysOpen
 
     LaunchedEffect(map, size) { if (size.height > 0) scene.load(map, RiverLayout.worldWidth(size)) }
     LaunchedEffect(Unit) { Motion.reducedUpdates.collect { scene.reduceMotion = it } }
@@ -124,11 +131,20 @@ fun RelayRiverScreen(viewModel: RelayRiverViewModel = hiltViewModel()) {
 
     val pick = { to: RiverPick? -> picked = to; scene.touch() }
     val go = { to: RiverPlace -> picked = null; scene.fly(to, size) }
+    // Zoomed out until the middle closed: a device's card goes with it.
+    LaunchedEffect(scene.open) { if (!scene.open && picked is RiverPick.Device) pick(null) }
+    BackHandler(enabled = scene.open) { go(RiverPlace.ALL) }
     BackHandler(enabled = picked != null) { pick(null) }
 
     Box(Modifier.fillMaxSize().background(SpaceBase).background(SpaceBrush).onSizeChanged { size = it.toSize() }) {
         River(scene, map, loaded != null, picked, onPick = pick, onGo = go)
         PlaceMenu(scene.place, map, onGo = go, modifier = Modifier.statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp))
+        // Where WoT has My Web; it steps aside for a card, as there.
+        if (picked == null) FloatingPillButton(
+            NostrVaultIcons.SettingsRelays, "My Relays", "My Relays, opens your relay lists",
+            onClick = { myRelaysOpen = true },
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = FloatingButtonRow.rowBottom),
+        )
         MotionCard(
             picked?.let { RiverCardWords.of(it, map) },
             Modifier
@@ -136,9 +152,10 @@ fun RelayRiverScreen(viewModel: RelayRiverViewModel = hiltViewModel()) {
                 .padding(start = 16.dp, end = 16.dp, bottom = FloatingNavBarInset.height.value + 12.dp),
         ) { RiverCard(it, onClose = { pick(null) }) }
     }
+    if (myRelaysOpen) MyRelaysPanel(onClose = { myRelaysOpen = false })
 }
 
-/** The canvas and its gestures: a finger moves it, two pinch, a tap picks, a double-tap goes in or back out. */
+/** The canvas and its gestures: a finger moves it, two pinch, a tap picks or opens the middle, a double-tap goes in or back out. */
 @Composable
 private fun River(
     scene: RiverScene,
@@ -151,6 +168,7 @@ private fun River(
     val text = rememberTextMeasurer(cacheSize = 512)
     val painter = remember(text) { RiverPainter(text) }
     painter.icons = map.devices.take(RiverLayout.MAX_DEVICES + 1).map { key(it.id) { rememberVectorPainter(it.icon) } }
+    painter.vault = rememberVectorPainter(DockScreen.VAULT.icon)
     val topBar = with(LocalDensity.current) { WindowInsets.statusBars.getTop(this) + MENU_HEIGHT.toPx() }
     val haptic = LocalHapticFeedback.current
     Canvas(
@@ -162,6 +180,7 @@ private fun River(
                         val camera = scene.camera
                         val area = size.toSize()
                         if (camera.heading.zoom > 3) onGo(RiverPlace.ALL)
+                        else if (scene.hit(at, area, density) == RiverPick.Unit) onGo(RiverPlace.DEVICES)
                         else {
                             camera.fly(camera.world(at, area), camera.zoom * 2.2f, animated = !scene.reduceMotion)
                             scene.touch()
@@ -170,7 +189,15 @@ private fun River(
                     onTap = { at ->
                         val hit = scene.hit(at, size.toSize(), density)
                         if (hit != null) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onPick(hit)
+                        when {
+                            hit == RiverPick.Unit -> onGo(RiverPlace.DEVICES)
+                            // Away from the opened middle: back to the whole river.
+                            hit == null && scene.open && !scene.onUnit(at, size.toSize()) -> onGo(RiverPlace.ALL)
+                            else -> {
+                                if (scene.open && hit != null && hit !is RiverPick.Device) scene.close()
+                                onPick(hit)
+                            }
+                        }
                     },
                 )
             }
@@ -183,7 +210,7 @@ private fun River(
                     RiverPlace.entries.filter { it.shows(map) }.map { place ->
                         CustomAccessibilityAction(place.menuTitle) { onGo(place); true }
                     } + map.devices.take(RiverLayout.MAX_DEVICES + 1).map { device ->
-                        CustomAccessibilityAction("${device.name}, ${device.status}") { onPick(RiverPick.Device(device.id)); true }
+                        CustomAccessibilityAction("${device.name}, ${device.status}") { onGo(RiverPlace.DEVICES); onPick(RiverPick.Device(device.id)); true }
                     } + map.outlets.take(8).map { outlet ->
                         CustomAccessibilityAction("Posting to ${outlet.name}") { onPick(RiverPick.Outlet(outlet.id)); true }
                     } + map.groups.map { group ->

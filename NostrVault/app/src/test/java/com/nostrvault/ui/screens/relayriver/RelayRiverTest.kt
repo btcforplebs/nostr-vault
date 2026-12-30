@@ -112,27 +112,57 @@ class RelayRiverTest {
         assertEquals(0.542852520942688, RiverLayout.Seeded("wss://a.example.com").unit(), 0.000001)
     }
 
-    @Test fun `streams run from their relay into this phone and out to their outlet`() {
+    @Test fun `streams run straight into the top edge and straight out of the bottom one`() {
         for (width in listOf(402f, 655f, 1400f)) {
             val layout = RiverLayout(busy, width)
+            val top = layout.core.y - RiverLayout.UNIT_EDGE
+            val bottom = layout.core.y + RiverLayout.UNIT_EDGE
+            // Half the shape's flat side.
+            val half = RiverLayout.distance(RiverLayout.corner(2, RiverLayout.UNIT_RADIUS), RiverLayout.corner(3, RiverLayout.UNIT_RADIUS)) / 2
             assertTrue(layout.inflow.isNotEmpty() && layout.outflow.isNotEmpty())
             for (s in layout.inflow) {
                 assertEquals(layout.sources[s.relay], Offset(s.xs[0], s.ys[0]))
-                assertTrue(RiverLayout.distance(s.point(s.length), layout.core) < RiverLayout.CORE_RADIUS)
+                val near = s.ys.indices.filter { s.ys[it] > top - 35 }
+                assertTrue(s.ys.last() > top && s.ys.last() < layout.core.y)
+                assertTrue(near.all { s.xs[it] == s.xs.last() } && kotlin.math.abs(s.xs.last() - layout.core.x) < half)
                 assertEquals(0f, s.loose.first(), 0f)
                 assertEquals(0f, s.loose.last(), 0f)
             }
             for (s in layout.outflow) {
-                assertTrue(RiverLayout.distance(s.point(0f), layout.core) < RiverLayout.CORE_RADIUS)
-                assertTrue(s.xs.indices.minOf { RiverLayout.distance(Offset(s.xs[it], s.ys[it]), layout.outlets[s.relay]) } < 4)
+                assertTrue(s.ys.first() < bottom && s.ys.first() > layout.core.y)
+                assertTrue(kotlin.math.abs(s.xs.first() - layout.core.x) < half)
+                // Straight to its relay: never out past it and back in, as the W did.
+                val end = layout.outlets[s.relay]
+                val way = s.xs.indices.filter { s.ys[it] <= end.y }.map { s.xs[it] }
+                assertTrue(way == way.sorted() || way == way.sortedDescending())
+                assertTrue(s.xs.indices.minOf { RiverLayout.distance(Offset(s.xs[it], s.ys[it]), end) } < 4)
                 // A reader of your posts sits past the relay, not before it.
-                assertTrue(s.peopleY.all { it >= layout.outlets[s.relay].y - 1 })
+                assertTrue(s.peopleY.all { it >= end.y - 1 })
             }
             assertTrue((layout.inflow + layout.outflow).all { s -> s.people.all { it >= 0 && it <= s.length } })
+            // Centred, and evenly spread, on both edges.
+            for (ends in listOf(layout.inflow.map { it.xs.last() }, layout.outflow.map { it.xs.first() })) {
+                assertEquals(layout.core.x, (ends.first() + ends.last()) / 2, 0.01f)
+                val gaps = ends.zipWithNext { a, b -> b - a }
+                assertTrue(gaps.all { it > 0 && kotlin.math.abs(it - gaps[0]) < 0.01f })
+            }
         }
     }
 
-    @Test fun `groups fill both sides without touching each other or the devices`() {
+    @Test fun `every device fits inside the opened middle, apart and balanced`() {
+        for (count in 1..9) {
+            val layout = RiverLayout(map(devices = count), 402f)
+            assertEquals(minOf(count, RiverLayout.MAX_DEVICES + 1), layout.devices.size)
+            val room = RiverLayout.edge(RiverLayout.UNIT_OPEN_RADIUS)
+            layout.devices.forEachIndexed { i, a ->
+                assertTrue(RiverLayout.distance(a, layout.core) + RiverLayout.CORE_RADIUS < room)
+                for (b in layout.devices.drop(i + 1)) assertTrue(RiverLayout.distance(a, b) > 2 * RiverLayout.CORE_RADIUS + 5)
+            }
+            assertEquals(layout.core.x, layout.devices.map { it.x }.average().toFloat(), 0.01f)
+        }
+    }
+
+    @Test fun `groups fill both sides without touching each other or the opened middle`() {
         for (width in listOf(402f, 655f, 1400f)) for (count in listOf(1, 2, 3, 5, 8, 13, 24, 48, 60)) {
             val layout = RiverLayout(map(groups = count, devices = 7), width)
             assertEquals(minOf(count, 48), layout.groups.size)
@@ -140,7 +170,28 @@ class RelayRiverTest {
             layout.groups.forEachIndexed { i, a ->
                 assertTrue(a.center.x - a.radius >= 0 && a.center.x + a.radius <= width)
                 for (b in layout.groups.drop(i + 1)) assertTrue(RiverLayout.distance(a.center, b.center) > a.radius + b.radius)
-                for (d in layout.devices) assertTrue(RiverLayout.distance(a.center, d) > a.radius + RiverLayout.DEVICE_RADIUS)
+                assertTrue(RiverLayout.distance(a.center, layout.core) > a.radius + RiverLayout.UNIT_OPEN_RADIUS)
+            }
+        }
+    }
+
+    @Test fun `the relays you post to sit evenly on both sides`() {
+        fun at(count: Int, width: Float = 402f) =
+            RiverLayout(map(RiverMap.Lists(write = (0 until count).map { "wss://w$it.example.com" })), width).outlets
+        for (count in 1..30) for (width in listOf(402f, 655f, 1400f)) {
+            val spots = at(count, width)
+            assertEquals(count, spots.size)
+            // Its mirror image is there on the other side, and none is straight under another.
+            for (p in spots) assertTrue("$count", spots.any { kotlin.math.abs(it.x + p.x - width) < 0.01f && it.y == p.y })
+            assertEquals(count, spots.map { it.x }.toSet().size)
+            assertTrue(spots.all { it.x in 40f..width - 40 && it.y in 590f..700f })
+        }
+        // On a phone, no stream touches another relay on the way to its own.
+        for (count in 2..7) {
+            val layout = RiverLayout(map(RiverMap.Lists(write = (0 until count).map { "wss://w$it.example.com" })), 402f)
+            for (s in layout.outflow) layout.outlets.forEachIndexed { i, dot ->
+                if (i != s.relay) assertTrue("$count", s.xs.indices.filter { s.ys[it] < layout.outlets[s.relay].y }
+                    .all { RiverLayout.distance(Offset(s.xs[it], s.ys[it]), dot) > 9 })
             }
         }
     }
@@ -193,6 +244,58 @@ class RelayRiverTest {
             assertEquals(place, scene.place)
         }
         assertEquals(listOf(RiverPlace.ALL, RiverPlace.DEVICES), RiverPlace.entries.filter { it.shows(map()) })
+    }
+
+    private val middle = Offset(540f, 1200f)
+
+    private fun RiverScene.run(seconds: Double, from: Double = 0.0): Double {
+        var time = from
+        while (time < from + seconds) { time += 0.016; tick(time) }
+        return time
+    }
+
+    @Test fun `the middle opens where it is tapped and only then shows devices`() {
+        val scene = RiverScene { 0.0 }
+        scene.load(busy, 402f)
+        assertEquals(RiverPick.Unit, scene.hit(middle, phone, 2.6f))
+        scene.fly(RiverPlace.DEVICES, phone)
+        assertTrue(scene.open)
+        val time = scene.run(3.0)
+        assertEquals(1f, scene.opened, 0f)
+        assertEquals(RiverPick.Device("d0"), scene.hit(middle, phone, 2.6f))
+        // Between two devices it stays open; past its edge it is somewhere else.
+        assertTrue(scene.onUnit(scene.camera.screen(scene.layout.core + Offset(24f, 0f), phone), phone))
+        assertFalse(scene.onUnit(Offset(540f, 500f), phone))
+        scene.fly(RiverPlace.ALL, phone)
+        assertFalse(scene.open)
+        scene.run(3.0, time)
+        assertEquals(0f, scene.opened, 0f)
+        assertEquals(RiverPick.Unit, scene.hit(middle, phone, 2.6f))
+    }
+
+    @Test fun `zooming out closes the middle, zooming in keeps it`() {
+        val scene = RiverScene { 0.0 }
+        scene.load(busy, 402f)
+        scene.fly(RiverPlace.DEVICES, phone)
+        var time = scene.run(3.0)
+        fun pinch(zoom: Float) = scene.camera.pinch(zoom, scene.layout.core, middle, phone, 402f)
+        pinch(4f)
+        time = scene.run(1.0, time)
+        assertTrue(scene.open)
+        pinch(1.2f)
+        scene.run(3.0, time)
+        assertFalse(scene.open)
+        assertEquals(0f, scene.opened, 0f)
+    }
+
+    @Test fun `under reduced motion the middle opens at once`() {
+        val scene = RiverScene { 0.0 }
+        scene.reduceMotion = true
+        scene.load(busy, 402f)
+        scene.fly(RiverPlace.DEVICES, phone)
+        assertEquals(1f, scene.opened, 0f)
+        scene.close()
+        assertEquals(0f, scene.opened, 0f)
     }
 
     @Test fun `a swipe goes to the next place that has something in it`() {

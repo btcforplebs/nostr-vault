@@ -9,14 +9,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -27,24 +25,18 @@ import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -54,7 +46,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nostrvault.data.model.TrustMap
-import com.nostrvault.ui.navigation.FloatingButtonRow
 import com.nostrvault.ui.screens.dashboard.DashDivider
 import com.nostrvault.ui.screens.dashboard.DashRow
 import com.nostrvault.ui.screens.dashboard.DashSection
@@ -119,36 +110,11 @@ internal object MyWebWords {
 /**
  * The WOT tab's floating button, where the other tabs have Post. It opens
  * My Web, as the Vault tab's button opens the Vault Dashboard (iOS
- * `myWebButton`). It reports its width so the mini player stops short of it.
+ * `myWebButton`).
  */
 @Composable
-internal fun MyWebButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val colors = LocalNostrVaultColors.current
-    val density = LocalDensity.current
-    val key = remember { Any() }
-    DisposableEffect(key) { onDispose { FloatingButtonRow.report(key, null) } }
-    Surface(
-        onClick = onClick,
-        shape = CircleShape,
-        shadowElevation = 8.dp,
-        color = colors.primary,
-        modifier = modifier
-            .onSizeChanged { FloatingButtonRow.report(key, with(density) { it.width.toDp() }) }
-            .semantics { contentDescription = "My Web, opens your web's dashboard" },
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .background(Brush.linearGradient(listOf(colors.primary, colors.primaryLight)))
-                .height(FloatingButtonRow.buttonHeight)
-                .padding(horizontal = 18.dp),
-        ) {
-            Icon(NostrVaultIcons.WebOfTrust, contentDescription = null, tint = PrimaryText, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(6.dp))
-            Text("My Web", color = PrimaryText, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-        }
-    }
-}
+internal fun MyWebButton(onClick: () -> Unit, modifier: Modifier = Modifier) =
+    FloatingPillButton(NostrVaultIcons.WebOfTrust, "My Web", "My Web, opens your web's dashboard", onClick, modifier)
 
 /** What My Web shows, read from the WOT tab when it opens. */
 internal class MyWebNumbers(

@@ -47,6 +47,7 @@ internal data class RiverCardWords(val icon: ImageVector, val title: String, val
                 ?.let { RiverCardWords(NostrVaultIcons.Groups, it.name, RiverMap.line(it), SuccessGreen) }
             is RiverPick.Device -> map.devices.firstOrNull { it.id == pick.id }
                 ?.let { RiverCardWords(it.icon, it.name, it.status, Color.White) }
+            RiverPick.Unit -> null
         }
     }
 }

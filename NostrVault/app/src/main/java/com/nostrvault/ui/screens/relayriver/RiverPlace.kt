@@ -20,6 +20,8 @@ internal sealed interface RiverPick {
     data class Outlet(val id: String) : RiverPick
     data class Group(val id: String) : RiverPick
     data class Device(val id: String) : RiverPick
+    /** The closed middle shape: a tap opens it. */
+    data object Unit : RiverPick
 
     /** The relay it is about: lit at both ends when it is at both. */
     val relay: String?
@@ -54,7 +56,10 @@ internal enum class RiverPlace(val title: String, val menuTitle: String, val ico
         return when (this) {
             ALL -> RiverCamera.Look(core, 1f)
             COMING_IN -> RiverCamera.Look(Offset(core.x, 226f), 1.75f)
-            DEVICES -> RiverCamera.Look(core, 2.3f)
+            DEVICES -> {
+                val r = RiverLayout.UNIT_OPEN_RADIUS
+                RiverCamera.Look(core, RiverCamera.fit(Rect(core, r), size).coerceIn(OPEN_ABOVE + 0.1f, 2.4f))
+            }
             GOING_OUT -> RiverCamera.Look(Offset(core.x, 622f), 1.25f)
             GROUPS_LEFT, GROUPS_RIGHT -> {
                 val box = layout.groups.filter { (it.center.x < core.x) == (this == GROUPS_LEFT) }
@@ -67,6 +72,9 @@ internal enum class RiverPlace(val title: String, val menuTitle: String, val ico
     }
 
     companion object {
+        /** The least zoom the opened middle has room at; further out it closes. */
+        const val OPEN_ABOVE = 1.5f
+
         /** A group's circle with room for its name. */
         private fun box(circle: RiverLayout.Circle): Rect {
             val c = circle.center + Offset(0f, 4f)

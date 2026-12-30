@@ -8,12 +8,15 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.painter.Painter
@@ -23,6 +26,7 @@ import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.sp
@@ -42,7 +46,7 @@ import kotlin.math.sqrt
 /**
  * Draws one frame of the river in the globe's own ink: crisp dots and thin
  * lines on the same sky. Notes in are its blue, your posts out its orange,
- * your devices white and your groups green. iOS `RiverPainter`.
+ * your own shape in the middle white and your groups green. iOS `RiverPainter`.
  *
  * One per screen: it keeps its buffers, so a frame of thousands of dots and
  * lines makes no garbage for them, and draws them in batches as the globe does.
@@ -54,6 +58,8 @@ internal class RiverPainter(private val text: TextMeasurer) {
      * in a frame garbles both.
      */
     var icons: List<Painter> = emptyList()
+    /** On the closed middle, over its name. */
+    var vault: Painter? = null
 
     /** Points or lines gathered up, then drawn in one go. */
     private class Batch {
@@ -116,13 +122,13 @@ internal class RiverPainter(private val text: TextMeasurer) {
         grow = (scale / dp).pow(0.45f) * dp
         view = Rect(Offset.Zero, size).inflate(12 * dp)
         taken.clear()
-        glow(screen(scene.layout.core), 0f, 70 * scale, Color.White, 0.10f)
+        glow(screen(scene.layout.core), 0f, scene.unitRadius * 1.9f * scale, Color.White, 0.13f)
         streams(scene.layout.inflow, RingColor, 0.24f) { scene.map.sources[it].id }
         streams(scene.layout.outflow, GlobeAccent, 0.42f) { scene.map.outlets[it].id }
         links()
         notes()
         groups()
-        devices()
+        unit()
         outlets()
         sources()
     }
@@ -200,59 +206,99 @@ internal class RiverPainter(private val text: TextMeasurer) {
 
     // The middle
 
-    /**
-     * Thin lines from this phone to your others and to your groups. Only its
-     * own links: it doesn't know which of the others reach each other.
-     */
+    /** Thin lines from your groups to the middle shape, which covers their ends. */
     private fun DrawScope.links() {
         val core = screen(scene.layout.core)
         for (circle in scene.layout.groups) {
             drawLine(SuccessGreen.copy(alpha = 0.22f), core, screen(circle.center), strokeWidth = 0.8f * dp)
         }
-        scene.layout.devices.forEachIndexed { i, p ->
-            if (i == 0) return@forEachIndexed
-            if (scene.map.devices[i].inReach) {
-                drawLine(Color.White.copy(alpha = 0.5f), core, screen(p), strokeWidth = 1.1f * dp)
-            } else {
-                drawLine(Color.White.copy(alpha = 0.3f), core, screen(p), strokeWidth = dp, cap = StrokeCap.Round,
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(dp, 5 * dp)))
+    }
+
+    private val shape = Path()
+
+    /**
+     * The middle: one ten-sided shape for your vault's relay and all your
+     * devices. Closed it says so; opened it grows and the devices come out of
+     * its centre. It is solid, so the streams end at its edges at any size.
+     */
+    private fun DrawScope.unit() {
+        if (scene.layout.devices.isEmpty()) return
+        val p = screen(scene.layout.core)
+        val r = scene.unitRadius * scale
+        if (!view.inflate(r).contains(p)) return
+        shape.rewind()
+        for (i in 0 until RiverLayout.UNIT_SIDES) {
+            val corner = p + RiverLayout.corner(i, r)
+            if (i == 0) shape.moveTo(corner.x, corner.y) else shape.lineTo(corner.x, corner.y)
+        }
+        shape.close()
+        drawPath(shape, SpaceBase)
+        drawPath(shape, Brush.radialGradient(listOf(Color.White.copy(alpha = 0.20f), Color.White.copy(alpha = 0.07f)), center = p, radius = r))
+        drawPath(shape, Color.White, style = Stroke(1.8f * dp, join = StrokeJoin.Round))
+        val opened = scene.opened
+        unitName(p, 1 - RiverLayout.smooth(0f, 0.45f, opened))
+        devices(p, RiverLayout.smooth(0.25f, 0.9f, opened))
+        taken += Rect(p, r)
+    }
+
+    /** Its name, sized with the shape so it always fits, and measured once. */
+    private fun DrawScope.unitName(p: Offset, shown: Float) {
+        if (shown <= 0) return
+        val name = text.measure(
+            UNIT_NAME,
+            TextStyle(color = GlobeLabel, fontSize = (12.5f * dp).toSp(), lineHeight = (16 * dp).toSp(), fontWeight = FontWeight.Bold, textAlign = TextAlign.Center),
+        )
+        val icon = 22 * dp
+        val top = p.y - (icon + 6 * dp + name.size.height) / 2
+        scale(scale / dp, pivot = p) {
+            vault?.let {
+                translate(p.x - icon / 2, top) { with(it) { draw(Size(icon, icon), alpha = shown, colorFilter = ColorFilter.tint(Color.White)) } }
             }
+            drawText(name, topLeft = Offset(p.x - name.size.width / 2f, top + icon + 6 * dp), alpha = shown)
         }
     }
 
-    /** This phone grows with the map: the streams end at its edge, so a smaller circle would leave them in mid-air. */
-    private fun deviceRadius(i: Int) = if (i == 0) RiverLayout.CORE_RADIUS * scale else RiverLayout.DEVICE_RADIUS * min(scale, 2.6f * dp)
-
-    private fun DrawScope.devices() {
-        val spots = scene.layout.devices
+    /**
+     * Your devices inside it, coming out of its centre. Lines from this phone
+     * to the others only: it doesn't know which of those reach each other.
+     */
+    private fun DrawScope.devices(core: Offset, shown: Float) {
+        if (shown <= 0) return
+        val spots = scene.layout.devices.map { core + (screen(it) - core) * shown }
+        spots.forEachIndexed { i, p ->
+            if (i == 0) return@forEachIndexed
+            if (scene.map.devices[i].inReach) {
+                drawLine(Color.White.copy(alpha = 0.5f * shown), spots[0], p, strokeWidth = 1.1f * dp)
+            } else {
+                drawLine(Color.White.copy(alpha = 0.35f * shown), spots[0], p, strokeWidth = dp, cap = StrokeCap.Round,
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(dp, 5 * dp)))
+            }
+        }
+        fun radius(i: Int) = (if (i == 0) RiverLayout.CORE_RADIUS else RiverLayout.DEVICE_RADIUS) * scale
         for (i in spots.indices.reversed()) {
             val device = scene.map.devices[i]
-            val p = screen(spots[i])
-            val r = deviceRadius(i)
-            if (!view.inflate(r * 2).contains(p)) continue
-            val tint = if (device.inReach) Color.White else Color(0xFF8C8C8C)
-            if (device.inReach) glow(p, r * 0.6f, r * 1.9f, tint, 0.35f)
-            drawCircle(SpaceBase, r, p)
-            drawCircle(tint.copy(alpha = 0.10f), r, p)
+            val p = spots[i]
+            val r = radius(i)
+            val tint = if (device.inReach) Color.White else Color(0xFF9C9C9C)
+            if (device.inReach) glow(p, r * 0.6f, r * 1.7f, tint, 0.3f * shown)
+            drawCircle(SpaceBase, r, p, alpha = shown)
+            drawCircle(tint.copy(alpha = 0.10f * shown), r, p)
             val isPicked = picked == RiverPick.Device(device.id)
-            drawCircle(tint.copy(alpha = if (device.inReach) 1f else 0.7f), r, p, style = Stroke((if (isPicked) 2.4f else 1.2f) * dp))
+            drawCircle(tint.copy(alpha = (if (device.inReach) 1f else 0.7f) * shown), r, p, style = Stroke((if (isPicked) 2.4f else 1.2f) * dp))
             icons.getOrNull(i)?.let { icon ->
-                translate(p.x - r / 2, p.y - r / 2) { with(icon) { draw(Size(r, r), colorFilter = ColorFilter.tint(tint)) } }
+                translate(p.x - r / 2, p.y - r / 2) { with(icon) { draw(Size(r, r), alpha = shown, colorFilter = ColorFilter.tint(tint)) } }
             }
             taken += Rect(p, r)
         }
-        // Names wait until there is room between the streams.
-        val zoom = scene.camera.zoom
-        val shown = RiverLayout.smooth(1.3f, 1.7f, zoom)
-        if (shown <= 0) return
-        spots.forEachIndexed { i, spot ->
-            val p = screen(spot)
-            val r = deviceRadius(i)
-            val above = i > 0 && spot.y < scene.layout.core.y - 10
+        // Names come once they are in place.
+        val named = RiverLayout.smooth(0.8f, 1f, shown)
+        if (named <= 0) return
+        spots.forEachIndexed { i, p ->
             val device = scene.map.devices[i]
-            label(device.name, if (zoom > 1.9f) device.status else null, p.x, if (above) p.y - r - 4 * dp else p.y + r + 4 * dp,
-                13f, opacity = shown, backed = true, above = above)
+            label(device.name, device.status, p.x, p.y + radius(i) + 3 * dp, 13f, limit = 50 * scale, opacity = named, shortens = true)
         }
+        val more = scene.map.devices.size - spots.size
+        if (more > 0) label("and $more more", null, core.x, core.y + 73 * scale, 12f, opacity = 0.7f * named)
     }
 
     private fun DrawScope.groups() {
@@ -303,7 +349,7 @@ internal class RiverPainter(private val text: TextMeasurer) {
             drawCircle(SpaceBase, r, p)
             drawCircle(GlobeAccent, r, p, style = Stroke((if (isPicked) 2.6f else 1.5f) * dp))
             drawCircle(GlobeAccent, r * 0.42f, p)
-            label(outlet.name, null, p.x, p.y + r + 4 * dp, 12f, must = isPicked)
+            label(outlet.name, null, p.x, p.y + r + 5 * dp, 12f, must = isPicked, backed = true)
         }
     }
 
@@ -333,7 +379,7 @@ internal class RiverPainter(private val text: TextMeasurer) {
                 drawCircle((if (source.postsHere) GlobeAccent else RingColor).copy(alpha = a), r + 3 * dp, p, style = Stroke(1.4f * dp))
             }
         }
-        // Most used first, so they get the room.
+        // Over the dot, since its stream leaves downward. Most used first, so they get the room.
         val zoom = scene.camera.zoom
         sources.forEachIndexed { i, source ->
             val isPicked = picked?.relay == source.id
@@ -341,7 +387,7 @@ internal class RiverPainter(private val text: TextMeasurer) {
             val p = screen(spots[i])
             if (!view.contains(p)) return@forEachIndexed
             val people = if (zoom > 1.9f && source.people.isNotEmpty()) RiverMap.count(source.people.size, "person", "people") else null
-            label(source.name, people, p.x, p.y + sourceRadius(source) + 5 * dp, 12f, opacity = if (source.flows) 1f else 0.6f, must = isPicked)
+            label(source.name, people, p.x, p.y - sourceRadius(source) - 6 * dp, 12f, opacity = if (source.flows) 1f else 0.6f, must = isPicked, above = true)
         }
     }
 
@@ -357,25 +403,28 @@ internal class RiverPainter(private val text: TextMeasurer) {
      */
     private fun DrawScope.label(
         words: String, detail: String?, at: Float, y: Float, points: Float, limit: Float = 170 * dp, opacity: Float = 1f,
-        must: Boolean = false, backed: Boolean = false, above: Boolean = false, shortens: Boolean = false,
+        must: Boolean = false, shortens: Boolean = false, above: Boolean = false, backed: Boolean = false,
     ) {
-        if (y > size.height || (y < topBar && !must)) return
-        val name = measure(if (words.length > 26) words.take(25) + "…" else words, points, FontWeight.SemiBold,
-            if (shortens) max(limit, 64 * dp).toInt() else Constraints.Infinity)
+                val widest = if (shortens) max(limit, 64 * dp).toInt() else Constraints.Infinity
+        val name = measure(if (words.length > 26) words.take(25) + "…" else words, points, FontWeight.SemiBold, widest)
         if (name.size.width > max(limit, 64 * dp) && !must) return
-        val under = detail?.let { measure(it, points - 2, FontWeight.Normal) }
+        val under = detail?.let { measure(it, points - 2, FontWeight.Normal, widest) }
         val width = max(name.size.width, under?.size?.width ?: 0).toFloat()
         val height = (name.size.height + (under?.size?.height ?: 0)).toFloat()
         val room = max(size.width / 2, size.width - width / 2 - 3 * dp)
         val x = at + (at.coerceIn(size.width - room, room) - at).coerceIn(-14 * dp, 14 * dp)
         val frame = Rect(Offset(x - width / 2, if (above) y - height else y), Size(width, height))
+        if (frame.top > size.height || (frame.top < topBar && !must)) return
         if (!must && (frame.left <= 2 * dp || frame.right >= size.width - 2 * dp || taken.any { it.overlaps(frame) })) return
         taken += frame
-        if (backed) {
-            drawRoundRect(SpaceBase.copy(alpha = 0.7f * opacity), Offset(frame.left - 5 * dp, frame.top - 2 * dp),
-                Size(width + 10 * dp, height + 4 * dp), CornerRadius(6 * dp))
-        }
+        // Over lines that run on past it.
+        if (backed) drawRoundRect(SpaceBase.copy(alpha = 0.72f * opacity), Offset(frame.left - 5 * dp, frame.top - dp),
+            Size(width + 10 * dp, height + 2 * dp), CornerRadius(6 * dp))
         drawText(name, topLeft = Offset(x - name.size.width / 2f, frame.top), alpha = 0.95f * opacity)
         if (under != null) drawText(under, topLeft = Offset(x - under.size.width / 2f, frame.top + name.size.height), alpha = 0.62f * opacity)
+    }
+
+    private companion object {
+        const val UNIT_NAME = "My vault's relay\nand mesh devices"
     }
 }
