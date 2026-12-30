@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import com.nostrvault.data.model.FeedProfile
 import com.nostrvault.data.model.MessageEmoji
+import com.nostrvault.data.model.BareNostrRefs
 import com.nostrvault.data.model.MessageLinks
 import com.nostrvault.data.model.groups.GroupPostLinks
 import com.nostrvault.service.CustomEmoji
@@ -42,7 +43,7 @@ object MessageMentions {
         data class Plain(val text: String) : Piece()
         /** [pubkey] is set only when the profile is known, and then the name is tappable. */
         data class Mention(val label: String, val pubkey: String?) : Piece()
-        /** A web page or a group: a tap opens [url]. */
+        /** A web page, a group or a post named without `nostr:`: a tap opens [url]. */
         data class Link(val label: String, val url: String) : Piece()
     }
 
@@ -69,7 +70,11 @@ object MessageMentions {
             // Our own share link of a profile opens it whoever it is; the tap is what fetches.
             is MessageLinks.Token.Person ->
                 Piece.Mention(label(token, profiles), token.pubkey?.takeIf { token.shared || name(it, profiles) != null })
-            is MessageLinks.Token.Post -> Piece.Plain(token.ref.label)
+            is MessageLinks.Token.Post -> when {
+                !token.plain -> Piece.Plain(token.ref.label)
+                BareNostrRefs.opens(token.ref.code) -> Piece.Link(BareNostrRefs.label(token.ref.code), "nostr:${token.ref.code}")
+                else -> Piece.Plain(BareNostrRefs.label(token.ref.code))
+            }
             is MessageLinks.Token.Group -> Piece.Link(GroupPostLinks.label(token.invite), token.link)
             is MessageLinks.Token.Web -> Piece.Link(token.url, token.url)
             // A locked file's link opens nothing in a browser, and holds its key.

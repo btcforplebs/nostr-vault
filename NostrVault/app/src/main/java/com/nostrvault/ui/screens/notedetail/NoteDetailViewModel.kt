@@ -140,6 +140,11 @@ class NoteDetailViewModel @Inject constructor(
     val trustedPubkeys: StateFlow<Set<String>> = feedService.threadTrustGateSet
         .stateIn(viewModelScope, SharingStarted.Eagerly, feedService.threadTrustSet())
 
+    /** Show on the "Thread contains muted words" row, until this thread is left. */
+    internal val mutedReveal = ThreadMutedReveal()
+
+    override fun onCleared() = mutedReveal.leave()
+
     val activeHexPubkey: String get() = nostrService.activeHexPubkey
 
     init {

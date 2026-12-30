@@ -318,8 +318,9 @@ fun CondensedNoteLine(
                     }
                     // A mention opens its profile; a tap off it still opens the line.
                     val openProfile by rememberUpdatedState(onProfileClick)
+                    val uriHandler by rememberUpdatedState(LocalUriHandler.current)
                     val linkedText = remember(plainText, mentions, themeColor) {
-                        CondensedBodyLinks.build(plainText, mentions, themeColor) { openProfile(it) }
+                        CondensedBodyLinks.build(plainText, mentions, themeColor, { runCatching { uriHandler.openUri(it) } }) { openProfile(it) }
                     }
                     if (plainText.isNotBlank()) {
                         Spacer(Modifier.height(2.dp))

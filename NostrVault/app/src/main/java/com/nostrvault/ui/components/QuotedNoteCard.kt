@@ -73,7 +73,7 @@ fun QuotedNoteCard(
     }
     // A quoted post your mute list hides: one line, Show opens it.
     if (rememberFeedMuteCheck().hides(note)) {
-        MutedPostLine(onShow = { onClick(note.id) }, modifier = modifier)
+        MutedPostLine(onShow = { RevealedMutedThreads.reveal(note.id); onClick(note.id) }, modifier = modifier)
         return
     }
     // A shared listing's content is usually NIP-15 JSON, which the note body

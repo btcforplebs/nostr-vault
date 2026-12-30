@@ -54,7 +54,7 @@ internal object LiveNoteLinks {
         if (liveRefs.isEmpty()) return content
         var text = content
         for (url in hidden) text = Regex(Regex.escape(url) + """(?=\s|$)""").replace(text, "")
-        for (ref in liveRefs) text = Regex("""(?:nostr:)?""" + Regex.escape(ref), RegexOption.IGNORE_CASE).replace(text, "")
+        for (ref in liveRefs) text = Regex("nostr:" + Regex.escape(ref), RegexOption.IGNORE_CASE).replace(text, "")
         text = text.lines().joinToString("\n") { it.trimEnd() }
         return BLANK_RUN.replace(text, "\n\n").trim()
     }

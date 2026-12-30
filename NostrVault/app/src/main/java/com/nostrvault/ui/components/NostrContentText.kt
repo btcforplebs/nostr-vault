@@ -40,6 +40,7 @@ import com.nostrvault.ui.theme.*
  *
  * - `nostr:npub1...` / `nostr:nprofile1...` → @displayName (clickable)
  * - `nostr:note1...` / `nostr:nevent1...` → stripped (rendered as QuotedNoteCard elsewhere)
+ * - `nevent1...` without `nostr:` → a short clickable link ([BareNostrRefs.posts])
  * - Bare URLs → clickable links in theme color
  * - `#hashtag` → theme-colored, opens that hashtag's feed ([LocalOpenHashtag])
  * - Media URLs → stripped (rendered as MediaPreviewRow elsewhere)
@@ -343,8 +344,8 @@ internal fun parseContentSegments(
     rawContent: String,
     strippedURLs: Set<String>,
 ): List<ContentSegment> {
-    // `nevent1…` written without `nostr:` gets the same card and mention (iOS #1250).
-    val content = BareNostrRefs.prefixBare(rawContent)
+    // `npub1…` written without `nostr:` gets the same mention (iOS #1250).
+    val content = BareNostrRefs.prefixBarePeople(rawContent)
     // Collect all matches with their ranges
     data class Match(val range: IntRange, val segment: ContentSegment)
 
@@ -381,6 +382,9 @@ internal fun parseContentSegments(
         }
         add(Match(m.range, ContentSegment.QuoteRef(m.groupValues[1])))
     }
+
+    // The same codes without `nostr:`: a short link where they stand, nothing fetched.
+    for (post in BareNostrRefs.posts(content)) add(Match(post.range, ContentSegment.Url(post.link, post.label)))
 
     // A group's app link (`nostrvault://group?ref=…`) taps like a web link.
     for (m in com.nostrvault.data.model.groups.GroupPostLinks.APP_LINK.findAllOnce(content)) {

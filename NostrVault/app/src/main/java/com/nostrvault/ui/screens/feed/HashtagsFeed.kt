@@ -395,12 +395,11 @@ internal fun HashtagsFeed(
             val blocked = viewModel.blockedPubkeys()
             val threads = FeedThreadGrouping.withoutBlocked(
                 // Screened, the order is the ranking (posts people responded to first).
-                // A blocked author's or muted post is never pulled in as context.
                 FeedThreadGrouping.build(shownFollows + shownOthers, keepFeedOrder = unfiltered) { id ->
-                    viewModel.findNote(id)?.takeIf { it.pubkey !in blocked && !mutes.hides(it) }
+                    mutes.asContext(viewModel.findNote(id), blocked)
                 },
                 blocked,
-                mutes::hides,
+                mutes::hidesOutright,
             ) { id -> viewModel.findNote(id) }
             FillYourFeedRows.partitionThreads(
                 threads, { thread -> thread.entries.map { it.note.id } },

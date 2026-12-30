@@ -19,7 +19,6 @@ import com.nostrvault.data.model.GatedArticle
 import com.nostrvault.data.model.GatedArticleTeaser
 import com.nostrvault.service.GatedArticleService
 import com.nostrvault.ui.theme.*
-import dev.jeziellago.compose.markdowntext.MarkdownText
 
 internal fun gatedStatusText(authorName: String, priceSats: Int): String =
     "Locked by $authorName for $priceSats sats."
@@ -59,7 +58,7 @@ internal fun GatedArticleBody(
 
 @Composable
 internal fun GatedUnlockedBody(markdown: String, bodyStyle: TextStyle) {
-    MarkdownText(
+    ArticleMarkdown(
         markdown = markdown,
         style = bodyStyle,
         linkColor = LocalNostrVaultColors.current.primary,
@@ -80,7 +79,7 @@ internal fun GatedLockFrame(
         val teaser = GatedArticleTeaser.strip(note.content)
         val summary = com.nostrvault.data.model.ArticleMeta.from(note).summary
         if (teaser.isNotEmpty() && teaser != summary) {
-            MarkdownText(markdown = teaser, style = bodyStyle, linkColor = colors.primary, modifier = Modifier.fillMaxWidth())
+            ArticleMarkdown(markdown = teaser, style = bodyStyle, linkColor = colors.primary, modifier = Modifier.fillMaxWidth())
         }
         Surface(
             shape = RoundedCornerShape(14.dp),

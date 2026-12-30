@@ -211,7 +211,7 @@ class LocalNotificationService @Inject constructor(
          * reaction's preview is its emoji, not note text.
          */
         fun notePreview(type: String, preview: String, profiles: Map<String, FeedProfile>): String =
-            if (type == "reaction") preview else NostrMentions.toPlainText(preview, profiles)
+            if (type == "reaction") preview else NostrMentions.toPlainText(preview, profiles, plainPost = { "" })
 
         /**
          * What a phone notification says. A DM never carries its decrypted

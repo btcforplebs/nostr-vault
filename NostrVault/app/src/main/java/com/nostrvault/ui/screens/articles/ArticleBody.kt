@@ -29,7 +29,6 @@ import com.nostrvault.data.model.FeedProfile
 import com.nostrvault.data.model.QuoteRef
 import com.nostrvault.relay.HavenQuoteDecoder
 import com.nostrvault.ui.theme.*
-import dev.jeziellago.compose.markdowntext.MarkdownText
 import java.text.DateFormat
 
 @Composable
@@ -110,7 +109,7 @@ internal fun ArticleBody(
         if (gated != null && gatedArticles != null) {
             GatedArticleBody(note, gated, gatedArticles, author, bodyStyle)
         } else if (onHighlightBlock == null && placed.isEmpty() && !hasQuotes) {
-            MarkdownText(
+            ArticleMarkdown(
                 markdown = note.content,
                 style = bodyStyle,
                 linkColor = colors.primary,
@@ -129,11 +128,11 @@ internal fun ArticleBody(
                     if (block.isBlank()) {
                         // Nothing but quotes: only their cards below.
                     } else if (shown == null) {
-                        MarkdownText(markdown = block, style = bodyStyle, linkColor = colors.primary,
+                        ArticleMarkdown(markdown = block, style = bodyStyle, linkColor = colors.primary,
                             modifier = Modifier.fillMaxWidth())
                     } else {
                         Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            MarkdownText(
+                            ArticleMarkdown(
                                 markdown = block,
                                 style = bodyStyle,
                                 linkColor = colors.primary,

@@ -43,7 +43,8 @@ object InAppBrowser {
     class Handler(private val context: Context, private val system: UriHandler) : UriHandler {
         override fun openUri(uri: String) {
             // A group link in a post opens the group's preview here, whose one Join opens the chat (Logen 12-16).
-            if (com.nostrvault.data.model.groups.GroupPostLinks.isGroupLink(uri)) {
+            // So does a post named by a plain nevent, note or naddr: here, not in whichever Nostr app Android picks.
+            if (com.nostrvault.data.model.groups.GroupPostLinks.isGroupLink(uri) || com.nostrvault.data.model.BareNostrRefs.opensInApp(uri)) {
                 com.nostrvault.ui.navigation.DeepLinkRouter.fromUri(uri, com.nostrvault.ui.navigation.BridgeEntityDecoder)
                     ?.let { com.nostrvault.ui.navigation.PendingDeepLink.post(it); return }
             }

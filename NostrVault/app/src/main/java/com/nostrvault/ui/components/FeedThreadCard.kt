@@ -15,6 +15,7 @@ import androidx.compose.material.icons.filled.SubdirectoryArrowRight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -100,10 +101,22 @@ fun FeedThreadCard(
     expandedRow: @Composable (note: FeedNote, depth: Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val isOled = LocalOledMode.current
     val themeColor = LocalNostrVaultColors.current.primary
 
-    val replies = thread.replies
+    val shown = thread.entries.size > 1 && RevealedMutedThreads.isRevealed(thread.rootId)
+    // Muted words fold into one row; the card draws the rest as if they weren't there.
+    val mutedFold = rememberMutedThreadFold(thread)
+    if (mutedFold?.whole == true) {
+        ThreadCardFrame(modifier, shown) {
+            MutedThreadRow(onShow = { RevealedMutedThreads.reveal(thread.rootId) })
+        }
+        return
+    }
+    val replies = if (mutedFold == null) thread.replies else thread.replies.filter { it.id !in mutedFold.hidden }
+    // Only what is drawn, so the fold and the counts never speak of a hidden reply.
+    val drawn = remember(thread, mutedFold) {
+        if (mutedFold == null) thread else thread.copy(entries = thread.entries.filter { it.id !in mutedFold.hidden })
+    }
     // Lines the fold leaves out that were open in it, kept until the reader
     // folds the card or it is built anew. Noted while the card is drawn, so a
     // plain set: writing it redraws nothing.
@@ -112,8 +125,8 @@ fun FeedThreadCard(
         // A reply or a new root can fold the open post away under its reader.
         // It stays, and once closed its line does: dropped at the tap that
         // closes it, the posts under it jumped. iOS #4167.
-        if (openNoteId != null && thread.openAfterFold(openNoteId, COLLAPSED_REPLY_LIMIT) == null) keptIds += openNoteId
-        thread.latestReplies(COLLAPSED_REPLY_LIMIT, keeping = keptIds)
+        if (openNoteId != null && drawn.openAfterFold(openNoteId, COLLAPSED_REPLY_LIMIT) == null) keptIds += openNoteId
+        drawn.latestReplies(COLLAPSED_REPLY_LIMIT, keeping = keptIds)
     } else {
         replies
     }
@@ -134,7 +147,7 @@ fun FeedThreadCard(
         for (id in missingParents) onFetchMissingNote(id)
     }
 
-    fun directReplyCount(id: String): Int = thread.entries.count { it.note.parentEventId == id }
+    fun directReplyCount(id: String): Int = drawn.entries.count { it.note.parentEventId == id }
 
     // ThreadCardLine only wires onTap on the condensed branch, which only
     // renders when this note is not the open one — so tapping always opens it;
@@ -149,21 +162,7 @@ fun FeedThreadCard(
     // frame by frame; this one would trail behind it. It keeps the folds.
     val tapMoves by remember(thread, lineAnchor) { derivedStateOf { lineAnchor?.movesIn(thread) == true } }
 
-    val uncarded = isUncarded
-    Column(
-        modifier = modifier
-            .then(if (tapMoves) Modifier else Modifier.animateContentSize())
-            .then(if (uncarded) Modifier else Modifier
-                .background(SecondaryGroupedBg, RoundedCornerShape(12.dp))
-                .border(
-                    width = if (isOled) 1.dp else 0.5.dp,
-                    color = themeColor.copy(alpha = if (isOled) 0.30f else 0.15f),
-                    shape = RoundedCornerShape(12.dp),
-                ))
-            .padding(vertical = 8.dp, horizontal = if (uncarded) 10.dp else 6.dp),
-        // iOS FeedThreadCard: VStack(spacing: 2) between lines.
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
+    ThreadCardFrame(modifier, shown, resizes = !tapMoves) {
         val root = thread.root
         if (root != null) {
             ThreadCardLine(
@@ -200,7 +199,15 @@ fun FeedThreadCard(
             )
         }
 
-        for (entry in visibleReplies) {
+        val mutedRow: @Composable () -> Unit = {
+            MutedThreadRow(
+                onShow = { RevealedMutedThreads.reveal(thread.rootId) },
+                modifier = Modifier.padding(start = condensedIndentWidth(mutedFold?.depth ?: 0)).padding(vertical = 4.dp),
+            )
+        }
+        val mutedAt = mutedFold?.rowIndex(visibleReplies.map { it.id }) ?: -1
+        visibleReplies.forEachIndexed { index, entry ->
+            if (index == mutedAt) mutedRow()
             // Keyed, so a reply landing above an open one doesn't start it over.
             key(entry.note.id) {
                 ThreadCardLine(
@@ -223,6 +230,8 @@ fun FeedThreadCard(
             }
         }
 
+        if (mutedAt == visibleReplies.size) mutedRow()
+
         if (isExpanded && replies.size > COLLAPSED_REPLY_LIMIT) {
             ThreadFoldButton(
                 icon = Icons.Filled.KeyboardArrowUp, // iOS chevron.up
@@ -231,7 +240,7 @@ fun FeedThreadCard(
                 onClick = {
                     keptIds.clear()
                     // Closed here for every list: left open, the fold would keep it.
-                    val open = thread.openAfterFold(openNoteId, COLLAPSED_REPLY_LIMIT)
+                    val open = drawn.openAfterFold(openNoteId, COLLAPSED_REPLY_LIMIT)
                     if (open != openNoteId) onOpenNoteChange(open)
                     onExpandedChange(false)
                 },
@@ -243,10 +252,43 @@ fun FeedThreadCard(
         // of a Global feed, and advertising "Open thread" there points at a
         // conversation that does not exist. The second tap on an open note
         // still reaches the thread screen for any note either way.
-        val anchor = root ?: replies.firstOrNull()?.note
-        if (anchor != null && replies.isNotEmpty()) {
+        val anchor = root ?: thread.replies.firstOrNull()?.note
+        if (anchor != null && thread.replies.isNotEmpty()) {
             OpenThreadRow(onClick = { onOpenThread(anchor) })
         }
+    }
+}
+
+/**
+ * The card around a thread's lines. Opened with Show, its muted posts draw as
+ * posts. [resizes] off leaves the height to whatever else is moving it.
+ */
+@Composable
+private fun ThreadCardFrame(
+    modifier: Modifier,
+    shown: Boolean,
+    resizes: Boolean = true,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val isOled = LocalOledMode.current
+    val themeColor = LocalNostrVaultColors.current.primary
+    val uncarded = isUncarded
+    CompositionLocalProvider(LocalMutedThreadShown provides shown) {
+        Column(
+            modifier = modifier
+                .then(if (resizes) Modifier.animateContentSize() else Modifier)
+                .then(if (uncarded) Modifier else Modifier
+                    .background(SecondaryGroupedBg, RoundedCornerShape(12.dp))
+                    .border(
+                        width = if (isOled) 1.dp else 0.5.dp,
+                        color = themeColor.copy(alpha = if (isOled) 0.30f else 0.15f),
+                        shape = RoundedCornerShape(12.dp),
+                    ))
+                .padding(vertical = 8.dp, horizontal = if (uncarded) 10.dp else 6.dp),
+            // iOS FeedThreadCard: VStack(spacing: 2) between lines.
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+            content = content,
+        )
     }
 }
 

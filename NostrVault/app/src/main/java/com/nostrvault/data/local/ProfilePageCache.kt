@@ -5,7 +5,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import java.io.File
 
@@ -29,7 +28,7 @@ class ProfilePageCache(
     private val before: () -> File? = { null },
 ) {
     private val json = Json { ignoreUnknownKeys = true }
-    private val serializer = ListSerializer(FeedNote.serializer())
+    private val serializer = com.nostrvault.data.model.SavedFeedNotes
 
     /** [pubkey]'s kept notes as [account] last saw them, newest first; empty when none or unreadable. */
     fun load(account: String, pubkey: String): List<FeedNote> {

@@ -121,8 +121,8 @@ object FeedThreadGrouping {
      */
     /**
      * Drops conversations started by a blocked author (iOS #211) or by a
-     * post the mute list [hides] (a muted word, hashtag or thread; Logen
-     * 12-07 "scruples"). Their root is withheld from [build], so without this
+     * post the mute list [hides] outright (a muted hashtag or thread; a muted
+     * word folds the thread into one row instead, [MutedThreadFold]). Their root is withheld from [build], so without this
      * the card would sit on "Loading the start of this thread..." forever.
      * iOS FeedThreadGrouping.groupFeed.
      */
