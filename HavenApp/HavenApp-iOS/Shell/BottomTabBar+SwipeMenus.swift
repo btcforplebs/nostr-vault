@@ -42,6 +42,11 @@ extension BottomTabBar {
     }
 
     func wotTabTapped() {
+        if tapRun.register(tab: 3) == 3 {
+            TabTripleTap.web()
+            selectedTab = 3
+            return
+        }
         if selectedTab == 3 {
             NotificationCenter.default.post(name: .wotTabReselected, object: nil)
         } else {
