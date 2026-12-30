@@ -16,7 +16,7 @@ class SettingsGroupsTest {
         assertEquals(
             listOf(
                 "Accounts & Keys", "Blocked", "Muted words", "Recently Deleted", "List backups", "Wallet & Zaps", "Privacy",
-                "Feed", "Appearance", "Media & Cache", "Dock settings",
+                "Feed", "Appearance", "Media & Cache",
                 "Notifications",
                 "Relays", "Media Servers",
                 "Vault Mesh", "Who Can Reach You", "Import Notes", "Backup & Restore",

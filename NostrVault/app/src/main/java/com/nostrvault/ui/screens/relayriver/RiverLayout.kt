@@ -10,6 +10,7 @@ import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 /**
  * Where everything on the river sits. The world is 874 high and as wide as the
@@ -17,7 +18,15 @@ import kotlin.math.sin
  * person's spot comes from its key, like a star on the globe: the same relay
  * is in the same place every time, on every device. iOS `RiverLayout`.
  */
-internal class RiverLayout(map: RiverMap, val width: Float) {
+internal class RiverLayout(
+    map: RiverMap,
+    val width: Float,
+    /** Where relays already are, by id. They stay there while more lists come in and the order changes. */
+    seats: Map<String, Offset> = emptyMap(),
+) {
+    /** A relay's dot, its ring included. */
+    data class Dot(val center: Offset, val radius: Float)
+
     /** One thin line of a relay's stream, always in the direction notes go. */
     class Strand(
         points: List<Offset>,
@@ -116,7 +125,7 @@ internal class RiverLayout(map: RiverMap, val width: Float) {
     val outflow: List<Strand>
 
     init {
-        sources = placeSources(map.sources)
+        sources = placeSources(map.sources, seats)
         outlets = placeOutlets(map.outlets.size)
         inflow = runIn(map.sources)
         outflow = runOut(map.outlets)
@@ -145,9 +154,29 @@ internal class RiverLayout(map: RiverMap, val width: Float) {
 
     // The top
 
-    private fun placeSources(list: List<RiverMap.Source>): List<Offset> {
+    private fun placeSources(list: List<RiverMap.Source>, seats: Map<String, Offset>): List<Offset> {
         val out = ArrayList<Offset>(list.size)
+        // Streaming relays come first and take the room they need.
+        val flowing = list.indexOfFirst { !it.flows }.let { if (it < 0) list.size else it }
+        val taken = list.take(flowing).mapNotNullTo(ArrayList()) { source -> seats[source.id]?.let { Dot(it, MOST_RADIUS) } }
+        // Where the names go at first sight. No later dot sits on one.
+        val plates = ArrayList<Rect>()
+        val page = Rect(0f, PAGE_TOP, width, HEIGHT)
+        fun covers(p: Offset): Boolean =
+            plates.any { touches(it, p, MOST_RADIUS) } || (0 until min(flowing, out.size)).any { distance(out[it], p) < 16 }
         list.forEachIndexed { i, source ->
+            if (i == flowing) list.drop(flowing).mapNotNullTo(taken) { faint ->
+                seats[faint.id]?.takeUnless(::covers)?.let { Dot(it, MOST_RADIUS) }
+            }
+            val radius = dotRadius(source)
+            fun plate(p: Offset): Rect? = namePlate(nameSize(source.name), p, radius, taken, plates, page)
+            // A faint one steps aside when a stream's name needs its place.
+            val seat = seats[source.id]
+            if (seat != null && (source.flows || !covers(seat))) {
+                out += seat
+                if (source.flows) plate(seat)?.let { plates += it }
+                return@forEachIndexed
+            }
             val random = Seeded(source.id)
             // The relays worth a name keep clear of the edges and the top bar.
             val named = i < 10
@@ -156,13 +185,19 @@ internal class RiverLayout(map: RiverMap, val width: Float) {
             val bottom = if (named) 300.0 else 306.0
             var best = Offset(width / 2, 0f)
             var far = -1f
-            repeat(14) {
+            var own: Rect? = null
+            repeat(40) {
                 val p = Offset(random.next(edge, width - edge), random.next(top, bottom))
                 if (p.y > 70 && abs(p.x - core.x) < (if (named) 52 else 26) + max(0f, p.y - 120) * 0.12f) return@repeat
-                val clear = out.minOfOrNull { distance(it, p) } ?: 1000f
-                if (clear > far) { far = clear; best = p }
+                var clear = taken.minOfOrNull { distance(it.center, p) } ?: 1000f
+                // Room for its name comes first, then room from the others.
+                val room = if (source.flows) plate(p) else null
+                if (covers(p)) clear *= 0.001f else if (source.flows && room == null) clear *= 0.01f
+                if (clear > far) { far = clear; best = p; own = room }
             }
             out += best
+            taken += Dot(best, MOST_RADIUS)
+            own?.let { plates += it }
         }
         return out
     }
@@ -307,6 +342,56 @@ internal class RiverLayout(map: RiverMap, val width: Float) {
         const val MAX_CROWD = 120
         /** The narrowest world: a phone's. */
         const val MIN_WIDTH = 402f
+
+        // Incoming names
+
+        /** Under the menu, at first sight. */
+        const val PAGE_TOP = 122f
+        /** The biggest a dot gets, for the ones still filling with people. */
+        private const val MOST_RADIUS = 9.7f
+
+        /** How far a relay's dot reaches at first sight, its ring included. */
+        fun dotRadius(source: RiverMap.Source): Float =
+            1.5f + min(4.5f, sqrt(source.people.size.toFloat()) * 0.42f) + if (source.flows) 3.7f else 0f
+
+        /** Room for a name before it is measured, a little generous. */
+        fun nameSize(name: String): Size = Size(min(name.length, 26) * 6.6f, 15f)
+
+        /**
+         * Where a relay's name goes, its dark plate included: above its dot,
+         * then beside it on the outer side, the inner side, then under it
+         * ([under]: under it first). The first spot on the page that touches no
+         * dot, its own included, and no other name. Null when there is none:
+         * the name waits for a closer look. [dp]: how big a point is here.
+         */
+        fun namePlate(
+            text: Size, at: Offset, radius: Float, dots: List<Dot>, names: List<Rect>, page: Rect,
+            under: Boolean = false, dp: Float = 1f,
+        ): Rect? {
+            val w = text.width + 2 * PLATE_X * dp
+            val h = text.height + 2 * PLATE_Y * dp
+            val gap = radius + 2 * dp
+            // At the edge, a name above or under moves in rather than going missing.
+            val x = max(page.left + 2 * dp, min(at.x - w / 2, page.right - w - 2 * dp))
+            val above = Offset(x, at.y - gap - h)
+            val below = Offset(x, at.y + gap)
+            val left = Offset(at.x - gap - w, at.y - h / 2)
+            val right = Offset(at.x + gap, at.y - h / 2)
+            val spots = if (at.x < page.center.x) listOf(above, left, right, below) else listOf(above, right, left, below)
+            return (if (under) listOf(below) + spots else spots).firstNotNullOfOrNull { spot ->
+                Rect(spot, Size(w, h)).takeIf { box ->
+                    box.left >= page.left && box.right <= page.right && box.top >= page.top && box.bottom <= page.bottom &&
+                        !touches(box, at, radius) && names.none(box::overlaps) && dots.none { touches(box, it.center, it.radius) }
+                }
+            }
+        }
+
+        /** How far a name's dark plate reaches past its letters, in points. */
+        const val PLATE_X = 5f
+        const val PLATE_Y = 2f
+
+        fun touches(box: Rect, dot: Offset, radius: Float): Boolean =
+            hypot(maxOf(box.left - dot.x, 0f, dot.x - box.right), maxOf(box.top - dot.y, 0f, dot.y - box.bottom)) < radius
 
         /** A corner of the middle shape, from its centre. The top and bottom are flat. */
         fun corner(i: Int, radius: Float): Offset {
