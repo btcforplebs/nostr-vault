@@ -104,6 +104,11 @@ class TutorialProgress(private val store: TutorialStore) {
 
     fun skip(id: TutorialID, account: String) = close(id, TutorialStatus.SKIPPED, account)
 
+    /** Off screen, its status as it was. */
+    fun leave(id: TutorialID) {
+        if (active == id) active = null
+    }
+
     fun resetAll(account: String) {
         TutorialID.entries.forEach { store.putString(key(it, account), null) }
         active = null

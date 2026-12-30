@@ -1,5 +1,6 @@
 package com.nostrvault.vaultguide
 
+import com.nostrvault.tutorials.TutorialStatus
 import com.nostrvault.tutorials.TutorialStore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -59,6 +60,26 @@ class FillYourFeedGuideTest {
         assertEquals("Web of trust", FillYourFeedGuide.pillText(m))
         assertEquals(1f, FillYourFeedGuide.ringFraction(m), 0.0001f)
         assertEquals(0.4f, FillYourFeedGuide.ringFraction(meter(2)), 0.0001f)
+    }
+
+    /** At 5 (now or once before) the meter has a close button and "Got it" ends the guide. */
+    @Test fun theMeterClosesOnlyOnceBuilt() {
+        for (n in 0..4) assertFalse("$n", FillYourFeedGuide.meterCloses(meter(n)))
+        for (n in 0..4) assertFalse("$n", FillYourFeedGuide.hintEndsGuide(meter(n)))
+        for (m in listOf(meter(5), meter(9), meter(3, earned = true))) {
+            assertTrue(FillYourFeedGuide.meterCloses(m))
+            assertTrue(FillYourFeedGuide.hintEndsGuide(m))
+        }
+    }
+
+    @Test fun aMeterIsLeftOverOnlyOnceTheGuideIsOver() {
+        fun leftOver(on: Boolean, active: Boolean, status: TutorialStatus, earned: Boolean) =
+            FillYourFeedGuide.meterIsLeftOver(on, active, status, earned)
+        assertTrue(leftOver(true, false, TutorialStatus.DONE, true))
+        assertTrue(leftOver(true, false, TutorialStatus.SKIPPED, true))
+        assertFalse(leftOver(true, false, TutorialStatus.NOT_STARTED, false))
+        assertFalse(leftOver(true, true, TutorialStatus.DONE, true))
+        assertFalse(leftOver(false, false, TutorialStatus.DONE, true))
     }
 
     @Test fun meterStoreIsPerAccountAndIgnoresBlankAccount() {

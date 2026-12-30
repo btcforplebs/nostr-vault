@@ -1,5 +1,6 @@
 package com.nostrvault.vaultguide
 
+import com.nostrvault.tutorials.TutorialStatus
 import com.nostrvault.tutorials.TutorialStore
 
 /**
@@ -51,6 +52,23 @@ object FillYourFeedGuide {
         if (follows in 1 until VaultMeter.GOAL) FillYourFeedPhase.BROWSING else FillYourFeedPhase.TOPICS
 
     /**
+     * Whether the hint's "Got it" is the guide's last button: the web of
+     * trust is built already (a replay), so no 5th follow is coming to end it.
+     */
+    fun hintEndsGuide(meter: VaultMeter): Boolean = meter.stage == VaultMeter.Stage.MASTER
+
+    /**
+     * A meter nothing would ever take away: the guide is over (done, or the
+     * web of trust was built and the app closed before the "built" card) but
+     * the meter is still on. Never under 5 for the first time.
+     */
+    fun meterIsLeftOver(meterOn: Boolean, guideActive: Boolean, status: TutorialStatus, earned: Boolean): Boolean =
+        meterOn && !guideActive && (status == TutorialStatus.DONE || earned)
+
+    /** At 5 the meter gets a plain close button instead of the fold arrow. */
+    fun meterCloses(meter: VaultMeter): Boolean = meter.stage == VaultMeter.Stage.MASTER
+
+    /**
      * Whether the meter is drawn. It is on from "Let's fill it" until it is
      * hidden, so an account the guide finished quietly never sees one.
      */
@@ -95,7 +113,8 @@ object FillYourFeedGuide {
 
 /**
  * Per account: whether the meter is on. Set on "Let's fill it", cleared by
- * "Hide the meter", Skip, "Not now" or the last card's button. Kept so a
+ * its close button, "Hide the meter", Skip, "Not now" or the last card's
+ * button, and at launch once the guide is over. Kept so a
  * relaunch mid-guide resumes on the feed with the meter.
  */
 class FeedMeterStore(private val store: TutorialStore) {

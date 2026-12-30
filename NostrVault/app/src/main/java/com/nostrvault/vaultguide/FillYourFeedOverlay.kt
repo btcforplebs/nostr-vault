@@ -153,7 +153,10 @@ fun FillYourFeedOverlay(
         var boltRunning by remember { mutableStateOf(false) }
 
         LaunchedEffect(celebrate) {
-            if (!celebrate) return@LaunchedEffect
+            if (!celebrate) {
+                boltRunning = false // closed mid-bolt
+                return@LaunchedEffect
+            }
             guide.meterCollapsed.value = false
             if (reduceMotion) {
                 delay(700)
@@ -208,7 +211,9 @@ fun FillYourFeedOverlay(
             ) {
                 if (collapsed) {
                     LaunchedEffect(Unit) { guide.meterHeight.value = 0.dp }
-                    MeterPill(meter, Modifier.align(Alignment.CenterStart)) { guide.meterCollapsed.value = false }
+                    MeterPill(meter, Modifier.align(Alignment.CenterStart), onClose = guide::closeGuide) {
+                        guide.meterCollapsed.value = false
+                    }
                 } else {
                     val density = LocalDensity.current
                     MeterBar(
@@ -218,6 +223,7 @@ fun FillYourFeedOverlay(
                         modifier = Modifier.onSizeChanged { guide.meterHeight.value = with(density) { it.height.toDp() } },
                         onOpen = { showingPicks = true },
                         onCollapse = { guide.meterCollapsed.value = true },
+                        onClose = guide::closeGuide,
                     )
                 }
             }
@@ -579,6 +585,7 @@ private fun MeterBar(
     modifier: Modifier,
     onOpen: () -> Unit,
     onCollapse: () -> Unit,
+    onClose: () -> Unit,
 ) {
     val gold = meter.stage == VaultMeter.Stage.MASTER
     val compact = androidx.compose.ui.platform.LocalConfiguration.current.fontScale >= 1.3f
@@ -609,8 +616,12 @@ private fun MeterBar(
                     Text(FillYourFeedGuide.meterSubtitle(meter), color = SecondaryText, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            IconButton(onClick = onCollapse, modifier = Modifier.size(48.dp)) {
-                Icon(NostrVaultIcons.ChevronDown, contentDescription = "Fold the meter down", tint = SecondaryText)
+            if (FillYourFeedGuide.meterCloses(meter)) {
+                MeterCloseButton(onClose)
+            } else {
+                IconButton(onClick = onCollapse, modifier = Modifier.size(48.dp)) {
+                    Icon(NostrVaultIcons.ChevronDown, contentDescription = "Fold the meter down", tint = SecondaryText)
+                }
             }
         }
         if (bolt != null) {
@@ -662,8 +673,17 @@ private fun MeterSlots(meter: VaultMeter, profiles: Map<String, FeedProfile>, go
     }
 }
 
+/** Ends the guide and takes the meter away, once 5 are followed. */
 @Composable
-private fun MeterPill(meter: VaultMeter, modifier: Modifier, onClick: () -> Unit) {
+private fun MeterCloseButton(onClose: () -> Unit) {
+    IconButton(onClick = onClose, modifier = Modifier.size(48.dp)) {
+        Icon(NostrVaultIcons.Dismiss, contentDescription = "Close", tint = SecondaryText)
+    }
+}
+
+@Composable
+private fun MeterPill(meter: VaultMeter, modifier: Modifier, onClose: () -> Unit, onClick: () -> Unit) {
+    val closes = FillYourFeedGuide.meterCloses(meter)
     val primary = LocalNostrVaultColors.current.primary
     val gold = meter.stage == VaultMeter.Stage.MASTER
     val ring = if (gold) GoldMid else primary
@@ -677,7 +697,7 @@ private fun MeterPill(meter: VaultMeter, modifier: Modifier, onClick: () -> Unit
             .clip(shape)
             .clickable(role = Role.Button, onClickLabel = "Open the meter", onClick = onClick)
             .semantics(mergeDescendants = true) { contentDescription = meter.accessibilityText }
-            .padding(start = 8.dp, end = 14.dp),
+            .padding(start = 8.dp, end = if (closes) 0.dp else 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -691,6 +711,7 @@ private fun MeterPill(meter: VaultMeter, modifier: Modifier, onClick: () -> Unit
             Icon(NostrVaultIcons.Zap, contentDescription = null, tint = ring, modifier = Modifier.size(14.dp))
         }
         Text(FillYourFeedGuide.pillText(meter), color = if (gold) GoldLight else PrimaryText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        if (closes) MeterCloseButton(onClose)
     }
 }
 

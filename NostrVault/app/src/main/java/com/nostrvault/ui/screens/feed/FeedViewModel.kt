@@ -288,7 +288,11 @@ class FeedViewModel @Inject constructor(
 
     init {
         // Starts, or quietly finishes, Fill your vault once the follow list is known.
-        com.nostrvault.vaultguide.FillYourVaultCoordinator.start(feedService, interestListService, activeHexPubkey)
+        // Not this screen's own flow: the guide outlives it, and would stop hearing about account switches.
+        com.nostrvault.vaultguide.FillYourVaultCoordinator.start(
+            feedService, interestListService,
+            configStore.config.map { nostrService.activeHexPubkey }.distinctUntilChanged(),
+        )
     }
 
     init {

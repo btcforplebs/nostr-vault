@@ -2,16 +2,25 @@ package com.nostrvault.tutorials
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -44,6 +53,12 @@ object TutorialCenter {
     private val _active = MutableStateFlow<TutorialID?>(null)
     val active: StateFlow<TutorialID?> = _active.asStateFlow()
 
+    private val _run = MutableStateFlow<TutorialRun?>(null)
+    /** The active tutorial's run: a new one each time it starts, so replaying
+     *  the one already up starts it over ([active] alone wouldn't change). */
+    val run: StateFlow<TutorialRun?> = _run.asStateFlow()
+    private var runs = 0
+
     private val _stepIndex = MutableStateFlow(0)
     val stepIndex: StateFlow<Int> = _stepIndex.asStateFlow()
 
@@ -55,6 +70,10 @@ object TutorialCenter {
      *  page, not the screen they just closed one on (iOS #414). */
     private val _revision = MutableStateFlow(0)
     val revision: StateFlow<Int> = _revision.asStateFlow()
+
+    /** Bumped by Settings' "Show All Again". */
+    private val _resets = MutableStateFlow(0)
+    val resets: StateFlow<Int> = _resets.asStateFlow()
 
     /** Bumped on every saved status, so Settings re-reads. */
     private val _saves = MutableStateFlow(0)
@@ -94,6 +113,7 @@ object TutorialCenter {
     fun startIfEligible(id: TutorialID, account: String) {
         if (!id.isAvailable || !progress.startIfEligible(id, account)) return
         _stepIndex.value = 0
+        _run.value = TutorialRun(id, account, replay = false, number = ++runs)
         publish()
     }
 
@@ -101,6 +121,7 @@ object TutorialCenter {
         if (!id.isAvailable) return
         progress.replay(id)
         _stepIndex.value = 0
+        _run.value = TutorialRun(id, account = null, replay = true, number = ++runs)
         publish()
     }
 
@@ -123,6 +144,14 @@ object TutorialCenter {
     fun resetAll(account: String) {
         progress.resetAll(account)
         publish(saved = true)
+        _resets.value += 1
+    }
+
+    /** Takes [id] off screen with nothing saved: its account isn't the one
+     *  on screen any more. It starts again on that account. */
+    fun leave(id: TutorialID) {
+        progress.leave(id)
+        publish(pagesRecheck = true)
     }
 
     /** The tutorial the last card of [id] hands over to (iOS
@@ -165,10 +194,14 @@ object TutorialCenter {
 
     private fun publish(saved: Boolean = false, pagesRecheck: Boolean = saved) {
         _active.value = progress.active
+        if (_run.value?.id != progress.active) _run.value = null
         if (saved) _saves.value += 1
         if (pagesRecheck) _revision.value += 1
     }
 }
+
+/** One showing of [id]. [account] is who it started for, null for a replay. */
+data class TutorialRun(val id: TutorialID, val account: String?, val replay: Boolean, val number: Int)
 
 /** An anchor's bounds and the [TutorialStage] layer it was laid out in. */
 data class PlacedAnchor(val bounds: Rect, val layer: String)
@@ -180,16 +213,44 @@ const val ROOT_TUTORIAL_LAYER = "root"
  *  anchors provides its own and draws its own stage. */
 val LocalTutorialLayer = compositionLocalOf { ROOT_TUTORIAL_LAYER }
 
-/** Marks this as something a tutorial card can point at. */
+/**
+ * Marks this as something a tutorial card can point at. When its card comes
+ * up and it's scrolled off screen (the dashboard's activity, the wallet's
+ * Paste button), the page scrolls to it: the pointer used to land in the
+ * screen's corner.
+ */
 fun Modifier.tutorialAnchor(name: String): Modifier = composed {
     val layer = LocalTutorialLayer.current
+    val requester = remember { BringIntoViewRequester() }
+    val hidden = remember { mutableStateOf(false) }
+    val active by TutorialCenter.active.collectAsState()
+    val stepIndex by TutorialCenter.stepIndex.collectAsState()
+    val pointedAt = active?.steps?.getOrNull(stepIndex)?.anchor == name
+    LaunchedEffect(pointedAt, stepIndex, hidden.value) {
+        if (pointedAt && hidden.value) requester.bringIntoView()
+    }
     DisposableEffect(name, layer) {
         onDispose {
             if (TutorialCenter.anchors[name]?.layer == layer) TutorialCenter.anchors.remove(name)
         }
     }
-    onGloballyPositioned { coords ->
-        val placed = PlacedAnchor(coords.boundsInRoot(), layer)
-        if (TutorialCenter.anchors[name] != placed) TutorialCenter.anchors[name] = placed
+    val enough = with(LocalDensity.current) { ANCHOR_IN_SIGHT.toPx() }
+    bringIntoViewRequester(requester).onGloballyPositioned { coords ->
+        val bounds = coords.boundsInRoot()
+        hidden.value = anchorIsHidden(bounds.height, coords.size.height.toFloat(), enough)
+        val placed = PlacedAnchor(bounds, layer)
+        if (bounds.isEmpty) {
+            // Nothing of it to point at yet.
+            if (TutorialCenter.anchors[name]?.layer == layer) TutorialCenter.anchors.remove(name)
+        } else if (TutorialCenter.anchors[name] != placed) {
+            TutorialCenter.anchors[name] = placed
+        }
     }
 }
+
+/** This much of a tall anchor is enough to point at. */
+private val ANCHOR_IN_SIGHT = 120.dp
+
+/** Whether too little of an anchor shows: [visible] of its [full] height, where [enough] will do. */
+internal fun anchorIsHidden(visible: Float, full: Float, enough: Float): Boolean =
+    full > 0f && visible < minOf(full - 1f, enough)
