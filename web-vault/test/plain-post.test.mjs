@@ -93,7 +93,7 @@ test("the bar: Show the post writes nostr: before that code, Keep as a link puts
   assert.equal(host.cls("plain-ref-code")[0].text, short(nevent))
   await act(() => button(host, "Show the post").on.click())
   assert.equal(text, `a nostr:${nevent} b ${naddr}`)
-  assert.equal(host.cls("plain-ref-code")[0].text, short(naddr))
+  assert.equal(host.cls("plain-ref-code").length, 0, "the last one needs no name")
   await act(() => button(host, "Keep as a link").on.click())
   assert.equal(text, `a nostr:${nevent} b ${naddr}`)
   assert.equal(host.cls("plain-ref-bar").length, 0)

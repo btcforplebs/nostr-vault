@@ -53,6 +53,7 @@ button.small { min-height: 34px; padding: 0 14px; font: var(--t-foot); font-weig
 .note-media { display: block; width: 100%; max-height: 480px; object-fit: cover; border-radius: var(--radius); margin: 10px 0 2px; background: var(--s2); }
 .note-text a, .mention, .nostr-link { color: var(--accent-light); }
 /* A post's code without "nostr:" (PlainRefLink.jsx): a link in the running text, whether it is an <a> or a button. */
+.nostr-link { white-space: nowrap; }
 button.nostr-link { display: inline; min-height: 0; padding: 0; border: 0; border-radius: 4px; background: none; font: inherit; }
 button.nostr-link[aria-busy="true"] { opacity: .6; }
 .repost-line { display: flex; align-items: center; gap: 6px; margin: -2px 0 10px; color: var(--text-2); font: var(--t-foot); }
