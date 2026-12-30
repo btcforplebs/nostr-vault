@@ -36,7 +36,7 @@ extension NostrService {
     /// signed event again (`undeletesSent`) instead of a second post.
     @MainActor
     func undelete(_ post: DeletedPost) async -> Bool {
-        guard post.pubkey == activeHexPubkey else { return false }
+        guard post.pubkey == activeHexPubkey, !PickedOnlyMark.isOn(post.tags) else { return false }
         let event: NostrEvent
         if let sent = Self.undeletesSent[post.id] {
             event = sent

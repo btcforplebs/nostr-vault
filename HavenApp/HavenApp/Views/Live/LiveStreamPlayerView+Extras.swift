@@ -144,7 +144,8 @@ extension LiveStreamPlayerView {
         switch item {
         case .shareNote(let text):
             ComposeView(onDismiss: { sheet = nil }, replyTo: nil, quoteTo: nil,
-                        initialContent: text, restoredDraftId: nil)
+                        initialContent: text, restoredDraftId: nil,
+                        targetRelays: stream.groupRelay.map { [$0] })
                 .environmentObject(nostrService)
                 .environmentObject(configService)
                 .environmentObject(RelayProcessManager.shared)

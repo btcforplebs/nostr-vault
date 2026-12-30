@@ -33,6 +33,9 @@ struct LiveStream: Identifiable, Equatable {
     let participants: Int?
     /// Relays the stream itself says its chat is on (NIP-53 `relays` tag).
     let chatRelays: [String]
+    /// The group relay it was opened from (`RelayServiceRules.liveCandidates`):
+    /// "Share as a note" goes only there, also after minimizing. nil elsewhere.
+    var groupRelay: String?
     var address: String { LiveChat.address(authorPubkey: authorPubkey, identifier: identifier) }
     var id: String { address }
 

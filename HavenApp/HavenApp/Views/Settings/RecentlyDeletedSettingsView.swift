@@ -99,6 +99,10 @@ struct RecentlyDeletedSettingsView: View {
     }
 
     private func restore(_ post: DeletedPost) {
+        guard !PickedOnlyMark.isOn(post.tags) else {
+            ErrorNotificationManager.shared.show(PickedOnlyMark.noUndelete, whole: true)
+            return
+        }
         restoringId = post.id
         Task {
             let posted = await nostrService.undelete(post)
