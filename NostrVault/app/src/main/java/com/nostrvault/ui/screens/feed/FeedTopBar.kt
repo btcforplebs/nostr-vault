@@ -182,7 +182,9 @@ internal fun FeedTopBar(
             exit = fadeOut(Motion.chrome()),
         ) { GlassPill(
             horizontalArrangement = Arrangement.Start,
-            modifier = Modifier.tutorialAnchor(com.nostrvault.tutorials.TutorialContent.FEED_TOOLBAR),
+            // A long relay name takes all the room there is: never up to the first pill.
+            modifier = (if (feedMode == FeedMode.GROUPS) Modifier.padding(start = 8.dp) else Modifier)
+                .tutorialAnchor(com.nostrvault.tutorials.TutorialContent.FEED_TOOLBAR),
         ) {
             // Layout toggle: expanded <-> threaded. Feeds that cannot thread
             // (grids, card lists, Reels) stay expanded and get no button.
