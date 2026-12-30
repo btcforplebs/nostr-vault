@@ -58,6 +58,12 @@ final class MutedThreadFoldTests: XCTestCase {
         XCTAssertEqual(thread.folded.rowId, "a1")
     }
 
+    func testAHiddenPostAloneIsNoThread() throws {
+        XCTAssertTrue(try XCTUnwrap(groups([note("one", "scruples")]).first).isOneHiddenPost)
+        XCTAssertFalse(try XCTUnwrap(groups([note("one")]).first).isOneHiddenPost)
+        XCTAssertFalse(try XCTUnwrap(groups([note("root", "scruples"), note("a", at: 200, under: "root")]).first).isOneHiddenPost)
+    }
+
     func testAThreadWithNoWordIsUntouched() throws {
         let thread = try XCTUnwrap(groups([note("root"), note("a", at: 200, under: "root")]).first)
         XCTAssertNil(thread.folded.rowId)

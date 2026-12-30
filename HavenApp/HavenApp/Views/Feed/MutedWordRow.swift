@@ -50,6 +50,8 @@ struct MutedThreadCard<Card: View>: View {
     var body: some View {
         if thread.foldedIds.isEmpty || reveal.isThreadRevealed(thread.rootId) {
             card(thread, nil)
+        } else if thread.isOneHiddenPost {
+            MutedWordRow(noteId: thread.rootId, hidden: true) { card(thread, nil) }
         } else if thread.isAllFolded {
             MutedThreadRow { reveal.revealThread(thread.rootId) }
         } else {

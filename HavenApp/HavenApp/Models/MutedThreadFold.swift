@@ -108,6 +108,9 @@ extension FeedThread {
     /// Nothing of the thread is left to read: its card is the row alone.
     var isAllFolded: Bool { !foldedIds.isEmpty && entries.allSatisfy { foldedIds.contains($0.id) } }
 
+    /// A hidden post with no thread around it: it keeps "Hidden: muted word".
+    var isOneHiddenPost: Bool { entries.count == 1 && isAllFolded }
+
     /// The thread as its card draws it folded, and the entry whose place the
     /// row takes: the first hidden reply.
     var folded: (thread: FeedThread, rowId: String?) {
