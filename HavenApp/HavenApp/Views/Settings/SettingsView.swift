@@ -453,6 +453,8 @@ struct SettingsView: View {
                         .controlSize(.small)
                 }
 
+                SendFeedbackButton()
+
                 Link("Privacy Policy", destination: URL(string: "https://nostrvault.app/privacy.html")!)
                     .font(.appCaption)
                     .foregroundColor(.accentText)
@@ -736,6 +738,9 @@ struct SettingsView: View {
                         Text("(Tap to copy)")
                             .font(.appSystem(size: 8))
                             .foregroundColor(.secondary)
+
+                        SendFeedbackButton()
+                            .padding(.top, 8)
                             
                         Divider()
                             .padding(.vertical, 8)
