@@ -15,7 +15,6 @@ struct GroupsFeedView<Row: View, Grid: View, TrustItems: View>: View {
 
     @ObservedObject private var store = GroupsFeedStore.shared
     @ObservedObject private var model = GroupsFeedModel.shared
-    @ObservedObject private var sheet = GroupsFeedSheet.shared
     @ObservedObject private var configService = ConfigService.shared
     @ObservedObject private var feedService = FeedService.shared
 
@@ -31,6 +30,35 @@ struct GroupsFeedView<Row: View, Grid: View, TrustItems: View>: View {
     }
 
     var body: some View {
+        following
+            .task(id: store.page.relays) { await GroupsFeedRelayIcons.shared.load(store.page.relays.compactMap(\.icon)) }
+            .onReceive(feedService.ownFeedRefresh) { model.reload() }
+            .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("BlockedAccountsUpdated"))) { _ in model.pruneBlocked() }
+            .onReceive(TrustPathService.webChanged) { model.regate() }
+            .onChange(of: configService.config.globalShowsEveryone) { _, _ in model.regate() }
+            .onChange(of: feedService.wotCacheRead) { _, _ in model.regate() }
+            .modifier(GroupsFeedSheets())
+    }
+
+    /// What is open, and the posts that go with it. Apart from `body`: one
+    /// chain of all of these is too much for the compiler.
+    private var following: some View {
+        layout
+            .onAppear {
+                store.refresh()
+                open()
+            }
+            .onDisappear { model.leave() }
+            .onChange(of: source) { old, new in
+                open()
+                if old.relay != new.relay { NotificationCenter.default.post(name: NSNotification.Name("ScrollToTop"), object: nil) }
+            }
+            .onChange(of: store.page.spot, initial: true) { _, spot in model.showing(media: spot == .tab(.media)) }
+            .onChange(of: isAtTop, initial: true) { _, top in model.isAtTop(top) }
+            .onChange(of: model.phase) { _, phase in if phase == .ready { store.checkServices() } }
+    }
+
+    private var layout: some View {
         VStack(spacing: 0) {
             if store.page.relay != nil {
                 GroupsFeedRow(trustItems: trustItems)
@@ -38,33 +66,10 @@ struct GroupsFeedView<Row: View, Grid: View, TrustItems: View>: View {
             } else if store.page.isKnown {
                 GroupsFeedMessage(icon: "person.3", title: "No groups yet",
                                   message: "Join a group, and what its relay has shows here: notes, pictures, live video and voice rooms.",
-                                  button: "Join or add a relay") { sheet.isJoining = true }
+                                  button: "Join or add a relay") { GroupsFeedSheet.shared.isJoining = true }
             } else {
                 loadingRows
             }
-        }
-        .onAppear {
-            store.refresh()
-            open()
-        }
-        .onDisappear { model.leave() }
-        .onChange(of: source) { old, new in
-            open()
-            if old.relay != new.relay { NotificationCenter.default.post(name: NSNotification.Name("ScrollToTop"), object: nil) }
-        }
-        .onChange(of: store.page.spot, initial: true) { _, spot in model.showing(media: spot == .tab(.media)) }
-        .onChange(of: isAtTop, initial: true) { _, top in model.isAtTop(top) }
-        .onChange(of: model.phase) { _, phase in if phase == .ready { store.checkServices() } }
-        .task(id: store.page.relays) { await GroupsFeedRelayIcons.shared.load(store.page.relays.compactMap(\.icon)) }
-        .onReceive(feedService.ownFeedRefresh) { model.reload() }
-        .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("BlockedAccountsUpdated"))) { _ in model.pruneBlocked() }
-        .onReceive(TrustPathService.webChanged) { model.regate() }
-        .onChange(of: configService.config.globalShowsEveryone) { _, _ in model.regate() }
-        .onChange(of: feedService.wotCacheRead) { _, _ in model.regate() }
-        .sheet(isPresented: $sheet.isJoining) {
-            GroupJoinSheet { ref in GroupsFeedVisit.open(relay: ref.relayURL) }
-                .environmentObject(NostrService.shared)
-                .environmentObject(configService)
         }
     }
 
@@ -136,6 +141,43 @@ struct GroupsFeedView<Row: View, Grid: View, TrustItems: View>: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Loading")
+    }
+}
+
+/// Joining, and creating a group from there.
+private struct GroupsFeedSheets: ViewModifier {
+    @ObservedObject private var sheet = GroupsFeedSheet.shared
+    /// Create was picked: its sheet comes up once the join sheet is down.
+    @State private var createsNext = false
+    @State private var isCreating = false
+
+    func body(content: Content) -> some View {
+        content
+            .sheet(isPresented: $sheet.isJoining, onDismiss: {
+                guard createsNext else { return }
+                createsNext = false
+                isCreating = true
+            }) {
+                GroupJoinSheet(onJoined: { GroupsFeedVisit.open(relay: $0.relayURL) },
+                               onRelay: { RelayChatsVisit.open(relay: $0) },
+                               onCreate: {
+                                   createsNext = true
+                                   sheet.isJoining = false
+                               })
+                    .environmentObject(NostrService.shared)
+                    .environmentObject(ConfigService.shared)
+                    #if os(macOS)
+                    .frame(minWidth: 420, minHeight: 360)
+                    #endif
+            }
+            .sheet(isPresented: $isCreating) {
+                GroupCreateSheet { GroupsFeedVisit.open(relay: $0.relayURL) }
+                    .environmentObject(NostrService.shared)
+                    .environmentObject(ConfigService.shared)
+                    #if os(macOS)
+                    .frame(minWidth: 440, minHeight: 520)
+                    #endif
+            }
     }
 }
 
