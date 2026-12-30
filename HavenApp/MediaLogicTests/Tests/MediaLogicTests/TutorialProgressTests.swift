@@ -103,6 +103,18 @@ final class TutorialProgressTests: XCTestCase {
         XCTAssertEqual(progress.status(.feeds, account: alice), .done)
     }
 
+    /// An account switch takes the guide off the screen; it is still there
+    /// for its account later.
+    func testStopSavesNothing() {
+        var progress = TutorialProgress(store: MemoryStore())
+        progress.startIfEligible(.fillYourVault, account: alice)
+        progress.stop(.feeds)
+        XCTAssertEqual(progress.active, .fillYourVault)
+        progress.stop(.fillYourVault)
+        XCTAssertNil(progress.active)
+        XCTAssertTrue(progress.startIfEligible(.fillYourVault, account: alice))
+    }
+
     func testResetAllShowsEverythingAgain() {
         let store = MemoryStore()
         var progress = TutorialProgress(store: store)

@@ -42,6 +42,12 @@ struct FillYourFeedOverlay: View {
                     .padding(.bottom, tabBarHeight > 0 ? buttonRow.buttonBottom - buttonRow.band : 20)
                     .frame(maxHeight: .infinity, alignment: .bottom)
             }
+            #if os(macOS)
+            // iPhone and iPad draw these cards in the banner window
+            // (SceneDelegate). The Mac had no stage: a replay showed nothing
+            // and stayed active, holding every other tutorial.
+            TutorialStage()
+            #endif
         }
         .animation(reduceMotion ? nil : Motion.fade, value: guide.phase)
         .animation(reduceMotion ? nil : Motion.fade, value: guide.meterCollapsed)
@@ -108,45 +114,57 @@ struct FillYourFeedOverlay: View {
         }
     }
 
+    /// Two buttons side by side: the picks, then fold or close. As one
+    /// combined element with a tap gesture, a Mac click on the bar did
+    /// nothing and VoiceOver's press folded it instead of opening the picks.
     private var meterBar: some View {
-        HStack(spacing: 12) {
-            slots
-            VStack(alignment: .leading, spacing: 1) {
-                Text(FillYourFeedGuide.meterTitle(guide.meter, compact: compactText))
-                    .font(.appSubheadline.weight(.semibold))
-                    .foregroundColor(gold ? Gold.light : .ink)
-                if !compactText {
-                    Text(FillYourFeedGuide.meterSubtitle(guide.meter))
-                        .font(.appCaption)
-                        .foregroundColor(.secondary)
+        HStack(spacing: 0) {
+            Button { showingPicks = true } label: {
+                HStack(spacing: 12) {
+                    slots
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(FillYourFeedGuide.meterTitle(guide.meter, compact: compactText))
+                            .font(.appSubheadline.weight(.semibold))
+                            .foregroundColor(gold ? Gold.light : .ink)
+                        if !compactText {
+                            Text(FillYourFeedGuide.meterSubtitle(guide.meter))
+                                .font(.appCaption)
+                                .foregroundColor(.secondary)
+                        }
+                    }
+                    .lineLimit(1)
+                    Spacer(minLength: 0)
                 }
+                .padding(.leading, 14)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
-            .lineLimit(1)
-            Spacer(minLength: 0)
-            Button {
-                guide.meterCollapsed = true
-            } label: {
-                Image(systemName: "chevron.down")
+            .buttonStyle(.plain)
+            .accessibilityLabel(guide.meter.accessibilityText)
+            .accessibilityHint("Opens your picks.")
+            Button(action: meterButtonAction) {
+                Image(systemName: closes ? "xmark" : "chevron.down")
                     .font(.appSubheadline.weight(.semibold))
                     .foregroundColor(.secondary)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Fold the meter down")
+            .accessibilityLabel(meterButtonLabel)
         }
-        .padding(.leading, 14)
         .padding(.trailing, 4)
         .padding(.vertical, 4)
         .background(meterBackground(cornerRadius: 26))
         .overlay(boltLayer.clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous)))
-        .contentShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
-        .onTapGesture { showingPicks = true }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(guide.meter.accessibilityText)
-        .accessibilityHint("Opens your picks.")
-        .accessibilityAddTraits(.isButton)
-        .accessibilityAction(named: "Fold the meter down") { guide.meterCollapsed = true }
+    }
+
+    /// Past 5 the arrow becomes a close button.
+    private var closes: Bool { FillYourFeedGuide.showsClose(guide.meter, canLeave: guide.canLeave) }
+
+    private var meterButtonLabel: Text { Text(closes ? "Close" : "Fold the meter down") }
+
+    private func meterButtonAction() {
+        if closes { guide.closeGuide() } else { guide.meterCollapsed = true }
     }
 
     private var slots: some View {
@@ -286,10 +304,14 @@ private struct GuideCard<Content: View>: View {
                     }
                     Spacer()
                     if let onSkip {
-                        Button("Skip", action: onSkip)
-                            .font(.appCaption.weight(.semibold))
-                            .foregroundColor(.secondary)
-                            .frame(minWidth: 44, minHeight: 32)
+                        Button(action: onSkip) {
+                            Text("Skip")
+                                .font(.appCaption.weight(.semibold))
+                                .foregroundColor(.secondary)
+                                .frame(minWidth: 44, minHeight: 32)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
                             .accessibilityHint(Text("Closes this guide. Replay it from Settings, Tutorials."))
                     }
                 }
@@ -365,6 +387,7 @@ private struct IntroCard: View {
                     Button("Not now", action: guide.closeGuide)
                         .font(.appBody)
                         .foregroundColor(.secondary)
+                        .cardTextButton()
                         .frame(minHeight: 44)
                         .padding(.horizontal, 8)
                 }
@@ -626,7 +649,7 @@ private struct ReadyCard: View {
     @State private var reach: Int?
 
     var body: some View {
-        GuideCard(border: Gold.mid) {
+        GuideCard(border: Gold.mid, onSkip: guide.skipAction) {
             ZStack {
                 Circle()
                     .fill(RadialGradient(colors: [Gold.light, Gold.mid, Gold.dark], center: UnitPoint(x: 0.35, y: 0.3),
@@ -729,6 +752,7 @@ private struct FeedPicksSheet: View {
                         Button("Unfollow") { _ = FeedService.shared.unfollowUser(pubkey) }
                             .font(.appSubheadline.weight(.semibold))
                             .foregroundColor(.accentText)
+                            .cardTextButton()
                             .frame(minHeight: 44)
                     }
                     Divider()
@@ -739,6 +763,7 @@ private struct FeedPicksSheet: View {
                     Button("Hide the meter", action: onHide)
                         .font(.appBody)
                         .foregroundColor(.secondary)
+                        .cardTextButton()
                         .frame(maxWidth: .infinity, minHeight: 44)
                 }
             }

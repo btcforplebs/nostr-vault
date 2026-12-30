@@ -107,12 +107,16 @@ enum FillYourVaultRule {
     ///     people who follow hundreds.
     ///   - previousCount: the count before this change, nil for the first
     ///     known list.
+    ///   - browsing: the cards are behind them and only the meter is up.
     static func onFollowsChanged(listKnown: Bool, previousCount: Int?, count: Int,
-                                 status: TutorialStatus, isActive: Bool) -> Action {
+                                 status: TutorialStatus, isActive: Bool,
+                                 browsing: Bool = false) -> Action {
         guard listKnown else { return .none }
         if isActive {
-            // Only crossing 5 finishes it. A replay opened at 7 stays open
-            // until the person closes it.
+            // Crossing 5 finishes it. A replay's first card opened at 7 stays
+            // until the person closes it, but a meter with 5 has nothing left
+            // to wait for (the list loaded late, already past 5).
+            if browsing, count >= VaultMeter.goal { return .finish }
             if let previousCount, previousCount < VaultMeter.goal, count >= VaultMeter.goal { return .finish }
             return .none
         }

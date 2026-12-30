@@ -84,6 +84,10 @@ final class TutorialCenter: ObservableObject {
         progress.skip(id, account: account)
     }
 
+    func stop(_ id: TutorialID) {
+        progress.stop(id)
+    }
+
     func resetAll(account: String) {
         progress.resetAll(account: account)
         revision += 1

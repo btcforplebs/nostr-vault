@@ -76,6 +76,7 @@ struct TutorialStage: View {
                 Button("Skip") { center.skip(id, account: account) }
                     .font(.appCaption.weight(.semibold))
                     .foregroundColor(.secondary)
+                    .cardTextButton()
                     .accessibilityHint(Text("Closes this tutorial. Replay it from Settings, Tutorials."))
             }
             Text(step.title)
@@ -89,22 +90,13 @@ struct TutorialStage: View {
                 if center.stepIndex > 0 {
                     Button("Back") { center.back() }
                         .foregroundColor(.ink.opacity(0.85))
+                        .cardTextButton()
                 }
                 Spacer()
                 if center.isLastStep, let next = center.next(after: id) {
-                    Button("Next: \(next.title)") { center.startNext(account: account) }
-                        .font(.appBody.weight(.semibold))
-                        .padding(.horizontal, 18)
-                        .padding(.vertical, 8)
-                        .background(Capsule().fill(Color.havenPurple))
-                        .foregroundColor(.onAccent)
+                    mainButton("Next: \(next.title)") { center.startNext(account: account) }
                 } else {
-                    Button(center.isLastStep ? "Done" : "Next") { center.next(account: account) }
-                    .font(.appBody.weight(.semibold))
-                    .padding(.horizontal, 18)
-                    .padding(.vertical, 8)
-                    .background(Capsule().fill(Color.havenPurple))
-                    .foregroundColor(.onAccent)
+                    mainButton(center.isLastStep ? "Done" : "Next") { center.next(account: account) }
                 }
             }
             .padding(.top, 2)
@@ -118,6 +110,44 @@ struct TutorialStage: View {
                 .overlay(shape.stroke(Color.havenPurple.opacity(0.6), lineWidth: 1))
         }
         .accessibilityElement(children: .contain)
+    }
+
+    /// The whole capsule takes the click, not only its words.
+    private func mainButton(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.appBody.weight(.semibold))
+                .foregroundColor(.onAccent)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 8)
+                .background(Capsule().fill(Color.havenPurple))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+extension View {
+    /// Skip, Back and "Not now" as plain words. The Mac's default style
+    /// would draw a grey bezel around each.
+    @ViewBuilder
+    func cardTextButton() -> some View {
+        #if os(macOS)
+        buttonStyle(CardTextButtonStyle())
+        #else
+        self
+        #endif
+    }
+}
+
+/// Just the words, with room to click around them that moves nothing.
+private struct CardTextButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .padding(8)
+            .contentShape(Rectangle())
+            .padding(-8)
+            .opacity(configuration.isPressed ? 0.6 : 1)
     }
 }
 

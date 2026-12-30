@@ -54,6 +54,11 @@ struct TutorialsSettingsView: View {
             Button("Replay") {
                 center.replay(id)
                 onReplay(id)
+                #if os(macOS)
+                // Settings is a page of the main window here, not a sheet,
+                // and nothing on the Mac listens for `havenOpenFeed`.
+                MacWindow.show(tab: .feed)
+                #endif
             }
             .buttonStyle(.bordered)
             .tint(.havenPurple)
