@@ -51,7 +51,7 @@ internal class GroupsFeedReader(
         fun streamsListed(relay: String)
     }
 
-    enum class Phase { LOADING, READY, NEVER_CONNECT, NO_ANSWER, MEMBERS_ONLY, REFUSED }
+    enum class Phase { LOADING, READY, NEVER_CONNECT, NO_ANSWER, MEMBERS_ONLY, CHATS_ONLY, REFUSED }
 
     data class State(
         /** The address these posts came from. */
@@ -249,7 +249,12 @@ internal class GroupsFeedReader(
             sub == LIVE -> events.streamsListed(relay)
             sub.startsWith(FIND) -> done(sub)
             sub == HEAD -> {
-                if (refused != null) return gaveUp(if (wantsMember(refused)) Phase.MEMBERS_ONLY else Phase.REFUSED)
+                if (refused != null) {
+                    gaveUp(when { onlyChats(refused) -> Phase.CHATS_ONLY; wantsMember(refused) -> Phase.MEMBERS_ONLY; else -> Phase.REFUSED })
+                    // Nothing for the feed, then or later: its button goes when there is another.
+                    if (onlyChats(refused) && address == relay) events.found(relay, notes = false, media = false, complete = true)
+                    return
+                }
                 if (headDone) return
                 headDone = true
                 book.endNewest()
@@ -385,6 +390,9 @@ internal class GroupsFeedReader(
     }
 
     companion object {
+        /** relay29: "blocked: invalid query, must have 'h', 'e' or 'a' tag". It keeps group chats and nothing else. */
+        internal fun onlyChats(refused: String): Boolean = refused.contains("must have 'h'", ignoreCase = true)
+
         private const val HEAD = "gf-new"
         private const val PICTURES = "gf-pics"
         private const val LIVE = "gf-live"

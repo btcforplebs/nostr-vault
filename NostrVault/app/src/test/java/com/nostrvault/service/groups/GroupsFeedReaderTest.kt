@@ -170,6 +170,15 @@ class GroupsFeedReaderTest {
     }
 
     @Test
+    fun `a relay with nothing but group chats says so, and counts as read`() = runTest {
+        val reader = reader()
+        reader.start(url, url, me); runCurrent()
+        relays[0].relay("""["CLOSED","gf-new","blocked: invalid query, must have 'h', 'e' or 'a' tag"]"""); runCurrent()
+        assertEquals(GroupsFeedReader.Phase.CHATS_ONLY, reader.state.value.phase)
+        assertEquals(Triple(false, false, true), found)
+    }
+
+    @Test
     fun `off screen the line closes, a quick look away keeps it`() = runTest {
         val reader = reader()
         reader.start(url, url, me); runCurrent()

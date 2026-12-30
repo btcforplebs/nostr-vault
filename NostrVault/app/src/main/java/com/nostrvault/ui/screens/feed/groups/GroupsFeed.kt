@@ -46,6 +46,7 @@ import com.nostrvault.service.groups.GroupsFeedReader.State
 import com.nostrvault.ui.components.FoldBlocked
 import com.nostrvault.ui.components.SkeletonFeed
 import com.nostrvault.ui.components.newPostsFold
+import com.nostrvault.ui.navigation.RelayChatsVisit
 import com.nostrvault.ui.navigation.Screen
 import com.nostrvault.ui.screens.HashtagNote
 import com.nostrvault.ui.screens.HashtagOlderSpinner
@@ -174,6 +175,9 @@ internal fun GroupsFeed(
                             item(key = "live-note", contentType = "live-note") { LiveNote(live.isEmpty()) }
                         }
                         here == null -> loading()
+                        here.phase == Phase.CHATS_ONLY -> message(
+                            NostrVaultIcons.Chat, "Only group chats here", "This relay keeps no other posts. Its chats are in Messages.", "Open its chats",
+                        ) { page.relay?.let { RelayChatsVisit.open(it.url) } }
                         !showsNotes || here.notes.isEmpty() -> empty(here, showsMedia, viewModel::reload)
                         else -> {
                             items(here.notes, key = { it.id }, contentType = { "note" }) { note ->
