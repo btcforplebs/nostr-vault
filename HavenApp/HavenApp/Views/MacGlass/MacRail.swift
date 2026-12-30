@@ -101,12 +101,9 @@ struct MacRail: View {
                             .overlay(Circle().stroke(selectedTab == .profile ? Color.havenPurple : .clear, lineWidth: 1.5))
                             .zapFlightOrigin()
                     }
-                    // WoT, or WoR while the page is on the river.
-                    MacRailItem(title: web.side.label, spoken: web.side.spoken, selected: selectedTab == .wot) {
-                        selectedTab = .wot
-                    } icon: {
-                        WebSideIcon(side: web.side, size: 17, weight: selectedTab == .wot ? .semibold : .regular)
-                    }
+                    // WoT and WoR, a button each (Logen 2026-12-30): the Mac
+                    // has the room, so its pages have no flip.
+                    ForEach(WebSide.allCases, id: \.self) { webItem($0) }
                     // The one Vault (MacVaultFold): Media, Emoji and the
                     // dashboard are its pages, as on the phone. It opens the
                     // Vault page you were last on.
@@ -138,6 +135,17 @@ struct MacRail: View {
         .macGlass(in: RoundedRectangle(cornerRadius: 20, style: .continuous), fallback: .regularMaterial)
         .onReceive(ConfigService.shared.$activeAccountHexPubkey) { newHex in
             if activeHex != newHex { activeHex = newHex }
+        }
+    }
+
+    /// One side of the WoT page. Lit only while that side is showing.
+    private func webItem(_ side: WebSide) -> some View {
+        let selected = selectedTab == .wot && web.side == side
+        return MacRailItem(title: side.label, spoken: side.spoken, selected: selected) {
+            web.show(side)
+            selectedTab = .wot
+        } icon: {
+            WebSideIcon(side: side, size: 17, weight: selected ? .semibold : .regular)
         }
     }
 

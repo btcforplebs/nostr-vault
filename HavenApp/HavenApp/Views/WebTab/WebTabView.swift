@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// The WoT tab: the web of trust or the relay river, whichever side you left
-/// (`WebSideStore`), with a flip to the other at the top right.
+/// (`WebSideStore`). The iPhone and iPad flip between them at the top right;
+/// the Mac's rail has a button for each (`MacRail`).
 struct WebTabView: View {
     @ObservedObject private var web = WebSideStore.shared
 
