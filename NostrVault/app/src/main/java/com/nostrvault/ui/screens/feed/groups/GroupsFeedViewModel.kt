@@ -23,15 +23,15 @@ import com.nostrvault.service.FeedService
 import com.nostrvault.service.NostrService
 import com.nostrvault.service.PendingPostManager
 import com.nostrvault.service.ZapSendService
-import com.nostrvault.service.groups.GroupMute
+import com.nostrvault.service.groups.GroupRelays
 import com.nostrvault.service.groups.GroupService
-import com.nostrvault.service.groups.GroupUnread
 import com.nostrvault.service.groups.GroupVoiceService
 import com.nostrvault.service.groups.GroupsFeedBook
 import com.nostrvault.service.groups.GroupsFeedFiles
 import com.nostrvault.service.groups.GroupsFeedLive
 import com.nostrvault.service.groups.GroupsFeedReader
 import com.nostrvault.service.groups.RelayPageChecks
+import com.nostrvault.service.groups.RelayChats
 import com.nostrvault.service.groups.RelayPageStore
 import com.nostrvault.ui.components.ZapFlight
 import com.nostrvault.ui.navigation.GroupsFeedVisit
@@ -77,8 +77,7 @@ import kotlinx.serialization.json.longOrNull
 class GroupsFeedViewModel @Inject constructor(
     @ApplicationContext context: Context,
     private val groups: GroupService,
-    unread: GroupUnread,
-    mute: GroupMute,
+    chats: GroupRelays,
     voice: GroupVoiceService,
     private val nostrService: NostrService,
     private val configStore: ConfigStore,
@@ -143,9 +142,9 @@ class GroupsFeedViewModel @Inject constructor(
         viewModelScope.launch(queue) {
             combine(
                 combine(groups.entries, groups.states, groups.listLoaded, groups.relayPages.entries, ::GroupsNow),
-                combine(unread.unread, mute.muted, voice.state) { new, muted, room -> Triple(new, muted, room) },
+                combine(chats.relays, voice.state, ::Pair),
                 live.state, place, account,
-            ) { now, (new, muted, room), streams, place, account -> page(now, new - muted, room, streams, place, account) }
+            ) { now, (chats, room), streams, place, account -> page(now, chats, room, streams, place, account) }
                 .conflate().filterNotNull().collect { _page.value = it }
         }
         // Someone's first group: Groups joins the starred feeds, once.
@@ -211,14 +210,15 @@ class GroupsFeedViewModel @Inject constructor(
 
     /** Null: between two accounts, for a moment. */
     private fun page(
-        now: GroupsNow, new: Set<GroupRef>, room: GroupVoiceService.State, streams: GroupsFeedLive.State, place: Place, account: String,
+        now: GroupsNow, chats: List<RelayChats>, room: GroupVoiceService.State, streams: GroupsFeedLive.State, place: Place, account: String,
     ): GroupsFeedPage? {
         if (account.isEmpty()) return GroupsFeedPage()
         if (place.account != account) return null
         // Still the last account's groups: the saved place stands in.
         val mine = groups.account == account
         val entries = if (mine) now.entries else emptyList()
-        val urls = GroupsFeedPage.relays(entries.map { it.ref to (now.states[it.ref]?.messages?.lastOrNull()?.createdAt ?: 0L) })
+        // In the order Messages shows them, so the two never disagree.
+        val urls = GroupsFeedPage.relays(entries.map { it.ref.relayUrl }, chats.map { it.url })
         val isKnown = mine && (now.listLoaded || urls.isNotEmpty())
         fun relay(url: String) = now.pages[url]?.info.let { GroupsFeedPage.Relay(url, RelayPageStore.name(url, it), it?.iconUrl) }
 
@@ -241,7 +241,7 @@ class GroupsFeedViewModel @Inject constructor(
         val tabs = places.tabs(url, streams = isLive || answer?.services.orEmpty().contains(RelayService.STREAMING))
         return base.copy(
             relay = relay(url), spot = places.spot(url, tabs), tabs = tabs, feeds = GroupsFeedPage.feeds(answer), isLive = isLive,
-            rooms = rooms.sortedWith(GroupsFeedRoom.ORDER), hasUnread = new.any { it.relayUrl == url },
+            rooms = rooms.sortedWith(GroupsFeedRoom.ORDER), hasUnread = chats.any { it.url == url && it.newCount > 0 },
         )
     }
 

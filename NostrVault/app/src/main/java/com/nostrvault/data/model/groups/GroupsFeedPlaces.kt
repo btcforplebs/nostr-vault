@@ -135,8 +135,10 @@ data class GroupsFeedPage(
         /** The special feeds "…" lists. The rest want a sign-in of their own, as on the relay's page. */
         fun feeds(answer: RelayPageAnswer?): List<RelayFeed> = answer?.feeds.orEmpty().filter { it.readers == RelayFeed.Readers.ANYONE }
 
-        /** Each relay of [groups] once, by its newest message; without one, in the list's order. */
-        fun relays(groups: List<Pair<GroupRef, Long>>): List<String> =
-            groups.groupBy({ it.first.relayUrl }, { it.second }).entries.sortedByDescending { it.value.max() }.map { it.key }
+        /** The relays of your groups once each, as [sorted] has them; one it doesn't know yet comes last. */
+        fun relays(joined: List<String>, sorted: List<String>): List<String> {
+            val mine = joined.toSet()
+            return (sorted.filter { it in mine } + joined).distinct()
+        }
     }
 }

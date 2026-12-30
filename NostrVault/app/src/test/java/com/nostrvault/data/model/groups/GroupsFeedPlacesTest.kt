@@ -54,9 +54,8 @@ class GroupsFeedPlacesTest {
     }
 
     @Test
-    fun `your relays, the newest message first, each once`() {
-        val groups = listOf(GroupRef(a, "one") to 5L, GroupRef(b, "two") to 9L, GroupRef(a, "three") to 7L)
-        assertEquals(listOf(b, a), GroupsFeedPage.relays(groups))
+    fun `your relays in Messages' order, each once, and none you left`() {
+        assertEquals(listOf(b, a), GroupsFeedPage.relays(listOf(a, b, a), listOf("wss://left.example.com", b)))
     }
 
     @Test
