@@ -107,7 +107,11 @@ enum SearchFocusRequest {
     /// Monotonic, so a wall-clock step can't age a request early or late.
     @MainActor private static var requestedAt: ContinuousClock.Instant?
 
-    @MainActor static func request() { requestedAt = .now }
+    /// Search is on the WoT page, so the tab leaves the river for it.
+    @MainActor static func request() {
+        requestedAt = .now
+        WebSideStore.shared.show(.trust)
+    }
 
     /// True once per request, and only while it is fresh.
     @MainActor static func take() -> Bool {

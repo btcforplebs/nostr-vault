@@ -49,6 +49,7 @@ final class WOTOpenRequest {
     /// you in the middle, with `pubkey` picked out and your paths to them lit.
     func open(_ pubkey: String) {
         pending = pubkey
+        WebSideStore.shared.show(.trust)
         NotificationCenter.default.post(name: .havenOpenWOT, object: pubkey)
     }
 

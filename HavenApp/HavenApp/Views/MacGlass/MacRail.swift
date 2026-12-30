@@ -18,6 +18,7 @@ struct MacRail: View {
     /// A joined group's voice room is live: the Messages item's LIVE tag.
     @ObservedObject private var groupLive = GroupLiveBadge.shared
     @Binding var selectedTab: MenuBarView.Tab
+    @ObservedObject private var web = WebSideStore.shared
     @Binding var settingsPaneRequest: SettingsView.SettingsTab?
     let onNewPost: () -> Void
 
@@ -100,11 +101,11 @@ struct MacRail: View {
                             .overlay(Circle().stroke(selectedTab == .profile ? Color.havenPurple : .clear, lineWidth: 1.5))
                             .zapFlightOrigin()
                     }
-                    MacRailItem(title: "WoT", selected: selectedTab == .wot) { selectedTab = .wot } icon: {
-                        Image("WoTTab").renderingMode(.template).resizable().scaledToFit().frame(width: 22, height: 22)
-                    }
-                    MacRailItem(title: "Relays", selected: selectedTab == .relays) { selectedTab = .relays } icon: {
-                        Image(systemName: "antenna.radiowaves.left.and.right")
+                    // WoT, or WoR while the page is on the river.
+                    MacRailItem(title: web.side.label, spoken: web.side.spoken, selected: selectedTab == .wot) {
+                        selectedTab = .wot
+                    } icon: {
+                        WebSideIcon(side: web.side, size: 17, weight: selectedTab == .wot ? .semibold : .regular)
                     }
                     // The one Vault (MacVaultFold): Media, Emoji and the
                     // dashboard are its pages, as on the phone. It opens the
@@ -169,6 +170,8 @@ struct MacRail: View {
 /// a soft fill under the pointer.
 struct MacRailItem<Icon: View>: View {
     let title: String
+    /// What VoiceOver and the tooltip say, when not the title.
+    var spoken: String? = nil
     let selected: Bool
     let action: () -> Void
     @ViewBuilder let icon: Icon
@@ -195,8 +198,8 @@ struct MacRailItem<Icon: View>: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
-        .help(title)
-        .accessibilityLabel(title)
+        .help(spoken ?? title)
+        .accessibilityLabel(spoken ?? title)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
