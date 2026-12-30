@@ -157,9 +157,12 @@ struct RelayChatsButtons: View {
 struct RelayChatsBar: ViewModifier {
     let relay: String
     var current: GroupRef?
+    /// Used until the page has measured itself. 0 when the page was pushed
+    /// before the screen under it was ever laid out (from the Groups feed).
     let width: CGFloat
     let beside: Beside
     let onPick: (GroupRef?) -> Void
+    @State private var measured: CGFloat = 0
 
     /// What sits on the bar's right.
     enum Beside {
@@ -181,21 +184,43 @@ struct RelayChatsBar: ViewModifier {
         }
 
         @MainActor
-        func names(in width: CGFloat) -> CGFloat {
-            let scale = max(CGFloat(ConfigService.shared.config.textSizeScale), 1)
-            return width - taken.fixed - taken.words * scale
+        private static var scale: CGFloat { max(CGFloat(ConfigService.shared.config.textSizeScale), 1) }
+
+        /// Room for "Chats" and its arrow, so that is never cut.
+        @MainActor
+        private static var chats: CGFloat { 16 + 46 * scale }
+
+        @MainActor
+        fileprivate func names(in width: CGFloat) -> CGFloat {
+            let room = width - taken.fixed - taken.words * Self.scale
+            switch self {
+            case .feed, .feedPicture: return max(room, Self.chats)
+            case .page, .voiceAndPage: return max(room, 52)
+            }
         }
 
         /// A relay's list of chats. The word goes where it would leave no
-        /// room for a name, and until the width is known.
+        /// room for "Chats". An unknown width (0) is taken to be the window's.
         @MainActor
         static func list(in width: CGFloat) -> Beside {
-            Beside.feed.names(in: width) < 68 ? .feedPicture : .feed
+            let width = width > 0 ? width : windowWidth
+            return width - Beside.feed.taken.fixed - Beside.feed.taken.words * scale < chats + 6 ? .feedPicture : .feed
+        }
+
+        @MainActor
+        private static var windowWidth: CGFloat {
+            #if os(iOS)
+            let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            return (scenes.first { $0.activationState == .foregroundActive } ?? scenes.first)?.keyWindow?.bounds.width ?? 0
+            #else
+            return .infinity // a Mac bar is wide enough for the word
+            #endif
         }
     }
 
     func body(content: Content) -> some View {
         content
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { measured = $0 }
             #if os(iOS)
             // Back is an arrow alone, so the names get the room.
             .toolbarRole(.editor)
@@ -212,7 +237,7 @@ struct RelayChatsBar: ViewModifier {
     }
 
     private var picker: some View {
-        RelayChatsPicker(relay: relay, current: current, nameWidth: min(max(beside.names(in: width), 52), 200), onPick: onPick)
+        RelayChatsPicker(relay: relay, current: current, nameWidth: min(beside.names(in: measured > 0 ? measured : width), 200), onPick: onPick)
     }
 }
 
