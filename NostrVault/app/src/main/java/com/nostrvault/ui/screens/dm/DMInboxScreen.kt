@@ -444,7 +444,7 @@ private fun DMInboxList(
                     // Your group relays, then people; a search and Requests are lists of their own.
                     if (!searching && !inRequests) {
                         item(key = "relays") { GroupRelaysRow(relays, onRelay = viewModel::showRelay, onJoin = { joining = true }) }
-                        groupRequestsSection(groupRequests, groupStates, groups.allowLoopback, onGroupPreview)
+                        if (groupRequests.isNotEmpty()) groupRequestsSection(groupRequests, groupStates, groups.allowLoopback, onGroupPreview)
                         item(key = "people") { MessagesHeading("People", Modifier.padding(top = 8.dp)) }
                     }
                     // Requests opens from the tray in the header (Logen c2bba1de); this heads its list.
