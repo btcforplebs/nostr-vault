@@ -32,6 +32,7 @@ import { RelayAccessPage } from "./settings/RelayAccessPage.jsx"
 import { BlockSomeone } from "./settings/BlockSomeone.jsx"
 import { MutedWordsPage } from "./settings/MutedWordsPage.jsx"
 import { blockedSections } from "./settings/block-someone.js"
+import { SendFeedbackButton, SendFeedbackPage } from "./settings/SendFeedback.jsx"
 import {
   SETTINGS_GROUPS, SETTINGS_ICONS, PAGES, isPage, APP_VERSION, APP_COMMIT, commitUrl, SUPPORT_NPUB, PRIVACY_URL,
   logLines,
@@ -47,6 +48,7 @@ const Icon = ({ d, size = 16 }) => <svg viewBox="0 0 24 24" width={size} height=
 export function SettingsScreen({ ctx, page }) {
   // Following Backup's old address: that page is Recover a List's Follows now (RecoverListPage kindFromHash).
   if (page === "following-backup") return <Page ctx={ctx} page="recover-list" />
+  if (page === "feedback") return <SendFeedbackPage ctx={ctx} />
   if (isPage(page)) return <Page ctx={ctx} page={page} />
   return <Index ctx={ctx} />
 }
@@ -99,6 +101,7 @@ function Index({ ctx }) {
           <p class="muted small">To report objectionable content or abusive users, contact the developer via Nostr</p>
           <button class="settings-npub" onClick={copy} title="Copy">{SUPPORT_NPUB}</button>
           <div class="muted" style="font-size: 10px">{copied ? "Copied" : "(Tap to copy)"}</div>
+          <SendFeedbackButton />
           <hr />
           <a href={PRIVACY_URL} target="_blank" rel="noopener" class="small">Privacy Policy</a>
         </div>

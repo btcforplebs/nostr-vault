@@ -5,7 +5,7 @@
 // Media Servers, the vault and backup pages, Wallet & Zaps, Appearance) opens the shell's own page, as before.
 //   napplet:settings/state {}             -> { data } (settingsAnswer) for the page in the address: "" (the list) or one
 //                                            of PAGES_HERE
-//   napplet:settings/go { to }            -> a row id, "key" (only with a key in this browser), "box" (box mode), "list", "close",
+//   napplet:settings/go { to }            -> a row id, "key" (only with a key in this browser), "box" (box mode), "list", "close", "feedback" (the shell's Send feedback page),
 //                                            "learn", "docs", "privacy-policy" or "commit"
 //   napplet:settings/set { key, value }   -> sendDelay (a choice), uploadQuality ("standard"/"original"), notify (true/false),
 //                                            alert { id, on } (an alert type)
@@ -67,6 +67,7 @@ export function settingsHref(to, { keyPage = false, box = false } = {}) {
   if (row) return row.href
   if (to === "key") return keyPage ? "#/settings/key" : ""
   if (to === "list") return "#/settings"
+  if (to === "feedback") return "#/settings/feedback"
   if (to === "close") return "#/profile"
   if (to === "box") return box ? "#/box" : ""
   return ""
