@@ -46,7 +46,7 @@ import kotlin.math.sqrt
 /**
  * Draws one frame of the river in the globe's own ink: crisp dots and thin
  * lines on the same sky. Notes in are its blue, your posts out its orange,
- * your own shape in the middle white and your groups green. iOS `RiverPainter`.
+ * your own shape in the middle white and your group relays green. iOS `RiverPainter`.
  *
  * One per screen: it keeps its buffers, so a frame of thousands of dots and
  * lines makes no garbage for them, and draws them in batches as the globe does.
@@ -206,7 +206,7 @@ internal class RiverPainter(private val text: TextMeasurer) {
 
     // The middle
 
-    /** Thin lines from your groups to the middle shape, which covers their ends. */
+    /** Thin lines from your group relays to the middle shape, which covers their ends. */
     private fun DrawScope.links() {
         val core = screen(scene.layout.core)
         for (circle in scene.layout.groups) {
@@ -307,7 +307,7 @@ internal class RiverPainter(private val text: TextMeasurer) {
             val p = screen(spot.center)
             val r = spot.radius * scale
             if (!view.inflate(r).contains(p)) return@forEachIndexed
-            val isPicked = picked == RiverPick.Group(scene.map.groups[i].id)
+            val isPicked = picked == RiverPick.GroupRelay(scene.map.groupRelays[i].id)
             drawCircle(SpaceBase, r, p)
             drawCircle(Brush.radialGradient(listOf(SuccessGreen.copy(alpha = 0.20f), SuccessGreen.copy(alpha = 0.03f)), center = p, radius = r),
                 radius = r, center = p)
@@ -329,8 +329,8 @@ internal class RiverPainter(private val text: TextMeasurer) {
         spots.forEachIndexed { i, spot ->
             val p = screen(spot.center)
             val r = spot.radius * scale
-            val group = scene.map.groups[i]
-            label(group.name, if (zoom > 1.9f) group.members?.let { RiverMap.count(it.size, "person", "people") } else null,
+            val relay = scene.map.groupRelays[i]
+            label(relay.name, if (zoom > 1.9f) RiverMap.count(relay.groups.size, "group", "groups") else null,
                 p.x, p.y + r + 4 * dp, if (zoom > 1.6f) 14f else 11.5f,
                 limit = if (oneColumn) max(100 * dp, r * 4.2f) else r * 3.5f, shortens = true)
         }

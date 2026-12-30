@@ -18,7 +18,7 @@ import kotlin.math.min
 internal sealed interface RiverPick {
     data class Source(val id: String) : RiverPick
     data class Outlet(val id: String) : RiverPick
-    data class Group(val id: String) : RiverPick
+    data class GroupRelay(val id: String) : RiverPick
     data class Device(val id: String) : RiverPick
     /** The closed middle shape: a tap opens it. */
     data object Unit : RiverPick
@@ -37,8 +37,8 @@ internal enum class RiverPlace(val title: String, val menuTitle: String, val ico
     ALL("All relays", "All relays", Icons.Filled.Water),
     COMING_IN("Coming in", "Coming in", Icons.Filled.VerticalAlignBottom),
     DEVICES("Your devices", "Your devices", Icons.Filled.Devices),
-    GROUPS_LEFT("Your groups", "Groups on the left", NostrVaultIcons.Groups),
-    GROUPS_RIGHT("Your groups", "Groups on the right", NostrVaultIcons.Groups),
+    GROUPS_LEFT("Group relays", "Group relays, left", NostrVaultIcons.SettingsMediaServers),
+    GROUPS_RIGHT("Group relays", "Group relays, right", NostrVaultIcons.SettingsMediaServers),
     GOING_OUT("Going out", "Going out", Icons.AutoMirrored.Filled.CallMade),
     ;
 
@@ -47,8 +47,8 @@ internal enum class RiverPlace(val title: String, val menuTitle: String, val ico
         ALL, DEVICES -> true
         COMING_IN -> map.sources.isNotEmpty()
         GOING_OUT -> map.outlets.isNotEmpty()
-        GROUPS_LEFT -> map.groups.isNotEmpty()
-        GROUPS_RIGHT -> map.groups.size > 1
+        GROUPS_LEFT -> map.groupRelays.isNotEmpty()
+        GROUPS_RIGHT -> map.groupRelays.size > 1
     }
 
     fun target(layout: RiverLayout, size: Size): RiverCamera.Look? {
@@ -76,7 +76,7 @@ internal enum class RiverPlace(val title: String, val menuTitle: String, val ico
         /** The least zoom the opened middle has room at; further out it closes. */
         const val OPEN_ABOVE = 1.5f
 
-        /** A group's circle with room for its name. */
+        /** A group relay's circle with room for its name. */
         private fun box(circle: RiverLayout.Circle): Rect {
             val c = circle.center + Offset(0f, 4f)
             return Rect(c.x - circle.radius - 16, c.y - circle.radius - 14, c.x + circle.radius + 16, c.y + circle.radius + 14)

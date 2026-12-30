@@ -5,6 +5,10 @@ import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import com.nostrvault.data.model.groups.GroupList10009
+import com.nostrvault.data.model.groups.GroupRef
+import com.nostrvault.service.groups.GroupRelayRows
+import com.nostrvault.service.groups.RelayPageStore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -20,7 +24,7 @@ class RelayRiverTest {
         val ends = RiverMap.ends(lists, follows, posts, reads)
         return RiverMap(
             ends.sources, ends.outlets,
-            (0 until groups).map { RiverMap.Group("g$it", "Group $it", "groups.example.com", null) },
+            (0 until groups).map { RiverMap.GroupRelay("g$it", "Relay $it", "groups.example.com", emptyList(), emptyList()) },
             (0 until devices).map { RiverMap.Device("d$it", "D$it", Icons.Filled.PhoneAndroid, "", true) },
             ends.known,
         )
@@ -40,7 +44,7 @@ class RelayRiverTest {
             val m = map(RiverMap.Lists(read = listOf("wss://a.example.com"), write = listOf("wss://b.example.com")), groups = groups, devices = devices)
             val layout = RiverLayout(m, 402f)
             assertTrue(layout.devices.size <= m.devices.size && layout.devices.size <= RiverLayout.MAX_DEVICES + 1)
-            assertTrue(layout.groups.size <= m.groups.size)
+            assertTrue(layout.groups.size <= m.groupRelays.size)
             assertEquals(m.sources.size, layout.sources.size)
             assertEquals(m.outlets.size, layout.outlets.size)
         }
@@ -92,7 +96,6 @@ class RelayRiverTest {
         // The engine picks those itself, so "not read" could be untrue.
         assertEquals("1 person you follow posts here", line(map(lists.copy(engineReadsFollows = true), listOf("p"), posts), "wss://far.example.com"))
         assertEquals("You read and post here. 1 person you follow reads here", RiverMap.line(m.outlets[0]))
-        assertEquals("Lives on r.example.com", RiverMap.line(RiverMap.Group("g", "G", "r.example.com", null)))
     }
 
     // Layout
@@ -229,6 +232,29 @@ class RelayRiverTest {
             }
             assertEquals(layout.core.x, layout.devices.map { it.x }.average().toFloat(), 0.01f)
         }
+    }
+
+    /** One circle for each relay on top of Messages, in its order, with its groups inside. */
+    @Test fun `a circle is a group relay, not a group`() {
+        fun entry(relay: String, id: String, name: String) = GroupList10009.Entry(GroupRef("wss://$relay", id), name)
+        val entries = listOf(entry("a.example.com", "1", "Zebra"), entry("b.example.com", "2", "Darn"), entry("a.example.com", "3", "Apple"))
+        val lastAt = mapOf("1" to 5L, "2" to 9L, "3" to 2L)
+        val rows = GroupRelayRows.build(entries, emptyMap(), emptyMap(), emptySet(), emptyMap<String, RelayPageStore.Entry>(),
+            entries.associate { GroupRelayRows.key(it.ref) to GroupRelayRows.Saved(it.name!!, null, lastAt.getValue(it.ref.groupId)) })
+            .map { if (it.url == "wss://a.example.com") it.copy(name = "Alpha") else it }
+        val members = mapOf("1" to listOf("bob", "ann"), "2" to listOf("ann"))
+        val map = RiverMap(groupRelays = rows.map { relay ->
+            RiverMap.GroupRelay.of(relay, { members[it.groupId] }, { it.replace("Darn", "D***") })
+        }, devices = map().devices)
+        assertEquals(rows.map { it.url }, map.groupRelays.map { it.id })
+        assertEquals(listOf("b.example.com", "Alpha"), map.groupRelays.map { it.name })
+        assertEquals(listOf(listOf("D***"), listOf("Zebra", "Apple")), map.groupRelays.map { r -> r.groups.map { it.name } })
+        assertEquals(listOf(2, null), map.groupRelays[1].groups.map { it.people })
+        assertEquals(listOf("ann", "bob"), map.groupRelays[1].people)
+        assertEquals(2, RiverLayout(map, 402f).groups.size)
+        assertEquals(listOf("1 group", "2 groups on a.example.com"), map.groupRelays.map { RiverMap.line(it) })
+        assertTrue(map.summary, "2 group relays" in map.summary)
+        assertEquals(map.groupRelays[1].groups, RiverCardWords.of(RiverPick.GroupRelay("wss://a.example.com"), map)!!.groups)
     }
 
     @Test fun `groups fill both sides without touching each other or the opened middle`() {
