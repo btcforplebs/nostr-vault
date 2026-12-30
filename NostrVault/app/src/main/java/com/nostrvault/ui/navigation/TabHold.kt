@@ -8,7 +8,7 @@ import com.nostrvault.data.model.VaultMode
 
 /**
  * A dock button with a hold menu: the Feed tab (feeds), the Vault tab (its
- * pages), Messages (DM and groups), WoT (levels and Search) or the account
+ * pages), Messages (itself and your relays), WoT (levels and Search) or the account
  * picture (accounts). The bar's NavTab draws either the same way; this says which
  * [DockHoldMenu] it drives and what a pick does.
  */
@@ -43,14 +43,14 @@ internal sealed class TabHold {
             }
     }
 
-    /** The Messages tab: DM or a joined group (#3024's twin). */
+    /** The Messages tab: Messages or one of your group relays. */
     class Messages(val onPick: (String) -> Unit) : TabHold() {
         override val isOpen get() = MessagesDockPicker.menu.isOpen
         override val isPressed get() = MessagesDockPicker.menu.isPressed
         override val shownName: String? get() = null
         override fun actions(current: () -> TabHold?) =
-            MessagesDockPicker.menu.listed.ifEmpty { listOf(MessagesDockMenu.DIRECT_ID) }.map { id ->
-                val name = MessagesDockPicker.titles[id] ?: "DM"
+            MessagesDockPicker.menu.listed.ifEmpty { listOf(MessagesDockMenu.MESSAGES_ID) }.map { id ->
+                val name = MessagesDockPicker.titles[id] ?: "Messages"
                 CustomAccessibilityAction(name) { (current() as? Messages)?.onPick?.invoke(id); true }
             }
     }

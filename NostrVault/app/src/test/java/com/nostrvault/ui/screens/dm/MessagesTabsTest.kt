@@ -3,10 +3,8 @@ package com.nostrvault.ui.screens.dm
 import com.nostrvault.data.model.groups.GroupList10009
 import com.nostrvault.data.model.groups.GroupMessage
 import com.nostrvault.data.model.groups.GroupRef
-import com.nostrvault.service.DMConversation
 import com.nostrvault.service.groups.GroupService
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -17,17 +15,6 @@ class MessagesTabsTest {
 
     private fun msg(at: Long, mine: Boolean = false) = GroupMessage("id$at", "p", "hi", at, 9, mine)
     private fun state(vararg m: GroupMessage, loaded: Boolean = true) = GroupService.GroupState(messages = m.toList(), loaded = loaded)
-
-    @Test fun savedTabComesBackAndUnknownFallsBackToDirect() {
-        assertEquals(MessagesTab.GROUPS, MessagesTab.fromSaved("GROUPS"))
-        assertEquals(MessagesTab.DIRECT, MessagesTab.fromSaved(null))
-        assertEquals(MessagesTab.DIRECT, MessagesTab.fromSaved("nonsense"))
-    }
-
-    @Test fun directDotFollowsInboxUnread() {
-        assertFalse(MessagesTabUnread.direct(listOf(DMConversation("x", emptyList()))))
-        assertTrue(MessagesTabUnread.direct(listOf(DMConversation("x", emptyList()), DMConversation("y", emptyList(), unreadCount = 2))))
-    }
 
     @Test fun groupIsUnreadOnlyWhenSomeoneElsePostedAfterTheMark() {
         val states = mapOf(a to state(msg(10), msg(20)), b to state(msg(10), msg(30, mine = true)))

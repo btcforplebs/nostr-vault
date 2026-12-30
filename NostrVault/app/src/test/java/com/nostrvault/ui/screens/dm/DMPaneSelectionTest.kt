@@ -57,4 +57,13 @@ class DMPaneSelectionTest {
         val restored = DMPaneSelection(SavedStateHandle(saved)) { account }
         assertEquals("bob", restored.current())
     }
+
+    @Test fun `the open relay and the open conversation are kept apart`() {
+        val relay = DMPaneSelection(state, name = "relay_chats") { account }
+        selection.select("someone")
+        relay.select("wss://groups.example.com")
+        relay.clear()
+        assertEquals("someone", selection.current())
+        assertEquals(null, relay.current())
+    }
 }

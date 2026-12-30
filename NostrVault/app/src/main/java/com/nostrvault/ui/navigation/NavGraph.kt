@@ -259,6 +259,7 @@ fun NostrVaultNavHost(
     LaunchedEffect(tutorialOffPage) { com.nostrvault.tutorials.TutorialCenter.offPage.value = tutorialOffPage }
 
     DockStartEffect(navController, isSetupComplete)
+    RelayChatsVisitEffect(::showTabBare)
     PendingDeepLinkEffect(isSetupComplete, configStore, feedService, navController)
     WotOpenEffect(navController)
 
@@ -454,6 +455,8 @@ fun NostrVaultNavHost(
                             Screen.Dashboard, Screen.WOT, Screen.Profile -> {
                                 TabReselect.request(screen)
                             }
+                            // Out of a relay's chats, a search or Requests: Messages itself, at its top.
+                            Screen.DMInbox -> MessagesDockPicker.request.value = MessagesDockMenu.Pick.Messages
                             else -> {
                                 // Other tabs: pop back to root if deep, otherwise no-op for now
                                 navController.popBackStack(screen.route, inclusive = false)

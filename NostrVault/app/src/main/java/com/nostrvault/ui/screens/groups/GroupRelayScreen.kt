@@ -48,7 +48,7 @@ import kotlinx.coroutines.launch
  * A group relay's page: banner, picture, name, address and about, who is
  * streaming, your groups there and the others it lists, then the services and
  * special feeds it runs. Opened from the Relay row on a group's page and from
- * "Your group relays" under the Groups list. Everything that is asked of the
+ * About on its chats in Messages. Everything that is asked of the
  * relay is asked only while this is open (RelayPageReader), without signing in.
  * Apple twin: Views/Groups/GroupRelayView.swift.
  */

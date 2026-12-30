@@ -12,7 +12,7 @@ import kotlinx.serialization.json.Json
 
 /**
  * What this device knows about group relays: each one's info page, for its
- * name and picture in "Your group relays", and the services its page found
+ * name and picture in the relay row of Messages, and the services its page found
  * ([RelayPageChecks]), good for a day. Nothing is asked here. Any thread.
  * Apple twin: Services/Groups/RelayPageStore.swift.
  */

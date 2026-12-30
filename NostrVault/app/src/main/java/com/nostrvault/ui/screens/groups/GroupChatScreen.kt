@@ -101,12 +101,14 @@ import kotlinx.coroutines.launch
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun GroupChatScreen(
+internal fun GroupChatScreen(
     ref: GroupRef,
     onInfo: () -> Unit,
     onVoiceRoom: () -> Unit,
     onBack: () -> Unit,
     onProfileClick: (String) -> Unit = {},
+    /** The top left picker: another chat of this relay, its list of chats, the relay in Feed, or its page. */
+    moves: RelayChatsMoves,
     viewModel: GroupsViewModel = hiltViewModel(),
     webFold: GroupWebFoldViewModel = hiltViewModel(),
 ) {
@@ -264,12 +266,7 @@ fun GroupChatScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = {
-                    Text(
-                        GroupsViewModel.displayName(ref, entries, states),
-                        maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
-                    )
-                },
+                title = { GroupChatTitle(ref, GroupsViewModel.displayName(ref, entries, states), moves, viewModel) },
                 navigationIcon = {
                     IconButton(onClick = onBack) { Icon(NostrVaultIcons.Back, "Back", tint = LocalNostrVaultColors.current.primary) }
                 },
