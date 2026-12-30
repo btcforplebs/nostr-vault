@@ -226,6 +226,12 @@ final class TutorialCenter: ObservableObject {
             try? await Task.sleep(for: Self.leaveWait)
             guard let self, self.cardTurn == turn, self.wasAtTarget, self.targetFrame == nil,
                   self.covered.isEmpty else { return }
+            // Its last card says to flip to Web of Relays: that is done then.
+            if self.isActive(.wot), self.isLastStep, WebSideStore.shared.side == .relays {
+                self.finish(.wot, account: self.account)
+                self.resumeWaiting()
+                return
+            }
             self.putAway()
         }
     }

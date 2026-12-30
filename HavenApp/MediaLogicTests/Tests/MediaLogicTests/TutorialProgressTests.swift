@@ -163,11 +163,12 @@ final class TutorialProgressTests: XCTestCase {
         ])
     }
 
-    /// The WoT tutorial points at the globe, the magnifier, then the
-    /// layer menu.
+    /// The WoT tutorial points at the globe, the magnifier, the layer menu,
+    /// then the flip to Web of Relays.
     func testWOTCardsPointAtTheWOTTab() {
         XCTAssertEqual(TutorialContent.wot.map(\.anchor), [
             TutorialContent.wotGlobe, TutorialContent.wotSearch, TutorialContent.wotLayers,
+            TutorialContent.wotFlip,
         ])
         XCTAssertEqual(TutorialProgress.key(.wot, account: alice), "tutorial.wot")
     }
