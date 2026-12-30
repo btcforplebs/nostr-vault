@@ -26,16 +26,18 @@ enum GroupsFeedPost: Equatable {
     }
 
     /// Asked for all the same (⌘N, the folded dock, the side bar): why there is no composer.
-    var refusal: (title: String, message: String)? {
+    var refusal: PostRefusal? {
         switch self {
         case .only: return nil
         case .neverConnect:
-            return ("This relay is on Never Connect",
-                    "A post from Groups goes only to the relay you have open. Take it off the list in Settings, under Relays, or open another relay.")
+            return PostRefusal(title: "This relay is on Never Connect",
+                               message: "A post from Groups goes only to the relay you have open. Take it off the list in Settings, under Relays, or open another relay.")
         case .noRelay:
-            return ("No group relay yet", "A post from Groups goes only to the relay you have open. Join a group first, or post from another feed.")
+            return PostRefusal(title: "No group relay yet",
+                               message: "A post from Groups goes only to the relay you have open. Join a group first, or post from another feed.")
         case .loading:
-            return ("Your groups are still loading", "A post from Groups goes only to the relay you have open. Try again in a moment.")
+            return PostRefusal(title: "Your groups are still loading",
+                               message: "A post from Groups goes only to the relay you have open. Try again in a moment.")
         }
     }
 }
