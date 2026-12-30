@@ -219,7 +219,7 @@ enum FeedThreadGrouping {
             guard let members = grouped[root] else { continue }
             let rootNote = members.first(where: { $0.id == root })
             let entries = flatten(members: members, rootId: root)
-            let folded = MutedThreadFold.foldedIds(members, isMuted: isWordMuted)
+            let folded = MutedThreadFold.foldedIds(inThread: members, root: rootNote, isMuted: isWordMuted)
             let latest = members.filter { !folded.contains($0.id) }.map(\.createdAt).max()
                 ?? members.map(\.createdAt).max() ?? Date.distantPast
             threads.append(

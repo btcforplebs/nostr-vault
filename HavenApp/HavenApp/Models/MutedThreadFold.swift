@@ -26,6 +26,13 @@ enum MutedThreadFold {
         return folded
     }
 
+    /// What a feed thread folds. A hidden first post takes everything with it,
+    /// a reply whose parent isn't in the thread included.
+    static func foldedIds<Note: ThreadGroupable>(inThread notes: [Note], root: Note?, isMuted: (Note) -> Bool) -> Set<String> {
+        if let root, isMuted(root) { return Set(notes.map(\.id)) }
+        return foldedIds(notes, isMuted: isMuted)
+    }
+
     /// The replies a thread page draws: `pool` with everything folded taken
     /// out but the first hidden reply in reading order, whose place the row
     /// takes (`rowId`).

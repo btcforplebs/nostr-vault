@@ -58,6 +58,30 @@ final class MutedThreadFoldTests: XCTestCase {
         XCTAssertEqual(thread.folded.rowId, "a1")
     }
 
+    /// The whole thread is one row, though one reply answers a post that isn't in it.
+    private func assertOneRow(_ notes: [FeedNote], shown: [String], file: StaticString = #filePath, line: UInt = #line) throws {
+        let threads = groups(notes)
+        XCTAssertEqual(threads.map(\.rootId), ["root"], file: file, line: line)
+        let thread = try XCTUnwrap(threads.first, file: file, line: line)
+        XCTAssertTrue(thread.isAllFolded, "the card would draw the hidden first post", file: file, line: line)
+        XCTAssertFalse(thread.isOneHiddenPost, file: file, line: line)
+        XCTAssertEqual(thread.folded.thread.entries.map(\.id), ["root"], file: file, line: line)
+        XCTAssertEqual(Set(thread.entries.map(\.id)), Set(shown), "what Show opens", file: file, line: line)
+        XCTAssertFalse(thread.entries.contains { [mutedPerson, privatelyMuted].contains($0.note.pubkey) }, file: file, line: line)
+    }
+
+    func testAHiddenFirstPostFoldsAReplyWhoseParentNeverLoaded() throws {
+        try assertOneRow([note("root", "scruples"), note("a", at: 200, under: "root"), note("c", at: 300, under: "missing")],
+                         shown: ["root", "a", "c"])
+    }
+
+    func testAHiddenFirstPostFoldsAReplyToAMutedPerson() throws {
+        for person in [mutedPerson, privatelyMuted] {
+            try assertOneRow([note("root", "scruples"), note("p", at: 200, under: "root", by: person), note("c", at: 300, under: "p")],
+                             shown: ["root", "c"])
+        }
+    }
+
     func testAHiddenPostAloneIsNoThread() throws {
         XCTAssertTrue(try XCTUnwrap(groups([note("one", "scruples")]).first).isOneHiddenPost)
         XCTAssertFalse(try XCTUnwrap(groups([note("one")]).first).isOneHiddenPost)
