@@ -30,7 +30,6 @@ class BareNostrRefsTest {
     @Test fun `only bare people get the prefix when reading`() {
         assertEquals("by nostr:$nprofile.", BareNostrRefs.prefixBarePeople("by $nprofile."))
         for (code in listOf(nevent, naddr, note)) assertEquals("look $code here", BareNostrRefs.prefixBarePeople("look $code here"))
-        assertEquals("look nostr:$nevent here $npub", BareNostrRefs.prefixBarePosts("look $nevent here $npub"))
     }
 
     @Test fun `a plain post is a short link where it stands, and nothing is fetched for it`() {
@@ -111,10 +110,9 @@ class BareNostrRefsTest {
         assertNull(BareNostrRefs.target(nsec))
     }
 
-    @Test fun `only prefixed quotes are read, both are found in a post being written`() {
+    @Test fun `only prefixed quotes are read`() {
         val text = "a $nevent b nostr:$note c $naddr"
         assertEquals(listOf(note), QuoteRef.identifiers(text))
-        assertEquals(listOf(nevent, note, naddr), QuoteRef.writtenIdentifiers(text))
     }
 
     @Test fun `bare profile renders as a mention and a framed quote leaves the text`() {

@@ -410,6 +410,7 @@ internal fun GroupChatScreen(
                 onPasteImage = { uri -> if (!sending) pastePhoto(uri) },
                 canSign = viewModel.canSign,
                 canSend = viewModel.canSign && !sending && (draft.text.isNotBlank() || attachments.isNotEmpty()),
+                sending = sending,
                 error = sendError,
                 onSend = ::send,
                 status = uploadLine,

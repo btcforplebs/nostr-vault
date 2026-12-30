@@ -38,6 +38,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.nostrvault.data.model.Draft
+import com.nostrvault.ui.components.PlainRefBar
+import com.nostrvault.ui.components.showingPost
 import com.nostrvault.ui.components.AccountSwitcherSheet
 import com.nostrvault.ui.components.AvatarImage
 import com.nostrvault.ui.components.QuotedNoteCard
@@ -492,6 +494,11 @@ fun ComposeNoteScreen(
                 }
                 Spacer(Modifier.height(8.dp))
             }
+
+            PlainRefBar(textFieldValue.text, isShown = !isPublishing && !previewing, onShow = { code ->
+                textFieldValue = textFieldValue.showingPost(code)
+                viewModel.onContentChanged(textFieldValue.text, textFieldValue.selection.start)
+            })
 
             // Media buttons footer
             Row(

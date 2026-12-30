@@ -1,5 +1,7 @@
 package com.nostrvault.ui.screens.dm
 
+import com.nostrvault.ui.components.PlainRefBar
+import com.nostrvault.ui.components.showPost
 import com.nostrvault.ui.components.ChatAttachMenu
 import com.nostrvault.ui.screens.groups.GroupComposerTray
 import com.nostrvault.ui.screens.groups.GroupMediaSender
@@ -700,6 +702,7 @@ private fun MessageInputBar(
             if (attachments.isNotEmpty()) {
                 GroupComposerTray(attachments, isSending, onRemove)
             }
+            PlainRefBar(field.text.toString(), isShown = !isSending, onShow = field::showPost, Modifier.padding(horizontal = 12.dp))
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,

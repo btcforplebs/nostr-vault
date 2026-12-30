@@ -41,7 +41,7 @@ object NostrSongShare {
      * per `nostr:naddr1…` naming a 36787 or 31337, once each. No relay hint, as for any quote this app posts.
      */
     fun quoteTags(content: String, decoder: QuoteRef.Decoder = HavenQuoteDecoder): List<List<String>> =
-        QuoteRef.writtenIdentifiers(content)
+        QuoteRef.identifiers(content)
             .filter { it.startsWith("naddr1", ignoreCase = true) }
             .mapNotNull { decoder.naddrToCoordinate(it) }
             .filter { it.kind in NostrTrack.KINDS }

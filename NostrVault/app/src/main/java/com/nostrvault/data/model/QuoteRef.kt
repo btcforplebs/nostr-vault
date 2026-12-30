@@ -162,9 +162,6 @@ object QuoteRef {
         return seen.toList()
     }
 
-    /** What a post being written names, with or without `nostr:`: its quote tags are made from these. */
-    fun writtenIdentifiers(content: String): List<String> = identifiers(BareNostrRefs.prefixBarePosts(content))
-
     /**
      * The lookup key for one bech32 identifier: a hex event id for
      * `note1`/`nevent1`, a coordinate for `naddr1`.
@@ -258,13 +255,13 @@ object QuoteRef {
     }
 
     /**
-     * The notes a draft's text quotes: every `note1…` / `nevent1…`, with or
-     * without `nostr:`, in order, once each. The author is the one the nevent
-     * names; a `note1` names none. Articles and live streams (`naddr1`) are
-     * left to their own tags ([LiveStream] share).
+     * The notes a draft's text quotes: every `nostr:note1…` / `nostr:nevent1…`,
+     * in order, once each. The code alone is a link and quotes nothing. The
+     * author is the one the nevent names; a `note1` names none. Articles and
+     * live streams (`naddr1`) are left to their own tags ([LiveStream] share).
      */
     fun pastedNotes(content: String, decodeNote: (String) -> String?, decodeNevent: (String) -> EventPointer?): List<EventPointer> =
-        writtenIdentifiers(content).mapNotNull { identifier ->
+        identifiers(content).mapNotNull { identifier ->
             when {
                 identifier.startsWith("note1", ignoreCase = true) ->
                     decodeNote(identifier.lowercase())?.let { EventPointer(it, null) }
