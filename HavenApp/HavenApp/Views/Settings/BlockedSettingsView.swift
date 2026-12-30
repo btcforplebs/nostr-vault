@@ -102,7 +102,7 @@ struct BlockedSettingsView: View {
             Text(empty).foregroundColor(.secondary)
         } else {
             Button {
-                withAnimation { isOpen.wrappedValue.toggle() }
+                isOpen.wrappedValue.toggle()
             } label: {
                 HStack {
                     Text("\(title) · \(npubs.count)")
