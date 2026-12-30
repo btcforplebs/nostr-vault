@@ -256,7 +256,7 @@ fun NostrVaultNavHost(
     }
     // Its cards wait while another tab is up: Feed's, which opens no tab of
     // its own above, drew arrowless on the Vault tab once its anchor left (V-D8).
-    val tutorialOffPage = !tutorialShowsOn(activeTutorial, selectedTab) ||
+    val tutorialOffPage = !tutorialShowsOn(activeTutorial, selectedTab, currentRoute) ||
         (activeTutorial == com.nostrvault.tutorials.TutorialID.WOT && web.side != WebSide.TRUST)
     LaunchedEffect(tutorialOffPage) { com.nostrvault.tutorials.TutorialCenter.offPage.value = tutorialOffPage }
 
@@ -614,9 +614,15 @@ internal fun tutorialRoute(id: com.nostrvault.tutorials.TutorialID): String = wh
 }
 
 /** Whether [id]'s cards may show while [selectedTab] is lit (V-D8): never on
- *  another tab. Off the tabs (setup, the wallet) they show as before. */
-internal fun tutorialShowsOn(id: com.nostrvault.tutorials.TutorialID?, selectedTab: String?): Boolean =
-    id == null || selectedTab !in TOP_LEVEL_ROUTES || tutorialRoute(id) == selectedTab
+ *  another tab. Off the tabs (setup) they show as before. The wallet isn't a
+ *  tab: it opens over whichever one was up, which stays lit, so its cards go
+ *  by the page itself. Going by the tab hid them on their own page. */
+internal fun tutorialShowsOn(id: com.nostrvault.tutorials.TutorialID?, selectedTab: String?, page: String?): Boolean {
+    if (id == null) return true
+    val route = tutorialRoute(id)
+    if (route !in TOP_LEVEL_ROUTES) return page == route
+    return selectedTab !in TOP_LEVEL_ROUTES || route == selectedTab
+}
 
 /** Tabs open as the bottom bar opens them, then drop anything their saved
  *  stack brings back (a thread, or the wallet an earlier card opened), so

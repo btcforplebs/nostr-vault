@@ -18,7 +18,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
 /**
@@ -42,6 +42,10 @@ object FillYourVaultCoordinator {
     private var feed: FeedService? = null
     private var interests: InterestListService? = null
     private var account = ""
+    /** The account whose meter state is loaded; null before the first. */
+    private var loadedAccount: String? = null
+    /** What the rule last ran on, to run it again after "Show All Again". */
+    private var lastInputs: Triple<List<String>, Boolean, String>? = null
 
     private val _meter = MutableStateFlow(VaultMeter.of(emptyList(), "", false))
     /** The meter for the active account. The guide's views read it. */
@@ -123,16 +127,23 @@ object FillYourVaultCoordinator {
             ) { follows, known, account -> Triple(follows, known, account) }
                 .collect { (follows, known, account) -> update(follows, known, account) }
         }
+        // "Show All Again": the guide starts over with its first card, or is
+        // done quietly past 5 so the page tutorials show again too.
         scope.launch {
-            activeAccount.distinctUntilChanged().collect { loadMeterState(it) }
+            TutorialCenter.resets.drop(1).collect {
+                meterStore?.set(false, account)
+                _meterOn.value = false
+                setCelebrate(false)
+                setPhase(FillYourFeedPhase.OFF)
+                lastInputs?.let { (follows, known, account) -> update(follows, known, account) }
+            }
         }
-        // The engine starts the guide (or Settings replays it): open it.
+        // The engine starts the guide (or Settings replays it): open it. A
+        // replay always opens at the first card, even mid-guide.
         scope.launch {
-            var wasActive = false
-            TutorialCenter.active.collect { active ->
-                val isOn = active == TutorialID.FILL_YOUR_VAULT
-                if (isOn && !wasActive) {
-                    val entry = FillYourFeedGuide.entryPhase(_meterOn.value)
+            TutorialCenter.run.collect { run ->
+                if (run?.id == TutorialID.FILL_YOUR_VAULT) {
+                    val entry = if (run.replay) FillYourFeedPhase.INTRO else FillYourFeedGuide.entryPhase(_meterOn.value)
                     setPhase(entry)
                     // Back mid-guide after a relaunch: their topic feed, where
                     // they were finding people (iOS: FeedService's no-follows path).
@@ -142,7 +153,6 @@ object FillYourVaultCoordinator {
                         feed?.switchMode(FeedMode.HASHTAGS)
                     }
                 }
-                wasActive = isOn
             }
         }
     }
@@ -158,7 +168,9 @@ object FillYourVaultCoordinator {
         // follows a few (the scan-join people step) finds the rest on Discover,
         // among their follows' follows. Only a key that follows no one picks
         // topics: the # feed is where it finds its first people.
-        val next = FillYourFeedGuide.afterIntro(_meter.value.count)
+        // Built once and back under 5: a replay, like one past 5.
+        val built = _meter.value.stage == VaultMeter.Stage.MASTER
+        val next = FillYourFeedGuide.afterIntro(if (built) VaultMeter.GOAL else _meter.value.count)
         if (next == FillYourFeedPhase.BROWSING) feed?.switchMode(FeedMode.DISCOVERY)
         setPhase(next)
     }
@@ -196,8 +208,10 @@ object FillYourVaultCoordinator {
         setPhase(FillYourFeedPhase.HINT)
     }
 
-    /** Hint: "Got it". */
-    fun dismissHint() { setPhase(FillYourFeedPhase.BROWSING) }
+    /** Hint: "Got it". On a replay past 5 it's the last button, so the guide closes. */
+    fun dismissHint() {
+        if (FillYourFeedGuide.hintEndsGuide(_meter.value)) closeGuide() else setPhase(FillYourFeedPhase.BROWSING)
+    }
 
     /**
      * "Your web of trust is built": open Discover to find more people, put
@@ -223,14 +237,23 @@ object FillYourVaultCoordinator {
         setPhase(FillYourFeedPhase.READY)
     }
 
-    /** Skip, "Not now" or "Hide the meter": the guide closes and the meter goes away. */
+    /** Skip, "Not now", "Hide the meter" or the meter's close button: the guide closes and the meter goes away. */
     fun closeGuide() {
         // A new account under 5 has no way out (Logen 2026-11-27).
         if (_locked.value) return
-        if (TutorialCenter.isActive(TutorialID.FILL_YOUR_VAULT)) close(account)
+        // Not active but not saved either: another tutorial was replayed over
+        // it. Unsaved, it would start again at the next launch.
+        if (TutorialCenter.isActive(TutorialID.FILL_YOUR_VAULT) ||
+            TutorialCenter.status(TutorialID.FILL_YOUR_VAULT, account) == TutorialStatus.NOT_STARTED
+        ) close(account)
+        putMeterAway()
+    }
+
+    private fun putMeterAway() {
         meterStore?.set(false, account)
         _meterOn.value = false
         profileCardPubkey.value = null
+        setCelebrate(false)
         setPhase(FillYourFeedPhase.OFF)
     }
 
@@ -251,12 +274,31 @@ object FillYourVaultCoordinator {
     // ── State ─────────────────────────────────────────────────────
 
     private fun loadMeterState(account: String) {
-        this.account = account
+        // The guide up for another account isn't this one's: it goes, unsaved,
+        // and starts again there.
+        val run = TutorialCenter.run.value
+        if (run?.id == TutorialID.FILL_YOUR_VAULT) {
+            val owner = run.account ?: loadedAccount
+            if (!owner.isNullOrEmpty() && owner != account) TutorialCenter.leave(TutorialID.FILL_YOUR_VAULT)
+        }
+        loadedAccount = account
         _meterOn.value = meterStore?.isOn(account) == true
-        meterCollapsed.value = _meter.value.count >= VaultMeter.GOAL
+        meterCollapsed.value = false
         profileCardPubkey.value = null
+        setCelebrate(false)
         if (!TutorialCenter.isActive(TutorialID.FILL_YOUR_VAULT)) setPhase(FillYourFeedPhase.OFF)
-        refreshLock()
+    }
+
+    /** The guide is over but its meter is still on (see [FillYourFeedGuide.meterIsLeftOver]): it goes. */
+    private fun dropLeftOverMeter() {
+        // The bolt and the "built" card come first; the card's button ends it.
+        if (_celebrateVaultMaster.value || _phase.value == FillYourFeedPhase.READY) return
+        val id = TutorialID.FILL_YOUR_VAULT
+        if (FillYourFeedGuide.meterIsLeftOver(
+                _meterOn.value, TutorialCenter.isActive(id), TutorialCenter.status(id, account),
+                masterStore?.isEarned(account) == true,
+            )
+        ) putMeterAway()
     }
 
     private fun setPhase(phase: FillYourFeedPhase) {
@@ -277,6 +319,8 @@ object FillYourVaultCoordinator {
 
     private fun update(follows: List<String>, listKnown: Boolean, account: String) {
         this.account = account
+        lastInputs = Triple(follows, listKnown, account)
+        if (account != loadedAccount) loadMeterState(account)
         val store = masterStore
         var meter = VaultMeter.of(follows, account, store?.isEarned(account) == true)
         val known = listKnown && account.isNotEmpty()
@@ -309,5 +353,6 @@ object FillYourVaultCoordinator {
                 if (!_celebrateVaultMaster.value) setPhase(FillYourFeedPhase.READY)
             }
         }
+        dropLeftOverMeter()
     }
 }

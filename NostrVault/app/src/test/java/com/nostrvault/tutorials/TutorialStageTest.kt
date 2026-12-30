@@ -3,7 +3,9 @@ package com.nostrvault.tutorials
 import androidx.compose.ui.geometry.Rect
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Where a card goes and what its last button starts (iOS #414). */
@@ -50,6 +52,16 @@ class TutorialStageTest {
         assertEquals(16f, p.x)
         // ...and the tip is as far toward the anchor as the rounded corner allows.
         assertEquals(18f + 11f, p.tail!!.x)
+    }
+
+    /** Off screen or cut to a sliver, the page scrolls to it; a tall card partly in sight stays put. */
+    @Test fun anchorCountsAsHiddenOnlyWithTooLittleToPointAt() {
+        assertTrue(anchorIsHidden(visible = 0f, full = 48f, enough = 120f))
+        assertTrue(anchorIsHidden(visible = 20f, full = 48f, enough = 120f))
+        assertFalse(anchorIsHidden(visible = 48f, full = 48f, enough = 120f))
+        assertTrue(anchorIsHidden(visible = 60f, full = 900f, enough = 120f))
+        assertFalse(anchorIsHidden(visible = 500f, full = 900f, enough = 120f))
+        assertFalse(anchorIsHidden(visible = 0f, full = 0f, enough = 120f))
     }
 
     @Test fun tipSitsUnderAnchorMiddleWhenThereIsRoom() {
