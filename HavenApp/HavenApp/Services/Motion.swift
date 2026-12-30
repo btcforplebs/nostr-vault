@@ -110,6 +110,9 @@ enum Motion {
         isReduced ? .opacity.animation(fade) : transition
     }
 
+    /// A card that comes up from the bottom edge, and leaves the same way.
+    static var cardRise: AnyTransition { travel(.move(edge: .bottom).combined(with: .opacity)) }
+
     // MARK: - Discrete state
 
     /// Hover, press, and selected state on a control.
@@ -303,5 +306,18 @@ struct PressScaleButtonStyle: ButtonStyle {
             .scaleEffect(configuration.isPressed && !Motion.isReduced ? pressedScale : 1)
             .brightness(configuration.isPressed ? -0.08 : 0)
             .animation(configuration.isPressed ? Motion.control : Motion.pop, value: configuration.isPressed)
+    }
+}
+
+/// The frame clock for a canvas that draws its own movement (the relay
+/// river). `perSecond` nil is every frame the screen has, for under a finger.
+/// Paused, it draws nothing new.
+struct MotionClock<Content: View>: View {
+    let perSecond: Double?
+    let paused: Bool
+    @ViewBuilder let content: (Date) -> Content
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: perSecond.map { 1 / $0 }, paused: paused)) { content($0.date) }
     }
 }
