@@ -55,7 +55,7 @@ struct GroupsFeedView<Row: View, Grid: View, TrustItems: View>: View {
             }
             .onChange(of: store.page.spot, initial: true) { _, spot in model.showing(media: spot == .tab(.media)) }
             .onChange(of: isAtTop, initial: true) { _, top in model.isAtTop(top) }
-            .onChange(of: model.phase) { _, phase in if phase == .ready { store.checkServices() } }
+            .onChange(of: model.phase) { _, _ in checkServices() }
     }
 
     private var layout: some View {
@@ -77,7 +77,12 @@ struct GroupsFeedView<Row: View, Grid: View, TrustItems: View>: View {
         guard let relay = store.page.relay?.url, let address = store.page.address else { return }
         store.opened()
         model.start(relay: relay, address: address, account: configService.activeAccountHexPubkey)
-        if model.phase == .ready { store.checkServices() }
+        checkServices()
+    }
+
+    /// Once the relay answered.
+    private func checkServices() {
+        if model.phase == .ready || model.phase == .chatsOnly { store.checkServices() }
     }
 
     // MARK: - What is open
@@ -94,6 +99,11 @@ struct GroupsFeedView<Row: View, Grid: View, TrustItems: View>: View {
         } else if store.page.address != model.address {
             // For one draw, between picking a relay and its posts.
             loadingRows
+        } else if model.phase == .chatsOnly {
+            GroupsFeedMessage(icon: "bubble.left.and.bubble.right", title: "Only group chats here",
+                              message: "This relay keeps no other posts. Its chats are in Messages.", button: "Open its chats") {
+                if let relay = store.page.relay?.url { RelayChatsVisit.open(relay: relay) }
+            }
         } else if store.page.spot == .tab(.media) {
             posts(model.media, empty: "No pictures yet") { grid(model.media) }
         } else {

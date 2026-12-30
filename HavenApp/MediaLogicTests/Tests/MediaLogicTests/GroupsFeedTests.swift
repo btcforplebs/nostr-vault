@@ -94,12 +94,6 @@ final class GroupsFeedTests: XCTestCase {
         XCTAssertFalse(GroupsFeedRules.isGroupContent([["h"], ["t", "garden"]]))
     }
 
-    func testSavedPostsGoWhenAWholePageOfNewOnesCame() {
-        XCTAssertTrue(GroupsFeedRules.leavesHole(received: 100, overlapped: false))
-        XCTAssertFalse(GroupsFeedRules.leavesHole(received: 100, overlapped: true))
-        XCTAssertFalse(GroupsFeedRules.leavesHole(received: 12, overlapped: false))
-    }
-
     func testNewPostsWaitWhileYouReadFurtherDown() {
         XCTAssertEqual(GroupsFeedRules.waiting(["n2", "n1", "x", "y"], showing: "x", atTop: false), 2)
         XCTAssertEqual(GroupsFeedRules.waiting(["n2", "n1", "x", "y"], showing: "x", atTop: true), 0)

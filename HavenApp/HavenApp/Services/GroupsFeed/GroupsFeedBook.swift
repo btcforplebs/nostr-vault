@@ -31,8 +31,8 @@ final class GroupsFeedBook: @unchecked Sendable {
     private var raw: [String: String] = [:]
     private var seen = Set<String>()
     private var gate: Gate
-    private var pageIDs = Set<String>()
-    private var overlapped = false
+    /// How far back it was read.
+    var reach = GroupsFeedReach()
 
     init(address: String, account: String, gate: Gate) {
         self.address = address
@@ -40,27 +40,14 @@ final class GroupsFeedBook: @unchecked Sendable {
         file = Self.file(address: address, account: account)
     }
 
-    var oldest: Int? { posts.last.map { Int(FeedEventTime.seconds($0.createdAt)) } }
-    var isEmpty: Bool { posts.isEmpty }
-    var count: Int { posts.count }
+    var isFull: Bool { posts.count >= GroupsFeedRules.maxPosts }
 
     func set(_ gate: Gate) { self.gate = gate }
 
-    /// Before the newest page is asked for.
-    func beginPage() {
-        pageIDs = []
-        overlapped = false
-    }
-
     /// Takes one event in. The post and its JSON when it is new and usable.
     @discardableResult
-    func add(_ event: [String: Any], page: Bool = false) -> (FeedNote, String)? {
-        guard let id = event["id"] as? String else { return nil }
-        if page { pageIDs.insert(id) }
-        guard !seen.contains(id) else {
-            if page { overlapped = true }
-            return nil
-        }
+    func add(_ event: [String: Any]) -> (FeedNote, String)? {
+        guard let id = event["id"] as? String, !seen.contains(id) else { return nil }
         guard let tags = event["tags"] as? [[String]], !GroupsFeedRules.isGroupContent(tags),
               let (note, json) = RelaysFeedModel.note(from: event, blocked: gate.blocked, mutes: gate.mutes,
                                                       kinds: GroupsFeedRules.kinds) else { return nil }
@@ -79,18 +66,18 @@ final class GroupsFeedBook: @unchecked Sendable {
             if posts[mid].createdAt >= note.createdAt { low = mid + 1 } else { high = mid }
         }
         posts.insert(note, at: low)
-        if posts.count > GroupsFeedRules.maxPosts { raw[posts.removeLast().id] = nil }
+        guard posts.count > GroupsFeedRules.maxPosts else { return }
+        let gone = posts.removeLast()
+        raw[gone.id] = nil
+        seen.remove(gone.id)
+        if let last = posts.last { reach.dropped(to: Self.seconds(last)) }
     }
 
-    /// The newest page is in: saved posts too far behind it go.
-    func endPage() {
-        guard GroupsFeedRules.leavesHole(received: pageIDs.count, overlapped: overlapped) else { return }
-        for post in posts where !pageIDs.contains(post.id) { raw[post.id] = nil }
-        posts.removeAll { !pageIDs.contains($0.id) }
-    }
+    private static func seconds(_ note: FeedNote) -> Int { Int(FeedEventTime.seconds(note.createdAt)) }
 
     func shown() -> Shown {
         var out = Shown()
+        let whole = reach.wholeFrom
         for post in posts {
             if gate.blocked.contains(post.pubkey) || post.repostedBy.map(gate.blocked.contains) == true { continue }
             let isVideo = GroupsFeedRules.videoKinds.contains(post.kind)
@@ -102,7 +89,7 @@ final class GroupsFeedBook: @unchecked Sendable {
                 out.hidden += 1
                 continue
             }
-            if !isVideo { out.notes.append(post) }
+            if !isVideo, Self.seconds(post) >= whole { out.notes.append(post) }
             if hasMedia { out.media.append(post) }
         }
         return out
@@ -123,12 +110,14 @@ final class GroupsFeedBook: @unchecked Sendable {
     func load() -> [(FeedNote, String)] {
         guard posts.isEmpty, let file, let data = try? Data(contentsOf: file),
               let events = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return [] }
-        return events.compactMap { add($0) }
+        let loaded = events.compactMap { add($0) }
+        if let first = posts.first, let last = posts.last { reach.loaded(newest: Self.seconds(first), oldest: Self.seconds(last)) }
+        return loaded
     }
 
     func save() {
-        guard let file else { return }
-        let lines = posts.lazy.compactMap { self.raw[$0.id] }.prefix(GroupsFeedRules.saved)
+        guard let file, let floor = reach.floor else { return }
+        let lines = posts.lazy.filter { Self.seconds($0) >= floor }.compactMap { self.raw[$0.id] }.prefix(GroupsFeedRules.saved)
         guard !lines.isEmpty else { try? FileManager.default.removeItem(at: file); return }
         try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? Data("[\(lines.joined(separator: ","))]".utf8).write(to: file, options: .atomic)
