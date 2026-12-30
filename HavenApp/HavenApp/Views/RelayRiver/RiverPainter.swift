@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// Draws one frame of the river in the globe's own ink: crisp dots and thin
-/// lines on the same sky. Notes in are its blue, your posts out its orange,
-/// your group relays green, and in the middle one white shape: your vault's relay
+/// lines on the same sky. Notes in are its blue, your
+/// messages in Nostr purple, your posts out its orange, your group relays green, and in the middle one white shape: your vault's relay
 /// and its mesh devices.
 @MainActor
 struct RiverPainter {
@@ -22,6 +22,8 @@ struct RiverPainter {
 
     static let out = Color.orange
     static let group = Color.havenOnline
+    /// Nostr purple, as light as a thin line on the night sky needs.
+    static let messages = Color(hex: 0xA64DFF)
 
     private var scale: CGFloat { camera.scale(in: size) }
     /// Dots grow slower than the map, so they stay crisp up close.
@@ -30,7 +32,8 @@ struct RiverPainter {
 
     func draw(in context: inout GraphicsContext) {
         glow(in: &context)
-        streams(layout.inflow, color: ink.ring, line: 0.24, in: &context) { map.sources[$0].id }
+        streams(layout.inflow.filter { !$0.messages }, color: ink.ring, line: 0.24, in: &context) { map.sources[$0].id }
+        streams(layout.inflow.filter(\.messages), color: Self.messages, line: 0.85, width: 1.1, in: &context) { map.sources[$0].id }
         streams(layout.outflow, color: Self.out, line: 0.42, in: &context) { map.outlets[$0].id }
         links(in: &context)
         notes(in: &context)
@@ -59,7 +62,7 @@ struct RiverPainter {
                      with: .radialGradient(Gradient(colors: [ink.star.opacity(0.10), .clear]), center: p, startRadius: 0, endRadius: r))
     }
 
-    private func streams(_ strands: [RiverLayout.Strand], color: Color, line faint: Double,
+    private func streams(_ strands: [RiverLayout.Strand], color: Color, line faint: Double, width: CGFloat = 0.7,
                          in context: inout GraphicsContext, id: (Int) -> String) {
         var lines = Path(), lit = Path(), small = Path(), big = Path(), litDots = Path()
         let dim = picked != nil
@@ -78,10 +81,10 @@ struct RiverPainter {
             }
         }
         let fade = dim ? 0.4 : 1
-        context.stroke(lines, with: .color(color.opacity(faint * fade)), lineWidth: 0.7)
+        context.stroke(lines, with: .color(color.opacity(faint * fade)), lineWidth: width)
         context.fill(small, with: .color(color.opacity(0.55 * fade)))
         context.fill(big, with: .color(color.opacity(0.9 * fade)))
-        context.stroke(lit, with: .color(color.opacity(0.75)), lineWidth: 1.1)
+        context.stroke(lit, with: .color(color.opacity(max(0.75, faint))), lineWidth: width + 0.4)
         context.fill(litDots, with: .color(color))
     }
 
@@ -274,13 +277,13 @@ struct RiverPainter {
                 faint.addEllipse(in: circle(p, r))
                 continue
             }
-            let a = isPicked ? 1 : dim
+            let a = isPicked ? 1 : dim, tint = source.messages && !source.reading ? Self.messages : ink.ring
             context.fill(Path(ellipseIn: circle(p, r * 2.6)),
-                         with: .radialGradient(Gradient(colors: [ink.ring.opacity(0.4 * a), .clear]), center: p, startRadius: 0, endRadius: r * 2.6))
-            context.fill(Path(ellipseIn: circle(p, r)), with: .color(ink.ring.opacity(a)))
+                         with: .radialGradient(Gradient(colors: [tint.opacity(0.4 * a), .clear]), center: p, startRadius: 0, endRadius: r * 2.6))
+            context.fill(Path(ellipseIn: circle(p, r)), with: .color(tint.opacity(a)))
             // Orange round a relay you post to as well: it is at both ends.
             if source.postsHere || isPicked {
-                context.stroke(Path(ellipseIn: circle(p, r + 3)), with: .color((source.postsHere ? Self.out : ink.ring).opacity(a)), lineWidth: 1.4)
+                context.stroke(Path(ellipseIn: circle(p, r + 3)), with: .color((source.postsHere ? Self.out : tint).opacity(a)), lineWidth: 1.4)
             }
         }
         context.fill(faint, with: .color(ink.haze.opacity(0.42 * dim)))

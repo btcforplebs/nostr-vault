@@ -81,7 +81,8 @@ struct RiverCard: View {
         switch pick {
         case .source(let id):
             guard let source = map.sources.first(where: { $0.id == id }) else { return nil }
-            (icon, title, detail, tint) = ("arrow.down", source.name, RiverMap.line(source), GlobeInk.night.ring)
+            (icon, title, detail, tint) = ("arrow.down", source.name, RiverMap.line(source),
+                                          source.messages && !source.reading ? RiverPainter.messages : GlobeInk.night.ring)
         case .outlet(let id):
             guard let outlet = map.outlets.first(where: { $0.id == id }) else { return nil }
             (icon, title, detail, tint) = ("arrow.up", outlet.name, RiverMap.line(outlet), RiverPainter.out)
