@@ -142,6 +142,7 @@ struct PillSlot<Content: View>: View {
             Color.clear.frame(height: 0)
             if lane.visible.contains(id) {
                 content()
+                    .modifier(PillTouchArea(id: id))
                     .padding(.top, PillStyle.gap)
                     .transition(Motion.pillTransition)
             }
@@ -156,6 +157,39 @@ struct PillSlot<Content: View>: View {
         .onDisappear { lane.leave(id) }
         // A sending pill that fails moves up to an error.
         .onChange(of: level) { _, new in lane.relevel(id, new) }
+    }
+}
+
+/// Where a drawn pill is, for a host that has to be told which touches are
+/// the pill's (the iPhone's banner window). The pill alone: the lane is as
+/// wide as the screen, and a touch beside a pill belongs to what is under it.
+private struct PillTouchArea: ViewModifier {
+    let id: String
+    @Environment(\.pillTouchArea) private var report
+
+    func body(content: Content) -> some View {
+        if let report {
+            content
+                // Less the lane's side margin, which every pill carries (`pillCapsule`).
+                .onGeometryChange(for: CGRect.self) {
+                    $0.frame(in: .global).insetBy(dx: PillStyle.sideMargin, dy: 0)
+                } action: { report(id, $0) }
+                .onDisappear { report(id, nil) }
+        } else {
+            content
+        }
+    }
+}
+
+private struct PillTouchAreaKey: EnvironmentKey {
+    static let defaultValue: (@MainActor (String, CGRect?) -> Void)? = nil
+}
+
+extension EnvironmentValues {
+    /// Told each drawn pill's frame on screen, and nil when it goes.
+    var pillTouchArea: (@MainActor (String, CGRect?) -> Void)? {
+        get { self[PillTouchAreaKey.self] }
+        set { self[PillTouchAreaKey.self] = newValue }
     }
 }
 

@@ -10,6 +10,8 @@ import AppKit
 @available(macOS 15.0, iOS 18.0, *)
 private struct ScrollChromeModifier: ViewModifier {
     var isAtTopBinding: Binding<Bool>?
+    /// Told how far the list is from its top, on every change.
+    var onOffset: ((CGFloat) -> Void)?
 
     /// Per-frame bookkeeping. A plain class held in `@State`, so writing it
     /// every frame does not invalidate this modifier (and re-emit the whole
@@ -48,6 +50,8 @@ private struct ScrollChromeModifier: ViewModifier {
                                     scripted: newPhase == .animating)
                 handle(phase: newPhase, velocity: context.velocity?.dy)
             }
+            // A list that hasn't moved yet reports nothing: it is at its top.
+            .onAppear { if tracker.lastOffset == nil { onOffset?(0) } }
             // Gone mid-drag: no phase change will say the finger let go.
             .onDisappear { if tracker.phase == .interacting { chrome.release() } }
     }
@@ -68,6 +72,7 @@ private struct ScrollChromeModifier: ViewModifier {
     private func handle(offset: CGFloat) {
         let last = tracker.lastOffset
         tracker.lastOffset = offset
+        onOffset?(offset)
 
         if let binding = isAtTopBinding {
             let atTop = offset <= 10
@@ -142,9 +147,10 @@ private struct ScrollChromeModifier: ViewModifier {
 
 extension View {
     @ViewBuilder
-    func scrollDirectionTracking(feedService: FeedService, isAtTop: Binding<Bool>? = nil) -> some View {
+    func scrollDirectionTracking(feedService: FeedService, isAtTop: Binding<Bool>? = nil,
+                                 offset: ((CGFloat) -> Void)? = nil) -> some View {
         if #available(macOS 15.0, iOS 18.0, *) {
-            self.modifier(ScrollChromeModifier(isAtTopBinding: isAtTop))
+            self.modifier(ScrollChromeModifier(isAtTopBinding: isAtTop, onOffset: offset))
         } else {
             self
         }
@@ -159,6 +165,8 @@ final class ScrollMotion {
     private(set) var phaseIsIdle = true
     /// Moving on our own animation, not a finger's.
     private(set) var isScripted = false
+    /// When that animation was announced.
+    private var scriptedAt: CFTimeInterval = 0
     private var coasting = false
     /// The last offset change and when it came.
     private var lastStep: CGFloat = 0
@@ -182,13 +190,21 @@ final class ScrollMotion {
             caughtAt = now
         }
         if !idle { caughtAt = nil }
+        if scripted, !isScripted { scriptedAt = now }
         phaseIsIdle = idle
         isScripted = scripted
         coasting = nowCoasting
     }
 
     /// Moving now: known on the touch's own frame, no waiting for quiet.
-    var isMoving: Bool { !phaseIsIdle }
+    /// A scroll of ours to where the list already is never reports its end
+    /// (a load that ends at the top): every post tap after it was dropped
+    /// until the reader scrolled. It is over once it has stopped moving the list.
+    var isMoving: Bool {
+        guard !phaseIsIdle else { return false }
+        guard isScripted else { return true }
+        return !MotionLedger.scriptedScrollIsOver(still: CACurrentMediaTime() - max(lastStepAt, scriptedAt))
+    }
 
     /// The feed tap's own spring is what moves the list (`OpeningTapRule`).
     @MainActor var isOpeningPost: Bool {

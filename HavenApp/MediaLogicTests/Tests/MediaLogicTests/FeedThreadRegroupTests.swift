@@ -183,4 +183,49 @@ final class FeedThreadRegroupTests: XCTestCase {
         // Global and the DVM feeds go by their own order, whatever the times.
         XCTAssertEqual(FeedThreadRegroup.older(in: everyCard, than: shown, keepsFeedOrder: true).map(\.rootId), ["new", "old"])
     }
+
+    /// A post is open: its card and the cards above it stay as shown, whatever
+    /// the new grouping has there, so the open post can't move. Only what is
+    /// under it lands; the rest waits for the post to close.
+    func testARegroupLandsOnlyUnderTheOpenPost() {
+        func thread(_ root: String, _ notes: [String]) -> FeedThread<TestNote> {
+            FeedThread(rootId: root, root: nil, entries: notes.map { FeedThreadEntry(note: TestNote($0, at: 1), depth: 0) },
+                       latestActivity: Date(timeIntervalSince1970: 1))
+        }
+        func shape(_ threads: [FeedThread<TestNote>]) -> [String] {
+            threads.map { $0.entries.map(\.note.id).joined(separator: "+") }
+        }
+        let shown = [thread("a", ["a"]), thread("b", ["b", "b1"]), thread("c", ["c"]), thread("d", ["d"])]
+
+        // A new card on top, a reply above, one in the open post's own card,
+        // one under it, and a new card at the end.
+        let busy = [thread("new", ["new"]), thread("a", ["a", "a1"]), thread("b", ["b", "b1", "b2"]),
+                    thread("c", ["c", "c1"]), thread("d", ["d"]), thread("e", ["e"])]
+        let held = FeedThreadRegroup.underOpenPost(busy, shown: shown, openNoteId: "b1")
+        XCTAssertEqual(held.map { shape($0.threads) }, ["a", "b+b1", "c+c1", "d", "e"])
+        XCTAssertEqual(held?.waits, true)
+
+        // Nothing changed at or above it: nothing waits.
+        let quiet = [thread("a", ["a"]), thread("b", ["b", "b1"]), thread("c", ["c", "c1"]), thread("d", ["d"])]
+        let landed = FeedThreadRegroup.underOpenPost(quiet, shown: shown, openNoteId: "b1")
+        XCTAssertEqual(landed.map { shape($0.threads) }, ["a", "b+b1", "c+c1", "d"])
+        XCTAssertEqual(landed?.waits, false)
+
+        // A card from under it that the new grouping puts above stays under
+        // it, and a note held above is not shown a second time under it.
+        let moved = [thread("d", ["d"]), thread("a", ["a"]), thread("b", ["b"]), thread("b1", ["b1", "x"]), thread("c", ["c"])]
+        let kept = FeedThreadRegroup.underOpenPost(moved, shown: shown, openNoteId: "b1")
+        XCTAssertEqual(kept.map { shape($0.threads) }, ["a", "b+b1", "d", "c"])
+        XCTAssertEqual(kept?.waits, true)
+
+        // A card above that is gone from the grouping still stays, and waits.
+        let gone = [thread("b", ["b", "b1"]), thread("c", ["c"]), thread("d", ["d"])]
+        XCTAssertEqual(FeedThreadRegroup.underOpenPost(gone, shown: shown, openNoteId: "b1").map { shape($0.threads) },
+                       ["a", "b+b1", "c", "d"])
+        XCTAssertEqual(FeedThreadRegroup.underOpenPost(gone, shown: shown, openNoteId: "b1")?.waits, true)
+
+        // The open post, or its card, isn't there: the grouping lands whole.
+        XCTAssertNil(FeedThreadRegroup.underOpenPost(busy, shown: shown, openNoteId: "nowhere"))
+        XCTAssertNil(FeedThreadRegroup.underOpenPost([thread("a", ["a"])], shown: shown, openNoteId: "b1"))
+    }
 }

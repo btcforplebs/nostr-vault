@@ -16,12 +16,12 @@ extension FeedView {
     /// frame: a list whose posts change in the same one keeps the reader's
     /// place and drops the scroll.
     func jumpToTop(_ proxy: ScrollViewProxy) {
-        let stage = MotionStage.feed
-        threadLineTops.foldHold.release()
+        let stage = MotionStage.feed, lines = threadLineTops
+        lines.foldHold.release()
         stage.jump {
             NextFrame.run {
                 // A finger may have come down on it meanwhile.
-                guard stage.isJumping else { return }
+                guard stage.isJumping, FeedStayPut.scrollsToTop(offset: lines.listOffset) else { return }
                 withAnimation(Motion.tapOpen) { proxy.scrollTo("top", anchor: .top) }
             }
         }
