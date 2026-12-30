@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.sp
 import com.nostrvault.data.model.groups.GroupsFeedPage
 import com.nostrvault.ui.navigation.DockHoldMenuRow
 import com.nostrvault.ui.navigation.DockHoldRow
+import com.nostrvault.ui.navigation.DockMenuDivider
 import com.nostrvault.ui.navigation.DockMenuPopup
 import com.nostrvault.ui.navigation.RelayChatsVisit
 import com.nostrvault.ui.navigation.Screen
@@ -110,15 +111,16 @@ private fun RelayChip(
     val last = remember { mutableStateOf(relays) }
     menu?.let { last.value = it }
     DockMenuPopup(expanded = menu != null, onDismiss = { menu = null }, closeLabel = "Close the relays", alignEnd = true) {
-        last.value.forEachIndexed { index, row ->
+        last.value.forEach { row ->
             DockHoldMenuRow(
                 DockHoldRow(
                     icon = null, label = CleanMode.shown(row.name), current = row.url == relay.url,
-                    dividerBelow = index == last.value.lastIndex, picture = { GroupPicture(row.icon, 24.dp) },
+                    picture = { GroupPicture(row.icon, 24.dp) },
                 ),
                 hovered = false,
             ) { menu = null; if (row.url != relay.url) onPick(row.url) }
         }
+        DockMenuDivider()
         DockHoldMenuRow(DockHoldRow(NostrVaultIcons.Create, "Join or add a relay", current = false), hovered = false) {
             menu = null
             onOpenGroups(Screen.GroupJoin.createRoute())

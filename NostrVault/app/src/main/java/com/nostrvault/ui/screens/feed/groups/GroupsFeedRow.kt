@@ -38,6 +38,7 @@ import com.nostrvault.data.model.groups.GroupsFeedPage
 import com.nostrvault.data.model.groups.GroupsFeedSpot
 import com.nostrvault.ui.navigation.DockHoldMenuRow
 import com.nostrvault.ui.navigation.DockHoldRow
+import com.nostrvault.ui.navigation.DockMenuDivider
 import com.nostrvault.ui.navigation.DockMenuPopup
 import com.nostrvault.ui.navigation.Screen
 import com.nostrvault.ui.screens.groups.relayFeedIcon
@@ -125,21 +126,23 @@ private fun More(
             }
         }
         DockMenuPopup(expanded = open, onDismiss = { open = false }, closeLabel = "Close the menu", alignEnd = true) {
-            page.feeds.forEachIndexed { index, feed ->
+            page.feeds.forEach { feed ->
                 DockHoldMenuRow(
-                    DockHoldRow(relayFeedIcon(feed.kind), CleanMode.shown(feed.title), current = page.spot.feed == feed, dividerBelow = index == page.feeds.lastIndex),
+                    DockHoldRow(relayFeedIcon(feed.kind), CleanMode.shown(feed.title), current = page.spot.feed == feed),
                     hovered = false,
                 ) { open = false; onOpen(GroupsFeedSpot(feed = feed)) }
             }
+            if (page.feeds.isNotEmpty()) DockMenuDivider()
             DockHoldMenuRow(DockHoldRow(NostrVaultIcons.TrustShield, "Web of Trust", current = !everyone), hovered = false) {
                 open = false
                 if (everyone) onToggleTrustScope()
             }
-            DockHoldMenuRow(DockHoldRow(NostrVaultIcons.TrustOff, "Everyone", current = everyone, dividerBelow = true), hovered = false) {
+            DockHoldMenuRow(DockHoldRow(NostrVaultIcons.TrustOff, "Everyone", current = everyone), hovered = false) {
                 open = false
                 if (!everyone) onToggleTrustScope()
             }
             page.relay?.let { relay ->
+                DockMenuDivider()
                 DockHoldMenuRow(DockHoldRow(NostrVaultIcons.Info, "About ${CleanMode.shown(relay.name)}", current = false), hovered = false) {
                     open = false
                     onOpenGroups(Screen.GroupRelay.createRoute(relay.url))
