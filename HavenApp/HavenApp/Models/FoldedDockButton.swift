@@ -6,11 +6,10 @@ enum FoldedDockButton: Equatable {
     case compose, vaultDashboard, myWeb, myRelays
 
     /// nil for a screen with only Post, when the sign-in can't sign one.
-    static func on(tab: Int, canSign: Bool) -> FoldedDockButton? {
+    static func on(tab: Int, web: WebSide, canSign: Bool) -> FoldedDockButton? {
         switch tab {
         case DockScreen.vault.tab: .vaultDashboard
-        case DockScreen.wot.tab: .myWeb
-        case DockScreen.relays.tab: .myRelays
+        case DockScreen.wot.tab: web == .trust ? .myWeb : .myRelays
         default: canSign ? .compose : nil
         }
     }

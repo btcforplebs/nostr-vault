@@ -8,7 +8,7 @@ struct ContentView: View {
     @EnvironmentObject var configService: ConfigService
     @EnvironmentObject var relayManager: RelayProcessManager
 
-    @State private var selectedTab = DockLayoutStore.shared.layout.start.tab
+    @State private var selectedTab = DockScreen.feed.tab
     @State private var pendingMentionNoteId: IdentifiableString?
     @State private var pendingProfilePubkey: IdentifiableString?
 
@@ -216,26 +216,26 @@ private struct IPadCommandKeys: ViewModifier {
                         NotificationCenter.default.post(name: .havenFocusSearch, object: nil)
                     }
                     .keyboardShortcut("f", modifiers: .command)
-                    // The standard dock's order, whatever order yours is in. Titled, so holding ⌘
-                    // lists them by name.
+                    // The dock's order, left to right, then WoT's other side.
+                    // Titled, so holding ⌘ lists them by name.
                     Button("Feed") { selectedTab = 0 }
                         .keyboardShortcut("1", modifiers: .command)
                     Button("Messages") { selectedTab = 1 }
                         .keyboardShortcut("2", modifiers: .command)
                     Button("Profile") { selectedTab = 2 }
                         .keyboardShortcut("3", modifiers: .command)
-                    Button("WoT") { selectedTab = 3 }
+                    Button("WoT") { showWeb(.trust) }
                         .keyboardShortcut("4", modifiers: .command)
                     Button("Vault") { selectedTab = 4 }
                         .keyboardShortcut("5", modifiers: .command)
-                    Button("Relays") { selectedTab = DockScreen.relays.tab }
+                    Button("WoR") { showWeb(.relays) }
                         .keyboardShortcut("6", modifiers: .command)
                     // What the dock's Post button does. A read-only sign-in
                     // can't sign a post, so it does nothing for one.
                     Button("New Post") {
                         guard ConfigService.shared.activeAccountCanSign else { return }
-                        // Relays has no composer of its own: the Feed's.
-                        if selectedTab == DockScreen.relays.tab { selectedTab = 0 }
+                        // The river has no composer of its own: the Feed's.
+                        if selectedTab == 3, WebSideStore.shared.side == .relays { selectedTab = 0 }
                         NotificationCenter.default.post(name: .composeFromTabBar, object: selectedTab)
                     }
                     .keyboardShortcut("n", modifiers: .command)
@@ -245,6 +245,11 @@ private struct IPadCommandKeys: ViewModifier {
                 .accessibilityHidden(true)
             }
         }
+    }
+
+    private func showWeb(_ side: WebSide) {
+        WebSideStore.shared.show(side)
+        selectedTab = 3
     }
 }
 
@@ -313,7 +318,10 @@ private struct OpensRelayTab: ViewModifier {
             // Relay tab. Replay from Settings lands here too, after its
             // jump to the feed.
             .onChange(of: tutorialCenter.active) { _, active in
-                if active == .wot { selectedTab = 3 }
+                if active == .wot {
+                    WebSideStore.shared.show(.trust)
+                    selectedTab = 3
+                }
                 // Your Vault's cards and Pocket Relay's dashboard are on
                 // either half, so stay on the one showing.
                 if active == .vault || active == .pocketRelay { selectedTab = 4 }

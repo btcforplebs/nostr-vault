@@ -324,12 +324,7 @@ extension MenuBarView {
                         .environmentObject(nostrService)
                         .transition(.opacity)
                 case .wot:
-                    WOTTabView()
-                        .environmentObject(configService)
-                        .environmentObject(nostrService)
-                        .transition(.opacity)
-                case .relays:
-                    RelaysTabView()
+                    WebTabView()
                         .environmentObject(configService)
                         .environmentObject(nostrService)
                         .transition(.opacity)

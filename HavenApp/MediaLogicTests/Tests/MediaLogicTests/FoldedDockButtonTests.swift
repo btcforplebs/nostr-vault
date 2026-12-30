@@ -2,19 +2,23 @@ import XCTest
 @testable import MediaLogic
 
 final class FoldedDockButtonTests: XCTestCase {
+    private func kinds(_ web: WebSide, canSign: Bool) -> [FoldedDockButton?] {
+        DockScreen.allCases.map { FoldedDockButton.on(tab: $0.tab, web: web, canSign: canSign) }
+    }
+
     func testEachScreenGetsItsOwnButton() {
-        let kinds = DockScreen.allCases.map { FoldedDockButton.on(tab: $0.tab, canSign: true) }
-        XCTAssertEqual(kinds, [.compose, .compose, .compose, .myWeb, .vaultDashboard, .myRelays])
+        XCTAssertEqual(kinds(.trust, canSign: true), [.compose, .compose, .compose, .myWeb, .vaultDashboard])
+        XCTAssertEqual(kinds(.relays, canSign: true), [.compose, .compose, .compose, .myRelays, .vaultDashboard])
     }
 
-    /// A read-only sign-in can't post, but still has the three pages.
+    /// A read-only sign-in can't post, but still has the other pages.
     func testReadOnlyKeepsAllButPost() {
-        let kinds = DockScreen.allCases.map { FoldedDockButton.on(tab: $0.tab, canSign: false) }
-        XCTAssertEqual(kinds, [nil, nil, nil, .myWeb, .vaultDashboard, .myRelays])
+        XCTAssertEqual(kinds(.trust, canSign: false), [nil, nil, nil, .myWeb, .vaultDashboard])
+        XCTAssertEqual(kinds(.relays, canSign: false), [nil, nil, nil, .myRelays, .vaultDashboard])
     }
 
-    func testRelaysSaysMyRelaysAndWoTKeepsMyWeb() {
-        XCTAssertEqual(FoldedDockButton.on(tab: DockScreen.relays.tab, canSign: true)?.label, "My Relays")
-        XCTAssertEqual(FoldedDockButton.on(tab: DockScreen.wot.tab, canSign: true)?.label, "My Web")
+    func testTheRiverSaysMyRelaysAndWoTKeepsMyWeb() {
+        XCTAssertEqual(FoldedDockButton.on(tab: DockScreen.wot.tab, web: .relays, canSign: true)?.label, "My Relays")
+        XCTAssertEqual(FoldedDockButton.on(tab: DockScreen.wot.tab, web: .trust, canSign: true)?.label, "My Web")
     }
 }

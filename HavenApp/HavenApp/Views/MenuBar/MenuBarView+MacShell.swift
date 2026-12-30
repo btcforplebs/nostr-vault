@@ -105,7 +105,7 @@ extension MenuBarView {
     static func pageReadsNarrow(_ tab: Tab) -> Bool {
         switch tab {
         case .feed, .messages, .profile: return true
-        case .notes, .media, .emoji, .relay, .settings, .wot, .relays: return false
+        case .notes, .media, .emoji, .relay, .settings, .wot: return false
         }
     }
 
@@ -114,7 +114,7 @@ extension MenuBarView {
     static func pageShowsSpace(_ tab: Tab) -> Bool {
         switch tab {
         case .feed, .messages, .profile, .notes: return true
-        case .media, .emoji, .relay, .settings, .wot, .relays: return false
+        case .media, .emoji, .relay, .settings, .wot: return false
         }
     }
 }
