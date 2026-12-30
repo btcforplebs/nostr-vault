@@ -120,7 +120,7 @@ private fun GroupRow(
 ) {
     val isMuted = chat?.muted == true
     val hasUnread = (chat?.newCount ?: 0) > 0
-    // A muted group's dot is grey: something new, but it won't call for you.
+    // A muted group's count is grey: something new, but it won't call for you.
     val accent = if (isMuted) TertiaryText else LocalNostrVaultColors.current.primary
     val last = hit?.message ?: state?.messages?.lastOrNull()
     // A search asks no relay for anything, not even a name.
@@ -144,17 +144,6 @@ private fun GroupRow(
                         )
                         .semantics { contentDescription = "Group page" },
                 ) { GroupPicture(chat?.pictureUrl ?: state?.info?.pictureUrl, 52.dp) }
-                // The same dot the Direct rows punch into the avatar.
-                if (hasUnread) {
-                    Box(
-                        Modifier
-                            .align(Alignment.TopEnd)
-                            .size(14.dp)
-                            .background(SecondaryGroupedBg, CircleShape)
-                            .padding(2.dp)
-                            .background(accent, CircleShape),
-                    )
-                }
             }
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
@@ -208,8 +197,7 @@ private fun GroupRow(
                     else -> Text("Loading…", color = SecondaryText, fontSize = 13.sp)
                 }
             }
-            // The dot alone says one, as in the people rows.
-            if (chat != null && chat.newCount > 1) {
+            if (chat != null && hasUnread) {
                 Spacer(Modifier.width(8.dp))
                 CountPill(chat.newCount, color = accent)
             }

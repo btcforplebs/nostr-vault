@@ -133,7 +133,7 @@ private fun RelayCircle(relay: RelayChats, modifier: Modifier, onClick: () -> Un
 internal fun CountPill(count: Int, modifier: Modifier = Modifier, color: androidx.compose.ui.graphics.Color = LocalNostrVaultColors.current.primary) {
     Text(
         RelayChats.countText(count), color = OnAccent, fontSize = 11.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 1,
-        modifier = modifier.background(color, CircleShape).defaultMinSize(minWidth = 20.dp).padding(horizontal = 6.dp, vertical = 2.dp),
+        modifier = modifier.semantics { contentDescription = "$count new" }.background(color, CircleShape).defaultMinSize(minWidth = 20.dp).padding(horizontal = 6.dp, vertical = 2.dp),
     )
 }
 

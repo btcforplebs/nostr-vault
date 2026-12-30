@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import com.nostrvault.ui.screens.groups.GroupRelaysRow
 import com.nostrvault.ui.screens.groups.MessagesHeading
 import com.nostrvault.ui.screens.groups.groupInboxSection
@@ -308,7 +309,7 @@ private fun DMInboxList(
     viewModel.relaySelectionChanges.collectAsState().value
     val openRelay = viewModel.openRelay()
     SideEffect { com.nostrvault.ui.navigation.MessagesDockPicker.openRelay = openRelay }
-    val homeList = androidx.compose.foundation.lazy.rememberLazyListState()
+    val homeList = rememberLazyListState()
     val scope = rememberCoroutineScope()
     var joining by rememberSaveable { mutableStateOf(false) }
     val muteSettings by groups.muteSettings.collectAsState()
@@ -332,6 +333,8 @@ private fun DMInboxList(
     }
     com.nostrvault.ui.navigation.MessagesDockRequestEffect(land)
     // The search finds people, and joined groups by name and by the messages already here (GroupSearch).
+    // A search and Requests scroll on their own, so closing them shows Messages where it was left.
+    val aside = key(searching, inRequests) { rememberLazyListState() }
     val typed = if (searching) query.trim() else ""
     val found = com.nostrvault.ui.screens.groups.groupsFound(typed)
     // Only groups still listed: another account's never show after a switch.
@@ -425,7 +428,7 @@ private fun DMInboxList(
                 val blocked = dmUnavailable
                 // iOS: one grouped surface, no separators between rows.
                 LazyColumn(
-                    state = homeList,
+                    state = if (searching || inRequests) aside else homeList,
                     // Clear of the floating tab bar: Messages is a tab.
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(
                         bottom = com.nostrvault.ui.navigation.FloatingNavBarInset.height.value + 16.dp,
