@@ -331,6 +331,7 @@ struct GroupChatView: View {
                     .disabled(!canSend)
                     .accessibilityLabel("Send")
                 }
+                .plainRefBar(text: $draft, isShown: !sending)
                 // @ suggests the group's members; each one mentioned gets a p tag.
                 .chatMentionSuggestions(text: $draft, tokens: $mentions, members: mentionCandidates, me: groups.account)
             } else {

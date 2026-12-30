@@ -154,6 +154,7 @@ extension ComposeView {
                 }
             }
         }
+        .plainRefBar(text: $note.text, isShown: !isPosting && (!showingPreview || showsPreviewBeside))
         .padding()
         .background(Color.platformControlBackground)
         .onChange(of: selectedItems) { _, _ in loadSelectedItems() }

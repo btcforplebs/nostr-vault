@@ -59,6 +59,7 @@ struct DMComposerBar: View {
             .disabled(!canSend)
             .accessibilityLabel("Send")
         }
+        .plainRefBar(text: $text, isShown: !isSending)
         // @ suggests the people in this chat; a DM mention adds no p tag.
         .chatMentionSuggestions(text: $text, tokens: $mentions, members: members, me: me)
         .onChange(of: text) { _, new in onTextChange(new) }
