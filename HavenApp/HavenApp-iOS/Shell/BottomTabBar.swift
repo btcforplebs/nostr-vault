@@ -145,8 +145,8 @@ struct BottomTabBar: View {
         }
     }
 
-    /// Quick taps on Feed or Vault, for the triple-tap (TabTripleTap).
-    @State private var tapRun = TabTapCounter()
+    /// Quick taps on Feed, WoT or Vault, for the triple-tap (TabTripleTap).
+    @State var tapRun = TabTapCounter()
 
     private func feedTabTapped() {
         if tapRun.register(tab: 0) == 3 {
