@@ -30,6 +30,8 @@ final class RelayRiverModel: ObservableObject {
             FeedService.shared.$followedPubkeys.map { _ in }.eraseToAnyPublisher(),
             RelayStatusRecorder.shared.$statuses.map { _ in }.eraseToAnyPublisher(),
             GroupService.shared.objectWillChange.map { _ in }.eraseToAnyPublisher(),
+            // "Will change": the rows are in place one turn later.
+            MessagesRelays.shared.$rows.map { _ in }.receive(on: DispatchQueue.main).eraseToAnyPublisher(),
             MeshCopyV2Service.shared.objectWillChange.map { _ in }.eraseToAnyPublisher(),
             Self.meshChanges,
         ]
@@ -65,7 +67,7 @@ final class RelayRiverModel: ObservableObject {
         lists.blocked = config.blockedRelays
         lists.own = config.desktopVaultWssURLs + config.ownPublicRelays + config.ownHavenDMInboxURLs
         let follows = FeedService.shared.followedPubkeys, posts = nostr.outboxRelays, reads = nostr.relayLists
-        let groups = Self.groups(), devices = Self.devices(config)
+        let groupRelays = Self.groupRelays(), devices = Self.devices(config)
         work?.cancel()
         // Thousands of follows' lists: counted off the main thread.
         work = Task { [weak self] in
@@ -73,21 +75,19 @@ final class RelayRiverModel: ObservableObject {
                 RiverMap.ends(lists, follows: follows, posts: posts, reads: reads)
             }.value
             guard let self, !Task.isCancelled, ConfigService.shared.activeAccountHexPubkey == hex else { return }
-            let map = RiverMap(sources: ends.sources, outlets: ends.outlets, groups: groups, devices: devices,
+            let map = RiverMap(sources: ends.sources, outlets: ends.outlets, groupRelays: groupRelays, devices: devices,
                                relaysKnown: ends.known)
             if map != self.map { self.map = map }
             if !self.loaded { self.loaded = true }
         }
     }
 
-    private static func groups() -> [RiverMap.Group] {
-        let service = GroupService.shared
-        return service.entries.map { entry in
-            let state = service.states[entry.ref]
-            return RiverMap.Group(id: entry.ref.canonicalId, name: state?.info?.name ?? entry.name ?? entry.ref.groupId,
-                                  relay: entry.ref.host, members: state?.members.map { $0.map(\.pubkey).sorted() })
+    /// The relays on top of Messages, in the same order and by the same names.
+    private static func groupRelays() -> [RiverMap.GroupRelay] {
+        let states = GroupService.shared.states
+        return MessagesRelays.shared.rows.map {
+            RiverMap.GroupRelay($0, members: { states[$0]?.members?.map(\.pubkey) }, shown: { CleanMode.shown($0) })
         }
-        .sorted { ($0.name.lowercased(), $0.id) < ($1.name.lowercased(), $1.id) }
     }
 
     /// This device, then the account's others as Vault Mesh lists them.

@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Draws one frame of the river in the globe's own ink: crisp dots and thin
 /// lines on the same sky. Notes in are its blue, your posts out its orange,
-/// your groups green, and in the middle one white shape: your vault's relay
+/// your group relays green, and in the middle one white shape: your vault's relay
 /// and its mesh devices.
 @MainActor
 struct RiverPainter {
@@ -109,7 +109,7 @@ struct RiverPainter {
 
     // MARK: The middle
 
-    /// Thin lines from the shape to your groups. It is drawn over their ends.
+    /// Thin lines from the shape to your group relays. It is drawn over their ends.
     private func links(in context: inout GraphicsContext) {
         var ties = Path()
         for circle in layout.groups {
@@ -183,15 +183,15 @@ struct RiverPainter {
 
     private func groups(in context: inout GraphicsContext, names: inout [CGRect]) {
         for (i, spot) in layout.groups.enumerated() {
-            let group = map.groups[i], p = screen(spot.center), r = spot.radius * scale
+            let relay = map.groupRelays[i], p = screen(spot.center), r = spot.radius * scale
             guard view.insetBy(dx: -r, dy: -r).contains(p) else { continue }
-            let ring = Path(ellipseIn: circle(p, r)), isPicked = picked == .group(group.id)
+            let ring = Path(ellipseIn: circle(p, r)), isPicked = picked == .groupRelay(relay.id)
             context.fill(ring, with: .color(GlobeSpace.edge))
             context.fill(ring, with: .radialGradient(Gradient(colors: [Self.group.opacity(0.20), Self.group.opacity(0.03)]),
                                                      center: p, startRadius: 0, endRadius: r))
             // Its people, going round inside and never out: a dot each.
             var dots = Path(), bright = Path()
-            for (n, member) in (group.members ?? []).prefix(120).enumerated() {
+            for (n, member) in relay.people.prefix(120).enumerated() {
                 var random = RiverLayout.Seeded(member)
                 let lane = CGFloat(n % 3), reach = r * (0.36 + 0.22 * lane) + random.next(in: -0.05...0.05) * r
                 let turn = random.next(in: 0...(2 * .pi)) + CGFloat(current) * (0.16 - 0.035 * lane)
@@ -208,7 +208,8 @@ struct RiverPainter {
         let oneColumn = left.first == left.last
         for (i, spot) in layout.groups.enumerated() {
             let p = screen(spot.center), r = spot.radius * scale
-            label(map.groups[i].name, detail: camera.zoom > 1.9 ? map.groups[i].members.map { RiverMap.count($0.count, "person", "people") } : nil,
+            let relay = map.groupRelays[i], count = relay.groups.count
+            label(relay.name, detail: camera.zoom > 1.9 && count > 0 ? RiverMap.count(count, "group", "groups") : nil,
                   at: CGPoint(x: p.x, y: p.y + r + 4), size: camera.zoom > 1.6 ? 14 : 11.5, limit: oneColumn ? max(100, r * 4.2) : r * 3.5, shortens: true,
                   in: &context, names: &names)
         }

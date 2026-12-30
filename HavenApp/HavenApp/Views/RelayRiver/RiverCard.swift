@@ -6,9 +6,50 @@ struct RiverCard: View {
     let title: String
     let detail: String
     let tint: Color
+    /// A group relay's groups, listed under its name.
+    private var groups: [RiverMap.GroupRelay.Group] = []
     let close: () -> Void
 
+    /// More than this many scroll, so the river stays in view.
+    private static let listed = 5
+
     var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            head
+            if groups.count > Self.listed {
+                ScrollView { list }.frame(height: 172)
+            } else if !groups.isEmpty {
+                list
+            }
+        }
+        .padding(.leading, 14)
+        .padding(.trailing, 2)
+        .padding(.vertical, 8)
+        .applyGlassRect(cornerRadius: 18)
+        .frame(maxWidth: 460)
+    }
+
+    /// Lined up with the title, its people on the right.
+    private var list: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(groups) { group in
+                HStack(spacing: 12) {
+                    Text(group.name).font(.appSystem(size: 15, weight: .medium)).foregroundColor(.white).lineLimit(1)
+                    Spacer(minLength: 0)
+                    if let people = group.people {
+                        Text(RiverMap.count(people, "person", "people"))
+                            .font(.appSystem(size: 13)).foregroundColor(.white.opacity(0.72)).lineLimit(1).layoutPriority(1)
+                    }
+                }
+                .padding(.vertical, 7)
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .padding(.leading, 46)
+        .padding(.trailing, 14)
+    }
+
+    private var head: some View {
         HStack(spacing: 12) {
             Image(systemName: icon)
                 .font(.appSystem(size: 15, weight: .semibold))
@@ -32,11 +73,6 @@ struct RiverCard: View {
             .buttonStyle(.plain)
             .accessibilityLabel(Text("Close"))
         }
-        .padding(.leading, 14)
-        .padding(.trailing, 2)
-        .padding(.vertical, 8)
-        .applyGlassRect(cornerRadius: 18)
-        .frame(maxWidth: 460)
     }
 
     /// The card for `pick`, or nil when it has left the river.
@@ -49,9 +85,10 @@ struct RiverCard: View {
         case .outlet(let id):
             guard let outlet = map.outlets.first(where: { $0.id == id }) else { return nil }
             (icon, title, detail, tint) = ("arrow.up", outlet.name, RiverMap.line(outlet), RiverPainter.out)
-        case .group(let id):
-            guard let group = map.groups.first(where: { $0.id == id }) else { return nil }
-            (icon, title, detail, tint) = ("person.3.fill", group.name, RiverMap.line(group), RiverPainter.group)
+        case .groupRelay(let id):
+            guard let relay = map.groupRelays.first(where: { $0.id == id }) else { return nil }
+            (icon, title, detail, tint) = ("server.rack", relay.name, RiverMap.line(relay), RiverPainter.group)
+            groups = relay.groups
         case .device(let id):
             guard let device = map.devices.first(where: { $0.id == id }) else { return nil }
             (icon, title, detail, tint) = (device.icon, device.name, device.status, .white)

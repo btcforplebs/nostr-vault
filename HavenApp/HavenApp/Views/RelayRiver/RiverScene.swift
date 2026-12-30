@@ -45,7 +45,7 @@ final class RiverScene: ObservableObject {
 
     func load(_ map: RiverMap, width: CGFloat) {
         guard map != self.map || width != layout.width else { return }
-        // Devices and groups coming and going must not move the relays' notes.
+        // Devices and group relays coming and going must not move the relays' notes.
         let keeps = map.sources == self.map.sources && width == layout.width
         let sameWidth = width == layout.width
         if !sameWidth { camera.center.x += (width - layout.width) / 2 }
@@ -158,7 +158,7 @@ final class RiverScene: ObservableObject {
         if isOpen, let i = nearest(layout.devices, reach: { _ in max(22, RiverLayout.coreRadius * scale) }) { return .device(map.devices[i].id) }
         if inShape(point, in: size) { return nil }
         if let i = nearest(layout.groups.map(\.center), reach: { max(22, self.layout.groups[$0].radius * scale) }) {
-            return .group(map.groups[i].id)
+            return .groupRelay(map.groupRelays[i].id)
         }
         if let i = nearest(layout.outlets, reach: { _ in 28 }) { return .outlet(map.outlets[i].id) }
         // A relay with a stream wins over a faint one beside it.
@@ -172,13 +172,13 @@ final class RiverScene: ObservableObject {
 
 /// What was tapped. By key, so it stays right as the map changes.
 enum RiverPick: Equatable {
-    case source(String), outlet(String), group(String), device(String)
+    case source(String), outlet(String), groupRelay(String), device(String)
 
     /// The relay it is about: lit at both ends when it is at both.
     var relay: String? {
         switch self {
         case .source(let id), .outlet(let id): return id
-        case .group, .device: return nil
+        case .groupRelay, .device: return nil
         }
     }
 }
@@ -192,15 +192,15 @@ enum RiverPlace: CaseIterable, Equatable {
         case .all: return "All relays"
         case .comingIn: return "Coming in"
         case .devices: return "Your devices"
-        case .groupsLeft, .groupsRight: return "Your groups"
+        case .groupsLeft, .groupsRight: return "Group relays"
         case .goingOut: return "Going out"
         }
     }
 
     var menuTitle: String {
         switch self {
-        case .groupsLeft: return "Groups on the left"
-        case .groupsRight: return "Groups on the right"
+        case .groupsLeft: return "Group relays, left"
+        case .groupsRight: return "Group relays, right"
         default: return title
         }
     }
@@ -210,7 +210,7 @@ enum RiverPlace: CaseIterable, Equatable {
         case .all: return "water.waves"
         case .comingIn: return "arrow.down.to.line"
         case .devices: return "archivebox"
-        case .groupsLeft, .groupsRight: return "person.3"
+        case .groupsLeft, .groupsRight: return "server.rack"
         case .goingOut: return "arrow.up.forward"
         }
     }
@@ -221,8 +221,8 @@ enum RiverPlace: CaseIterable, Equatable {
         case .all, .devices: return true
         case .comingIn: return !map.sources.isEmpty
         case .goingOut: return !map.outlets.isEmpty
-        case .groupsLeft: return !map.groups.isEmpty
-        case .groupsRight: return map.groups.count > 1
+        case .groupsLeft: return !map.groupRelays.isEmpty
+        case .groupsRight: return map.groupRelays.count > 1
         }
     }
 
@@ -249,7 +249,7 @@ enum RiverPlace: CaseIterable, Equatable {
         }
     }
 
-    /// A group's circle with room for its name.
+    /// A group relay's circle with room for its name.
     private static func box(_ circle: (center: CGPoint, radius: CGFloat)) -> CGRect {
         CGRect(x: circle.center.x, y: circle.center.y + 4, width: 0, height: 0)
             .insetBy(dx: -circle.radius - 16, dy: -circle.radius - 14)
