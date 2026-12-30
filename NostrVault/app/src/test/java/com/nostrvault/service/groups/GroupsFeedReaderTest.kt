@@ -212,6 +212,8 @@ class GroupsFeedReaderTest {
         val files = GroupsFeedFiles(folder.root)
         val posts = GroupsFeedFiles.Posts(1, listOf(obj(1, 1)))
         val gone = "d".repeat(64)
+        // Other tests remove this account too, and the app remembers that for as long as it runs.
+        GroupsFeedFiles.inUse(gone)
         files.save(posts, gone, url); files.save(posts, me, url)
         assertNotNull(files.posts(gone, url))
         GroupsFeedFiles.forget(folder.root, gone)
