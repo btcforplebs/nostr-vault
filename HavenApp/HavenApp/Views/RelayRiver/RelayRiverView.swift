@@ -8,7 +8,8 @@ import UIKit
 /// out at the bottom. Each dot in a stream is someone you follow; the bright
 /// ones that move are real notes arriving. Look only: it changes nothing.
 ///
-/// Full bleed inside `RelaysTabView`, which keeps the card clear of the dock.
+/// Full bleed inside `RelaysTabView`, which keeps the card clear of the dock
+/// and of My Relays.
 struct RelayRiverView: View {
     @StateObject private var model = RelayRiverModel()
     @StateObject private var scene = RiverScene()
@@ -144,9 +145,7 @@ struct RelayRiverView: View {
 
     @ViewBuilder private var card: some View {
         if let picked, let card = RiverCard(picked, in: model.map, close: { pick(nil) }) {
-            card.padding(.horizontal, 16)
-                // Above the row the My Relays button is in.
-                .padding(.bottom, FloatingButtonRow.buttonHeight + 2 * FloatingButtonRow.gap)
+            card.padding(.horizontal, 16).padding(.bottom, 12)
                 .transition(Motion.cardRise)
         }
     }
