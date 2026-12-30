@@ -4,6 +4,7 @@ import { useState } from "preact/hooks"
 import { NEW_ACCOUNT_RELAYS, newAccountTemplates, signAll } from "../../net/new-account.js"
 import { keepSending } from "../../net/first-publish.js"
 import { endNewPerson } from "../../net/new-person.js"
+import { oweTour } from "../../net/first-run.js"
 import { DEFAULT_MEDIA_SERVERS, uploadPhoto } from "../../net/upload.js"
 
 const NO_PHOTO = "Your photo couldn't be uploaded, so it was left out. Start without it and add one later in your profile, or go back and pick it again."
@@ -40,6 +41,7 @@ export function StartStep({ session, signer, person, choices, set, onDone, uploa
       const events = await signAll(signer, session.pubkey, newAccountTemplates({ name, picture, follows, relays, at }))
       // Kept here and sent until a relay takes each one, also after the app was closed (net/first-publish.js).
       if (events.length) send(session.pubkey, events, { relays: relays.length ? relays : NEW_ACCOUNT_RELAYS })
+      oweTour(session.pubkey) // before the steps end: a reload from here on still shows the tour (net/first-run.js)
       endNewPerson(session.pubkey)
       onDone(events)
     } catch (e) { setErr(String(e?.message ?? e)); setBusy("") }

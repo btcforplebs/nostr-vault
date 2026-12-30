@@ -20,6 +20,7 @@ import { keepSending, loadPending, _reset } from "../src/net/first-publish.js"
 import { useNewPerson } from "../src/components/useNewPerson.js"
 const { NewPersonScreen } = await import("../src/screens/new-person/NewPersonScreen.jsx")
 const { StartStep } = await import("../src/screens/new-person/StartStep.jsx")
+const { tourOwed } = await import("../src/net/first-run.js")
 
 const now = () => Math.floor(Date.now() / 1000)
 const sk = generateSecretKey(), ME = getPublicKey(sk), session = { method: "app", pubkey: ME }
@@ -196,6 +197,7 @@ test("a relay that has something for the key ends the steps, and nothing is sign
   assert.deepEqual(got, [null])
   assert.equal(app.ops().includes("sign"), false)
   assert.equal(mayBeNew(session), false)
+  assert.equal(tourOwed(ME), false, "an account a relay already knew is owed no tour")
   c.unmount()
 })
 
@@ -215,12 +217,14 @@ test("the last step: a photo no server takes is said, a locked key changes nothi
   assert.match(c.text(), /key is locked/)
   assert.deepEqual([file.type, file.size, sets.at(-1)], ["image/jpeg", 4, { picture: "https://media.example/a.jpg" }])
   assert.deepEqual([got, sent, app.made.has(ME)], [[], [], true], "still to finish")
+  assert.equal(tourOwed(ME), false, "no tour owed until the steps finish")
 
   delete app.says.sign
   await c.again({ ...props, choices: { ...choices, picture: "https://media.example/a.jpg" }, upload: () => assert.fail("not uploaded twice") })
   await c.press("Start Exploring"); await settle()
   assert.deepEqual(got[0].map(e => JSON.parse(e.content).picture), ["https://media.example/a.jpg"])
   assert.deepEqual(sent[0][2].relays, NEW_ACCOUNT_RELAYS, "relays skipped: sent to the usual ones, but no list is made")
+  assert.equal(tourOwed(ME), true, "finished: the tour is owed from here, also after a reload (net/first-run.js)")
   c.unmount()
 })
 

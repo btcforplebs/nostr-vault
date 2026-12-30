@@ -31,7 +31,7 @@ import { setQuoteSource } from "./src/net/quotes.js"
 import { useNewPerson } from "./src/components/useNewPerson.js"
 import { WelcomeTour } from "./src/components/WelcomeTour.jsx"
 import { NotifyAsk } from "./src/components/NotifyAsk.jsx"
-import { markTourDone, tourDone } from "./src/net/first-run.js"
+import { markTourDone, tourDone, tourOwed } from "./src/net/first-run.js"
 import { resumeFirstPublish } from "./src/net/first-publish.js"
 import { feedShown, onFeedShown } from "./src/net/feed-shown.js"
 import { setGuide, guideFor } from "./src/net/lite-media.js"
@@ -245,7 +245,8 @@ function App() {
       log("boot", { loadMs: v.loadMs, startMs: v.startMs, method: session.method })
       setVault(v)
       if (BOX) stopRank = startBoxRank({ signer: boxSigner, account: v.account, pubkey: session.pubkey }) // Hops 3 to 5
-      const madeHere = !!firstEvents
+      // Made here: in this page load, or in one that was reloaded or closed before the tour showed (first-run.js).
+      const madeHere = !!firstEvents || tourOwed(session.pubkey)
       if (madeHere && !tourDone(session.pubkey)) setTour(true)
       if (firstEvents) {
         for (const ev of firstEvents) await v.outbox.event(ev).catch(e => log("first-event-error", { kind: ev.kind, err: String(e) }))
