@@ -48,6 +48,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
@@ -57,6 +58,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.nostrvault.ui.navigation.WebSide
+import com.nostrvault.ui.navigation.WebSideStore
 import com.nostrvault.ui.theme.LocalNostrVaultColors
 import com.nostrvault.ui.theme.OnAccent
 import com.nostrvault.ui.theme.PrimaryText
@@ -94,7 +97,10 @@ fun TutorialStage(
     val stepIndex by TutorialCenter.stepIndex.collectAsState()
     val offPage by TutorialCenter.offPage.collectAsState()
     val id = active ?: return
-    if (offPage) return
+    // The globe its cards point at is away while the tab shows your relays.
+    val flipped = id == TutorialID.WOT && WebSideStore.get(LocalContext.current).side == WebSide.RELAYS
+    LaunchedEffect(flipped) { if (flipped) TutorialCenter.flippedToRelays(account()) }
+    if (offPage || flipped) return
     val step = id.steps.getOrNull(stepIndex) ?: return
     val placed = step.anchor?.let { TutorialCenter.anchors[it] }
     var waitedForAnchor by remember(id, stepIndex) { mutableStateOf(false) }

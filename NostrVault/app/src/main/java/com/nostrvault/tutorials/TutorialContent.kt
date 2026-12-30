@@ -95,14 +95,15 @@ object TutorialContent {
         ),
     )
 
-    /** The WoT tab's globe, its magnifier and its layer menu. Tal's
-     *  three stops (#451) in Tod's copy (nostr-vault Tutorial thread
+    /** The WoT tab's globe, its magnifier, its layer menu and its flip to
+     *  Web of Relays. Tal's stops (#451) in Tod's copy (nostr-vault Tutorial thread
      *  2026-10-09): "people you follow", never "graph" or "hops". The list
      *  button is left out on purpose. Search sits behind the magnifier and
      *  Rebuild lives in the layer menu, so the cards point there. */
     const val WOT_GLOBE = "wot.globe"
     const val WOT_SEARCH = "wot.search"
     const val WOT_LAYERS = "wot.layers"
+    const val WOT_FLIP = "wot.flip"
 
     val wot = listOf(
         TutorialStep(
@@ -116,6 +117,10 @@ object TutorialContent {
         TutorialStep(
             WOT_LAYERS, "Layers and rebuild",
             "Tap here to light up one part of your web, like only the people you follow. Rebuild your web sits at the bottom: it re-reads who you follow and loads pictures, and can take a few minutes.",
+        ),
+        TutorialStep(
+            WOT_FLIP, "Web of Relays",
+            "Tap here to flip to your relays: where your notes come in from, and where your posts go out. Tap the same spot to flip back.",
         ),
     )
 

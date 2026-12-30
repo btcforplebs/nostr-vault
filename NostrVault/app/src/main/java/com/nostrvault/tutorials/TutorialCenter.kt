@@ -188,6 +188,12 @@ object TutorialCenter {
         if (isLastStep()) finish(id, account) else _stepIndex.value += 1
     }
 
+    /** The WoT tab went to its relays. Its last card says to do that, so the
+     *  tutorial is done; from an earlier card it waits (iOS #4524). */
+    fun flippedToRelays(account: String) {
+        if (isActive(TutorialID.WOT) && isLastStep()) finish(TutorialID.WOT, account)
+    }
+
     fun back() {
         if (_stepIndex.value > 0) _stepIndex.value -= 1
     }

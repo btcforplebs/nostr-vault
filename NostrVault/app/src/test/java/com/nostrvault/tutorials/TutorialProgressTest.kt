@@ -139,12 +139,36 @@ class TutorialProgressTest {
         )
     }
 
-    /** The WoT tutorial points at the globe, the magnifier, then the layer menu. */
+    /** The WoT tutorial points at the globe, the magnifier, the layer menu, then the flip to Web of Relays. */
     @Test fun wotCardsPointAtTheWotTab() {
         assertEquals(
-            listOf(TutorialContent.WOT_GLOBE, TutorialContent.WOT_SEARCH, TutorialContent.WOT_LAYERS),
+            listOf(
+                TutorialContent.WOT_GLOBE, TutorialContent.WOT_SEARCH, TutorialContent.WOT_LAYERS,
+                TutorialContent.WOT_FLIP,
+            ),
             TutorialContent.wot.map { it.anchor },
         )
+    }
+
+    /** Flipping to your relays from the card that says to finishes the
+     *  tutorial; from an earlier card it stays up for the way back. */
+    @Test fun flippingFromTheLastWotCardFinishes() {
+        TutorialCenter.replay(TutorialID.WOT)
+        repeat(TutorialContent.wot.size - 1) {
+            TutorialCenter.flippedToRelays(alice)
+            assertTrue(TutorialCenter.isActive(TutorialID.WOT))
+            TutorialCenter.next(alice)
+        }
+        val saves = TutorialCenter.saves.value
+        TutorialCenter.flippedToRelays(alice)
+        assertNull(TutorialCenter.active.value)
+        assertEquals(saves + 1, TutorialCenter.saves.value)
+        // Another tutorial's last card is not about the flip.
+        TutorialCenter.replay(TutorialID.VAULT)
+        TutorialCenter.next(alice)
+        TutorialCenter.flippedToRelays(alice)
+        assertTrue(TutorialCenter.isActive(TutorialID.VAULT))
+        TutorialCenter.leave(TutorialID.VAULT)
     }
 
     /** Your vault points at the dropdown pill, then the Vault button. */
