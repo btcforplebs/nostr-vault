@@ -97,6 +97,7 @@ object FeedMenuSettings {
     private const val ORDER_KEY = "order"
     private const val HIDDEN_KEY = "hidden"
     private const val STARRED_KEY = "starred"
+    private const val GROUPS_OFFERED_KEY = "groups_offered"
 
     /** The home feed: always starred (one of the ten); the old editor never let you hide it either. */
     val PINNED = FeedMode.FOLLOWING
@@ -166,6 +167,21 @@ object FeedMenuSettings {
             if (next.starred == null) remove(STARRED_KEY) else putString(STARRED_KEY, next.starred)
         }?.apply()
     }
+
+    /**
+     * Someone's first group: Groups joins the starred feeds, once on this
+     * device and only while there is room. Taking its star off again sticks.
+     */
+    fun offerGroups() {
+        val p = prefs ?: return
+        if (p.getBoolean(GROUPS_OFFERED_KEY, false)) return
+        p.edit().putBoolean(GROUPS_OFFERED_KEY, true).apply()
+        withGroups(starred())?.let { save(menuOrder(), it) }
+    }
+
+    /** [starred] with Groups in it; null when it is there already or the picker is full. */
+    fun withGroups(starred: Set<FeedMode>): Set<FeedMode>? =
+        if (FeedMode.GROUPS in starred || starred.size >= MAX_STARRED) null else starred + FeedMode.GROUPS
 
     private fun modeNamed(name: String): FeedMode? = FeedMode.entries.find { it.name == name }
 }

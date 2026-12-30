@@ -120,6 +120,7 @@ class AccountRemover @Inject constructor(
         val passwordGone = credentialStore.deleteKeychainPassword(npub)
         val copiesClean = io { ConfigCopies.forget(context.filesDir, npub, hex, configStore.publicKeyOf) }
         io { WotAccountFiles.forget(context.filesDir, hex) }
+        io { com.nostrvault.service.groups.GroupsFeedFiles.forget(context.filesDir, hex) }
         // The profiles it opened, kept on disk for quick reopening, go with it.
         io { ProfilePageCache.shared.forget(hex) }
         messagesGone?.join()

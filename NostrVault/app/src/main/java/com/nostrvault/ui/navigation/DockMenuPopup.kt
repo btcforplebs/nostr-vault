@@ -32,6 +32,9 @@ import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import com.nostrvault.ui.theme.Motion
 
+/** A [DockHoldMenuRow] and the panel's 6 dp of padding on both sides. */
+private val DockMenuWidth = 222.dp
+
 /**
  * A header pill's drop-down in the dock hold menu's look: the dim behind, and
  * [DockMenuPanel] springing down from the pill's corner. Place it in the same
@@ -43,6 +46,8 @@ internal fun DockMenuPopup(
     expanded: Boolean,
     onDismiss: () -> Unit,
     closeLabel: String,
+    /** Lined up with the pill's right edge, for one at the right of the screen. */
+    alignEnd: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val shown = remember { MutableTransitionState(false) }
@@ -66,7 +71,8 @@ internal fun DockMenuPopup(
             }
         }
     }
-    val origin = TransformOrigin(0f, 0f)
+    val origin = TransformOrigin(if (alignEnd) 1f else 0f, 0f)
+    val widthPx = with(LocalDensity.current) { DockMenuWidth.roundToPx() }
     Popup(
         popupPositionProvider = position,
         onDismissRequest = onDismiss,
@@ -90,7 +96,7 @@ internal fun DockMenuPopup(
                 visibleState = shown,
                 enter = dockMenuEnter(origin),
                 exit = dockMenuExit(origin),
-                modifier = Modifier.offset { IntOffset(anchor.left, anchor.bottom + gapPx) },
+                modifier = Modifier.offset { IntOffset(if (alignEnd) (anchor.right - widthPx).coerceAtLeast(gapPx) else anchor.left, anchor.bottom + gapPx) },
             ) {
                 // Room under the pill, above the navigation bar: past it the
                 // rows scroll (ten starred feeds on a 640 dp phone; DockMenuScroll).

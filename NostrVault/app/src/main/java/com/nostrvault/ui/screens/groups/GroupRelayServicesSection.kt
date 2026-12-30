@@ -77,7 +77,7 @@ internal fun GroupRelayServicesSection(
                 RelayFeed.Readers.MEMBERS -> "Members only"
                 null -> null
             }
-            ServiceRow(icon(feed.kind), CleanMode.shown(feed.title), feed.kind.detail, who, "Open".takeIf { feed.readers == RelayFeed.Readers.ANYONE }) { onFeed(feed) }
+            ServiceRow(relayFeedIcon(feed.kind), CleanMode.shown(feed.title), feed.kind.detail, who, "Open".takeIf { feed.readers == RelayFeed.Readers.ANYONE }) { onFeed(feed) }
         }
         Rows("Behind the scenes", answer.services.filter { it.isBehindTheScenes }, service)
     }
@@ -109,7 +109,7 @@ private fun icon(service: RelayService): ImageVector = when (service) {
     RelayService.LINK_PREVIEWS -> NostrVaultIcons.LinkIcon
 }
 
-private fun icon(feed: RelayFeed.Kind): ImageVector = when (feed) {
+internal fun relayFeedIcon(feed: RelayFeed.Kind): ImageVector = when (feed) {
     RelayFeed.Kind.INBOX -> Icons.Filled.Inbox
     RelayFeed.Kind.POPULAR -> NostrVaultIcons.Popular
     RelayFeed.Kind.UPPERMOST -> Icons.Filled.EmojiEvents

@@ -31,6 +31,8 @@ import com.nostrvault.ui.theme.*
 import com.nostrvault.service.FeedLanguage
 import com.nostrvault.service.LocalDvmFeeds
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 
@@ -55,11 +57,14 @@ fun FeedScreen(
     onQuote: ((String) -> Unit)? = null,
     /** Opens the note composer bound to the Relays feed's picked relays (plan §2e). */
     onComposeRelays: (List<String>) -> Unit = { onCompose() },
+    /** Opens a group screen from the Groups feed: a voice room, a relay's page, joining. */
+    onOpenGroups: (route: String) -> Unit = {},
     /** Opens the feed dashboard (feed menu > Dashboard). */
     onOpenDashboard: () -> Unit = {},
     viewModel: FeedViewModel = hiltViewModel(),
     hashtagsViewModel: HashtagsFeedViewModel = hiltViewModel(),
     relaysViewModel: com.nostrvault.ui.screens.feed.relays.RelaysFeedViewModel = hiltViewModel(),
+    groupsViewModel: com.nostrvault.ui.screens.feed.groups.GroupsFeedViewModel = hiltViewModel(),
     byPersonViewModel: com.nostrvault.ui.screens.feed.byperson.ByPersonViewModel = hiltViewModel(),
 ) {
     val feedMode by viewModel.feedMode.collectAsState()
@@ -109,8 +114,13 @@ fun FeedScreen(
     val postAction: () -> Unit = {
         // Nothing picked: pick first. An empty set made the route drop `relays`, so the post went everywhere (Apple: never).
         if (feedMode == FeedMode.RELAYS) relaysViewModel.selected.value.let { if (it.isEmpty()) relaysViewModel.openPicker() else onComposeRelays(it) }
+        // In Groups, only to the relay on screen.
+        else if (feedMode == FeedMode.GROUPS) groupsViewModel.postsTo()?.let(onComposeRelays) ?: onCompose()
         else modeComposer?.let(onComposeMode) ?: onCompose()
     }
+    // Only whether there is a relay: the page itself is read by the bar and the feed.
+    val hasGroupRelay by remember(groupsViewModel) { groupsViewModel.page.map { it.relay != null }.distinctUntilChanged() }
+        .collectAsState(groupsViewModel.page.value.relay != null)
     val relaysListState = rememberLazyListState()
     /** Song or Episode picked from the Post fan, while it opens (PostFanAudio.kt). */
     var audioPick by remember { mutableStateOf<PostFanType?>(null) }
@@ -384,11 +394,12 @@ fun FeedScreen(
         layoutAnchor = null
     }
 
-    FeedTabEffects(feedMode, viewModel, listState, hashtagsListState, hashtagsViewModel, isAtTop = { isAtTop }, onOpenMoreFeeds = { showFeedMenuEditor = true })
+    FeedTabEffects(feedMode, viewModel, listState, hashtagsListState, hashtagsViewModel, isAtTop = { isAtTop }, 
+        onGroupsToTop = { groupsViewModel.toTop.tryEmit(Unit) }, onOpenMoreFeeds = { showFeedMenuEditor = true })
 
     // Posts are waiting and either auto-load is off or the user has scrolled
     // away from the top. Never with the pill switched off in Appearance.
-    // Reels, Live, Marketplace, Music, Hashtags and Relays are not views of the note list; the
+    // Reels, Live, Marketplace, Music, Hashtags, Relays and Groups are not views of the note list; the
     // note subscription keeps filling `pending` underneath them, so a pill
     // there would offer posts that cannot show (same fix as iPhone #237).
     val scopeGlobal = when (feedMode) {
@@ -413,7 +424,7 @@ fun FeedScreen(
         isLoadingFeed = isLoadingFeed,
         hasNotes = hasAnyNotes,
     )
-    val noteListMode = feedMode !in setOf(FeedMode.REELS, FeedMode.LIVE, FeedMode.MARKETPLACE, FeedMode.MUSIC, FeedMode.HASHTAGS, FeedMode.RELAYS, FeedMode.BY_PERSON)
+    val noteListMode = feedMode !in setOf(FeedMode.REELS, FeedMode.LIVE, FeedMode.MARKETPLACE, FeedMode.MUSIC, FeedMode.HASHTAGS, FeedMode.RELAYS, FeedMode.GROUPS, FeedMode.BY_PERSON)
     // With Auto-load on, waiting posts go in by themselves wherever the reader
     // is; below the top the pill offers them while a tapped post holds them back.
     val showNewPosts = FeedStayPut.showsNewPostsPill(showNewPostsPill, autoLoad, pendingCount, isAtTop, openRowShown) && noteListMode
@@ -474,6 +485,7 @@ fun FeedScreen(
                 onLoadNewPosts = if (showNewPosts) loadNewPosts else goUpToNew,
                 newPostsAbove = !showNewPosts && showAbove,
                 relaysChip = { com.nostrvault.ui.screens.feed.relays.RelaysChip(relaysViewModel) },
+                groupsBar = if (hasGroupRelay) ({ com.nostrvault.ui.screens.feed.groups.GroupsFeedBar(groupsViewModel, onOpenGroups) }) else null,
                 reelsClassic = reelsClassic,
                 reelsChip = {
                     ReelsClassicButtons(
@@ -495,8 +507,8 @@ fun FeedScreen(
                 modeComposer = modeComposer,
                 meterLift = meterLift,
                 onPost = postAction,
-                // Relays: only a note, bound to its relays; no other post types.
-                fanEnabled = feedMode != FeedMode.RELAYS,
+                // Relays and Groups: only a note, bound to its relays; no other post types.
+                fanEnabled = feedMode != FeedMode.RELAYS && !(feedMode == FeedMode.GROUPS && hasGroupRelay),
                 onPickType = { type ->
                     if (type.isAudio) audioPick = type else type.composer?.let(onComposeMode) ?: onCompose()
                 },
@@ -512,6 +524,7 @@ fun FeedScreen(
                 when (feedMode) {
                     FeedMode.HASHTAGS -> hashtagsViewModel.reload()
                     FeedMode.RELAYS -> relaysViewModel.reload()
+                    FeedMode.GROUPS -> groupsViewModel.reload()
                     FeedMode.BY_PERSON -> byPersonViewModel.reload()
                     else -> viewModel.refresh()
                 }
@@ -556,6 +569,21 @@ fun FeedScreen(
                         top = padding.calculateTopPadding(),
                         bottom = padding.calculateBottomPadding() + listLift,
                     ),
+                    onNoteClick = onNoteClick,
+                    onArticleClick = onArticleClick,
+                    onProfileClick = openProfile,
+                    onReply = onReply ?: { _ -> onCompose() },
+                    onQuote = onQuote ?: {},
+                )
+            } else if (feedMode == FeedMode.GROUPS) {
+                com.nostrvault.ui.screens.feed.groups.GroupsFeed(
+                    viewModel = groupsViewModel,
+                    contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding() + listLift),
+                    everyone = globalShowsEveryone,
+                    onToggleTrustScope = {
+                        if (viewModel.globalShowsEveryone.value) viewModel.setGlobalShowsEveryone(false) else showGlobalEveryoneWarning = true
+                    },
+                    onOpenGroups = onOpenGroups,
                     onNoteClick = onNoteClick,
                     onArticleClick = onArticleClick,
                     onProfileClick = openProfile,

@@ -61,6 +61,7 @@ internal fun NavGraphBuilder.tabRoutes(
             onComposeRelays = { relays ->
                 navController.navigate(Screen.ComposeNote.createRoute(relays = relays))
             },
+            onOpenGroups = { route -> navController.navigate(route) { launchSingleTop = true } },
             onOpenDashboard = { navController.navigate(Screen.FeedDashboard.route) },
         )
         }

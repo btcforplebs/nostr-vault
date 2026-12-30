@@ -215,6 +215,8 @@ internal fun FeedTabEffects(
     hashtagsListState: LazyListState,
     hashtagsViewModel: HashtagsFeedViewModel,
     isAtTop: () -> Boolean,
+    /** The tab was tapped while Groups shows: it has lists of its own. */
+    onGroupsToTop: () -> Unit,
     onOpenMoreFeeds: () -> Unit,
 ) {
     // Hold-the-Feed-tab picker (iOS #239): it shows this feed's mode and
@@ -242,6 +244,7 @@ internal fun FeedTabEffects(
             // always reads as "at top" — a reselect must not wipe the viewer's
             // place by refreshing.
             if (viewModel.feedMode.value == FeedMode.REELS) return@collect
+            if (viewModel.feedMode.value == FeedMode.GROUPS) return@collect onGroupsToTop()
             if (viewModel.feedMode.value == FeedMode.HASHTAGS) {
                 if (hashtagsListState.firstVisibleItemIndex == 0 && hashtagsListState.firstVisibleItemScrollOffset == 0) {
                     hashtagsViewModel.reload()

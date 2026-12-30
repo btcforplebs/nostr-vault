@@ -156,11 +156,11 @@ import com.nostrvault.service.FeedService.Companion.OUTBOX_RELAY_LIST_SETTLE_MS
                 subscribeToAllRelays()
             }
             // These feeds run their own queries (Reels, Live, Marketplace,
-            // Hashtags, Relays) or read Wavlake (Music). The timeline REQ idles; left
+            // Hashtags, Relays, Groups) or read Wavlake (Music). The timeline REQ idles; left
             // to subscribeToAllRelays, Live/Marketplace/Music sent a REQ with
             // no author or tag filter, the whole network.
             FeedMode.REELS, FeedMode.LIVE, FeedMode.MARKETPLACE,
-            FeedMode.MUSIC, FeedMode.HASHTAGS, FeedMode.RELAYS, FeedMode.BY_PERSON -> closePrimaryFeedSubscription(previousSubId)
+            FeedMode.MUSIC, FeedMode.HASHTAGS, FeedMode.RELAYS, FeedMode.GROUPS, FeedMode.BY_PERSON -> closePrimaryFeedSubscription(previousSubId)
             else -> subscribeToAllRelays()
         }
         recomputeFilteredNotes()

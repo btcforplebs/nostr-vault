@@ -30,6 +30,15 @@ enum class FeedMode(val displayName: String) {
     POPULAR("Popular"),
 
     /**
+     * Groups: one of your group relays at a time, and only what it has (notes,
+     * media, live video, voice rooms). Not a view of the note list:
+     * GroupsFeedViewModel reads the chosen relay itself and the note
+     * subscription idles. Kept apart from [RELAYS], which mixes up to 10 relays
+     * you pick. iOS `FeedMode.groups`.
+     */
+    GROUPS("Groups"),
+
+    /**
      * Catch Up: the newest post of each person you follow, newest first, one
      * per person. Computed by the relay's local DVM like [POPULAR]
      * (haven-go feed_catchup.go), from the active account's follow list.
