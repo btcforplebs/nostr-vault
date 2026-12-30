@@ -11,6 +11,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -198,7 +199,12 @@ private fun Questions(viewModel: SendFeedbackViewModel, form: FeedbackForm, enab
                 checked = form.addsDevice,
                 onCheckedChange = null,
                 enabled = enabled,
-                colors = SwitchDefaults.colors(checkedThumbColor = OnAccent, checkedTrackColor = colors.primary),
+                // As the mesh pages' switches: the default knob can't be seen on its track when off.
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = OnAccent, checkedTrackColor = colors.primary,
+                    uncheckedThumbColor = Color.White, uncheckedTrackColor = lightOr(Surface3, Color(0xFF39393D)),
+                    uncheckedBorderColor = Color.Transparent,
+                ),
             )
         }
         Text("Nothing else is added.", color = SecondaryText, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp, bottom = 24.dp))
