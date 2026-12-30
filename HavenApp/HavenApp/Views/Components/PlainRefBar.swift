@@ -44,7 +44,7 @@ struct PlainRefBar: ViewModifier {
                 button("Keep as a link") { kept.append(code) }
             }
         }
-        .frame(maxWidth: 420)
+        .frame(maxWidth: 560)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Link \(PlainPostLinks.label(code))")
