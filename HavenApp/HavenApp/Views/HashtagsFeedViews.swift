@@ -334,9 +334,11 @@ struct HashtagsFeedSection<Row: View, ThreadRow: View>: View {
         var posts = HashtagPosts(follows: model.fromFollows, others: model.fromOthers)
         guard threaded else { return posts }
         let blocked = configService.activeAccountBlockedHexPubkeys
+        let mutes = MuteListStore.shared.active
         // Screened, the order is the ranking (posts people responded to first).
         posts.isRanked = model.screening
-        posts.threads = FeedThreadGrouping.build(notes: posts.follows + posts.others, keepFeedOrder: model.screening) { id in
+        posts.threads = FeedThreadGrouping.build(notes: posts.follows + posts.others, keepFeedOrder: model.screening,
+                                                 isWordMuted: { MutedWordRows.hiddenByWordsOnly($0, mutes: mutes) }) { id in
             guard let note = feedService.findNote(id: id), !blocked.contains(note.pubkey) else { return nil }
             return note
         }

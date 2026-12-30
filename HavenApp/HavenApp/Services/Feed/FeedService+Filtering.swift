@@ -44,6 +44,7 @@ extension FeedService {
             authorOf: { [unowned self] id in self.findNote(id: id)?.pubkey },
             noteOf: { [unowned self] id in self.findNote(id: id) })
         if wordMuted != mutedWordNoteIds { mutedWordNoteIds = wordMuted }
+        refreshMutedThreadFold(newFiltered, gate: gate)
 
         // Only publish a change when the visible list actually differs.
         // Uses lazy zip to avoid allocating temporary [String] arrays.
@@ -65,6 +66,20 @@ extension FeedService {
         }
 
         refreshVisiblePendingCount(gate: gate)
+    }
+
+    /// The flat feed's one row per thread with muted words. Also run when a
+    /// post above a reply arrives: it may be the one with the word.
+    func refreshMutedThreadFold(_ list: [FeedNote]? = nil, gate: WebGate.Web? = nil) {
+        let gate = gate ?? feedGate
+        var fold = MutedThreadFold.Flat()
+        if !gate.mutes.words.isEmpty {
+            fold = MutedThreadFold.flat(
+                list ?? filteredNotes,
+                isMuted: { self.mutedWordNoteIds.contains($0.id) || MutedWordRows.isWordOnly($0, gate: gate) },
+                find: { self.findNote(id: $0) })
+        }
+        if fold != mutedThreadFold { mutedThreadFold = fold }
     }
 
     /// Re-counts `visiblePendingCount` and `waitingPosts` through the current feed's filter.

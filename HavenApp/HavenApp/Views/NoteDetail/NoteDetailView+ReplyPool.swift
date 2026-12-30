@@ -10,6 +10,8 @@ import Combine
 struct ThreadReplyPool {
     var inside: [FeedNote] = []
     var outside: [FeedNote] = []
+    /// Of both, the ones a muted word hides (`MutedThreadFold`).
+    var wordMuted: Set<String> = []
     /// The opened note and the notes above it, as found in memory.
     var context: [FeedNote] = []
     var isBuilt = false
@@ -39,7 +41,7 @@ extension NoteDetailView {
         let all = allThreadNotes
         let split = threadReplySplit(in: all)
         let context = contextNoteIds
-        return ThreadReplyPool(inside: split.inside, outside: split.outside,
+        return ThreadReplyPool(inside: split.inside, outside: split.outside, wordMuted: split.wordMuted,
                                context: all.filter { context.contains($0.id) }, isBuilt: true)
     }
 

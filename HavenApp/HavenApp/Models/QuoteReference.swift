@@ -18,14 +18,14 @@ enum QuoteReference {
     }()
 
     /// Every `nostr:note1…` / `nostr:nevent1…` / `nostr:naddr1…` identifier in
-    /// `content`, in the order they appear, with repeats dropped.
+    /// `content`, in the order they appear, with repeats dropped. The same
+    /// code without `nostr:` is a link, not a quote (`PlainPostLinks`).
     ///
     /// Repeats are dropped because the identifiers address rows in a list: the
     /// same reference twice is the same card twice, and SwiftUI's `ForEach`
     /// needs the ids it is given to be unique.
     static func identifiers(in content: String) -> [String] {
         guard let regex = referenceRegex else { return [] }
-        let content = prefixBare(content)
         let ns = content as NSString
         var seen = Set<String>()
         return regex.matches(in: content, range: NSRange(location: 0, length: ns.length))
@@ -236,25 +236,29 @@ enum QuoteReference {
     /// A NIP-19 reference written without `nostr:` — `nevent1…`, `@npub1…` —
     /// that is not part of a URL or a longer word. The bech32 alphabet has no
     /// b, i, o or 1 after the separator.
-    private static let bareRegex = try! NSRegularExpression(
+    static let bareRegex = try! NSRegularExpression(
         pattern: #"(?<![A-Za-z0-9_/:.=?&#%+~@-])@?((?:npub|nprofile|note|nevent|naddr)1[02-9ac-hj-np-z]+)(?![A-Za-z0-9])"#
     )
 
-    /// `content` with `nostr:` put in front of every bare reference that
-    /// decodes, so the quote cards and profile mentions treat `nevent1…` the
-    /// same as `nostr:nevent1…`. Many clients paste them bare. A leading `@`
-    /// on a bare profile is dropped: the mention draws its own.
+    /// `content` with `nostr:` put in front of every bare profile code that
+    /// decodes, so a mention reads the same either way. Many clients paste
+    /// them bare. A leading `@` is dropped: the mention draws its own.
+    ///
+    /// A bare post code stays as written: without `nostr:` it is a reference,
+    /// not a quote (Logen 2026-12-30). `posts` prefixes those too, for the
+    /// one-line texts that drop every code.
     ///
     /// Only references that decode to something the app can open are touched,
     /// so a word that merely starts like one ("note1st") stays text, and one
     /// inside a URL (`njump.me/nevent1…`) stays part of the URL.
-    static func prefixBare(_ content: String) -> String {
+    static func prefixBare(_ content: String, posts: Bool = false) -> String {
         guard content.contains("1") else { return content }
         let ns = content as NSString
         var result = content
         for match in bareRegex.matches(in: content, range: NSRange(location: 0, length: ns.length)).reversed() {
             let bech = ns.substring(with: match.range(at: 1))
-            guard target(ofBech32: bech) != nil, let range = Range(match.range, in: result) else { continue }
+            guard posts || bech.hasPrefix("np"), target(ofBech32: bech) != nil,
+                  let range = Range(match.range, in: result) else { continue }
             result.replaceSubrange(range, with: "nostr:" + bech)
         }
         return result
@@ -263,7 +267,7 @@ enum QuoteReference {
     // MARK: - Quoting by paste
 
     /// The NIP-18 tags for every note `content` quotes by `note1…`/`nevent1…`,
-    /// with or without `nostr:`: a `q` per note, then a `p` per author so the
+    /// written with `nostr:`: a `q` per note, then a `p` per author so the
     /// quoted person is told. Pasting a note into the composer used to post
     /// with neither, so only the Quote button notified anyone.
     ///

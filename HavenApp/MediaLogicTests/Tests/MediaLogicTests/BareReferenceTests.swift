@@ -1,9 +1,10 @@
 import XCTest
 @testable import MediaLogic
 
-/// `nevent1…`, `nprofile1…` and `naddr1…` written without `nostr:` draw the
-/// same quote card or mention as the prefixed form, and pasting any of them
-/// into search opens what they name.
+/// `npub1…` and `nprofile1…` written without `nostr:` draw the same mention as
+/// the prefixed form; a post's code (`nevent1…`, `note1…`, `naddr1…`) stays a
+/// link (`PlainPostLinksTests`). Pasting any of them into search opens what
+/// they name.
 final class BareReferenceTests: XCTestCase {
     private let id = String(repeating: "a", count: 64)
     private let pubkey = String(repeating: "b", count: 64)
@@ -31,11 +32,11 @@ final class BareReferenceTests: XCTestCase {
 
     // MARK: Content split
 
-    func testBareReferencesGetThePrefix() {
-        XCTAssertEqual(QuoteReference.prefixBare("look \(nevent) here"), "look nostr:\(nevent) here")
+    func testOnlyBarePeopleGetThePrefix() {
         XCTAssertEqual(QuoteReference.prefixBare("by \(nprofile)."), "by nostr:\(nprofile).")
-        XCTAssertEqual(QuoteReference.prefixBare("\(naddr)"), "nostr:\(naddr)")
-        XCTAssertEqual(QuoteReference.prefixBare("\(note)\n"), "nostr:\(note)\n")
+        for text in ["look \(nevent) here", naddr, "\(note)\n"] { XCTAssertEqual(QuoteReference.prefixBare(text), text) }
+        // What a notification's words are read from.
+        XCTAssertEqual(QuoteReference.prefixBare("look \(nevent) here", posts: true), "look nostr:\(nevent) here")
     }
 
     func testAtBeforeABareProfileIsDropped() {
@@ -65,9 +66,10 @@ final class BareReferenceTests: XCTestCase {
         XCTAssertNil(QuoteReference.target(ofBech32: nsec))
     }
 
-    func testBareQuotesAreFoundAlongsidePrefixedOnes() {
+    func testOnlyPrefixedPostsAreQuotes() {
         let ids = QuoteReference.identifiers(in: "a \(nevent) b nostr:\(note) c \(naddr)")
-        XCTAssertEqual(ids, [nevent, note, naddr])
+        XCTAssertEqual(ids, [note])
+        XCTAssertEqual(QuoteReference.identifiers(in: "NOSTR:\(nevent)"), [nevent])
     }
 
     // MARK: Search parse

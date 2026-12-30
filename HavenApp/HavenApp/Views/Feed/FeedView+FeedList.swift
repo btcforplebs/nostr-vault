@@ -72,6 +72,15 @@ extension FeedView {
                             feedService: feedService, nostrService: nostrService)
     }
 
+    /// The flat list: a thread folded for a muted word is one row
+    /// (`MutedThreadFold`), its other posts left out until shown.
+    private var flatNotes: [FeedNote] {
+        let fold = feedService.mutedThreadFold
+        guard !fold.rows.isEmpty else { return feedService.filteredNotes }
+        let reveal = MutedWordReveal.shared
+        return feedService.filteredNotes.filter { !fold.leavesOut($0.id) { reveal.isThreadRevealed($0) } }
+    }
+
     private func prefetchAhead(ofThread rootId: String) {
         guard let index = feedThreads.firstIndex(where: { $0.rootId == rootId }) else { return }
         let upcoming = feedThreads[index..<min(index + 1 + FeedPrefetcher.lookahead, feedThreads.count)]
@@ -173,7 +182,7 @@ extension FeedView {
                                 .trackFeedVisibility(thread.rootId, in: visibleRows)
                             }
                         } else {
-                        ForEach(feedService.filteredNotes) { note in
+                        ForEach(flatNotes) { note in
                             let profile = nostrService.profiles[note.pubkey]
                             let rowData = rowData(for: note)
 
@@ -372,6 +381,7 @@ extension FeedView {
                     feedService: feedService,
                     onReferencedNotes: {
                         refreshRowsForReferencedNotes($0)
+                        feedService.refreshMutedThreadFold()
                         regroupIfGapFilled($0)
                     }
                 ))
@@ -385,6 +395,8 @@ extension FeedView {
                 .onChange(of: feedService.feedThreadReplies.count) { _, _ in
                     rebuildThreadsIfNeeded()
                 }
+                // A muted word added or removed folds or unfolds its threads.
+                .onChange(of: feedService.mutedWordNoteIds) { _, _ in rebuildThreadsIfNeeded() }
 
                 if feedService.feedMode == .groups {
                     GroupsFeedNewPostsPill(folds: foldsNewPostsPill) { jumpToTop(proxy) }

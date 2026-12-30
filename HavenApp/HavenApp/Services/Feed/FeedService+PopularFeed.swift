@@ -186,7 +186,8 @@ extension FeedService {
     /// web. The post's own author and you always show.
     func loadFeedThreadReplies(rootIds: [String]) {
         guard feedMode.isLocalDvm || feedMode == .global else { return }
-        let gate = feedGate
+        // A reply hidden only by a muted word is kept: its card folds it.
+        let gate = MutedWordRows.gateKeepingWordRows(feedGate)
         let reach = FeedThreadReplyGate.reach(isGlobal: feedMode == .global,
                                               globalShowsEveryone: ConfigService.shared.config.globalShowsEveryone)
         let wanted = rootIds.filter { !threadRepliesRequested.contains($0) }

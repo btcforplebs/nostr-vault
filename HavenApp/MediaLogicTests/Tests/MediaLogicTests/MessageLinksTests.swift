@@ -32,7 +32,7 @@ final class MessageLinksTests: XCTestCase {
 
     func testEveryWayOfWritingALinkIsACard() {
         for code in [F.naddr(30023), F.nevent(), F.note()] {
-            for text in [code, "nostr:" + code, "NOSTR:" + code, "@" + code, code.uppercased(), code + ".", code + ",",
+            for text in ["nostr:" + code, "NOSTR:" + code, "@nostr:" + code, "nostr:" + code.uppercased(), "nostr:\(code).", "nostr:\(code),",
                          "https://nostrvault.app/thread/" + code, "https://www.nostrvault.app/thread/\(code)?x=1", "nostr://" + code] {
                 let split = MessageLinks.split(text)
                 XCTAssertEqual(split.cards.count, 1, text)
@@ -41,16 +41,39 @@ final class MessageLinksTests: XCTestCase {
         }
     }
 
+    /// Logen 2026-12-30: a code without `nostr:` is a short link in the words.
+    func testACodeWithoutNostrIsALinkAndNoCard() throws {
+        for code in [F.naddr(30023), F.naddr(39000), F.nevent(), F.note()] {
+            for text in [code, "@" + code, code.uppercased(), code + ".", "read \(code) now", "(\(code))"] {
+                let split = MessageLinks.split(text)
+                XCTAssertTrue(split.items.isEmpty, text)
+                XCTAssertEqual(split.text, text)
+                XCTAssertTrue(MessageLinks.names(in: text) { _ in "Alice" }.isEmpty, "its author isn't looked up")
+                let shown = MessageLinks.attributed(text, names: [:])
+                XCTAssertTrue(String(shown.characters).contains(PlainPostLinks.label(code)), text)
+                XCTAssertFalse(String(shown.characters).lowercased().contains(code), text)
+                let links = shown.runs.compactMap(\.link)
+                XCTAssertEqual(links.count, 1, text)
+                XCTAssertEqual(MessageLinks.post(from: try XCTUnwrap(links.first))?.bech32, code)
+            }
+        }
+        XCTAssertNil(MessageLinks.post(from: try XCTUnwrap(URL(string: "nostr:" + F.npub(F.alice)))))
+        XCTAssertNil(MessageLinks.post(from: try XCTUnwrap(URL(string: "https://nostrvault.app/thread/" + F.note()))))
+        let both = MessageLinks.split("\(F.note()) and nostr:\(F.naddr(30023))")
+        XCTAssertEqual(both.cards.map(\.label), ["Article"])
+        XCTAssertEqual(both.text, F.note() + " and")
+    }
+
     func testTheCodeLeavesTheWords() {
         let a = F.naddr(30023), n = F.note()
-        XCTAssertEqual(MessageLinks.split("Read this nostr:\(a), then \(n). Bye").text, "Read this then Bye")
+        XCTAssertEqual(MessageLinks.split("Read this nostr:\(a), then nostr:\(n). Bye").text, "Read this then Bye")
         XCTAssertEqual(MessageLinks.split("Look:\nnostr:\(a)\nnice").text, "Look:\nnice")
-        XCTAssertEqual(MessageLinks.split("two  spaces\nkept \(n)").text, "two  spaces\nkept")
+        XCTAssertEqual(MessageLinks.split("two  spaces\nkept nostr:\(n)").text, "two  spaces\nkept")
         XCTAssertEqual(MessageLinks.split("no link here  ").text, "no link here  ")
     }
 
     func testOneSpaceIsLeftWhereACardWas() {
-        let n = F.note(), a = F.naddr(30023)
+        let n = "nostr:" + F.note(), a = "nostr:" + F.naddr(30023)
         let cases: [(String, String)] = [("a \(n) b", "a b"), ("a  \t\(n)\t b", "a b"), ("a \(n) \(a) b", "a b"), ("(\(n)) b", "() b"),
                              ("a\n\(n) \(a)\nb", "a\nb"), ("\(n) a \(a)", "a"), ("a \(n)", "a"), ("a (\(n) b", "a ( b")]
         for (text, want) in cases {
@@ -154,18 +177,18 @@ final class MessageLinksTests: XCTestCase {
                                    39089: "List", 39092: "List", 30018: "Listing", 30020: "Listing", 30402: "Listing",
                                    30403: "Listing", 39000: "Group", 34235: "Post", 31234: "Nostr link", 30008: "Nostr link"]
         for (kind, label) in want {
-            XCTAssertEqual(MessageLinks.split(F.naddr(kind)).cards.first?.label, label, "\(kind)")
+            XCTAssertEqual(MessageLinks.split("nostr:" + F.naddr(kind)).cards.first?.label, label, "\(kind)")
         }
         for kind in [1, 6, 16, 20, 21, 22, 1068, 1111, 1222, 9802, 34235, 34236] {
-            XCTAssertEqual(MessageLinks.split(F.nevent(kind: kind)).cards.first?.label, "Post", "\(kind)")
+            XCTAssertEqual(MessageLinks.split("nostr:" + F.nevent(kind: kind)).cards.first?.label, "Post", "\(kind)")
         }
-        XCTAssertEqual(MessageLinks.split(F.note()).cards.first?.label, "Post")
-        XCTAssertEqual(MessageLinks.split(F.nevent()).cards.first?.label, "Post")
-        XCTAssertEqual(MessageLinks.split(F.nevent(kind: 7)).cards.first?.label, "Nostr link")
+        XCTAssertEqual(MessageLinks.split("nostr:" + F.note()).cards.first?.label, "Post")
+        XCTAssertEqual(MessageLinks.split("nostr:" + F.nevent()).cards.first?.label, "Post")
+        XCTAssertEqual(MessageLinks.split("nostr:" + F.nevent(kind: 7)).cards.first?.label, "Nostr link")
     }
 
     func testTheSamePostIsOneCardAndTenIsTheMost() {
-        let same = MessageLinks.split("\(F.note()) and \(F.nevent(kind: 1))")
+        let same = MessageLinks.split("nostr:\(F.note()) and nostr:\(F.nevent(kind: 1))")
         XCTAssertEqual(same.cards.count, 1)
         XCTAssertEqual(same.cards.first?.author, F.alice, "what the second link adds is kept")
         XCTAssertEqual(same.text, "and")

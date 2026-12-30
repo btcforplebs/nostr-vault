@@ -165,6 +165,8 @@ class FeedService: ObservableObject {
     /// Notes in `filteredNotes` hidden only by a muted word: drawn as a
     /// "Hidden: muted word" row until shown (`MutedWordRows`).
     @Published var mutedWordNoteIds: Set<String> = []
+    /// The threads those rows fold into in the flat feed.
+    @Published var mutedThreadFold = MutedThreadFold.Flat()
 
     /// Set of note IDs where the parent event is the immediately next item in filteredNotes.
     /// Precomputed to avoid needing `Array(enumerated())` in the view's ForEach.

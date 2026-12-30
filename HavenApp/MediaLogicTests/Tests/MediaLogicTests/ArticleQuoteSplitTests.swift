@@ -20,8 +20,13 @@ final class ArticleQuoteSplitTests: XCTestCase {
         XCTAssertEqual(split.ids, [hexId])
     }
 
-    func testABareReferenceAndAMarkdownLinkToOneCountToo() throws {
-        XCTAssertEqual(QuoteReference.articleQuoteSplit(nevent)?.ids, [hexId])
+    /// Logen 2026-12-30: a code without `nostr:` is only a link.
+    func testABareReferenceIsNoCard() {
+        XCTAssertNil(QuoteReference.articleQuoteSplit(nevent))
+        XCTAssertEqual(MarkdownParser.parse("> " + nevent), [.quote(nevent)])
+    }
+
+    func testAMarkdownLinkToOneCountsToo() throws {
         let linked = try XCTUnwrap(QuoteReference.articleQuoteSplit("See [the recap](nostr:\(nevent))."))
         XCTAssertEqual(linked.text, "See the recap.")
         XCTAssertEqual(linked.ids, [hexId])

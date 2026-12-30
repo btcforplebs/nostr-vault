@@ -42,7 +42,7 @@ final class MessageInvoiceTests: XCTestCase {
     }
 
     func testItSharesTheTenPlacesUnderAMessage() {
-        let notes = (0..<10).map { MessageLinkFixtures.note(String(format: "%064x", $0)) }.joined(separator: " ")
+        let notes = (0..<10).map { "nostr:" + MessageLinkFixtures.note(String(format: "%064x", $0)) }.joined(separator: " ")
         let parsed = MessageLinks.split(notes + " " + coffee)
         XCTAssertEqual(parsed.items.count, 10)
         XCTAssertEqual(parsed.text, "Lightning invoice")

@@ -23,6 +23,8 @@ enum MessageLinks {
 
     enum Target: Equatable {
         case card(Ref)
+        /// The same code without `nostr:`: a link in the words, not a card.
+        case link(Ref)
         case person(bech32: String, pubkey: String)
         /// A Lightning invoice, as the feed reads one.
         case invoice(NoteInvoices.Match)
@@ -30,6 +32,19 @@ enum MessageLinks {
         case cashu(String)
         /// A link to an audio file, as written.
         case audio(String)
+
+        /// The post a card or a link names.
+        var post: Ref? {
+            switch self {
+            case .card(let ref), .link(let ref): return ref
+            default: return nil
+            }
+        }
+    }
+
+    /// The post a tapped link in a message's words names.
+    static func post(from url: URL) -> Ref? {
+        PlainPostLinks.code(in: url).flatMap { target(of: $0)?.post }
     }
 
     /// What goes under a message's words, a row each.
@@ -45,7 +60,7 @@ enum MessageLinks {
             case .invoice(let match): self = .invoice(match)
             case .cashu(let token): self = .cashu(token)
             case .audio(let url): self = .audio(url)
-            case .person: return nil
+            case .link, .person: return nil
             }
         }
 
@@ -150,7 +165,9 @@ enum MessageLinks {
         for match in codeRegex.matches(in: text, range: whole) {
             guard let range = Range(match.range, in: text), let id = Range(match.range(at: 1), in: text),
                   !pages.contains(where: { $0.overlaps(range) }), !isHostOrAddress(after: id, in: text) else { continue }
-            add(range, target(of: String(text[id])))
+            let target = target(of: String(text[id]))
+            let isQuote = text[range.lowerBound..<id.lowerBound].lowercased().contains("nostr:")
+            add(range, isQuote ? target : target?.post.map(Target.link) ?? target)
         }
         for (range, match) in NoteInvoices.located(in: text) where !pages.contains(where: { $0.overlaps(range) }) {
             add(range, .invoice(match))
@@ -273,14 +290,14 @@ enum MessageLinks {
         return Parsed(text: lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines), items: items)
     }
 
-    /// The text with every link as words: a card's label, or `@Name`.
+    /// The text with every link as words: a post's label, or `@Name`.
     static func readable(_ text: String, names: [String: String]) -> String {
         guard mayHoldCode(text) else { return text }
         return pieces(text, names: names).map(\.words).joined()
     }
 
     /// The text for a bubble: people as `@Name` linked to their profile, web
-    /// links marked as in a bio.
+    /// links marked as in a bio, a post named without `nostr:` as a short link.
     static func attributed(_ text: String, names: [String: String]) -> AttributedString {
         var out = AttributedString()
         for piece in pieces(text, names: names) {
@@ -288,6 +305,10 @@ enum MessageLinks {
             case nil: out += ProfileBioLinks.attributed(piece.words)
             case .card, .invoice, .cashu: out += AttributedString(piece.words)
             case .audio(let url): out += ProfileBioLinks.attributed(url)
+            case .link(let ref):
+                var link = AttributedString(PlainPostLinks.label(ref.bech32))
+                link.link = PlainPostLinks.url(ref.bech32)
+                out += link
             case .person(let bech32, _):
                 var name = AttributedString(piece.words)
                 name.link = URL(string: "nostr:" + bech32)
@@ -307,7 +328,7 @@ enum MessageLinks {
             switch token.target {
             case .card(let ref): pubkey = ref.author
             case .person(_, let key): pubkey = key
-            case .invoice, .cashu, .audio: pubkey = nil
+            case .link, .invoice, .cashu, .audio: pubkey = nil
             }
             if let pubkey, out[pubkey] == nil, let name = lookup(pubkey), !name.isEmpty { out[pubkey] = name }
         }
@@ -318,7 +339,7 @@ enum MessageLinks {
     /// (`nostr:nevent1…`, NIP-C7). The quote already shows that message, so the
     /// code goes; it stays when the reply is nothing else.
     static func withoutParentCode(_ text: String, replyTo parent: String?) -> String {
-        guard let parent, let first = tokens(in: text).first, case .card(let ref) = first.target,
+        guard let parent, let first = tokens(in: text).first, let ref = first.target.post,
               ref.id == parent.lowercased(),
               text[..<first.range.lowerBound].allSatisfy(\.isWhitespace) else { return text }
         let rest = text[first.range.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines)
@@ -332,6 +353,7 @@ enum MessageLinks {
         for token in tokens(in: text) {
             out.append((String(text[cursor..<token.range.lowerBound]), nil))
             switch token.target {
+            case .link(let ref): out.append((ref.label, token.target))
             case .card, .invoice, .cashu, .audio: out.append((Item(token.target)?.label ?? "", token.target))
             case .person(let bech32, let pubkey):
                 out.append((names[pubkey].map { "@" + $0 } ?? "@" + bech32.prefix(12) + "…", token.target))

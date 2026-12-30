@@ -148,10 +148,7 @@ struct FeedNote: Identifiable, Hashable, Equatable, Codable {
         var seen = Set<String>()
         self.mediaURLs = (contentURLs + imetaURLs).filter { seen.insert($0.absoluteString).inserted }
         self.linkURLs = Self.parseLinkURLs(from: resolvedContent, excludingMedia: self.mediaURLs)
-        // A highlight's source rides the quote path: fetched, drawn and
-        // opened like a quoted note.
-        let highlightSource = kind == Self.highlightKind ? FeedHighlight.sourceReference(tags: resolvedTags) : nil
-        self.quotedEventIds = Self.parseQuotedEventIds(from: resolvedContent) + [highlightSource].compactMap { $0 }
+        self.quotedEventIds = Self.quotedIds(content: resolvedContent, tags: resolvedTags, kind: kind)
         MediaHints.shared.register(tags: resolvedTags, mediaURLs: self.mediaURLs, author: resolvedPubkey)
         BlossomURIFetcher.register(self.mediaURLs, author: resolvedPubkey)
         HtreeFetcher.register(self.mediaURLs, author: resolvedPubkey)
@@ -205,8 +202,11 @@ struct FeedNote: Identifiable, Hashable, Equatable, Codable {
         SupportedMediaFormats.mediaURLs(in: content)
     }
 
-    private static func parseQuotedEventIds(from content: String) -> [String] {
+    /// The posts framed under the text. A highlight's source rides the quote
+    /// path too: fetched, drawn and opened like a quoted note.
+    private static func quotedIds(content: String, tags: [[String]], kind: Int) -> [String] {
         QuoteReference.resolvedIdentifiers(in: content)
+            + [kind == highlightKind ? FeedHighlight.sourceReference(tags: tags) : nil].compactMap { $0 }
     }
 
     /// Extracts non-media HTTP(S) URLs from content for link preview cards.
@@ -261,7 +261,10 @@ struct FeedNote: Identifiable, Hashable, Equatable, Codable {
         self.linkURLs = mediaURLs.count == savedMedia.count
             ? savedLinks
             : Self.parseLinkURLs(from: content, excludingMedia: mediaURLs)
-        self.quotedEventIds = try c.decode([String].self, forKey: .quotedEventIds)
+        // Saved by a build that framed a post named without `nostr:` too: read
+        // the text again, or the frame stays beside the link.
+        let savedQuotes = try c.decode([String].self, forKey: .quotedEventIds)
+        self.quotedEventIds = savedQuotes.isEmpty ? [] : Self.quotedIds(content: content, tags: tags, kind: kind)
         self.repostedEventId = try c.decodeIfPresent(String.self, forKey: .repostedEventId)
         // Saved by a build that kept any inner date: drop one out of range.
         self.originalCreatedAt = try c.decodeIfPresent(Date.self, forKey: .originalCreatedAt)

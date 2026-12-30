@@ -46,6 +46,7 @@ final class FeedScreenWatch: ObservableObject {
             ReelsFeedService.shared.objectWillChange,
             TutorialCenter.shared.objectWillChange,
             FillYourVaultCoordinator.shared.objectWillChange,
+            MutedWordReveal.shared.objectWillChange,
         ]
         // Forwarded at once, not throttled: while on screen the Feed redraws
         // exactly as it did when it observed these itself.

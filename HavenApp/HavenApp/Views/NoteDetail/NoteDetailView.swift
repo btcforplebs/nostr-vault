@@ -16,6 +16,10 @@ struct NoteDetailView: View {
         self.repostedBy = note.repostedBy
         self.note = FeedService.shared.threadTarget(for: note)
         let config = ConfigService.shared.config
+        // Shown in the feed already: the page opens the same way.
+        let rootId = NIP10Thread.rootEventId(kind: self.note.kind, tags: self.note.tags) ?? self.note.id
+        _showsMuted = State(initialValue: MutedWordReveal.shared.isThreadRevealed(rootId)
+                            || MutedWordReveal.shared.isRevealed(self.note.id))
         _openedAs = State(initialValue: PostingAccount.resolve(active: config.activeAccountNpub, owner: config.ownerNpub))
     }
     /// The account replies from here post as: the one active when the note
@@ -60,6 +64,8 @@ struct NoteDetailView: View {
     /// "Outside your web" opened: replies and quotes from people outside
     /// your Web of Trust show under it (`TrustGate`).
     @State var showsOutsideReplies = false
+    /// Show was tapped on the page's muted words row (`mutedAbove`).
+    @State var showsMuted: Bool
     /// Replies and context for the replies section (`ThreadReplyPool`).
     @State var replyPool = ThreadReplyPool()
     @State var detailedReposts: [NostrEvent] = []
@@ -176,8 +182,11 @@ struct NoteDetailView: View {
     /// through the one gate (`WebGate`: blocks, mutes, your web) and the spam
     /// check. Replies from outside your web are folded with everything under
     /// them, behind "Outside your web".
-    func threadReplySplit(in all: [FeedNote]) -> (inside: [FeedNote], outside: [FeedNote]) {
-        let gate = replyGate
+    /// Replies hidden only by a muted word stay in, named in `wordMuted`: the
+    /// section folds them into one row.
+    func threadReplySplit(in all: [FeedNote]) -> (inside: [FeedNote], outside: [FeedNote], wordMuted: Set<String>) {
+        let fullGate = replyGate
+        let gate = MutedWordRows.gateKeepingWordRows(fullGate)
         let always = replyAlwaysShown
         // Only a repost or a reply needs a note's author by id: built on the
         // first such lookup, not for all of memory on every redraw.
@@ -193,19 +202,13 @@ struct NoteDetailView: View {
             verdicts[n.id] = v
             return v
         }
-        return ThreadReplyVisibility.split(under: replyTargetId, in: all, id: \.id, parentId: \.parentEventId, isHidden: { n in
+        let split = ThreadReplyVisibility.split(under: replyTargetId, in: all, id: \.id, parentId: \.parentEventId, isHidden: { n in
             verdict(n) == .blocked || FeedNote.isNoiseOrSpam(content: n.content, tags: n.tags)
         }, isOutside: { n in
             verdict(n) != .inside
         })
-    }
-
-    /// The replies the thread draws: inside your web, plus the folded ones
-    /// once "Outside your web" is open (never with the fold rows off).
-    func threadReplies(in all: [FeedNote]) -> [FeedNote] {
-        let split = threadReplySplit(in: all)
-        return showsOutsideReplies && configService.config.showsOutsideUnderPosts
-            ? split.inside + split.outside : split.inside
+        return (split.inside, split.outside,
+                MutedWordRows.wordMutedIds(split.inside + split.outside, gate: fullGate, authorOf: author(of:)))
     }
 
     /// The gate replies and quotes go through: your web, blocks and mutes.
@@ -227,14 +230,15 @@ struct NoteDetailView: View {
     }
 
     var body: some View {
-        ScrollViewReader { proxy in
+        let above = mutedAbove
+        return ScrollViewReader { proxy in
             ScrollView {
                 ThreadPageLayout(viewportHeight: viewportHeight, reachesLine: hasContentAbove,
                                  reachesCentre: centresNote && hasContentAbove, centred: centredNote, bottomPadding: Self.bottomPadding) {
                     VStack(alignment: .leading, spacing: 12) {
                         // Thread History (Parents) — only revealed once all parents are loaded
-                        if !dynamicParents.isEmpty && !isLoadingParents {
-                            threadHistory(proxy: proxy)
+                        if !above.shown.isEmpty && !isLoadingParents {
+                            threadHistory(above.shown, proxy: proxy)
                                 .transition(.threadRow)
                         }
 
@@ -261,6 +265,8 @@ struct NoteDetailView: View {
                         Color.clear.frame(height: 0).id(Self.landingMark)
                         if focusedNoteBlockState == .placeholder {
                             blockedNotePlaceholder
+                        } else if above.isFolded {
+                            mutedPageRow
                         } else {
                             // Main Note (focused hero note) + engagement merged into one card
                             mainNoteSection()
@@ -278,7 +284,7 @@ struct NoteDetailView: View {
                     .zIndex(1)
 
                     VStack(alignment: .leading, spacing: 12) {
-                        if focusedNoteBlockState != .placeholder && revealsBelow {
+                        if focusedNoteBlockState != .placeholder && !above.isFolded && revealsBelow {
                             repliesSection(proxy: proxy)
                                 .transition(.opacity)
 
@@ -360,8 +366,9 @@ struct NoteDetailView: View {
                     }
 
                     // Both act on the note shown full size. Behind the
-                    // blocked placeholder that is the blocked person's note.
-                    if focusedNoteBlockState != .placeholder {
+                    // blocked placeholder that is the blocked person's note;
+                    // behind the muted words row, one the reader can't see.
+                    if focusedNoteBlockState != .placeholder && !above.isFolded {
                         // Reply button
                         IconFilterButton(
                             icon: "arrowshape.turn.up.left.fill",

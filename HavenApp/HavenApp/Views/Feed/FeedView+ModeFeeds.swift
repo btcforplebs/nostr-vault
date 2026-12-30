@@ -267,6 +267,14 @@ extension FeedView {
     /// line goes to the top as it opens; in the Hashtags feed it opens where
     /// it is.
     func feedThreadCard(_ thread: FeedThread<FeedNote>, proxy: ScrollViewProxy, opensAtTop: Bool = true) -> some View {
+        // What a muted word hides in it is one row until shown.
+        MutedThreadCard(thread: thread) { shown, mutedRowId in
+            openFeedThreadCard(shown, mutedRowId: mutedRowId, proxy: proxy, opensAtTop: opensAtTop)
+        }
+    }
+
+    private func openFeedThreadCard(_ thread: FeedThread<FeedNote>, mutedRowId: String?, proxy: ScrollViewProxy,
+                                    opensAtTop: Bool) -> some View {
         // Skipped when nothing it draws changed (Feed perf review 11-27 #3).
         let rootUnavailable = feedService.unavailableNoteIds.contains(thread.rootId)
         // Only the card holding the open note gets its id: given to all of
@@ -276,13 +284,9 @@ extension FeedView {
             thread: thread, openNoteId: openHere, isExpanded: expandedThreadIds.contains(thread.rootId),
             rootUnavailable: rootUnavailable, profileFor: { nostrService.profiles[$0] },
             rowDataFor: { rowData(for: $0) }, find: { feedService.findNote(id: $0) },
-            unavailable: feedService.unavailableNoteIds, isOLED: configService.config.useOLED)
-        // A conversation started by a post hidden only by a muted word sits
-        // behind a slim row until shown (MutedWordRows.groupingHides keeps it).
-        let wordHidden = feedService.mutedWordNoteIds.contains(thread.rootId)
-            || thread.root.map { MutedWordRows.rootHiddenByWordsOnly($0, mutes: MuteListStore.shared.active) } ?? false
-        return MutedWordRow(noteId: thread.rootId, hidden: wordHidden) {
-        EquatableFeedThreadCard(input: input, card: FeedThreadCard(
+            unavailable: feedService.unavailableNoteIds, isOLED: configService.config.useOLED,
+            mutedRowId: mutedRowId)
+        return EquatableFeedThreadCard(input: input, card: FeedThreadCard(
             thread: thread,
             // One open note across every thread card; nil unless it's here.
             openNoteId: input.openNoteId,
@@ -306,10 +310,10 @@ extension FeedView {
             rootUnavailable: rootUnavailable,
             lineTops: threadLineTops,
             onOpenInPlace: opensAtTop ? { openInPlace($0, proxy: proxy) } : nil,
-            isOLED: input.isOLED
+            isOLED: input.isOLED,
+            mutedRowId: mutedRowId
         ))
         .equatable()
-        }
     }
 
     /// Followed hashtags; rows open and act like the main timeline's, in

@@ -137,6 +137,7 @@ struct GroupBubble: View {
                             onProfile(pubkey)
                             return .handled
                         }
+                        if MessagePostLinkView.open(url) { return .handled }
                         return InAppBrowser.route(url)
                     })
                     .padding(.horizontal, 14)

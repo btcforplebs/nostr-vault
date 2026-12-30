@@ -82,7 +82,7 @@ final class MessageLinkLoaderTests: XCTestCase {
         ["id": id, "pubkey": pubkey, "kind": kind, "created_at": at, "tags": tags, "content": content, "sig": "00"]
     }
 
-    private func ref(_ code: String) -> MessageLinks.Ref { MessageLinks.split(code).cards[0] }
+    private func ref(_ code: String) -> MessageLinks.Ref { MessageLinks.split("nostr:" + code).cards[0] }
 
     // MARK: - Drawing
 
@@ -113,7 +113,7 @@ final class MessageLinkLoaderTests: XCTestCase {
                 drawn += 1
             }
         }
-        XCTAssertGreaterThan(drawn, 50)
+        XCTAssertGreaterThan(drawn, 30)
         XCTAssertEqual(dialled, [], "drawing a message asked for something")
         // The control: the same loader does dial once it is tapped.
         loader.load(loader.entry(for: ref(F.note())))

@@ -1,7 +1,8 @@
 import Foundation
 
 /// A note hidden only by a muted word stays in the feed as a slim
-/// "Hidden: muted word" row with a Show button (Logen 12-13: "I need an
+/// "Hidden: muted word" row with a Show button; in a thread, one row stands
+/// for all of them (`MutedThreadFold`) (Logen 12-13: "I need an
 /// unhide if it's just a muted word. If it's a muted person, it stays muted
 /// or hidden"). A muted person, thread or hashtag still hides the note
 /// completely, even when it also matches a word. Same rule as Android
@@ -34,22 +35,24 @@ enum MutedWordRows {
         return ids
     }
 
-    /// What threaded grouping leaves out (`FeedThreadGrouping.groupFeed`'s
-    /// `hides`): everything the mute list hides, except a top-level post
-    /// hidden by words alone, which stays as its conversation's root so the
-    /// card can stand behind a "Hidden: muted word" row. A word-muted reply
-    /// inside someone's conversation still goes.
-    static func groupingHides(_ note: FeedNote, mutes: MuteList) -> Bool {
-        guard mutes.hidesNotes else { return false }
-        if hidesBeyondWords(note, mutes: mutes) { return true }
-        guard !mutes.words.isEmpty,
-              MutedWordMemo.shared.containsAny(note.content, words: mutes.words, id: note.id) else { return false }
-        return note.isReply
+    /// Whether a muted word alone hides the note: the full gate does, the one
+    /// with the words left out doesn't. False for a muted person's note.
+    static func isWordOnly(_ note: FeedNote, gate: WebGate.Web, authorOf: (String) -> String? = { _ in nil }) -> Bool {
+        guard !gate.mutes.words.isEmpty else { return false }
+        let subject = WebGate.Subject.feed(note, authorOf: authorOf)
+        return WebGate.isBlocked(subject, in: gate) && !WebGate.isBlocked(subject, in: gateKeepingWordRows(gate))
     }
 
-    /// A conversation root the mute list hides by words alone: its card
-    /// stands behind the slim row.
-    static func rootHiddenByWordsOnly(_ note: FeedNote, mutes: MuteList) -> Bool {
+    /// What threaded grouping leaves out (`FeedThreadGrouping.groupFeed`'s
+    /// `hides`): what a muted thread or hashtag hides. A note hidden by words
+    /// alone stays in its thread, folded (`MutedThreadFold`).
+    static func groupingHides(_ note: FeedNote, mutes: MuteList) -> Bool {
+        mutes.hidesNotes && hidesBeyondWords(note, mutes: mutes)
+    }
+
+    /// A post in a conversation the mute list hides by words alone. People
+    /// are not checked here: the caller has taken their posts out.
+    static func hiddenByWordsOnly(_ note: FeedNote, mutes: MuteList) -> Bool {
         guard !mutes.words.isEmpty, !hidesBeyondWords(note, mutes: mutes) else { return false }
         return MutedWordMemo.shared.containsAny(note.content, words: mutes.words, id: note.id)
     }
