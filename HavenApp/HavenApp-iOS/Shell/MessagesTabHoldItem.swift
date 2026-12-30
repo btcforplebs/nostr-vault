@@ -2,10 +2,10 @@ import SwiftUI
 
 // MARK: - Messages Tab Hold Picker
 
-/// The Messages tab: tap for the tab, swipe up (or hold) and slide onto DM
-/// or a group, let go to open it (`DockHoldMenu`). DM sits right above the
-/// finger, then every joined group; a red dot marks each with something
-/// unread, the same dots as the Messages screen's top-left menu.
+/// The Messages tab: tap for the tab, swipe up (or hold) and slide onto
+/// Messages or one of your group relays, let go to open it (`DockHoldMenu`).
+/// Messages sits right above the finger, then the relays in the order of the
+/// row on top of Messages; a red dot marks each with something unread.
 struct MessagesTabHoldItem<Label: View>: View {
     let selected: Bool
     /// Something unread in DM or a group: the tab's red dot.
@@ -27,41 +27,35 @@ struct MessagesTabHoldItem<Label: View>: View {
             .accessibilityLabel("Messages")
             .accessibilityValue(GroupLive.tabValue(unread: unread, live: live))
             .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
-            .accessibilityHint("Swipe up to pick DM or a group")
+            .accessibilityHint("Swipe up to pick Messages or a relay")
             .accessibilityAction { onTap() }
     }
 
-    /// Read when the hold lands, not observed: watching DMService and the
-    /// groups would rebuild the dock on every message.
-    private var groupRows: [MessagesDockMenu.GroupRow] {
-        let groups = GroupService.shared
-        let seen = GroupSeenStore.shared
-        return groups.entries.map { entry in
-            .init(ref: entry.ref,
-                  name: GroupService.displayName(entry, state: groups.states[entry.ref]),
-                  unread: seen.isLoudUnread(entry.ref, account: groups.account, groups: groups))
-        }
-    }
-
+    /// Read when the hold lands, not observed: watching the messages would
+    /// rebuild the dock on every one.
     private func entries(maxRows: Int) -> [DockHoldEntry] {
-        let showing = selected
-            ? MessagesTab.restored(UserDefaults.standard.string(forKey: "messages.tab") ?? "")
-            : nil
-        return MessagesDockMenu.items(directUnread: DMService.shared.totalUnreadCount > 0,
-                                      groups: groupRows, showing: showing, maxRows: maxRows)
+        let relays = MessagesRelays.shared
+        let showing: MessagesDockMenu.Pick? = selected ? relays.showing.map { .relay($0) } ?? .inbox : nil
+        return MessagesDockMenu.items(
+            directUnread: DMService.shared.totalUnreadCount > 0,
+            relays: relays.rows.map {
+                .init(url: $0.url, name: CleanMode.shown($0.name), icon: $0.iconURL, unread: $0.unread > 0)
+            },
+            showing: showing, maxRows: maxRows)
             .map(DockHoldEntry.init)
     }
 
     private func pick(_ id: String) {
-        guard let list = MessagesDockMenu.pick(id, groups: GroupService.shared.entries.map(\.ref)) else { return }
+        guard let pick = MessagesDockMenu.pick(id, relays: MessagesRelays.shared.rows.map(\.url)) else { return }
         show()
-        DMInboxRoute.shared.open(list)
+        DMInboxRoute.shared.open(pick)
     }
 }
 
 extension DockHoldEntry {
     init(_ item: DockMenuItem) {
         self.init(id: item.id, title: item.title, symbol: item.symbol,
-                  isCurrent: item.current, hasNews: item.unread, dividerBelow: item.dividerBelow)
+                  isCurrent: item.current, hasNews: item.unread, avatarURL: item.picture, isRelay: item.isRelay,
+                  dividerBelow: item.dividerBelow)
     }
 }

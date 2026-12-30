@@ -142,7 +142,6 @@ apple 2 HavenApp/HavenApp/Views/Compose/ComposeView+Mentions.swift
 apple 2 HavenApp/HavenApp/Views/Compose/Meme/MemeEditorView.swift
 apple 2 HavenApp/HavenApp/Views/Compose/Meme/MemeTimeline.swift
 apple 1 HavenApp/HavenApp/Views/DM/DMEndHoldView.swift
-apple 1 HavenApp/HavenApp/Views/DM/MessagesPickerMenu.swift
 apple 1 HavenApp/HavenApp/Views/DMInboxView.swift
 apple 2 HavenApp/HavenApp/Views/DMThreadView.swift
 apple 4 HavenApp/HavenApp/Views/Dashboard/DashboardRelayRow.swift

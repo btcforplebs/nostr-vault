@@ -19,84 +19,63 @@ data class DockMenuItem(
 )
 
 /**
- * Swipe up on Messages: DM first, then every joined group by name, a red
- * dot on each with something unread. The same lists, names and dots as the
- * Messages screen's top-left menu ([com.nostrvault.ui.screens.dm.MessagesTabPicker]).
+ * Swipe up on Messages: Messages itself first, then your group relays in the
+ * order of the row on top of Messages, a red dot on each with something
+ * unread. The same rows wherever you are. Apple twin: MessagesDockMenu (Tory).
  */
 object MessagesDockMenu {
-    const val DIRECT_ID = "direct"
-    const val GROUP_PREFIX = "group:"
-    /** The row that opens the Groups list, when not every group fits. */
-    const val ALL_GROUPS_ID = "groups"
+    const val MESSAGES_ID = "messages"
+    const val RELAY_PREFIX = "relay:"
 
-    data class GroupRow(val ref: GroupRef, val name: String, val unread: Boolean)
+    data class RelayRow(val url: String, val name: String, val unread: Boolean)
 
     sealed class Pick {
-        data object Direct : Pick()
-        data class Group(val ref: GroupRef) : Pick()
-        /** The Groups list (the menu had no room for every group). */
-        data object AllGroups : Pick()
+        /** Messages itself: the relay row and people. */
+        data object Messages : Pick()
+        /** One relay's chats. */
+        data class Relay(val url: String) : Pick()
     }
 
     /**
-     * [showingDirect]: Messages is the tab you are on and its Direct list
-     * shows. Only DM can be marked current (a group opens over the Groups
-     * list, which has no row here).
+     * [onMessages]: Messages is the tab you are on. [openRelay]: the relay
+     * whose chats show there, null for Messages itself.
      *
      * [maxRows] is how many rows fit on screen ([DockMenuRoom]). With more
-     * groups than fit (about 17 ran off the top), the unread groups are kept
-     * first, then the rest in list order, and the top row is All groups,
-     * which opens the Groups list and carries the dot of any group left out.
-     * Apple twin: MessagesDockMenu.items(maxRows:) (#3194).
+     * relays than fit, the unread ones are kept first, then the rest in order.
+     * Messages lists every relay, so its row carries the dot of any left out.
      */
     fun items(
         directUnread: Boolean,
-        groups: List<GroupRow>,
-        showingDirect: Boolean,
+        relays: List<RelayRow>,
+        onMessages: Boolean,
+        openRelay: String?,
         maxRows: Int = Int.MAX_VALUE,
     ): List<DockMenuItem> {
-        val shown = fitting(groups, room = maxRows - 1)
-        val rows = mutableListOf(DockMenuItem(DIRECT_ID, "DM", unread = directUnread, current = showingDirect))
-        shown.mapTo(rows) { DockMenuItem(GROUP_PREFIX + it.ref.canonicalId, it.name, unread = it.unread) }
-        if (shown.size < groups.size) {
-            val kept = shown.map { it.ref }.toSet()
-            rows += DockMenuItem(ALL_GROUPS_ID, "All groups", unread = groups.any { it.ref !in kept && it.unread })
+        val shown = fitting(relays, room = maxRows - 1)
+        val kept = shown.mapTo(HashSet()) { it.url }
+        val messages = DockMenuItem(
+            MESSAGES_ID, "Messages",
+            unread = directUnread || relays.any { it.url !in kept && it.unread },
+            current = onMessages && openRelay == null,
+        )
+        return listOf(messages) + shown.map {
+            DockMenuItem(RELAY_PREFIX + it.url, it.name, unread = it.unread, current = onMessages && it.url == openRelay)
         }
-        return rows
     }
 
-    /**
-     * The groups that fit in [room] rows, in list order: all of them when
-     * they fit, otherwise one row goes to All groups and the rest are filled
-     * unread first.
-     */
-    fun fitting(groups: List<GroupRow>, room: Int): List<GroupRow> {
-        if (groups.size <= room) return groups
-        val take = maxOf(0, room - 1)
-        val order = groups.indices.filter { groups[it].unread } + groups.indices.filter { !groups[it].unread }
-        val kept = order.take(take).toSet()
-        return groups.filterIndexed { i, _ -> i in kept }
+    /** The relays that fit in [room] rows, in order: all of them, or the unread ones first. */
+    fun fitting(relays: List<RelayRow>, room: Int): List<RelayRow> {
+        if (relays.size <= room) return relays
+        val order = relays.indices.filter { relays[it].unread } + relays.indices.filter { !relays[it].unread }
+        val kept = order.take(maxOf(0, room)).toSet()
+        return relays.filterIndexed { i, _ -> i in kept }
     }
 
-    /**
-     * The Messages screen's top-left menu (Logen 079b2e26, Apple #3012): the
-     * same rows as the dock's, then "All groups" under a line, which opens the
-     * Groups list and is marked while it shows. A group row is never current.
-     * Every group is listed: the drop-down scrolls, so no row cap.
-     */
-    fun topBarItems(directUnread: Boolean, groups: List<GroupRow>, showingDirect: Boolean, showingGroups: Boolean): List<DockMenuItem> {
-        val rows = items(directUnread, groups, showingDirect)
-        return rows.dropLast(1) + rows.last().copy(dividerBelow = true) +
-            DockMenuItem(ALL_GROUPS_ID, "All groups", current = showingGroups)
-    }
-
-    /** The row's id back to what it opens; null for a group that has left the list since the menu opened. */
-    fun pick(id: String, groups: List<GroupRef>): Pick? {
-        if (id == DIRECT_ID) return Pick.Direct
-        if (id == ALL_GROUPS_ID) return Pick.AllGroups
-        if (!id.startsWith(GROUP_PREFIX)) return null
-        val canonical = id.removePrefix(GROUP_PREFIX)
-        return groups.firstOrNull { it.canonicalId == canonical }?.let { Pick.Group(it) }
+    /** The row's id back to what it opens; null for a relay you have left since the menu opened. */
+    fun pick(id: String, relays: List<String>): Pick? {
+        if (id == MESSAGES_ID) return Pick.Messages
+        if (!id.startsWith(RELAY_PREFIX)) return null
+        return id.removePrefix(RELAY_PREFIX).takeIf { it in relays }?.let { Pick.Relay(it) }
     }
 }
 
@@ -157,7 +136,7 @@ object DockMenuPlacement {
 /**
  * How many hold-menu rows fit in the room above the tab: rows are 42 dp with
  * 2 dp between them, inside 6 dp of padding, 10 dp clear of the tab and 12 dp
- * clear of the status bar. Never fewer than 3 (DM, one group, All groups).
+ * clear of the status bar. Never fewer than 3.
  * Apple twin: DockMenuRoom in HavenApp/HavenApp/Models/DockTabMenus.swift (#3194).
  */
 object DockMenuRoom {

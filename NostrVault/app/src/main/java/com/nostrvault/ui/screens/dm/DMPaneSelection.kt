@@ -12,28 +12,28 @@ import kotlinx.coroutines.flow.StateFlow
  */
 internal class DMPaneSelection(
     private val state: SavedStateHandle,
+    /** Names it in the saved state: the open conversation, or the open relay of Messages. */
+    name: String = "dm_pane",
     private val activeAccount: () -> String,
 ) {
+    private val ownerKey = "${name}_owner"
+    private val pickKey = "${name}_pubkey"
+
     /** Emits on every pick and clear, for recomposition; read [current] for the value. */
-    val changes: StateFlow<String?> = state.getStateFlow(PUBKEY, null)
+    val changes: StateFlow<String?> = state.getStateFlow(pickKey, null)
 
     fun select(pubkey: String) {
-        state[OWNER] = activeAccount()
-        state[PUBKEY] = pubkey
+        state[ownerKey] = activeAccount()
+        state[pickKey] = pubkey
     }
 
     /** Set to null rather than removed: removing a key detaches [changes]. */
     fun clear() {
-        state[OWNER] = null
-        state[PUBKEY] = null
+        state[ownerKey] = null
+        state[pickKey] = null
     }
 
     /** The picked pubkey, or null when nothing is picked or another account picked it. */
     fun current(): String? =
-        state.get<String>(PUBKEY)?.takeIf { state.get<String>(OWNER) == activeAccount() }
-
-    private companion object {
-        const val OWNER = "dm_pane_owner"
-        const val PUBKEY = "dm_pane_pubkey"
-    }
+        state.get<String>(pickKey)?.takeIf { state.get<String>(ownerKey) == activeAccount() }
 }

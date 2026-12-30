@@ -302,6 +302,7 @@ class GroupService internal constructor(
         if (hex.isEmpty()) return@withContext
         if (account == hex) load("")
         GroupUnsentStore.forget(prefs, hex)
+        GroupRelays.forget(prefs, hex)
     }
 
     internal fun store(): GroupListStore = GroupListStore.load(prefs, account)

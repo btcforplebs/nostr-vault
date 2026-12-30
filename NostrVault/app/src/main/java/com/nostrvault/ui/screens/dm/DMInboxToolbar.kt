@@ -21,6 +21,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nostrvault.ui.components.GlassPill
@@ -32,8 +34,8 @@ import com.nostrvault.ui.theme.SecondaryText
 
 /**
  * The Messages header (Logen 2026-11-03, c2bba1de): no title text (read out only, so the buttons have room),
- * the Direct | Groups picker top-left (Logen 4e43f3d9), then Search, Requests (a tray with the count, only while there are any), Mark all read and New Message.
- * Join a group is the first row of the Groups tab (Logen 0ae266b3).
+ * the Messages pill top-left, then Search, Requests (a tray with the count, only while there are any), Mark all read and New Message.
+ * A relay's chats have a bar of their own (RelayChatsToolbar).
  */
 @Composable
 internal fun DMInboxToolbar(
@@ -47,8 +49,6 @@ internal fun DMInboxToolbar(
     onToggleSearch: () -> Unit,
     onMarkAllRead: () -> Unit,
     onNewMessage: () -> Unit,
-    /** Direct | Groups, the leading pill (Logen 4e43f3d9); hidden while Requests is open. */
-    tabPicker: (@Composable () -> Unit)? = null,
 ) {
     val colors = LocalNostrVaultColors.current
     Row(
@@ -59,7 +59,13 @@ internal fun DMInboxToolbar(
             .padding(horizontal = 12.dp, vertical = 8.dp),
     ) {
         HiddenTitle(if (inRequests) "Message requests" else "Messages")
-        if (!inRequests) tabPicker?.invoke()
+        if (!inRequests) GlassPill {
+            Icon(NostrVaultIcons.Messages, contentDescription = null, tint = PrimaryText, modifier = Modifier.padding(start = 6.dp).size(18.dp))
+            Text(
+                "Messages", color = PrimaryText, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                modifier = Modifier.padding(start = 2.dp, end = 8.dp, top = 8.dp, bottom = 8.dp).clearAndSetSemantics {},
+            )
+        }
         Spacer(Modifier.weight(1f))
         GlassPill {
             IconButton(onClick = onToggleSearch, modifier = Modifier.size(40.dp)) {

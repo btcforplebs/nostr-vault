@@ -42,6 +42,8 @@ internal class RelayPageReader(
     private val blocked: () -> Set<String> = { emptySet() },
     /** A list comes in as a burst: it is drawn a few times a second, not once per event. */
     private val batchMs: Long = 200,
+    /** Off: only the relay's groups are read, not what else it runs (its list of chats in Messages). */
+    private val services: Boolean = true,
 ) {
     data class State(
         val groups: List<RelayPageGroup> = emptyList(),
@@ -71,6 +73,12 @@ internal class RelayPageReader(
         if (job != null) return
         job = scope.launch {
             if (!allows(relayUrl)) return@launch _state.update { it.copy(unreachable = true, listed = true) }
+            if (!services) {
+                val known = store.info(relayUrl) ?: checks.info(relayUrl).first?.also { store.remember(it, relayUrl) }
+                if (known == null) return@launch _state.update { it.copy(unreachable = true, listed = true) }
+                _state.update { it.copy(unreachable = false) }
+                return@launch read(known)
+            }
             val kept = store.answer(relayUrl)
             val info = store.info(relayUrl).takeIf { kept != null } ?: checks.info(relayUrl).first?.also { store.remember(it, relayUrl) }
             if (info == null) return@launch _state.update { it.copy(unreachable = true, listed = true) }

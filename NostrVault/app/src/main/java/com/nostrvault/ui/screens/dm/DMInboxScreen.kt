@@ -5,11 +5,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import com.nostrvault.ui.screens.groups.GroupRelaysRow
+import com.nostrvault.ui.screens.groups.MessagesHeading
 import com.nostrvault.ui.screens.groups.groupInboxSection
-import com.nostrvault.ui.screens.groups.groupRelaysSection
-import com.nostrvault.ui.screens.groups.groupsEmptyRow
-import com.nostrvault.ui.screens.groups.createGroupRow
-import com.nostrvault.ui.screens.groups.joinGroupRow
+import com.nostrvault.ui.theme.MotionSwap
 import com.nostrvault.ui.screens.groups.groupRequestsSection
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -115,6 +115,14 @@ class DMInboxViewModel @Inject constructor(
 
     private val paneSelection = DMPaneSelection(savedState) { configStore.activeAccountHexPubkey.value }
     val paneSelectionChanges: StateFlow<String?> = paneSelection.changes
+
+    /** The relay whose chats show in place of the list; kept with its account, like the pane's pick. */
+    private val relaySelection = DMPaneSelection(savedState, name = "relay_chats") { configStore.activeAccountHexPubkey.value }
+    val relaySelectionChanges: StateFlow<String?> = relaySelection.changes
+    fun openRelay(): String? = relaySelection.current()
+    /** Null goes back to Messages. */
+    fun showRelay(url: String?) = if (url == null) relaySelection.clear() else relaySelection.select(url)
+
     val activeAccount: StateFlow<String> = configStore.activeAccountHexPubkey
 
     init {
@@ -128,7 +136,7 @@ class DMInboxViewModel @Inject constructor(
         }
         // Switching back to an account doesn't reopen what it had open.
         viewModelScope.launch {
-            configStore.accountSwitches.collect { paneSelection.clear() }
+            configStore.accountSwitches.collect { paneSelection.clear(); relaySelection.clear() }
         }
         // While the inbox is open, drain queued (Amber) decrypts as they arrive —
         // this is the only place background DMs get decrypted in Amber mode, so it
@@ -195,7 +203,7 @@ fun DMInboxScreen(
     onGroupPreview: (com.nostrvault.data.model.groups.GroupRef) -> Unit = {},
     /** A tap on a group's picture opens its page. */
     onGroupPage: (com.nostrvault.data.model.groups.GroupRef) -> Unit = {},
-    /** "Your group relays": a relay's page. */
+    /** About, on a relay's chats: the relay's page. */
     onGroupRelay: (String) -> Unit = {},
     viewModel: DMInboxViewModel = hiltViewModel(),
 ) {
@@ -265,11 +273,13 @@ private fun DMInboxList(
     var searching by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     val searchingNow = searching && query.isNotBlank()
+    val knownPeople by viewModel.profiles.collectAsState()
     val conversations = when {
-        searchingNow -> DMInboxSearch.filter(inbox + requests, query, viewModel::profileFor)
+        searchingNow -> remember(inbox, requests, query, knownPeople) { DMInboxSearch.filter(inbox + requests, query, viewModel::profileFor) }
         inRequests -> requests
         else -> inbox
     }
+    val isLoading by viewModel.isLoading.collectAsState()
     val isRefreshing by viewModel.isRefreshing.collectAsState()
     val pendingDecrypt by viewModel.pendingDecryptCount.collectAsState()
     val decryptBlocked by viewModel.decryptBlocked.collectAsState()
@@ -289,29 +299,28 @@ private fun DMInboxList(
     val groupEntries by groups.entries.collectAsState()
     val groupStates by groups.states.collectAsState()
     val groupRelays by groups.relayStates.collectAsState()
-    val profiles by groups.profiles.collectAsState()
+    val profiles = knownPeople
     val groupRequests by groups.requests.collectAsState()
-    val relayPages by groups.groups.relayPages.entries.collectAsState()
+    // Sorted off the main thread, with a saved copy for launch (GroupRelays).
+    val relays by groups.relays.relays.collectAsState()
+    val chatsByRef = remember(relays) { relays.flatMap { it.chats }.associateBy { it.ref } }
     LaunchedEffect(Unit) { groups.start() }
-    // Direct | Groups (Logen 0ae266b3): the last tab picked comes back, and a tab with unread shows a dot.
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val tabPrefs = remember { MessagesTabPrefs(context) }
-    var tab by remember { mutableStateOf(tabPrefs.tab) }
-    fun pick(next: MessagesTab) { tab = next; tabPrefs.tab = next }
-    // Read marks live app-wide (GroupUnread): a group read from a notification is read here too,
-    // and the chat on screen reads what arrives while it is open.
-    val unreadGroups by groups.unread.collectAsState()
-    val mutedGroups by groups.muted.collectAsState()
+    // A relay's chats in place of the list; read live, as the pane's pick is.
+    viewModel.relaySelectionChanges.collectAsState().value
+    val openRelay = viewModel.openRelay()
+    SideEffect { com.nostrvault.ui.navigation.MessagesDockPicker.openRelay = openRelay }
+    val homeList = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    var joining by rememberSaveable { mutableStateOf(false) }
     val muteSettings by groups.muteSettings.collectAsState()
     val openGroup: (com.nostrvault.data.model.groups.GroupRef) -> Unit = { ref ->
         groups.markRead(ref)
         onGroupClick(ref)
     }
-    // A list picked from the Messages tab's swipe-up menu (iOS #3024).
-    // It closes the search and its keyboard, so neither DM nor Back to Groups stays filtered.
+    // A pick from the Messages tab's swipe-up menu, a relay from elsewhere (RelayChatsVisit) or a tap on the tab itself.
+    // It closes the search and its keyboard, so what Back returns to isn't filtered.
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
-    // The header's top-left menu lands the same way (Apple #3012).
     val land: (com.nostrvault.ui.navigation.MessagesDockMenu.Pick) -> Unit = { picked ->
         val landing = DMInboxDockLanding.of(picked)
         focus.clearFocus()
@@ -319,32 +328,31 @@ private fun DMInboxList(
         searching = landing.searching
         query = landing.query
         viewModel.showRequests(landing.inRequests)
-        pick(landing.tab)
-        landing.group?.let(openGroup)
+        viewModel.showRelay(landing.relay)
+        if (landing.relay == null) scope.launch { homeList.scrollToItem(0) }
     }
     com.nostrvault.ui.navigation.MessagesDockRequestEffect(land)
-    val onGroups = tab == MessagesTab.GROUPS && !inRequests
-    // Both tabs' search finds joined groups, by name and by the messages already here (GroupSearch).
+    // The search finds people, and joined groups by name and by the messages already here (GroupSearch).
+    // A search and Requests scroll on their own, so closing them shows Messages where it was left.
+    val aside = key(searching, inRequests) { rememberLazyListState() }
     val typed = if (searching) query.trim() else ""
     val found = com.nostrvault.ui.screens.groups.groupsFound(typed)
     // Only groups still listed: another account's never show after a switch.
     val groupHits = found.hits.filter { it.entry in groupEntries }.associateBy { it.entry.ref }
-    val shownGroups = if (searchingNow) groupHits.values.map { it.entry } else groupEntries
     val groupRows: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {
         groupInboxSection(
-            entries = shownGroups,
+            entries = groupHits.values.map { it.entry },
             states = groupStates,
             relayStates = groupRelays,
             profiles = profiles,
             memberName = groups::memberName,
             onFetchProfiles = groups::fetchProfiles,
             onGroupClick = { ref ->
-                ChatOpenAt.set(ref.toString(), groupHits[ref]?.message?.id?.takeIf { searchingNow })
+                ChatOpenAt.set(ref.toString(), groupHits[ref]?.message?.id)
                 openGroup(ref)
             },
             onGroupPicture = onGroupPage,
-            unread = unreadGroups,
-            muted = mutedGroups,
+            chats = chatsByRef,
             muteSettings = muteSettings,
             onSetMute = groups.mute::set,
             foldOf = { m -> com.nostrvault.data.model.groups.GroupWebFold.fold(m, foldTrusted, foldBlocked, foldOwn, emptySet()) },
@@ -357,16 +365,29 @@ private fun DMInboxList(
         if (showingRequests && requests.isEmpty()) viewModel.showRequests(false)
     }
     // System Back closes Search, then Requests, before it leaves Messages (B10).
-    androidx.activity.compose.BackHandler(enabled = DMInboxBack.of(searching, inRequests) != DMInboxBack.LEAVE) {
-        when (DMInboxBack.of(searching, inRequests)) {
+    androidx.activity.compose.BackHandler(enabled = DMInboxBack.of(searching, inRequests, openRelay != null) != DMInboxBack.LEAVE) {
+        when (DMInboxBack.of(searching, inRequests, openRelay != null)) {
             DMInboxBack.CLOSE_SEARCH -> { searching = false; query = "" }
             DMInboxBack.CLOSE_REQUESTS -> viewModel.showRequests(false)
+            DMInboxBack.CLOSE_RELAY -> viewModel.showRelay(null)
             DMInboxBack.LEAVE -> Unit
         }
     }
 
-    GlassScaffold(
-        modifier = modifier,
+    if (joining) com.nostrvault.ui.screens.groups.JoinOrCreateGroupSheet(onJoinGroup, onCreateGroup) { joining = false }
+
+    MotionSwap(openRelay, modifier) { shownRelay ->
+    if (shownRelay != null) {
+        com.nostrvault.ui.screens.groups.RelayChatsPane(
+            relayUrl = shownRelay,
+            onGroupClick = openGroup,
+            onGroupPage = onGroupPage,
+            onAbout = { onGroupRelay(shownRelay) },
+            onBack = { viewModel.showRelay(null) },
+            groups = groups,
+            webFold = webFold,
+        )
+    } else GlassScaffold(
         toolbar = {
             DMInboxToolbar(
                 hasRequests = requests.isNotEmpty(),
@@ -374,7 +395,6 @@ private fun DMInboxList(
                 inRequests = inRequests,
                 searching = searching,
                 onToggleRequests = {
-                    if (!inRequests) pick(MessagesTab.DIRECT)
                     viewModel.showRequests(!inRequests)
                 },
                 onToggleSearch = {
@@ -383,22 +403,6 @@ private fun DMInboxList(
                 },
                 onMarkAllRead = { viewModel.markAllAsRead() },
                 onNewMessage = onNewMessage,
-                tabPicker = {
-                    MessagesTabPicker(
-                        selected = tab,
-                        directUnread = MessagesTabUnread.direct(inbox),
-                        groupsUnread = com.nostrvault.service.groups.GroupUnread.anyAlerting(unreadGroups, mutedGroups),
-                        groups = groupEntries.map {
-                            com.nostrvault.ui.navigation.MessagesDockMenu.GroupRow(
-                                it.ref,
-                                com.nostrvault.ui.screens.groups.GroupsViewModel.displayName(it, groupStates[it.ref]),
-                                unread = it.ref in unreadGroups && it.ref !in mutedGroups,
-                            )
-                        },
-                        muted = mutedGroups,
-                        onPick = land,
-                    )
-                },
             )
         },
     ) { padding ->
@@ -422,137 +426,123 @@ private fun DMInboxList(
                 modifier = Modifier.fillMaxSize(),
             ) {
                 val blocked = dmUnavailable
-                if (onGroups) {
-                    LazyColumn(
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                            bottom = com.nostrvault.ui.navigation.FloatingNavBarInset.height.value + 16.dp,
-                        ),
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        joinGroupRow(onJoinGroup)
-                        createGroupRow(onCreateGroup)
-                        if (!searchingNow) groupRequestsSection(groupRequests, groupStates, groups.allowLoopback, onGroupPreview)
-                        when {
-                            searchingNow && shownGroups.isEmpty() -> if (found.query == typed) groupsEmptyRow("No group names or messages on this phone match \u201C$typed\u201D.")
-                            shownGroups.isEmpty() && groupRequests.isNotEmpty() -> Unit
-                            shownGroups.isEmpty() -> groupsEmptyRow("No groups yet. Join one with its link, or create one.")
-                            else -> groupRows()
-                        }
-                        if (!searchingNow) groupRelaysSection(groupEntries, relayPages, onGroupRelay)
+                // iOS: one grouped surface, no separators between rows.
+                LazyColumn(
+                    state = if (searching || inRequests) aside else homeList,
+                    // Clear of the floating tab bar: Messages is a tab.
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                        bottom = com.nostrvault.ui.navigation.FloatingNavBarInset.height.value + 16.dp,
+                    ),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    // Your group relays, then people; a search and Requests are lists of their own.
+                    if (!searching && !inRequests) {
+                        item(key = "relays") { GroupRelaysRow(relays, onRelay = viewModel::showRelay, onJoin = { joining = true }) }
+                        if (groupRequests.isNotEmpty()) groupRequestsSection(groupRequests, groupStates, groups.allowLoopback, onGroupPreview)
+                        item(key = "people") { MessagesHeading("People", Modifier.padding(top = 8.dp)) }
                     }
-                } else if (blocked != null && conversations.isEmpty() && requests.isEmpty() && groupHits.isEmpty()) {
-                    // A watch-only account has no key here, so the inbox can
-                    // only ever be empty: say that instead of "no messages yet".
-                    DMUnavailableNotice(blocked)
-                } else if (searchingNow && conversations.isEmpty() && groupHits.isEmpty()) {
-                    if (found.query == typed) Text(
-                        "No names or messages match \u201C${query.trim()}\u201D.",
-                        color = SecondaryText,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth().padding(24.dp),
-                    )
-                } else if (!searchingNow && conversations.isEmpty() && requests.isEmpty() && muted.isEmpty()) {
-                    DMInboxEmptyState()
-                } else if (dmInboxOnlyRequests(conversations.isEmpty(), requests.size, inRequests, searchingNow)) {
-                    DMRequestsOnlyNotice { viewModel.showRequests(true) }
-                } else {
-                    // iOS: one grouped surface, no separators between rows.
-                    LazyColumn(
-                        // Clear of the floating tab bar: Messages is a tab.
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                            bottom = com.nostrvault.ui.navigation.FloatingNavBarInset.height.value + 16.dp,
-                        ),
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        // Requests opens from the tray in the header (Logen c2bba1de); this heads its list.
-                        if (inRequests && !searchingNow) {
-                            item(key = "requests-header") { DMRequestsHeader { viewModel.showRequests(false) } }
-                        }
-                        if (requests.isNotEmpty() && !inRequests && !searchingNow) {
-                            item(key = "requests-line") { DMRequestsLine { viewModel.showRequests(true) } }
-                        }
-                        items(
-                            items = conversations,
-                            key = { it.id },
-                        ) { conversation ->
-                            ConversationRow(
-                                conversation = conversation,
-                                profile = viewModel.profileFor(conversation.id),
-                                roomTitle = viewModel.roomTitle(conversation.id),
-                                profiles = profiles,
-                                isSelected = conversation.id == selected,
-                                showChevron = showChevrons,
-                                onClick = {
-                                    ChatOpenAt.set(conversation.id, if (searchingNow) DMInboxSearch.messageFound(conversation, query) else null)
-                                    onConversationClick(conversation.id)
-                                },
+                    // Requests opens from the tray in the header (Logen c2bba1de); this heads its list.
+                    if (inRequests && !searchingNow) {
+                        item(key = "requests-header") { DMRequestsHeader { viewModel.showRequests(false) } }
+                    }
+                    if (requests.isNotEmpty() && conversations.isNotEmpty() && !inRequests && !searchingNow) {
+                        item(key = "requests-line") { DMRequestsLine { viewModel.showRequests(true) } }
+                    }
+                    items(
+                        items = conversations,
+                        key = { it.id },
+                    ) { conversation ->
+                        ConversationRow(
+                            conversation = conversation,
+                            profile = viewModel.profileFor(conversation.id),
+                            roomTitle = viewModel.roomTitle(conversation.id),
+                            profiles = profiles,
+                            isSelected = conversation.id == selected,
+                            showChevron = showChevrons,
+                            onClick = {
+                                ChatOpenAt.set(conversation.id, if (searchingNow) DMInboxSearch.messageFound(conversation, query) else null)
+                                onConversationClick(conversation.id)
+                            },
+                        )
+                    }
+                    if (searchingNow) groupRows()
+                    if (muted.isNotEmpty() && !inRequests && !searchingNow) {
+                        item(key = "muted-row") { DMMutedRow(muted.size, showingMuted, viewModel::toggleMuted) }
+                    }
+                    // Nobody to list: say why, in the room under the relays.
+                    if (conversations.isEmpty() && groupHits.isEmpty()) item(key = "nobody") {
+                        when {
+                            // A watch-only account has no key here, so the inbox can
+                            // only ever be empty: say that instead of "no messages yet".
+                            blocked != null && requests.isEmpty() -> DMUnavailableNotice(blocked)
+                            searchingNow -> if (found.query == typed) Text(
+                                "No names or messages match \u201C$typed\u201D.",
+                                color = SecondaryText,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth().padding(24.dp),
                             )
-                        }
-                        if (searchingNow) groupRows()
-                        if (muted.isNotEmpty() && !inRequests && !searchingNow) {
-                            item(key = "muted-row") { DMMutedRow(muted.size, showingMuted, viewModel::toggleMuted) }
+                            dmInboxOnlyRequests(true, requests.size, inRequests, searchingNow) -> DMRequestsOnlyNotice { viewModel.showRequests(true) }
+                            // The saved conversations are still being read: not "none" yet.
+                            muted.isEmpty() && !isLoading -> DMInboxEmptyState()
                         }
                     }
                 }
             }
         }
     }
+    }
 }
 
 /**
  * iOS DMInboxView's empty state: the two-bubble glyph on soft rings, centred,
- * and where to start one. Scrollable so pull-to-refresh still works.
+ * and where to start one. An item of the list, so pull-to-refresh still works.
  */
 @Composable
 private fun DMInboxEmptyState() {
     val colors = LocalNostrVaultColors.current
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(20.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp, vertical = 40.dp)
+            .semantics(mergeDescendants = true) {},
+    ) {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.size(130.dp)) {
+            Box(Modifier.size(130.dp).background(colors.primary.copy(alpha = 0.05f), CircleShape))
+            Box(Modifier.size(100.dp).background(colors.primary.copy(alpha = 0.08f), CircleShape))
+            Icon(
+                imageVector = NostrVaultIcons.DMs,
+                contentDescription = null,
+                modifier = Modifier
+                    .size(36.dp)
+                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                    .drawWithContent {
+                        drawContent()
+                        drawRect(
+                            Brush.linearGradient(listOf(colors.primary, colors.primaryLight)),
+                            blendMode = BlendMode.SrcIn,
+                        )
+                    },
+            )
+        }
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterVertically),
-            modifier = Modifier
-                .verticalScroll(rememberScrollState())
-                .fillMaxWidth()
-                .heightIn(min = maxHeight)
-                .padding(horizontal = 24.dp)
-                .semantics(mergeDescendants = true) {},
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Box(contentAlignment = Alignment.Center, modifier = Modifier.size(130.dp)) {
-                Box(Modifier.size(130.dp).background(colors.primary.copy(alpha = 0.05f), CircleShape))
-                Box(Modifier.size(100.dp).background(colors.primary.copy(alpha = 0.08f), CircleShape))
-                Icon(
-                    imageVector = NostrVaultIcons.DMs,
-                    contentDescription = null,
-                    modifier = Modifier
-                        .size(36.dp)
-                        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                        .drawWithContent {
-                            drawContent()
-                            drawRect(
-                                Brush.linearGradient(listOf(colors.primary, colors.primaryLight)),
-                                blendMode = BlendMode.SrcIn,
-                            )
-                        },
-                )
-            }
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    text = "No Messages Yet",
-                    color = PrimaryText,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    text = "Start an encrypted conversation\nwith the compose button above",
-                    color = SecondaryText,
-                    fontSize = 14.sp,
-                    lineHeight = 20.sp,
-                    textAlign = TextAlign.Center,
-                )
-            }
+            Text(
+                text = "No Messages Yet",
+                color = PrimaryText,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                text = "Start an encrypted conversation\nwith the compose button above",
+                color = SecondaryText,
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
+                textAlign = TextAlign.Center,
+            )
         }
     }
 }

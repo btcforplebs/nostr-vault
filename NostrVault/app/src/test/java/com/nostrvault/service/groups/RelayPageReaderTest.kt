@@ -48,10 +48,10 @@ class RelayPageReaderTest {
 
     private val checks = RelayPageChecks(ask = { asked += it; answers[it.url] ?: otherwise }, readers = { readersAsked += it; said })
 
-    private fun TestScope.reader(allows: Boolean = true) = StandardTestDispatcher(testScheduler).let { d ->
+    private fun TestScope.reader(allows: Boolean = true, services: Boolean = true) = StandardTestDispatcher(testScheduler).let { d ->
         RelayPageReader(
             url, backgroundScope, d, d, store, connect = { FakeGroupRelay(it).also { r -> relays += r } }, verify = { true },
-            checks = checks, allows = { allows }, batchMs = 0,
+            checks = checks, allows = { allows }, batchMs = 0, services = services,
         )
     }
 
@@ -59,6 +59,21 @@ class RelayPageReaderTest {
     private fun event(sub: String, n: Int, kind: Int, tags: String, by: String = key, at: Long = 5) = relays.last().relay(
         """["EVENT","$sub",{"id":"${n.toString().padStart(64, '0')}","pubkey":"$by","created_at":$at,"kind":$kind,"tags":$tags,"content":"","sig":""}]""",
     )
+
+    @Test fun aRelaysChatsInMessagesAskOnlyForItsGroups() = runTest {
+        val r = reader(services = false)
+        r.start(); runCurrent()
+        event("rp-list", 1, 39000, """[["d","w"],["name","Walkers"]]""")
+        relays.last().relay("""["EOSE","rp-list"]"""); runCurrent()
+        assertEquals(listOf("Walkers"), r.state.value.groups.map { it.info.name })
+        assertTrue(r.state.value.listed)
+        assertEquals("only who the relay is, none of its services", listOf(web), asked.map { it.url })
+        assertTrue(req("rp-live").isEmpty())
+        r.stop()
+        asked.clear()
+        reader(services = false).also { it.start(); runCurrent(); it.stop() }
+        assertTrue("known by now", asked.isEmpty())
+    }
 
     @Test fun thePageReadsTheRelayThenLetsGo() = runTest {
         val r = reader()
