@@ -278,27 +278,19 @@ struct BottomTabBar: View {
 
     // MARK: - Collapsed Content
 
-    /// Feed, Messages and Profile compose; the Vault tab opens its dashboard
-    /// and the WoT tab its My Web panel.
-    private var opensVaultDashboard: Bool { selectedTab == 4 }
-    private var opensMyWeb: Bool { selectedTab == 3 }
-    /// Relays has no floating button, so the folded bar has none for it.
+    /// Feed, Messages and Profile compose; the other tabs open their own page.
+    private var foldedButton: FoldedDockButton? {
+        .on(tab: selectedTab, canSign: configService.activeAccountCanSign)
+    }
     var showsRelays: Bool { selectedTab == DockScreen.relays.tab }
 
-    private var collapsedFABIcon: String {
-        opensVaultDashboard ? VaultDashboard.symbol : opensMyWeb ? TrustMap.Layer.everyone.symbolName : "square.and.pencil"
-    }
-
-    private var showsCollapsedFAB: Bool {
-        !showsRelays && (opensVaultDashboard || opensMyWeb || configService.activeAccountCanSign)
-    }
-
-    private var collapsedFABColor: Color {
-        opensVaultDashboard ? VaultDashboard.buttonColor : Color.havenPurple
-    }
-
-    private var collapsedFABLabel: String {
-        opensVaultDashboard ? VaultDashboard.title : opensMyWeb ? "My Web" : "Compose new post"
+    private func foldedIcon(_ button: FoldedDockButton) -> String {
+        switch button {
+        case .compose: "square.and.pencil"
+        case .vaultDashboard: VaultDashboard.symbol
+        case .myWeb: TrustMap.Layer.everyone.symbolName
+        case .myRelays: RailSection.symbol("relays")
+        }
     }
 
     @ViewBuilder
@@ -330,9 +322,10 @@ struct BottomTabBar: View {
 
             // Contextual FAB icon — triggers compose or relay dashboard.
             // A read-only sign-in can't sign a post: no compose button.
-            if showsCollapsedFAB {
+            if let button = foldedButton {
+                let color = button == .vaultDashboard ? VaultDashboard.buttonColor : Color.havenPurple
                 Button {
-                    if opensVaultDashboard {
+                    if button == .vaultDashboard {
                         NotificationCenter.default.post(name: .openRelayDashboard, object: selectedTab)
                     } else {
                         NotificationCenter.default.post(name: .composeFromTabBar, object: selectedTab)
@@ -340,17 +333,17 @@ struct BottomTabBar: View {
                 } label: {
                     ZStack {
                         Circle()
-                            .fill(collapsedFABColor.opacity(0.15))
+                            .fill(color.opacity(0.15))
                             .frame(width: 36, height: 36)
-                        Image(systemName: collapsedFABIcon)
+                        Image(systemName: foldedIcon(button))
                             .font(.appSystem(size: 15, weight: .bold))
-                            .foregroundStyle(collapsedFABColor)
+                            .foregroundStyle(color)
                             .symbolRenderingMode(.monochrome)
                     }
                 }
                 .buttonStyle(.plain)
-                .tint(collapsedFABColor)
-                .accessibilityLabel(collapsedFABLabel)
+                .tint(color)
+                .accessibilityLabel(button.label)
             }
         }
     }

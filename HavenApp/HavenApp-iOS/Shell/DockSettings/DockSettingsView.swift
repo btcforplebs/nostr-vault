@@ -31,7 +31,7 @@ struct DockSettingsView: View {
             } header: {
                 Text("In your dock")
             } footer: {
-                Text("Drag to reorder. Vault stays, because Settings is in it.")
+                Text("Drag to reorder. Vault stays, so you can always get to Settings.")
             }
 
             Section {
