@@ -111,6 +111,7 @@ final class InAppBrowserModel: ObservableObject {
         #if os(iOS)
         config.allowsInlineMediaPlayback = true
         #endif
+        config.applicationNameForUserAgent = safariApplicationName
         let webView = BrowserPageView(frame: .zero, configuration: config)
         webView.navigationDelegate = navigation
         webView.uiDelegate = navigation
@@ -124,6 +125,20 @@ final class InAppBrowserModel: ObservableObject {
         webView.underPageBackgroundColor = .black
         #endif
         return webView
+    }
+
+    /// The page sees Safari's own user agent tail. A bare web view leaves
+    /// "Version/… Safari/…" off, and some sites (YouTube live chat) then
+    /// refuse to load parts of the page as an unsupported browser.
+    /// Safari's version follows the OS major version.
+    private static var safariApplicationName: String {
+        let major = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
+        #if os(iOS)
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            return "Version/\(major).0 Mobile/15E148 Safari/604.1"
+        }
+        #endif
+        return "Version/\(major).0 Safari/605.1.15"
     }
 
     private func installRules() async {
