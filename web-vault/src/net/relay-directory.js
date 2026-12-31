@@ -8,7 +8,10 @@
 // - an entry not used for 24 h is dropped (Logen 2026-12-11: kept 24 h after last use);
 // - asks for missing or stale pubkeys are gathered for 100 ms, then go out as one REQ per 500 sorted authors, for
 //   kinds 10002 + 10050, to your read relays plus the two indexers; a pubkey already in flight is not asked again;
-// - a list that arrives on any other ask is filed here too (`file`).
+// - a list that arrives on any other ask is filed here too (`file`);
+// - a message about to be sent uses the 10050 kept here only if it was looked up less than 24 h ago (`forSend`, issue
+//   4529). That has its own clock (`dm_checked_at`): only a lookup that asked for the 10050 renews it, never a 10002
+//   some other screen filed.
 // The engine keeps these in the Vault's /lists (E1); haven.wasm has no such route yet, so the web keeps them in this
 // browser (localStorage, one key), which is what feed-outbox-plan.js already did for the Following lists.
 import { pool, uniq } from "./pool.js"
@@ -32,6 +35,8 @@ export const INDEX_ONLY = new Set(["wss://purplepag.es", "wss://user.kindpag.es"
 const KEEP_PER_LIST = 8
 const KEEP_WRITE = 30
 const ASK_WAIT_MS = 6000
+/** A send waits at most this long for a newer message relay list before it uses the one it has. */
+export const DM_CHECK_WAIT_MS = 3000
 
 const IP_LITERAL = /^(\[.*\]|(0x[0-9a-f]+|\d+)(\.(0x[0-9a-f]+|\d+))*)$/i
 const PRIVATE_SUFFIX = /\.(localhost|local|onion|fips|internal|lan|home|home\.arpa|corp|intranet|private|test|invalid|arpa)$/
@@ -104,9 +109,10 @@ const SAVE_MS = 1000
  * `ownRead()`: your read relays, asked with the indexers.
  */
 export class RelayDirectory {
-  #entries = new Map() // pubkey -> { status: "list"|"none"|"miss", write, read, dm, at10002, at10050, fetched_at, last_used }
+  #entries = new Map() // pubkey -> { status: "list"|"none"|"miss", write, read, dm, at10002, at10050, fetched_at, last_used, dm_checked_at? }
   #waiting = null // { at, pubkeys: Set, resolve[] } gathered for the next REQ
   #inFlight = new Map() // pubkey -> Promise
+  #heard = new Map() // pubkey -> the 10050s an ask still in flight has brought so far
   #saveTimer = null
   constructor({ query = (r, f, o) => pool.querySync(r, f, o), ownRead = () => [], storage = globalThis.localStorage, now = () => Date.now(), timer = (fn, ms) => setTimeout(fn, ms), wait = ASK_WAIT_MS } = {}) {
     Object.assign(this, { query, ownRead, storage, now, timer, wait })
@@ -141,6 +147,21 @@ export class RelayDirectory {
     return out
   }
 
+  /** `pubkey`'s entry for a message about to be sent. A 10050 looked up less than 24 h ago is used at once; an older
+   *  one, or one never looked up (a list saved before `dm_checked_at`, or an entry made from a 10002 alone), is asked
+   *  for first, for at most DM_CHECK_WAIT_MS. `again`: asked for whatever its age (every relay it names failed). What
+   *  came in by then counts even while a slow relay holds the ask open; no answer keeps the entry held.
+   *  -> entry or undefined */
+  async forSend(pubkey, { again = false } = {}) {
+    const held = this.#entries.get(pubkey), now = this.now()
+    if (held) held.last_used = now // kept through the lookup, however long ago it was used
+    const age = now - held?.dm_checked_at
+    if (!again && (!held || held.status === "miss" || (age >= 0 && age < DIRECTORY_FRESH_MS))) return (await this.get([pubkey])).get(pubkey)
+    await Promise.race([this.#ask([pubkey]).catch(() => {}), new Promise(r => this.timer(r, again ? this.wait : DM_CHECK_WAIT_MS))])
+    this.file(this.#heard.get(pubkey))
+    return this.peek(pubkey)
+  }
+
   /** File every 10002 / 10050 in `events`, whoever asked for them. A newer list replaces an older one, never the
    *  reverse. Callers only hand in events that came through the pool (verified). */
   file(events, { fetched = this.now() } = {}) {
@@ -157,7 +178,7 @@ export class RelayDirectory {
   }
 
   /** Forget everything held (tests, and an account wipe). */
-  clear() { this.#entries.clear(); this.#inFlight.clear(); try { this.storage?.removeItem(STORE_KEY) } catch {} }
+  clear() { this.#entries.clear(); this.#inFlight.clear(); this.#heard.clear(); try { this.storage?.removeItem(STORE_KEY) } catch {} }
 
   #ask(pubkeys) {
     const fresh = pubkeys.filter(pk => !this.#inFlight.has(pk))
@@ -182,7 +203,9 @@ export class RelayDirectory {
       this.asks++
       // A thrown ask leaves no entry at all; an empty answer leaves a "miss". Every relay gets its full connect: a list
       // on a relay that opened late was taken for "no list" (Tron, PR #1995 review).
-      jobs.push(Promise.resolve(this.query(relays, { kinds: DIRECTORY_KINDS, authors }, { maxWait: this.wait, quickConnect: false })).then(evs => {
+      // `first` sees each event as it lands (checked by the pool) and never ends the ask.
+      const first = ev => { if (ev?.kind === 10050 && authors.includes(ev.pubkey)) this.#heard.set(ev.pubkey, [...(this.#heard.get(ev.pubkey) ?? []), ev]); return false }
+      jobs.push(Promise.resolve(this.query(relays, { kinds: DIRECTORY_KINDS, authors }, { maxWait: this.wait, quickConnect: false, first })).then(evs => {
         const at = this.now()
         const mine = (evs ?? []).filter(e => authors.includes(e?.pubkey))
         this.file(mine, { fetched: at })
@@ -193,7 +216,11 @@ export class RelayDirectory {
           if (had?.status === "list") { if (mine.length) had.fetched_at = at; else had.miss_at = at }
           else this.#entries.set(pk, { status: mine.length ? "none" : "miss", write: null, read: null, dm: null, at10002: 0, at10050: 0, fetched_at: at, last_used: had?.last_used ?? at })
         }
-      }, () => {}).finally(() => { for (const pk of authors) this.#inFlight.delete(pk) }))
+        // The message relays were looked up: their 10050 came back, or none is held and the ask was answered. A 10050
+        // held that no relay sent this time stays, and stays unchecked.
+        const dms = new Set(mine.filter(e => e.kind === 10050).map(e => e.pubkey))
+        for (const pk of authors) { const e = this.#entries.get(pk); if (e && (dms.has(pk) || (mine.length && !e.dm))) e.dm_checked_at = at }
+      }, () => {}).finally(() => { for (const pk of authors) { this.#inFlight.delete(pk); this.#heard.delete(pk) } }))
     }
     await Promise.all(jobs)
     this.#saveSoon()
