@@ -27,7 +27,8 @@ import com.nostrvault.ui.screens.dashboard.DashboardViewModel.Companion.LOAD_MOR
                 if (_viewMode.value != VaultViewMode.LIKES) setViewMode(VaultViewMode.LIKES)
             }
             VaultViewMode.ZAPS -> {
-                if (_zapsFilter.value != VaultZapsFilter.ON_MY_NOTES) setZapsFilter(VaultZapsFilter.ON_MY_NOTES)
+                val filter = if (request.type == NotificationTarget.ZAPS_GIVEN) VaultZapsFilter.MY_ZAPS else VaultZapsFilter.ON_MY_NOTES
+                if (_zapsFilter.value != filter) setZapsFilter(filter)
                 if (_viewMode.value != VaultViewMode.ZAPS) setViewMode(VaultViewMode.ZAPS)
             }
             VaultViewMode.NOTES -> {

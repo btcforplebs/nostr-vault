@@ -70,6 +70,7 @@ class NotificationTargetTest {
         assertEquals(VaultViewMode.LIKES, NotificationTarget.viewFor("reaction", zapsOnly = false))
         assertEquals(VaultViewMode.NOTES, NotificationTarget.viewFor("reaction", zapsOnly = true))
         assertEquals(VaultViewMode.ZAPS, NotificationTarget.viewFor("zap", zapsOnly = false))
+        assertEquals(VaultViewMode.ZAPS, NotificationTarget.viewFor(NotificationTarget.ZAPS_GIVEN, zapsOnly = false))
         for (type in listOf("mention", "reply", "quote", "repost")) {
             assertEquals(type, VaultViewMode.NOTES, NotificationTarget.viewFor(type, zapsOnly = false))
         }

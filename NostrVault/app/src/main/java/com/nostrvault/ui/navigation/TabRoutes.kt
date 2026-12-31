@@ -85,6 +85,8 @@ internal fun NavGraphBuilder.tabRoutes(
                 when (target) {
                     com.nostrvault.ui.screens.feed.VaultTarget.ZAPS ->
                         RelayFocus.request(RelayFocusRequest("zap", ""))
+                    com.nostrvault.ui.screens.feed.VaultTarget.ZAPS_GIVEN ->
+                        RelayFocus.request(RelayFocusRequest(NotificationTarget.ZAPS_GIVEN, ""))
                     com.nostrvault.ui.screens.feed.VaultTarget.FOLLOWERS ->
                         RelayFocus.request(RelayFocusRequest(NotificationTarget.FOLLOWERS, ""))
                     com.nostrvault.ui.screens.feed.VaultTarget.VAULT -> Unit

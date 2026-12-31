@@ -46,6 +46,9 @@ object NotificationTarget {
     /** The folded "N new followers" alert: lands on the Followers list, no event. */
     const val FOLLOWERS = "followers"
 
+    /** The dashboard's "See all in your Vault" for zaps you sent: lands on Zaps › Given, no event. */
+    const val ZAPS_GIVEN = "zaps_given"
+
     /**
      * The post a tap should open.
      *
@@ -77,7 +80,7 @@ object NotificationTarget {
      */
     fun viewFor(type: String, zapsOnly: Boolean): VaultViewMode = when (type) {
         "reaction" -> if (zapsOnly) VaultViewMode.NOTES else VaultViewMode.LIKES
-        "zap" -> VaultViewMode.ZAPS
+        "zap", ZAPS_GIVEN -> VaultViewMode.ZAPS
         FOLLOWERS -> VaultViewMode.FOLLOWERS
         else -> VaultViewMode.NOTES
     }

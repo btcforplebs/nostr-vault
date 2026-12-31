@@ -56,13 +56,14 @@ class BoostSenderPayerTest {
     private val status = mockk<WalletStatus>()
     private val pills = mockk<NotificationManager>(relaxed = true)
     private val prefs = FakePrefs()
+    private val sentZaps = mockk<com.nostrvault.service.SentZapLog>(relaxed = true)
     private var clock = 1_000L
     private val sender = sender()
 
     /** The app started afresh, on what is saved. */
     private fun sender() = BoostSender(
         nostr, configStore, nwc, status, pills, prefs,
-        CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
+        CoroutineScope(SupervisorJob() + Dispatchers.Unconfined), sentZaps,
     ) { clock }
 
     private val payment = BoostPlan.Payment(ValueStreamLedger.Recipient(address = "host@example.com", split = 100), sats = 21)
@@ -94,7 +95,23 @@ class BoostSenderPayerTest {
         coEvery { nwc.payInvoice(any(), any(), any(), any()) } returns "preimage"
         val r = sender.send(listOf(payment), context)
         assertEquals(BoostSender.Result.Paid, r["host@example.com"])
+        verify(exactly = 0) { sentZaps.paid(any(), any(), any()) } // a plain payment, not a zap
         coVerify(exactly = 1) { nwc.payInvoice("lnbc210n1p4fakabc", any(), any(), any()) }
+    }
+
+    @Test fun `a boost sent as a zap goes in the log of sent zaps`() = runBlocking {
+        every { nostr.relayLists } returns MutableStateFlow(emptyMap())
+        every { status.current() } returns WalletState(hasNWC = true, canSign = true)
+        coEvery { LNURLService.resolveAddress(any()) } returns LNURLPayResponse(
+            callback = "https://example.com/cb", maxSendable = 100_000_000_000, minSendable = 1_000,
+            metadata = "[]", tag = "payRequest", allowsNostr = true,
+        )
+        coEvery { nostr.signEventAsync(any(), any(), any(), any(), any(), any(), any(), any(), any()) } returns
+            com.nostrvault.service.NostrEvent(id = "f".repeat(64), pubkey = me, createdAt = 1, kind = 9734, tags = emptyList(), content = "", sig = "")
+        coEvery { nwc.payInvoice(any(), any(), any(), any()) } returns "preimage"
+        val r = sender.send(listOf(payment.copy(recipient = payment.recipient.copy(pubkey = "b".repeat(64)))), context)
+        assertEquals(BoostSender.Result.Paid, r["host@example.com"])
+        verify(exactly = 1) { sentZaps.paid(me, "lnbc210n1p4fakabc", 21) }
     }
 
     /** Now Playing closes when playback ends, and took a boost being sent with it. */

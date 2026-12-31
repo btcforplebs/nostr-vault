@@ -17,7 +17,7 @@ object ZapValidationService {
     // recipientPubkey -> that recipient's authorized zap-receipt publisher, or null
     // if it couldn't be determined (no lud16, resolution failed, or the provider
     // doesn't advertise one). Cached for the app session since this rarely changes.
-    private val authorizedPublisherCache = mutableMapOf<String, String?>()
+    private val authorizedPublisherCache = java.util.Collections.synchronizedMap(mutableMapOf<String, String?>())
 
     /**
      * Whether [receiptPubkey] (the actual publisher of a kind 9735 event) should be
@@ -45,6 +45,34 @@ object ZapValidationService {
      */
     suspend fun authorizedPublisher(recipientPubkey: String, profiles: Map<String, FeedProfile>): String? =
         resolveAuthorizedPublisher(recipientPubkey, profiles)
+
+    /** Who may publish receipts for a person, with "no such key" kept apart from "couldn't ask". */
+    sealed interface Publisher {
+        data class Known(val pubkey: String) : Publisher
+        /** They have no lightning address, or their service names no key: no receipt can be checked. */
+        data object None : Publisher
+        data object Unreachable : Publisher
+    }
+
+    /**
+     * [recipientPubkey]'s receipt publisher. A failed lookup is asked again next time rather than remembered, so one
+     * moment offline doesn't leave the dashboard's number out for the whole session.
+     */
+    suspend fun publisherOf(recipientPubkey: String, profiles: Map<String, FeedProfile>): Publisher {
+        authorizedPublisherCache[recipientPubkey]?.let { return Publisher.Known(it) }
+        val profile = profiles[recipientPubkey] ?: return Publisher.Unreachable
+        val address = ZapAddress.of(profile) ?: return Publisher.None
+        val key = try {
+            ZapAddress.resolve(address).nostrPubkey
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return Publisher.Unreachable
+        }
+        if (key.isNullOrBlank()) return Publisher.None
+        authorizedPublisherCache[recipientPubkey] = key
+        return Publisher.Known(key)
+    }
 
     private suspend fun resolveAuthorizedPublisher(
         recipientPubkey: String,

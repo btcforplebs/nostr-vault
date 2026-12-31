@@ -17,6 +17,7 @@ import com.nostrvault.service.NWCWalletException
 import com.nostrvault.service.NostrService
 import com.nostrvault.service.PayingWallet
 import com.nostrvault.service.PendingZaps
+import com.nostrvault.service.SentZapLog
 import com.nostrvault.service.WalletPayments
 import com.nostrvault.service.WalletStatus
 import com.nostrvault.service.NWCService
@@ -60,6 +61,7 @@ class BoostSender internal constructor(
     private val notifications: NotificationManager,
     private val prefs: SharedPreferences,
     private val scope: CoroutineScope,
+    private val sentZaps: SentZapLog? = null,
     private val now: () -> Long = { System.currentTimeMillis() },
 ) {
     @Inject constructor(
@@ -69,10 +71,11 @@ class BoostSender internal constructor(
         nwcService: NWCService,
         walletStatus: WalletStatus,
         notifications: NotificationManager,
+        sentZaps: SentZapLog,
     ) : this(
         nostrService, configStore, nwcService, walletStatus, notifications,
         context.getSharedPreferences("nv_boosts", AndroidContext.MODE_PRIVATE),
-        CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+        CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate), sentZaps,
     )
 
     /** A boost the wallet may still pay: what it is for, and when it was sent. */
@@ -229,6 +232,7 @@ class BoostSender internal constructor(
         asking()
         return try {
             nwcService.payInvoice(invoice, started = wallet)
+            if (zapRequest != null) sentZaps?.paid(context.account.hex, invoice, p.sats)
             Result.Paid
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e

@@ -6,6 +6,7 @@ import com.nostrvault.data.local.ConfigStore
 import com.nostrvault.data.model.DashboardEvent
 import com.nostrvault.data.model.FeedDashboardSnapshot
 import com.nostrvault.data.model.FeedMode
+import com.nostrvault.data.model.FeedNote
 import com.nostrvault.data.model.FeedProfile
 import com.nostrvault.data.model.FollowerSnapshot
 import com.nostrvault.data.model.LiveStream
@@ -19,7 +20,8 @@ import com.nostrvault.service.MarketplaceFeedService
 import com.nostrvault.service.NostrService
 import com.nostrvault.service.ReelsFeedService
 import com.nostrvault.service.StatsService
-import com.nostrvault.util.ZapDetail.Companion.parseTags
+import com.nostrvault.service.ZapDayLoader
+import com.nostrvault.service.ZapHistoryService
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -28,11 +30,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.longOrNull
 import javax.inject.Inject
 
 /**
@@ -50,6 +47,8 @@ class FeedDashboardViewModel @Inject constructor(
     private val liveFeedService: LiveFeedService,
     private val marketplaceFeedService: MarketplaceFeedService,
     private val reelsFeedService: ReelsFeedService,
+    private val zapDays: ZapDayLoader,
+    private val zapHistory: ZapHistoryService,
     statsService: StatsService,
 ) : ViewModel() {
 
@@ -64,19 +63,24 @@ class FeedDashboardViewModel @Inject constructor(
     val loadedEventsCount: StateFlow<Int> = statsService.loadedEventsCount
     val wotPubkeys: StateFlow<Set<String>> = feedService.wotPubkeys
 
+    private val _zapPosts = MutableStateFlow<Map<String, FeedNote>>(emptyMap())
+    /** The zapped posts, for the Zaps page's "on: …" lines. */
+    val zapPosts: StateFlow<Map<String, FeedNote>> = _zapPosts.asStateFlow()
+
     private var generation = 0
 
-    init { loadIfNeeded() }
-
+    /** Called each time the screen shows: a zap you sent since then makes the numbers old. */
     fun loadIfNeeded() {
+        if (_isLoading.value) return
         val fresh = System.currentTimeMillis() - cachedAt < STALE_AFTER_MS
-        if (cached != null && cachedAccount == nostrService.activeHexPubkey && fresh) return
+        if (cached != null && cachedAccount == nostrService.activeHexPubkey && fresh && cachedZaps == zapDays.version) return
         refresh()
     }
 
     fun refresh() {
         val gen = ++generation
         val owner = nostrService.activeHexPubkey
+        val zapVersion = zapDays.version
         if (cachedAccount != owner) _snapshot.value = null
         val follows = feedService.followedPubkeys.value
         _followSetIsEmpty.value = follows.isEmpty()
@@ -88,7 +92,6 @@ class FeedDashboardViewModel @Inject constructor(
             val since = now - FeedDashboardSnapshot.WINDOW_SECONDS
             val config = configStore.config.value
             val feedRelays = config.readRelays.distinct().take(6)
-            val ownRelays = listOfNotNull(config.nostrURL, config.localInboxURL).plus(config.readRelays).distinct().take(6)
             val marketRelays = MarketplaceFeedService.RELAYS.take(6)
             val reelRelays = (listOf(Reel.DIVINE_RELAY) + config.readRelays).distinct().take(6)
             val chunks = follows.chunked(AUTHORS_PER_FILTER)
@@ -114,10 +117,7 @@ class FeedDashboardViewModel @Inject constructor(
                 if (follows.isEmpty()) emptyList()
                 else query(byFollows(listOf(LiveStream.KIND), 100) + byFollows(listOf(LiveStream.KIND), 100, "#p"), feedRelays)
             }
-            val zaps = async {
-                if (owner.isEmpty()) emptyList()
-                else query(listOf("""{"kinds":[9735],"#p":["$owner"],"since":$since,"limit":500}"""), ownRelays)
-            }
+            val zaps = async { zapDays.load(owner, since) }
             val followers = async(Dispatchers.IO) {
                 runCatching { FollowerSnapshot.parse(HavenBridge.getFollowers(owner)) }.getOrNull()
                     ?.let { feedService.followersJudged(it, owner) }
@@ -126,7 +126,7 @@ class FeedDashboardViewModel @Inject constructor(
             val built = withContext(Dispatchers.Default) {
                 FeedDashboardSnapshot.build(
                     events = notes.await() + reels.await() + listings.await() + live.await(),
-                    zapReceipts = zaps.await(),
+                    zaps = zaps.await().day,
                     followers = followers.await(),
                     follows = follows.toSet(),
                     owner = owner,
@@ -136,8 +136,16 @@ class FeedDashboardViewModel @Inject constructor(
                 )
             }
             if (gen != generation) return@launch
+            cachedZaps = zapVersion
             publish(built, owner)
             _isLoading.value = false
+            // A sleeping phone wallet can take 15 s: its zaps join when it answers.
+            launch {
+                val day = zapDays.withWallet(zaps.await()) ?: return@launch
+                val shown = _snapshot.value
+                if (gen != generation || shown == null || nostrService.activeHexPubkey != owner) return@launch
+                publish(shown.copy(zaps = day.hiding(feedService.blockedHexForActiveAccount())), owner)
+            }
             nostrService.fetchMissingProfiles(built.profilePubkeys)
 
             // The most-liked posts are often older than a day, or by someone
@@ -147,11 +155,21 @@ class FeedDashboardViewModel @Inject constructor(
                 val ids = missing.joinToString(",") { "\"$it\"" }
                 val found = query(listOf("""{"ids":[$ids],"limit":${missing.size}}"""), feedRelays)
                 if (gen != generation) return@launch
-                val withNotes = built.withPopularNotes(found)
+                val withNotes = (_snapshot.value ?: built).withPopularNotes(found)
                 publish(withNotes, owner)
                 nostrService.fetchMissingProfiles(withNotes.profilePubkeys)
             }
         }
+    }
+
+    /** The Zaps page opened: names, pictures and posts for its rows. */
+    fun loadZapDetails() {
+        val zaps = _snapshot.value?.zaps ?: return
+        val rows = zaps.toYou.orEmpty() + zaps.sent.orEmpty()
+        nostrService.fetchMissingProfiles(rows.mapNotNull { it.person }.distinct())
+        val missing = rows.mapNotNull { it.postId }.distinct().filter { it !in _zapPosts.value }.take(MAX_ZAP_POSTS)
+        if (missing.isEmpty()) return
+        viewModelScope.launch { _zapPosts.value += zapHistory.zappedPosts(missing, nostrService.activeHexPubkey) }
     }
 
     /**
@@ -181,25 +199,14 @@ class FeedDashboardViewModel @Inject constructor(
         if (filters.isEmpty() || relays.isEmpty()) return emptyList()
         val raw = nostrService.queryRawEvents(filters, relays, timeoutMs = 8_000L)
         return withContext(Dispatchers.Default) {
-            raw.mapNotNull { e -> e.toDashboardEvent()?.takeIf { HavenBridge.verifyEvent(e.toString()) } }
+            raw.mapNotNull { e -> DashboardEvent.from(e)?.takeIf { HavenBridge.verifyEvent(e.toString()) } }
         }
-    }
-
-    private fun JsonObject.toDashboardEvent(): DashboardEvent? {
-        fun str(key: String) = (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
-        return DashboardEvent(
-            id = str("id") ?: return null,
-            pubkey = str("pubkey") ?: return null,
-            kind = (this["kind"] as? JsonPrimitive)?.intOrNull ?: return null,
-            createdAt = (this["created_at"] as? JsonPrimitive)?.longOrNull ?: return null,
-            content = str("content") ?: "",
-            tags = parseTags(this["tags"]),
-        )
     }
 
     private companion object {
         /** Relays reject very large author lists. */
         const val AUTHORS_PER_FILTER = 500
+        const val MAX_ZAP_POSTS = 200
         const val STALE_AFTER_MS = 5 * 60 * 1000L
 
         // Kept across screen visits, like the mode feeds: reopening within a
@@ -207,5 +214,7 @@ class FeedDashboardViewModel @Inject constructor(
         var cached: FeedDashboardSnapshot? = null
         var cachedAt = 0L
         var cachedAccount: String? = null
+        /** The sent log's version the kept numbers were read at. */
+        var cachedZaps = 0
     }
 }
