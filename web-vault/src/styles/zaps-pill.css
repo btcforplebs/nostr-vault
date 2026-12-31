@@ -1,0 +1,46 @@
+/* The Dashboard's lightning pill and the page it opens (components/ZapsPill.jsx, DashboardZaps.jsx). Gold and orange are
+   told apart for colour blindness; side, arrow and label say it too. */
+.zpill-card { gap: 6px; --zin: #f2a33a; --zout: #ff7a45; }
+.zpill-tabs { --zin: #f2a33a; --zout: #ff7a45; }
+[data-theme="light"] :is(.zpill-card, .zpill-tabs) { --zin: var(--gold); --zout: var(--orange); }
+.zpill-arrow { flex: none; }
+.zpill-arrow.in { color: var(--zin); } .zpill-arrow.out { color: var(--zout); }
+.zpill-when { margin-left: auto; font: var(--t-foot); color: var(--text-2); }
+
+/* --bolt: where the bolt ends up. --left: how much of the slide is left, 1 to 0 (components/motion.js). --x: the bolt now. */
+.zpill { position: relative; height: 78px; --left: 0; --x: calc(var(--bolt) + (50% - var(--bolt)) * var(--left)); }
+.zpill-rim { position: absolute; inset: 12px 0; padding: 5px; border-radius: 27px; background: linear-gradient(165deg, #a8825a, #5a4431 60%, #3a2a1d); }
+.zpill.is-empty .zpill-rim { opacity: .6; }
+.zpill-well { position: relative; height: 100%; overflow: hidden; border-radius: 22px; background: #0d0804; }
+.zpill.is-missing .zpill-fill { opacity: .55; }
+/* As wide as the pill, so its percentages are the bolt's; cut along the bolt's slant, and only the cut part takes taps. */
+.zpill-fill { position: absolute; inset: -1px -5px; cursor: pointer; }
+.zpill-fill.in { --e: calc(var(--x) * (1 - var(--left))); clip-path: polygon(0 0, calc(var(--e) + 6px) 0, calc(var(--e) - 6px) 100%, 0 100%); background: linear-gradient(#f8b658, #f2a33a 50%, #dd8d25); }
+.zpill-fill.out { --e: calc(var(--x) + (100% - var(--x)) * var(--left)); clip-path: polygon(calc(var(--e) + 6px) 0, 100% 0, 100% 100%, calc(var(--e) - 6px) 100%); background: linear-gradient(#e85b22, #d9480f 50%, #bd3c0a); }
+.zpill.is-in .zpill-fill.in { --e: calc((100% + 6px) * (1 - var(--left))); }
+.zpill.is-out .zpill-fill.out { --e: calc((100% + 6px) * var(--left) - 6px); }
+.zpill-fill.missing { background: repeating-linear-gradient(125deg, #6b5846 0 2.5px, #16100b 2.5px 9px); }
+.zpill-bolt { position: absolute; top: 0; left: var(--x); margin-left: -20px; overflow: visible; pointer-events: none; fill: #fff1d6; stroke: #1c1c1e; stroke-width: 5; stroke-linejoin: round; paint-order: stroke; }
+.zpill:is(.is-empty, .is-missing) .zpill-bolt { fill: #8d7a66; }
+
+.zpill-nums { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; }
+.zpill-num, .zpill-tab { display: flex; flex-direction: column; gap: 2px; min-height: 0; padding: 0; border: 0; background: none; box-shadow: none; color: var(--text); text-align: left; }
+.zpill-num.out { align-items: flex-end; text-align: right; margin-left: auto; }
+.zpill-num strong, .zpill-tab strong { display: flex; align-items: center; gap: 6px; font: 700 26px/1.15 var(--font); font-variant-numeric: tabular-nums; }
+.zpill-num .zpill-miss { font: var(--t-headline); }
+.zpill-num > span, .zpill-tab > span { font: var(--t-foot); color: var(--text-2); }
+.zpill-note { margin: 2px 0 0; font: var(--t-foot); color: var(--text-2); text-align: center; }
+
+.zpill-back { justify-self: start; min-height: 40px; padding: 0 10px; border: 0; background: none; box-shadow: none; color: var(--text); display: inline-flex; align-items: center; }
+.zpill-tabs { display: grid; grid-template-columns: 1fr 1fr; padding: 4px; border-radius: 14px; background: var(--s1); }
+.zpill-tab { padding: 10px 12px; border-radius: 11px; }
+.zpill-tab.on { background: var(--s3); }
+.zpill-tab strong { font-size: 22px; }
+.zpill-list { gap: 0; padding: 4px 14px; }
+.zpill-list .fdash-row { padding: 11px 0; border-radius: 0; }
+.zpill-list .fdash-row + .fdash-row { border-top: 1px solid var(--hair); }
+.zpill-sats { font: var(--t-sub); font-weight: 600; font-variant-numeric: tabular-nums; }
+.zpill-anon { flex: none; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: var(--s2); color: var(--text-2); }
+.zpill-wide { min-height: 46px; flex: none; border: 0; border-radius: 23px; background: var(--s2); box-shadow: none; color: var(--text); font: var(--t-sub); font-weight: 600; }
+.zpill-fine { margin: 0; padding: 0 4px; font: var(--t-foot); color: var(--text-2); }
+.zpill-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
