@@ -30,6 +30,11 @@ struct ComposerAnsweredNote: View {
         NostrContentFormatter.format(CondensedText.squeezeBlankLines(note.content), mediaURLs: note.mediaURLs)
     }
 
+    /// Open, the note keeps its blank lines between paragraphs.
+    private var fullText: AttributedString {
+        NostrContentFormatter.format(note.content, mediaURLs: note.mediaURLs)
+    }
+
     private var hasMedia: Bool { !note.mediaURLs.isEmpty }
     private var isClipped: Bool { fullHeight > shownHeight + 1 }
     private var canOpen: Bool { isOpen || isClipped || hasMedia }
@@ -45,19 +50,17 @@ struct ComposerAnsweredNote: View {
             }
 
             VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .top, spacing: 8) {
-                    Text(role == .reply ? "Replying to \(name)..." : "Quoting \(name)")
-                        .font(.appSystem(size: 13, weight: .bold))
-                        .foregroundColor(.secondary)
-                        .lineLimit(1)
-                    Spacer(minLength: 8)
-                    if canOpen { foldButton }
-                }
+                Text(role == .reply ? "Replying to \(name)..." : "Quoting \(name)")
+                    .font(.appSystem(size: 13, weight: .bold))
+                    .foregroundColor(.secondary)
+                    .lineLimit(1)
+                    // Room for the arrow at the top right.
+                    .padding(.trailing, canOpen ? 30 : 0)
 
                 // A note that is nothing but a quote strips to empty; the line
                 // above already carries the context, so no empty row.
                 if !text.characters.isEmpty {
-                    Text(text)
+                    Text(isOpen ? fullText : text)
                         .font(.appSystem(size: 13, weight: .regular))
                         .foregroundColor(.secondary.opacity(isOpen ? 0.9 : 0.7))
                         .lineLimit(isOpen ? nil : Self.foldedLines)
@@ -86,6 +89,9 @@ struct ComposerAnsweredNote: View {
             RoundedRectangle(cornerRadius: 12)
                 .stroke(Color.havenPurple.opacity(0.15), lineWidth: 1)
         )
+        .overlay(alignment: .topTrailing) {
+            if canOpen { foldButton.padding(8) }
+        }
         .contentShape(RoundedRectangle(cornerRadius: 12))
         // A tap anywhere opens it; folding is the arrow's job, so a tap to
         // select text in the open note does not snap it shut.
