@@ -222,6 +222,41 @@ class ZapConfirmTest {
         coVerify(exactly = 2) { nwc.payInvoice(any(), any(), any(), any()) }
     }
 
+    /** Zeus 13.2.6 on LogePhone, 2026-12-31: its mint said 429, Zeus answered INVALID_INVOICE. */
+    private val zeusRateLimit = NWCWalletException(
+        "INVALID_INVOICE", "Http transport error Some(429): {\"detail\":\"Rate limit exceeded.\"}",
+    )
+
+    @Test fun `a wallet error that may still settle shows the wallet's words and keeps the note held`() = runBlocking {
+        coEvery { nwc.payInvoice(any(), any(), any(), any()) } throws zeusRateLimit
+        coEvery { nostr.queryRawEvents(any(), any(), any(), any(), any()) } returns emptyList()
+        val result = service.zapNote(noteId, author, 21)
+        val e = result.exceptionOrNull()
+        assertTrue("INVALID_INVOICE is not refused: Zeus also says it for a payment in progress", e is ZapSendService.ZapError.MayStillArrive)
+        assertEquals("Your wallet said: Rate limit exceeded", e!!.message)
+        assertTrue(service.pendingZaps.isPending(noteId))
+        assertTrue(service.zapNote(noteId, author, 21).exceptionOrNull() is ZapSendService.ZapError.StillPending)
+        verify(exactly = 0) { notifications.zapNeverArrived(any(), any(), any()) }
+    }
+
+    @Test fun `a receipt after a wallet error still lights the bolt`() = runBlocking {
+        coEvery { nwc.payInvoice(any(), any(), any(), any()) } throws zeusRateLimit
+        var asks = 0
+        coEvery { nostr.queryRawEvents(any(), any(), any(), any(), any()) } coAnswers {
+            asks++
+            if (asks > 1) listOf(receipt(invoice)) else emptyList()
+        }
+        assertTrue(service.zapNote(noteId, author, 21).exceptionOrNull() is ZapSendService.ZapError.MayStillArrive)
+        verify(timeout = 15_000, exactly = 1) { feed.zapNote(noteId, 21) }
+        verify(timeout = 5_000) { notifications.zapConfirmedLater(any(), 21) }
+        verify(exactly = 0) { notifications.zapNotConfirmed(any()) }
+    }
+
+    @Test fun `a wallet that answered with an error is given up on after a minute`() {
+        assertEquals(60_000L, ZapConfirm.ERROR_RECEIPT_WATCH_MS)
+        assertTrue(ZapConfirm.ERROR_RECEIPT_WATCH_MS < PendingZaps.PENDING_MS)
+    }
+
     @Test fun `a wallet error is still a failure, and the note is not held`() = runBlocking {
         coEvery { nwc.payInvoice(any(), any(), any(), any()) } throws NWCNotSentException("No relay")
         coEvery { nostr.queryRawEvents(any(), any(), any(), any(), any()) } returns emptyList()

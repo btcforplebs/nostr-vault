@@ -27,6 +27,12 @@ object ZapConfirm {
     const val WALLET_WAIT_MS = 90_000L
     /** After that, how long a receipt still lights the bolt. */
     const val RECEIPT_WATCH_MS = 120_000L
+    /**
+     * How long a receipt is looked for when the wallet answered with an error that may still
+     * settle (Zeus's "Rate limit exceeded"): a wallet that said no rarely pays later, so the
+     * app gives up sooner and says so. Apple twin: same rule (Tidy, 2026-12-31).
+     */
+    const val ERROR_RECEIPT_WATCH_MS = 60_000L
     /** How often the receipt relays are asked. */
     const val RECEIPT_POLL_MS = 10_000L
     /** How long one ask of the receipt relays may take. */

@@ -48,9 +48,14 @@ class ZapSendService @Inject constructor(
          * A wallet error whose code doesn't prove the wallet refused before
          * paying (PAYMENT_FAILED, INTERNAL, OTHER, unknown) may still settle:
          * treat it like no proof, so the zap isn't offered again and paid twice.
+         * The wallet's own words go along, for the pill ([WalletWords]).
          */
         internal fun paymentAfterError(e: Exception): Payment =
-            if (NWCService.mayStillSettle(e)) Payment.Unconfirmed(walletSilent = false) else Payment.Failed(e)
+            if (NWCService.mayStillSettle(e)) {
+                Payment.Unconfirmed(walletSilent = false, walletSaid = (e as? NWCWalletException)?.let(WalletWords::of))
+            } else {
+                Payment.Failed(e)
+            }
 
         private const val TAG = "ZapSendService"
         private const val MAX_ZAP_SATS = 10_000_000
@@ -69,7 +74,7 @@ class ZapSendService @Inject constructor(
         /** [notPaid]: the wallet never paid (it was never asked, or refused), so trying again can't pay twice. */
         class PaymentFailed(val detail: String, val notPaid: Boolean = false) : ZapError("Payment failed: $detail")
         /** Sent, but the wallet never confirmed: not a failure. Its receipt may still light the bolt (ZapConfirm). */
-        class MayStillArrive : ZapError("Sent. Your wallet hasn't confirmed yet, so it may still arrive.")
+        class MayStillArrive(said: String? = null) : ZapError(said ?: "Sent. Your wallet hasn't confirmed yet, so it may still arrive.")
         /** The account was switched after the tap: the zap is not sent as the other one. */
         class AccountChanged : ZapError("The account changed before the zap was sent, so nothing was paid. Switch back and zap again.")
         /** A zap on this note is still pending; a second tap sends another (PendingZaps). */
@@ -79,8 +84,11 @@ class ZapSendService @Inject constructor(
     /** The outcome of asking the wallet, or of seeing the receipt first. */
     internal sealed interface Payment {
         data object Paid : Payment
-        /** [walletSilent]: the wallet never answered at all (no reply in the whole wait). */
-        data class Unconfirmed(val walletSilent: Boolean) : Payment
+        /**
+         * [walletSilent]: the wallet never answered at all (no reply in the whole wait).
+         * [walletSaid]: it answered with an error that may still settle; its words, cleaned.
+         */
+        data class Unconfirmed(val walletSilent: Boolean, val walletSaid: String? = null) : Payment
         data class Failed(val error: Exception) : Payment
     }
 
@@ -265,10 +273,11 @@ class ZapSendService @Inject constructor(
             }
             is Payment.Unconfirmed -> {
                 Log.i(TAG, "Zap sent, wallet unconfirmed; watching for its receipt")
+                val said = payment.walletSaid
                 if (receipt != null) {
-                    watchLate(receipt, claim, lock, noteId, notePubkey, amountSats, payment.walletSilent, wallet)
+                    watchLate(receipt, claim, lock, noteId, notePubkey, amountSats, payment.walletSilent, wallet, said)
                 }
-                Result.failure(ZapError.MayStillArrive())
+                Result.failure(ZapError.MayStillArrive(said?.let { WalletAppText.walletSaid(wallet.app, it) }))
             }
             is Payment.Failed -> {
                 claim.end()
@@ -345,7 +354,11 @@ class ZapSendService @Inject constructor(
      * Minibits that the push never woke, or Zeus swiped away), so a pill says so plainly instead of
      * "may still arrive" for good. A wallet that answered without proof keeps
      * the old quiet ending. With [wallet] unlinked since, nothing proves it never got the zap, so
-     * the pill says to check it, never "zap again".
+     * the pill says to check it, never "zap again". A wallet that answered with an error
+     * ([walletSaid], e.g. Zeus's "Rate limit exceeded") is given up on after
+     * [ZapConfirm.ERROR_RECEIPT_WATCH_MS] with a grey "not confirmed yet" pill; its hold on the
+     * note is left to run out by itself ([PendingZaps.PENDING_MS]), so zapping it again still asks
+     * first (INVALID_INVOICE can mean "payment in progress" in Zeus).
      */
     private fun watchLate(
         watch: ReceiptWatch,
@@ -356,14 +369,21 @@ class ZapSendService @Inject constructor(
         amountSats: Int,
         walletSilent: Boolean,
         wallet: PayingWallet,
+        walletSaid: String? = null,
     ) {
         scope.launch {
-            val seen = withTimeoutOrNull(ZapConfirm.RECEIPT_WATCH_MS) {
+            val watchMs = if (walletSaid != null) ZapConfirm.ERROR_RECEIPT_WATCH_MS else ZapConfirm.RECEIPT_WATCH_MS
+            val seen = withTimeoutOrNull(watchMs) {
                 while (!receiptSeen(watch)) delay(ZapConfirm.RECEIPT_POLL_MS)
                 true
             } == true
-            claim.end()
             val name = nostrService.profiles.value[notePubkey]?.bestName ?: notePubkey.take(8)
+            if (!seen && walletSaid != null) {
+                Log.i(TAG, "Zap the wallet answered with an error: no receipt, giving up")
+                notificationManager.zapNotConfirmed(name)
+                return@launch
+            }
+            claim.end()
             if (!seen) {
                 if (walletSilent) {
                     Log.i(TAG, "Zap never answered and no receipt")

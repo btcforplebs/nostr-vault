@@ -89,6 +89,7 @@ fun NotificationOverlay(
 @Composable
 private fun NotificationPill(notification: AppNotification, notificationManager: NotificationManager) {
     when (notification) {
+        // A pending pill's × and swipe only hide it: the receipt watch and the zap-again guard run on.
         is ZapNotification -> ZapPill(notification) { notificationManager.dismiss(notification.id) }
         is FollowNotification -> FollowPill(
             notification,

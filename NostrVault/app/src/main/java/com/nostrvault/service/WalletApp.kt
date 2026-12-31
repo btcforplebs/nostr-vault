@@ -48,6 +48,12 @@ object WalletAppText {
         else -> "${app.displayName} never got this zap. Open ${app.displayName} and zap again."
     }
 
+    /** The wallet answered a zap with an error that may still settle: its own words, on the pending pill. */
+    fun walletSaid(app: WalletApp, words: String): String = when (app) {
+        WalletApp.OTHER -> "Your wallet said: $words"
+        else -> "${app.displayName} said: $words"
+    }
+
     /** Under the balance: what the wallet's get_balance means, when it isn't the whole wallet. */
     fun spendableNote(app: WalletApp): String? = when (app) {
         WalletApp.ZEUS -> "Zeus shares what's left of the budget you gave Nostr Vault."

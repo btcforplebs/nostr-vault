@@ -70,6 +70,18 @@ class NotificationManager @Inject constructor() {
         scope.launch { markZapFailed(addZap(recipientName, amountSats), message) }
     }
 
+    /**
+     * A zap the wallet answered with an error and whose receipt didn't come in
+     * [com.nostrvault.service.ZapConfirm.ERROR_RECEIPT_WATCH_MS]: the app gives up and says so, in grey.
+     * Safe off the main thread.
+     */
+    fun zapNotConfirmed(recipientName: String) {
+        scope.launch {
+            val id = addZap(recipientName, 0)
+            markZapPending(id, "Zap to $recipientName not confirmed yet")
+        }
+    }
+
     /** Sent but unconfirmed, or "zap again?": a plain pill that times out, never an error (ZapConfirm). */
     fun markZapPending(id: String, message: String) {
         dismissJobs.remove(id)?.cancel()
