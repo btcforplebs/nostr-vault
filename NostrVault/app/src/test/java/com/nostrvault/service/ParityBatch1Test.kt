@@ -28,7 +28,7 @@ class ParityBatch1Test {
 
     @Test fun aZapWithAWalletErrorIsNotOfferedAgain() {
         assertEquals(
-            ZapSendService.Payment.Unconfirmed(walletSilent = false),
+            ZapSendService.Payment.Unconfirmed(walletSilent = false, walletSaid = "boom"),
             ZapSendService.paymentAfterError(NWCWalletException("INTERNAL", "boom")),
         )
         assertTrue(ZapSendService.paymentAfterError(NWCWalletException("INSUFFICIENT_BALANCE", "low")) is ZapSendService.Payment.Failed)

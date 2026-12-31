@@ -1,6 +1,10 @@
 package com.nostrvault.ui.notification
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -9,6 +13,17 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.composed
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -40,10 +55,17 @@ import com.nostrvault.ui.theme.NostrVaultIcons
 
 // ── Zap ──────────────────────────────────────────────────────────
 
-/** Sending and sent time out; a failed zap is an error and stays until tapped. */
+/**
+ * Sending and sent time out; a failed zap is an error and stays until tapped.
+ * A pending one has an × and goes with a swipe: [onTap] takes it down, nothing else.
+ */
 @Composable
 fun ZapPill(notification: ZapNotification, onTap: () -> Unit = {}) {
     val status = notification.status
+    if (status is ZapStatus.PENDING) {
+        PendingZapPill(status.message, onHide = onTap)
+        return
+    }
     val tone = when (status) {
         ZapStatus.SENDING -> PillTone.ACCENT
         ZapStatus.SUCCESS -> PillTone.SUCCESS
@@ -64,6 +86,63 @@ fun ZapPill(notification: ZapNotification, onTap: () -> Unit = {}) {
         maxLines = if (status is ZapStatus.FAILED || status is ZapStatus.PENDING) 2 else 1,
         onClick = if (status is ZapStatus.FAILED) onTap else null,
     )
+}
+
+/** The words on a pending zap pill's × (and its TalkBack action). */
+internal const val ZAP_PILL_HIDE = "Hide"
+
+/** Grey, the wallet's words or "may still arrive", with an × to hide it; a swipe hides it too. */
+@Composable
+private fun PendingZapPill(message: String, onHide: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(PillStyle.innerGap),
+        modifier = Modifier
+            .swipeToHide(onHide)
+            .pillCapsule(PillTone.NEUTRAL, vertical = 0.dp)
+            .semantics(mergeDescendants = true) {
+                customActions = listOf(CustomAccessibilityAction(ZAP_PILL_HIDE) { onHide(); true })
+            },
+    ) {
+        PillIcon(NostrVaultIcons.Zap)
+        PillText(message, maxLines = 2, modifier = Modifier.weight(1f, fill = false).padding(vertical = 10.dp))
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(44.dp)
+                .clickable(role = Role.Button, onClickLabel = ZAP_PILL_HIDE, onClick = onHide)
+                .semantics { contentDescription = ZAP_PILL_HIDE },
+        ) {
+            PillIcon(NostrVaultIcons.Dismiss)
+        }
+    }
+}
+
+/**
+ * Follows a drag; let go past 32 dp (up or to either side) and [onHide] runs, else it goes
+ * back. The lane's own exit plays as it goes; nothing animates here (check-motion).
+ */
+private fun Modifier.swipeToHide(onHide: () -> Unit): Modifier = composed {
+    var dx by remember { mutableFloatStateOf(0f) }
+    var dy by remember { mutableFloatStateOf(0f) }
+    val limit = with(LocalDensity.current) { 32.dp.toPx() }
+    val hide by rememberUpdatedState(onHide)
+    this
+        .graphicsLayer { translationX = dx; translationY = dy.coerceAtMost(0f) }
+        .pointerInput(Unit) {
+            detectDragGestures(
+                onDragEnd = {
+                    val gone = -dy > limit || kotlin.math.abs(dx) > limit
+                    dx = 0f; dy = 0f
+                    if (gone) hide()
+                },
+                onDragCancel = { dx = 0f; dy = 0f },
+            ) { change, drag ->
+                change.consume()
+                dx += drag.x
+                dy += drag.y
+            }
+        }
 }
 
 // ── Follow ───────────────────────────────────────────────────────
