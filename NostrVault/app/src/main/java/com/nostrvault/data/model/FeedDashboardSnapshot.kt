@@ -1,9 +1,14 @@
 package com.nostrvault.data.model
 
 import com.nostrvault.data.music.WavlakeLink
-import com.nostrvault.util.Bolt11
+import com.nostrvault.util.ZapDetail
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.longOrNull
 
-/** One event as the dashboard reads it. */
+/** One event as the dashboard reads it. Its signature is checked by whoever fetched it. */
 data class DashboardEvent(
     val id: String,
     val pubkey: String,
@@ -11,7 +16,21 @@ data class DashboardEvent(
     val createdAt: Long,
     val content: String,
     val tags: List<List<String>>,
-)
+) {
+    companion object {
+        fun from(event: JsonObject): DashboardEvent? {
+            fun str(key: String) = (event[key] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
+            return DashboardEvent(
+                id = str("id") ?: return null,
+                pubkey = str("pubkey") ?: return null,
+                kind = (event["kind"] as? JsonPrimitive)?.intOrNull ?: return null,
+                createdAt = (event["created_at"] as? JsonPrimitive)?.longOrNull ?: return null,
+                content = str("content") ?: "",
+                tags = ZapDetail.parseTags(event["tags"]),
+            )
+        }
+    }
+}
 
 /**
  * The feed dashboard: what your follows did in the last 24 hours, every card
@@ -21,7 +40,7 @@ data class DashboardEvent(
 data class FeedDashboardSnapshot(
     val posts: Int = 0,
     val activePeople: Int = 0,
-    val satsReceived: Long = 0,
+    val zaps: ZapDay = ZapDay(),
     val newFollowers: Int = 0,
     val live: List<LiveStream> = emptyList(),
     /** Authors by post count, most first. */
@@ -70,7 +89,7 @@ data class FeedDashboardSnapshot(
 
         fun build(
             events: List<DashboardEvent>,
-            zapReceipts: List<DashboardEvent>,
+            zaps: ZapDay,
             followers: FollowerSnapshot?,
             follows: Set<String>,
             owner: String,
@@ -170,16 +189,6 @@ data class FeedDashboardSnapshot(
                 tile(FeedMode.MUSIC, FeedMode.MUSIC.displayName, music) { null },
             )
 
-            // Sats: each receipt counted once; an unreadable invoice counts nothing.
-            var sats = 0L
-            val receiptIds = HashSet<String>()
-            for (r in zapReceipts) {
-                if (r.kind != ZAP_RECEIPT_KIND || r.createdAt < since || !receiptIds.add(r.id)) continue
-                if (r.tags.none { it.size >= 2 && it[0] == "p" && it[1] == owner }) continue
-                val bolt11 = firstTag("bolt11", r.tags) ?: continue
-                sats += Bolt11.satsOrNull(bolt11) ?: continue
-            }
-
             // The relay's ledger, not raw kind 3s: a refollow bot republishing
             // its list is not a new follower (#393). In-web only: someone
             // outside the web is listed under Followers' ··· filter, not counted.
@@ -188,7 +197,7 @@ data class FeedDashboardSnapshot(
             return FeedDashboardSnapshot(
                 posts = posts,
                 activePeople = postsBy.size,
-                satsReceived = sats,
+                zaps = zaps.hiding(blocked),
                 newFollowers = newFollowers,
                 live = liveByAddress.values.sortedWith(
                     compareByDescending<LiveStream> { it.participants ?: 0 }.thenByDescending { it.createdAt },

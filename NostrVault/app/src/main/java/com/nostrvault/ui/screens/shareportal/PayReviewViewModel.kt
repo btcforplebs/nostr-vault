@@ -47,6 +47,7 @@ class PayReviewViewModel @Inject constructor(
     private val nostrService: NostrService,
     private val configStore: ConfigStore,
     private val walletStatus: com.nostrvault.service.WalletStatus,
+    private val sentZaps: com.nostrvault.service.SentZapLog,
 ) : ViewModel() {
     private val attempts = PayShareAttempts(context.getSharedPreferences("share_portal_pay", Context.MODE_PRIVATE))
 
@@ -156,9 +157,11 @@ class PayReviewViewModel @Inject constructor(
             if (!isActive(intent)) return@run ACCOUNT_CHANGED
             // Asked again: signing and the invoice took seconds, and another card of this share may have paid.
             if (attempts.state(intent.id) != null) return@run ALREADY_TRIED
+            val payer = nostrService.npubToHex(account(intent))
             // From here on a retry could pay twice: the card never offers one.
             attempts.mark(intent.id, PayShareAttempts.State.TRIED)
             nwcService.payInvoice(invoice, started = wallet)
+            if (zapRequest != null && payer != null) sentZaps.paid(payer, invoice, amountMsat / 1000)
             attempts.mark(intent.id, PayShareAttempts.State.PAID)
             _done.value = "Sent ${"%,d".format(amountMsat / 1000)} sats."
             null

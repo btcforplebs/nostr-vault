@@ -36,6 +36,8 @@ class ZapSendService @Inject constructor(
     private val notificationManager: NotificationManager,
     /** Whether a wallet is linked (D-W1). Null (tests) falls back to the NWC link. */
     private val walletStatus: WalletStatus? = null,
+    /** This phone's log of zaps that were paid, for the dashboard. Null in tests that don't look at it. */
+    private val sentZaps: SentZapLog? = null,
 ) {
     /** Zaps waiting on their wallet or receipt ([PendingZaps]). */
     internal val pendingZaps = PendingZaps()
@@ -255,6 +257,7 @@ class ZapSendService @Inject constructor(
             Payment.Paid -> {
                 Log.i(TAG, "Zap paid ($amountSats sats)")
                 claim.end()
+                sentZaps?.paid(lock.hex, invoice, amountSats.toLong())
                 // Optimistic local bump; the real kind-9735 receipt overwrites this
                 // when the engagement subscriptions next ingest it.
                 feedService.zapNote(noteId, amountSats.toLong())
@@ -263,7 +266,7 @@ class ZapSendService @Inject constructor(
             is Payment.Unconfirmed -> {
                 Log.i(TAG, "Zap sent, wallet unconfirmed; watching for its receipt")
                 if (receipt != null) {
-                    watchLate(receipt, claim, noteId, notePubkey, amountSats, payment.walletSilent, wallet)
+                    watchLate(receipt, claim, lock, noteId, notePubkey, amountSats, payment.walletSilent, wallet)
                 }
                 Result.failure(ZapError.MayStillArrive())
             }
@@ -347,6 +350,7 @@ class ZapSendService @Inject constructor(
     private fun watchLate(
         watch: ReceiptWatch,
         claim: PendingZaps.Claim,
+        lock: PostingAccount.Lock,
         noteId: String,
         notePubkey: String,
         amountSats: Int,
@@ -369,6 +373,7 @@ class ZapSendService @Inject constructor(
                 return@launch
             }
             Log.i(TAG, "Zap confirmed by its receipt")
+            sentZaps?.paid(lock.hex, watch.invoice, amountSats.toLong())
             feedService.zapNote(noteId, amountSats.toLong())
             notificationManager.zapConfirmedLater(name, amountSats)
         }

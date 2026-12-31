@@ -31,10 +31,9 @@ class FeedDashboardSnapshotTest {
 
     private fun build(
         events: List<DashboardEvent>,
-        zaps: List<DashboardEvent> = emptyList(),
         followers: FollowerSnapshot? = null,
         blocked: Set<String> = emptySet(),
-    ) = FeedDashboardSnapshot.build(events, zaps, followers, follows, me, blocked, since, now)
+    ) = FeedDashboardSnapshot.build(events, ZapDay(), followers, follows, me, blocked, since, now)
 
     @Test
     fun `posts and people count only follows, inside the window, once each`() {
@@ -124,24 +123,6 @@ class FeedDashboardSnapshotTest {
         val tile = s.tiles.single { it.mode == FeedMode.MARKETPLACE }
         assertEquals(1, tile.count)
         assertEquals("Bike, cheaper", tile.preview)
-    }
-
-    @Test
-    fun `sats add up receipts to me inside the window`() {
-        fun receipt(invoice: String, p: String = me, at: Long = now - 60) =
-            event(stranger, kind = 9735, content = "", createdAt = at, tags = listOf(listOf("p", p), listOf("bolt11", invoice)))
-        val dup = receipt("lnbc210n1p4fakabc")
-        val s = build(
-            emptyList(),
-            zaps = listOf(
-                dup, dup,
-                receipt("lnbc1000n1p4fakabc"),
-                receipt("lnbc5000n1p4fakabc", p = alice),
-                receipt("lnbc5000n1p4fakabc", at = since - 1),
-                receipt("not-an-invoice"),
-            ),
-        )
-        assertEquals(121L, s.satsReceived)
     }
 
     @Test

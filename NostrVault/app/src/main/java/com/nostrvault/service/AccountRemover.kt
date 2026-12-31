@@ -22,7 +22,7 @@ import javax.inject.Singleton
 
 /**
  * Removes an added account and everything this phone kept for it: its key, messages, unsent group messages,
- * streaming switch and opened profiles.
+ * streaming switch, log of sent zaps and opened profiles.
  *
  * What was asked is written down first ([AccountRemovals]), so a removal the app was killed in the middle of is
  * finished at the next start ([finishCutOff]). Only that note, together with an account list that no longer has the
@@ -121,6 +121,7 @@ class AccountRemover @Inject constructor(
         val copiesClean = io { ConfigCopies.forget(context.filesDir, npub, hex, configStore.publicKeyOf) }
         io { WotAccountFiles.forget(context.filesDir, hex) }
         io { com.nostrvault.service.groups.GroupsFeedFiles.forget(context.filesDir, hex) }
+        io { SentZapLog.forget(context.filesDir, hex) }
         // The profiles it opened, kept on disk for quick reopening, go with it.
         io { ProfilePageCache.shared.forget(hex) }
         messagesGone?.join()

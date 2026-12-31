@@ -1,5 +1,6 @@
 package com.nostrvault.ui.screens.feed
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -11,6 +12,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -27,6 +29,7 @@ import com.nostrvault.data.model.FeedDashboardSnapshot
 import com.nostrvault.data.model.FeedMode
 import com.nostrvault.data.model.FeedProfile
 import com.nostrvault.data.model.LiveStream
+import com.nostrvault.data.model.ZapDay
 import com.nostrvault.ui.components.AvatarImage
 import com.nostrvault.ui.theme.*
 
@@ -43,24 +46,38 @@ fun FeedDashboardScreen(
     onProfileClick: (String) -> Unit,
     onNoteClick: (String) -> Unit,
     onHashtagClick: (String) -> Unit,
-    /** Opens the Relay tab: on Zaps Received, on Followers, or as it was. */
+    /** Opens the Relay tab: on Zaps Received or Given, on Followers, or as it was. */
     onOpenVault: (VaultTarget) -> Unit,
     viewModel: FeedDashboardViewModel = hiltViewModel(),
 ) {
     val snapshot by viewModel.snapshot.collectAsState()
+    val zapPosts by viewModel.zapPosts.collectAsState()
+    var zapsOpen by rememberSaveable { mutableStateOf(false) }
+    var zapSide by rememberSaveable { mutableStateOf(ZapSide.TO_YOU) }
+    val scroll = rememberScrollState()
+    LaunchedEffect(Unit) { viewModel.loadIfNeeded() }
     val isLoading by viewModel.isLoading.collectAsState()
     val followSetIsEmpty by viewModel.followSetIsEmpty.collectAsState()
     val profiles by viewModel.profiles.collectAsState()
     val events by viewModel.loadedEventsCount.collectAsState()
     val wot by viewModel.wotPubkeys.collectAsState()
-    // Four across only where it fits; a phone gets 2×2 so nothing is cut off.
     val isWide = LocalConfiguration.current.screenWidthDp >= 600
     val openFeed: (FeedMode) -> Unit = { mode ->
         viewModel.openOnFollowing(mode)
         onOpenFeed()
     }
 
-    Scaffold(
+    // The zaps behind the pill, a page of the dashboard: going back lands where you left it.
+    BackHandler(enabled = zapsOpen) { zapsOpen = false }
+    MotionSwap(zapsOpen) { isPage -> if (isPage) {
+        LaunchedEffect(snapshot?.zaps) { viewModel.loadZapDetails() }
+        ZapDayPage(
+            day = snapshot?.zaps ?: ZapDay(), side = zapSide, onSide = { zapSide = it }, profiles = profiles, posts = zapPosts,
+            isLoading = isLoading, onRefresh = viewModel::refresh, onBack = { zapsOpen = false },
+            onNoteClick = onNoteClick, onProfileClick = onProfileClick,
+            onSeeAll = { onOpenVault(if (it == ZapSide.TO_YOU) VaultTarget.ZAPS else VaultTarget.ZAPS_GIVEN) },
+        )
+    } else Scaffold(
         topBar = {
             TopAppBar(
                 title = {
@@ -93,7 +110,7 @@ fun FeedDashboardScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(scroll)
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
@@ -108,7 +125,8 @@ fun FeedDashboardScreen(
                         }
                     }
                     else -> {
-                        StatsGrid(s, isWide, openFeed, onOpenVault)
+                        StatsGrid(s, openFeed, onOpenVault)
+                        ZapsCard(s.zaps, onOpen = { zapSide = it; zapsOpen = true }, onRetry = viewModel::refresh)
                         if (s.live.isNotEmpty()) LiveCard(s.live, profiles) { openFeed(FeedMode.LIVE) }
                         if (s.mostActive.isNotEmpty()) MostActiveCard(s.mostActive, profiles, isWide, onProfileClick) { openFeed(FeedMode.FOLLOWING) }
                         if (s.popular.isNotEmpty()) PopularCard(s.popular, profiles, onNoteClick)
@@ -139,22 +157,21 @@ fun FeedDashboardScreen(
                 }
             }
         }
-    }
+    } }
 }
 
-enum class VaultTarget { VAULT, ZAPS, FOLLOWERS }
+/** [ZAPS] opens Zaps on Received, [ZAPS_GIVEN] on Given. */
+enum class VaultTarget { VAULT, ZAPS, ZAPS_GIVEN, FOLLOWERS }
 
 @Composable
 private fun StatsGrid(
     s: FeedDashboardSnapshot,
-    isWide: Boolean,
     openFeed: (FeedMode) -> Unit,
     onOpenVault: (VaultTarget) -> Unit,
 ) {
     val stats = listOf<@Composable (Modifier) -> Unit>(
         { m -> StatTile(s.posts.toLong(), if (s.posts == 1) "post" else "posts", NostrVaultIcons.Reply, Color(0xFF0A84FF), m) { openFeed(FeedMode.FOLLOWING) } },
         { m -> StatTile(s.activePeople.toLong(), "people posted", NostrVaultIcons.People, Color(0xFF30D158), m) { openFeed(FeedMode.FOLLOWING) } },
-        { m -> StatTile(s.satsReceived, "sats to you", NostrVaultIcons.Zap, Color(0xFFFF9F0A), m) { onOpenVault(VaultTarget.ZAPS) } },
         { m ->
             StatTile(
                 s.newFollowers.toLong(), if (s.newFollowers == 1) "new follower" else "new followers",
@@ -162,7 +179,8 @@ private fun StatsGrid(
             ) { onOpenVault(VaultTarget.FOLLOWERS) }
         },
     )
-    val perRow = if (isWide) 4 else 2
+    // Three across, or one per line once the text is too big for a third of the screen.
+    val perRow = if (isLargeText()) 1 else 3
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         stats.chunked(perRow).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.height(IntrinsicSize.Min)) {
@@ -187,14 +205,14 @@ private fun StatTile(
             .clip(RoundedCornerShape(12.dp))
             .background(SecondaryGroupedBg)
             .clickable(onClick = onClick)
-            .padding(12.dp)
+            .padding(10.dp)
             .semantics(mergeDescendants = true) {},
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(18.dp))
         Text(prefix + compactCount(value), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
             color = PrimaryText, maxLines = 1)
-        Text(label, style = MaterialTheme.typography.bodySmall, color = SecondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(label, style = MaterialTheme.typography.bodySmall, color = SecondaryText, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 

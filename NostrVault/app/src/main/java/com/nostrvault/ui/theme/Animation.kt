@@ -373,6 +373,10 @@ object Motion {
     // Scrolling
     // ---------------------------------------------------------------------
 
+    /** A picture of a number filling in, once, when it first shows ([rememberFillOnce]): half a second, easing out. */
+    fun <T> fillOnce(): FiniteAnimationSpec<T> =
+        tween(durationMillis = 550, delayMillis = 100, easing = CubicBezierEasing(0.3f, 0.9f, 0.3f, 1f))
+
     /** Up to the top of a list; at once under Reduce Motion. */
     suspend fun toTop(list: LazyListState) = if (isReduced) list.scrollToItem(0) else list.animateScrollToItem(0)
     suspend fun toTop(grid: LazyGridState) = if (isReduced) grid.scrollToItem(0) else grid.animateScrollToItem(0)

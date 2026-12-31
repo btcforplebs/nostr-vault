@@ -8,12 +8,16 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
@@ -149,3 +153,19 @@ fun <T> MotionSwap(page: T, modifier: Modifier = Modifier, content: @Composable 
 
 /** A row of a lazy list that glides to its new place when the order changes. Under Reduce Motion it is just there. */
 fun LazyItemScope.motionItem(): Modifier = if (Motion.isReduced) Modifier else Modifier.animateItem()
+
+/**
+ * 0 to 1 once, when the surface first shows, and 1 from then on, also after
+ * leaving and coming back. Under Reduce Motion it is 1 at once. Read it while
+ * drawing, so a frame doesn't recompose.
+ */
+@Composable
+fun rememberFillOnce(): State<Float> {
+    var played by rememberSaveable { mutableStateOf(Motion.isReduced) }
+    val fill = remember { Animatable(if (played) 1f else 0f) }
+    LaunchedEffect(Unit) {
+        fill.animateTo(1f, Motion.fillOnce())
+        played = true
+    }
+    return fill.asState()
+}

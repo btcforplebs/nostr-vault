@@ -227,7 +227,7 @@ class PayingWalletTest {
         val prefs = FakePrefs()
         fun card() = PayReviewViewModel(
             mockk(relaxed = true) { every { getSharedPreferences(any(), any()) } returns prefs },
-            nwc, mockk(relaxed = true), store, mockk(relaxed = true),
+            nwc, mockk(relaxed = true), store, mockk(relaxed = true), mockk(relaxed = true),
         )
         val share = mockk<ShareIntent>(relaxed = true) { every { id } returns "share"; every { account } returns null }
         val target = mockk<PayShareTarget>(relaxed = true)

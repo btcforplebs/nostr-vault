@@ -149,7 +149,8 @@ class ZapConfirmTest {
     private val config = mockk<ConfigStore>()
     private val feed = mockk<FeedService>(relaxed = true)
     private val notifications = mockk<NotificationManager>(relaxed = true)
-    private val service = ZapSendService(nostr, nwc, config, feed, notifications)
+    private val sentZaps = mockk<SentZapLog>(relaxed = true)
+    private val service = ZapSendService(nostr, nwc, config, feed, notifications, sentZaps = sentZaps)
 
     @Before fun setUp() {
         every { config.config } returns MutableStateFlow(
@@ -182,6 +183,7 @@ class ZapConfirmTest {
         val result = service.zapNote(noteId, author, 21)
         assertTrue(result.isSuccess)
         verify(exactly = 1) { feed.zapNote(noteId, 21) }
+        verify(exactly = 1) { sentZaps.paid(any(), invoice, 21) }
         // The signed zap request goes along with the payment (NIP-47 metadata.nostr).
         coVerify(exactly = 1) { nwc.payInvoice(invoice, match { it != null }, any(), any()) }
     }
@@ -197,6 +199,7 @@ class ZapConfirmTest {
         assertTrue(result.exceptionOrNull() is ZapSendService.ZapError.MayStillArrive)
         verify(timeout = 15_000, exactly = 1) { feed.zapNote(noteId, 21) }
         verify(timeout = 5_000) { notifications.zapConfirmedLater(any(), 21) }
+        verify(exactly = 1) { sentZaps.paid(any(), invoice, 21) }
     }
 
     @Test fun `no preimage and no receipt stays may-still-arrive and lights nothing`() = runBlocking {
@@ -205,6 +208,7 @@ class ZapConfirmTest {
         val result = service.zapNote(noteId, author, 21)
         assertTrue(result.exceptionOrNull() is ZapSendService.ZapError.MayStillArrive)
         verify(exactly = 0) { feed.zapNote(any(), any()) }
+        verify(exactly = 0) { sentZaps.paid(any(), any(), any()) }
     }
 
     @Test fun `zapping a note with one pending asks first, then a second tap pays again`() = runBlocking {
@@ -224,6 +228,7 @@ class ZapConfirmTest {
         val result = service.zapNote(noteId, author, 21)
         assertTrue(result.exceptionOrNull() is ZapSendService.ZapError.PaymentFailed)
         assertFalse(service.pendingZaps.isPending(noteId))
+        verify(exactly = 0) { sentZaps.paid(any(), any(), any()) }
     }
 
     /** An unconfirmed zap, then a confirmed second one that ends by [second]. Returns the third tap's answer. */
@@ -324,6 +329,13 @@ class ZapConfirmTest {
         active = accountA
         assertTrue("back on the account, the same tap pays", service.zapNote(noteId, author, 21).isSuccess)
         coVerify(exactly = 1) { nwc.payInvoice(any(), any(), any(), any()) }
+    }
+
+    @Test fun `a paid zap goes in the log of the account that tapped, also after a switch`() = runBlocking {
+        accounts()
+        coEvery { nwc.payInvoice(any(), any(), any(), any()) } coAnswers { active = accountB; "preimage" }
+        assertTrue(service.zapNote(noteId, author, 21).isSuccess)
+        verify(exactly = 1) { sentZaps.paid(accountA.hex, invoice, 21) }
     }
 
     @Test fun `a switch during the address lookup never sends the zap as the other account`() = runBlocking {

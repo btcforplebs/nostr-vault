@@ -139,6 +139,13 @@ class AccountRemoverTest {
         assertOnlyThatOneGone("after the next start", Run().start())
     }
 
+    @Test fun `a removal takes the log of sent zaps, and only that account's`() {
+        fun zaps(hex: String) = File(filesDir, "${SentZapLog.FOLDER}/$hex.json")
+        for (hex in listOf(other, gone)) zaps(hex).apply { parentFile!!.mkdirs(); writeText("[]") }
+        app.remove(gone)
+        assertEquals(listOf(true, false), listOf(other, gone).map { zaps(it).exists() })
+    }
+
     @Test fun `killed at any step, the next start finishes it`() {
         for (at in listOf("messages", "groups", "stream", "first key", "second key", "profiles")) {
             app = Run()
