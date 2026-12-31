@@ -19,6 +19,15 @@ extension DMService {
         let onDelivered: () -> Void
         /// Sends the same message again to some members (Try again).
         let resend: ([String]) async throws -> Void
+        /// Sends a member's already signed wrap to one relay (both rounds).
+        let publish: (String, String, @escaping (Bool) -> Void) -> Void
+        /// Per member: every relay their wrap went to, and how many were their own.
+        var tried: [String: [String]]
+        let theirs: [String: Int]
+        /// 1, then 2 once the second round began (DMService+RoomSecondRound).
+        var round = 1
+        /// The first round's failure, while the second round's lookup runs.
+        var lookingUp: DMRoomDelivery.Outcome?
     }
 
     /// More people than this is not a chat any client sends to one by one;
@@ -86,13 +95,18 @@ extension DMService {
         // ── Step 3: each member's relays; your copy once all took it ──
         Task { [weak self] in
             guard let self else { return }
-            // One relay-list call for every member, then each member's pick,
-            // all inside one 4 s wait for lists not cached yet.
+            // Saved lists not checked for a day are looked up first, all at
+            // once (DMRelayRefresh rule 1). Then one relay-list call for
+            // every member and each member's pick, all inside one 4 s wait
+            // for lists not cached yet.
+            await DMRelayListDates.shared.refreshStale(recipients)
             let deadline = Date().addingTimeInterval(DMRelayWait.cap)
             let asked = await self.askRecipientRelayLists(recipients, deadline: deadline)
             let found = await withTaskGroup(of: (String, [String]).self) { group in
                 for recipient in recipients {
-                    group.addTask { (recipient, await self.fetchRecipientDMRelays(recipient, asked: asked, deadline: deadline)) }
+                    group.addTask {
+                        (recipient, await self.fetchRecipientDMRelays(recipient, asked: asked, deadline: deadline, refreshed: true))
+                    }
                 }
                 var out: [String: [String]] = [:]
                 for await (member, relays) in group { out[member] = relays }
@@ -104,58 +118,28 @@ extension DMService {
                 (member: $0, relays: found[$0] ?? [],
                  theirs: DMRoomDelivery.theirRelayCount(dmInbox: nostr.dmRelayLists[$0], inbox: nostr.relayLists[$0]))
             }
-            let answer = self.beginRoomDelivery(
-                messageId: message.id, conversation: room, account: ownHexPubkey,
-                relayCounts: lookups.map { ($0.member, $0.theirs) }, resend: resend
-            ) { [weak self] in
-                guard let self else { return }
-                if self.switchGeneration == generation { self.publishToInbox(selfWrap) }
-                for relayURL in ownRelays {
-                    self.publishAuthenticated(selfWrap, url: relayURL, sender: ownHexPubkey)
-                }
-            }
-            for (member, relays, _) in lookups {
-                guard let event = wraps[member] else { continue }
-                for relayURL in relays {
-                    self.publishAuthenticated(event, url: relayURL, sender: ownHexPubkey) { accepted, _ in
-                        answer(member, accepted)
+            let tally = DMRoomDelivery(relayCounts: lookups.map { ($0.member, $0.theirs) })
+            self.roomDeliveries[message.id] = PendingRoomDelivery(
+                tally: tally, conversation: room, account: ownHexPubkey,
+                onDelivered: { [weak self] in
+                    guard let self else { return }
+                    if self.switchGeneration == generation { self.publishToInbox(selfWrap) }
+                    for relayURL in ownRelays {
+                        self.publishAuthenticated(selfWrap, url: relayURL, sender: ownHexPubkey)
                     }
-                }
-            }
+                },
+                resend: resend,
+                publish: { [weak self] member, relayURL, answer in
+                    guard let event = wraps[member] else { return answer(false) }
+                    self?.publishAuthenticated(event, url: relayURL, sender: ownHexPubkey) { accepted, _ in answer(accepted) }
+                },
+                tried: Dictionary(uniqueKeysWithValues: lookups.map { ($0.member, $0.relays) }),
+                theirs: Dictionary(uniqueKeysWithValues: lookups.map { ($0.member, $0.theirs) }))
+            self.beginRoomDelivery(message.id, to: lookups.map { ($0.member, $0.relays) })
         }
     }
 
-    /// Starts the tally for a group-chat message; returns where each relay's
-    /// answer goes (the member it was for, and whether it took it).
-    private func beginRoomDelivery(messageId: String, conversation: String, account: String,
-                                   relayCounts: [(String, Int)], resend: @escaping ([String]) async throws -> Void,
-                                   onDelivered: @escaping () -> Void) -> (String, Bool) -> Void {
-        let tally = DMRoomDelivery(relayCounts: relayCounts.map { (member: $0.0, relays: $0.1) })
-        roomDeliveries[messageId] = PendingRoomDelivery(tally: tally, conversation: conversation, account: account,
-                                                        onDelivered: onDelivered, resend: resend)
-        if let outcome = tally.outcome {
-            settleRoom(messageId, outcome)
-            return { _, _ in }
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + DMDelivery.deadline) { [weak self] in
-            Task { @MainActor in
-                guard let self, var pending = self.roomDeliveries[messageId] else { return }
-                let outcome = pending.tally.expire()
-                self.roomDeliveries[messageId] = pending
-                if let outcome { self.settleRoom(messageId, outcome) }
-            }
-        }
-        return { [weak self] member, accepted in
-            Task { @MainActor in
-                guard let self, var pending = self.roomDeliveries[messageId] else { return }
-                let outcome = pending.tally.record(member, accepted: accepted)
-                self.roomDeliveries[messageId] = pending
-                if let outcome { self.settleRoom(messageId, outcome) }
-            }
-        }
-    }
-
-    private func settleRoom(_ messageId: String, _ outcome: DMRoomDelivery.Outcome) {
+    func settleRoom(_ messageId: String, _ outcome: DMRoomDelivery.Outcome) {
         guard let pending = roomDeliveries.removeValue(forKey: messageId) else { return }
         let state: DMSendState?
         let failure: String?

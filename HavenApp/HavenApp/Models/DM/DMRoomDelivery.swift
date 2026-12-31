@@ -18,13 +18,26 @@ struct DMRoomDelivery {
     private var settled: [String: DMDelivery.Outcome] = [:]
     private(set) var outcome: Outcome?
 
-    init(relayCounts: [(member: String, relays: Int)]) {
+    /// `earlier`: a second round (DMRelayRefresh rule 7), for the members
+    /// the first one missed: how many relays each was already sent to, and
+    /// why that failed. A member with no relay left keeps that reason.
+    init(relayCounts: [(member: String, relays: Int)], earlier: [String: (relays: Int, why: String)] = [:]) {
         members = relayCounts.map(\.member)
         for (member, relays) in relayCounts {
-            let tally = DMDelivery(relayCount: relays)
+            if relays == 0, let first = earlier[member] {
+                settled[member] = .failed(first.why)
+                continue
+            }
+            let tally = DMDelivery(relayCount: relays, earlier: earlier[member]?.relays ?? 0)
             if let done = tally.outcome { settled[member] = done } else { each[member] = tally }
         }
         decide()
+    }
+
+    /// Why `member` was missed, once the message is decided (nil: they got it).
+    func reason(for member: String) -> String? {
+        if case .failed(let why)? = settled[member] { return why }
+        return nil
     }
 
     /// One of `member`'s relays answered. Returns the outcome only on the

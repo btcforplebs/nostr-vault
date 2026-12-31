@@ -168,8 +168,13 @@ extension DMService {
             // Already signed by the account that wrote it: it goes out even if
             // the account changes during the lookup.
             let rRelays = await self.fetchRecipientDMRelays(recipientHexPubkey)
-            let answer = self.beginDelivery(messageId: message.id, conversation: recipientHexPubkey,
-                                            account: ownHexPubkey, relayCount: rRelays.count) { [weak self] in
+            // If they all fail, the same wrap goes to the relays of a fresh
+            // lookup (DMRelayRefresh rule 2): never signed or wrapped again.
+            self.deliver(messageId: message.id, conversation: recipientHexPubkey, account: ownHexPubkey,
+                         recipient: recipientHexPubkey, relays: rRelays,
+                         publish: { [weak self] relayURL, answer in
+                self?.publishAuthenticated(giftWrap, url: relayURL, sender: ownHexPubkey) { accepted, _ in answer(accepted) }
+            }, onDelivered: { [weak self] in
                 guard let self else { return }
                 // The device's inbox connection belongs to whichever account is loaded.
                 if self.switchGeneration == generation {
@@ -179,10 +184,7 @@ extension DMService {
                 for relayURL in ownRelays {
                     self.publishAuthenticated(selfGiftWrap, url: relayURL, sender: ownHexPubkey)
                 }
-            }
-            for relayURL in rRelays {
-                self.publishAuthenticated(giftWrap, url: relayURL, sender: ownHexPubkey) { accepted, _ in answer(accepted) }
-            }
+            })
         }
     }
 
@@ -260,8 +262,12 @@ extension DMService {
             let rRelays = await recipientRelays
             let oRelays = await ownRelays
 
-            let answer = self.beginDelivery(messageId: message.id, conversation: recipientHexPubkey,
-                                            account: ownHexPubkey, relayCount: rRelays.count) { [weak self] in
+            // The same signed event again if they all fail (DMRelayRefresh rule 2).
+            self.deliver(messageId: message.id, conversation: recipientHexPubkey, account: ownHexPubkey,
+                         recipient: recipientHexPubkey, relays: rRelays,
+                         publish: { [weak self] relayURL, answer in
+                self?.fireAndForgetPublish(event, url: relayURL) { accepted in answer(accepted) }
+            }, onDelivered: { [weak self] in
                 guard let self else { return }
                 if self.switchGeneration == generation, let inboxURL {
                     self.fireAndForgetPublish(event, url: inboxURL)
@@ -269,10 +275,7 @@ extension DMService {
                 for relayURL in oRelays where !rRelays.contains(relayURL) {
                     self.fireAndForgetPublish(event, url: relayURL)
                 }
-            }
-            for relayURL in rRelays {
-                self.fireAndForgetPublish(event, url: relayURL) { accepted in answer(accepted) }
-            }
+            })
         }
     }
 }

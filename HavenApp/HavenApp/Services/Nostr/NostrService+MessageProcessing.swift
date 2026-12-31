@@ -117,9 +117,14 @@ extension NostrService {
                 DispatchQueue.main.async { [weak self] in
                     guard let self = self else { return }
                     self.dmRelaysInFlight.remove(pubkey)
-                    guard RelayDraft.keepsDMList(signed: signed, createdAt: createdAt, than: self.dmRelayListCreatedAt[pubkey]) else { return }
+                    // Someone else's saved list keeps its date across launches, so an
+                    // older copy can't replace it after a restart (DMRelayRefresh rule 4).
+                    let held = self.dmRelayListCreatedAt[pubkey] ?? DMRelayListDates.shared.listDate(pubkey)
+                    guard RelayDraft.keepsDMList(signed: signed, createdAt: createdAt, than: held) else { return }
+                    let before = self.dmRelayLists[pubkey]
                     self.dmRelayListCreatedAt[pubkey] = createdAt
                     self.dmRelayLists[pubkey] = RelayDraft.heldDMs(afterSigned: dmRelays)
+                    DMRelayListDates.shared.filed(pubkey, date: createdAt, relays: dmRelays, over: before)
                     self.saveProfilesThrottled()
                 }
                 return

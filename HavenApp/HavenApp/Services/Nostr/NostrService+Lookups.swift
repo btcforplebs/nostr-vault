@@ -13,6 +13,18 @@ extension NostrService {
         return (ProfileRepository.parseDMRelayListTags(winner.tags), winner.created_at)
     }
 
+    /// A contact's newest signed kind 10050 for a message send (DMRelayRefresh,
+    /// issue 4529): asked of your write and read relays, the two index relays
+    /// and their own write relays, never of the engine's directory. Also says
+    /// how many relays answered, so no answer at all isn't taken for a check.
+    func lookupDMRelayList(for pubkey: String, timeout: TimeInterval) async -> DMRelayLookup {
+        let found = await lookupNewestReplaceable(kind: 10050, for: pubkey,
+                                                  alsoAsk: ConfigService.shared.config.readRelays + DMRelayRefresh.indexRelays,
+                                                  timeout: timeout)
+        return DMRelayLookup(relays: found.event.map { ProfileRepository.parseDMRelayListTags($0.tags) },
+                             date: found.event?.created_at ?? 0, answered: found.answered)
+    }
+
     /// The newest signed replaceable event of `kind` by `pubkey` across the
     /// blastr relays, the account's cached outbox relays and `alsoAsk`, or nil
     /// if none answered within the timeout. Asks fresh: the profile caches can

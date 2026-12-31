@@ -17,7 +17,9 @@ struct DMDelivery {
     /// never connects never answers, so without this the bubble could say
     /// "Sending…" for good. Longer than one relay's own wait: 15 s in all for
     /// NIP-17, and for NIP-04 10 s that only start once the socket connects.
-    static let deadline: TimeInterval = 30
+    /// It was 30 s; it now also fits the second round (DMRelayRefresh rule
+    /// 2): 15 s, the 6 s lookup, and 15 s more.
+    static let deadline: TimeInterval = 40
 
     static func noRelays() -> String { "Not delivered: no relays found for them." }
 
@@ -28,12 +30,16 @@ struct DMDelivery {
     static let timedOut = "Not delivered: their relays didn't answer."
 
     private let relayCount: Int
+    /// Relays an earlier round already went to, which all refused: counted
+    /// in the "none of their N relays" text of a second round.
+    private let earlier: Int
     private var answered = 0
     private(set) var outcome: Outcome?
 
-    init(relayCount: Int) {
+    init(relayCount: Int, earlier: Int = 0) {
         self.relayCount = relayCount
-        if relayCount == 0 { outcome = .failed(Self.noRelays()) }
+        self.earlier = earlier
+        if relayCount == 0 { outcome = .failed(earlier == 0 ? Self.noRelays() : Self.noneTookIt(earlier)) }
     }
 
     /// Records one relay's answer. Returns the outcome only on the answer that
@@ -44,7 +50,7 @@ struct DMDelivery {
         if accepted {
             outcome = .delivered
         } else if answered >= relayCount {
-            outcome = .failed(Self.noneTookIt(relayCount))
+            outcome = .failed(Self.noneTookIt(relayCount + earlier))
         }
         return outcome
     }
