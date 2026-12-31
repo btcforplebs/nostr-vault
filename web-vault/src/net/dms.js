@@ -15,10 +15,11 @@ import * as nip44 from "nostr-tools/nip44"
 import { normalizeURL } from "nostr-tools/utils"
 import { deviceKey, routeClient } from "../haven/vault.js"
 import { pool, DEFAULT_RELAYS, isLoopback, relayLists, uniq } from "./pool.js"
-import { relayDirectory, setDirectoryReadRelays } from "./relay-directory.js"
+import { relayDirectory, relayKey, setDirectoryReadRelays } from "./relay-directory.js"
 import { extensionCrypto, WRONG_ACCOUNT } from "../signer/nip07.js"
 import { canDecrypt } from "../session.js"
 import { checkSigned } from "./sync.js"
+import { signedByAccountNow } from "./relay-auth.js"
 import { AUTH_WAIT, LIVE_RETRY, authedSubscribe, forgetDeclinedAuth, onReadSignedIn, queryWithAuth } from "./dm-read-auth.js"
 import { chunkBytesFor, dmCache } from "./dm-cache.js"
 import { extraDms } from "./dm-extra-kept.js"
@@ -146,9 +147,9 @@ export async function openLegacy(ev, crypto, me) {
  *  else `fallback`. Loopback addresses are dropped: someone else's 127.0.0.1 is this machine. Someone else's lists come
  *  from the one relay directory (relay-directory.js, lane W-L: no DM lookup of its own); your own are asked of
  *  `lookupRelays` here, as your 10050 may name your own local relays, which the directory never keeps. `query` is
- *  for tests (asked directly, as for your own). */
-export async function dmRelaysFor(pubkey, lookupRelays, { fallback = DEFAULT_RELAYS, query, own = false, directory = relayDirectory } = {}) {
-  if (!query && !own && pubkey !== state.pubkey) return directoryDmRelays(pubkey, fallback, directory)
+ *  for tests (asked directly, as for your own). `again`: looked up now, whatever is kept (every relay failed). */
+export async function dmRelaysFor(pubkey, lookupRelays, { fallback = DEFAULT_RELAYS, query, own = false, directory = relayDirectory, again = false } = {}) {
+  if (!query && !own && pubkey !== state.pubkey) return directoryDmRelays(pubkey, fallback, directory, again)
   query ??= (r, f, o) => pool.querySync(r, f, o)
   // Every lookup relay gets its full connect: under the quick cap, a list on a relay that opened late was taken for
   // "no list" and the DM went to the fallback, the sender's own relays (Tron, PR #1995 review).
@@ -162,12 +163,14 @@ export async function dmRelaysFor(pubkey, lookupRelays, { fallback = DEFAULT_REL
   return list
 }
 
-/** dmRelaysFor for someone else, from the relay directory: its lists are public relays already. */
-async function directoryDmRelays(pubkey, fallback, directory) {
-  const e = (await directory.get([pubkey])).get(pubkey)
+/** dmRelaysFor for someone else, from the relay directory (which looks a 10050 up again after 24 h): its lists are
+ *  public relays already. `inbox` on the list: it is their 10050. */
+async function directoryDmRelays(pubkey, fallback, directory, again) {
+  const e = await directory.forSend(pubkey, { again })
   const known = e?.status === "list" || e?.status === "none"
   const list = e?.dm?.length ? [...e.dm] : e?.read?.length ? [...e.read] : uniq(fallback)
   Object.defineProperty(list, "theirs", { value: list })
+  Object.defineProperty(list, "inbox", { value: !!e?.dm?.length })
   if (!known) Object.defineProperty(list, "unanswered", { value: true })
   return list
 }
@@ -737,7 +740,7 @@ export function sendRefusal(ctx, peer, text, c = cryptoFor(ctx.session, { signer
   return reason ? sendError(reason) : null
 }
 
-export async function sendMessage(ctx, peer, text, { crypto, query, chat, publish = (urls, ev, opts) => pool.publish(urls, ev, opts), drop = dropRelay, wait, prepare, preview, file = null, room = null, replyTo = null, halted = false } = {}) {
+export async function sendMessage(ctx, peer, text, { crypto, query, chat, publish = (urls, ev, opts) => pool.publish(urls, ev, opts), drop = dropRelay, wait, prepare, preview, file = null, room = null, replyTo = null, halted = false, directory } = {}) {
   const mark = cancelMark(), sealing = new AbortController(), signer = untilCancelled(ctx.signer, { signal: sealing.signal })
   const me = ctx.session.pubkey
   const c = crypto ?? cryptoFor(ctx.session, { signer: ctx.signer })
@@ -757,7 +760,7 @@ export async function sendMessage(ctx, peer, text, { crypto, query, chat, publis
   // A room bubble keeps who it missed (`missed`, the screen names them) and resends to them alone.
   const fail = (err, content, again = {}) => {
     const failed = err?.cancelled ? SEND_FAILED.cancelled : sendFailure(err)
-    putMessage(me, pid, { ...shown, content: again.preview ?? content, pending: false, failed, ...(again.room ? { missed: again.room.only } : {}), resend: () => { dropFailed(pid); return sendMessage(ctx, peer, again.file ? "" : content, { crypto, query, chat, publish, drop, wait, ...re, ...again }) } })
+    putMessage(me, pid, { ...shown, content: again.preview ?? content, pending: false, failed, ...(again.room ? { missed: again.room.only } : {}), resend: () => { dropFailed(pid); return sendMessage(ctx, peer, again.file ? "" : content, { crypto, query, chat, publish, drop, wait, directory, ...re, ...again }) } })
     throw Object.assign(sendError(failed), { failedId: pid }, err?.cancelled ? { cancelled: true } : {})
   }
   // Cancelled while it waited behind another (dm-multi-send.js): kept as "Not sent", nothing uploaded or asked.
@@ -779,7 +782,7 @@ export async function sendMessage(ctx, peer, text, { crypto, query, chat, publis
     const words = content.trim()
     if (words) {
       saidIt = { replyTo: null }
-      try { await sendMessage(ctx, peer, words, { crypto: c, query, chat, publish, drop, wait, ...re }) } catch (e) { return fail(e, "", { file, preview: fileOnly, ...saidIt }) }
+      try { await sendMessage(ctx, peer, words, { crypto: c, query, chat, publish, drop, wait, directory, ...re }) } catch (e) { return fail(e, "", { file, preview: fileOnly, ...saidIt }) }
       { const { replyTo: _, ...rest } = shown; putMessage(me, pid, (shown = { ...rest, content: fileOnly })) }
     }
     rumor = rumorFor(me, members ?? peer, file.content, Math.max(at, now()) + (words ? 1 : 0), { kind: 15, tags: [...file.tags, ...(words ? [] : replyTags(replyTo))] })
@@ -790,7 +793,9 @@ export async function sendMessage(ctx, peer, text, { crypto, query, chat, publis
   const env = { signer, crypto: c, me }
   const lookup = lookupFor(ctx)
   // Tests hand in `query`: those look up afresh; the app uses the kept lookups.
-  const relaysOf = pk => query ? dmRelaysFor(pk, lookup, { query, fallback: ctx.account.relays.write }) : cachedDmRelays(pk, lookup, { fallback: ctx.account.relays.write, own: pk === me })
+  const relaysOf = (pk, again = false) => query ? dmRelaysFor(pk, lookup, { query, fallback: ctx.account.relays.write }) : cachedDmRelays(pk, lookup, { fallback: ctx.account.relays.write, own: pk === me, directory, again })
+  // Another account is signed in now: the open sockets are its own, so nothing more of this message goes out on them.
+  const switched = () => !signedByAccountNow({ pubkey: me })
   const send = (urls, ev, to) => {
     const ms = wait ?? (ctx.session.method === "nip46" ? PUBLISH_WAIT.nip46 : PUBLISH_WAIT.other)
     const asked = new Set() // relays that asked for AUTH on this send
@@ -806,6 +811,19 @@ export async function sendMessage(ctx, peer, text, { crypto, query, chat, publis
     })
     return { first: firstOk(each), all }
   }
+  // A person's wrap to their relays, and the second round when none took it (issue 4529): their 10050 looked up once
+  // more, and the same signed wrap to the relays on it that weren't tried. Only their 10050 gives a second round.
+  const tried = new Map() // pubkey -> the relays their wrap went to
+  const toPerson = (list, ev, pk) => {
+    const urls = switched() ? [] : dmSendRelays(list)
+    tried.set(pk, urls.map(u => relayKey(u) ?? u))
+    return send(urls, ev, members ? pk : "them")
+  }
+  const untried = async pk => {
+    if (query || switched()) return []
+    const list = await relaysOf(pk, true).catch(() => [])
+    return list.inbox ? list.filter(u => !tried.get(pk)?.includes(u)) : []
+  }
   const self = peer === me
   let mine, toMe, toThemAll, theirWrapIds = []
   if (members) {
@@ -815,7 +833,11 @@ export async function sendMessage(ctx, peer, text, { crypto, query, chat, publis
     try { sealed = await sealRoom(rumor, to, me, pk => wrapFor(rumor, env, pk)) } catch (e) { return fail(e?.fixed ? e : sendError(e?.wrongAccount ? WRONG_ACCOUNT : e?.unreachable ? SEND_FAILED.unreachable : SEND_FAILED.signer), content, again) }
     toMe = sealed.self
     const mineP = Promise.resolve(relaysOf(me)).catch(() => null)
-    const r = await deliverToRoom(sealed.wraps, relaysOf, (list, ev, pk) => send(dmSendRelays(list), ev, pk))
+    let r = await deliverToRoom(sealed.wraps, pk => relaysOf(pk), toPerson)
+    if (r.missed.length) {
+      const first = r, second = await deliverToRoom(new Map(first.missed.map(pk => [pk, sealed.wraps.get(pk)])), untried, toPerson)
+      r = { missed: second.missed, all: Promise.all([first.all, second.all]).then(a => a.flat()) }
+    }
     // Sent only when everyone has it (Apple DMRoomDelivery). Otherwise the bubble names who it missed, and Try again
     // goes to them alone. Your own copy waits too: sent earlier, it would show a half-sent message as sent on your
     // other devices.
@@ -837,12 +859,16 @@ export async function sendMessage(ctx, peer, text, { crypto, query, chat, publis
     // Their wrap first: the self-copy goes out only once a recipient relay took theirs, so a refused message never
     // comes back from my own relay looking sent. It goes the moment the first one does, not after the slowest.
     // 3 relays of one source each way (W-O5); your own extra DM relays (Settings) are your choice and stay on top.
-    const toThemSend = send(self ? uniq([...dmSendRelays(mine, { keepLocal: true }), ...extraRelays()]) : dmSendRelays(theirs), toThem, "them")
-    const delivered = await toThemSend.first.then(() => true, () => false)
-    if (!delivered) {
-      return fail(sendError(notDeliveredText(await toThemSend.all)), content, again)
+    const rounds = [self ? send(uniq([...dmSendRelays(mine, { keepLocal: true }), ...extraRelays()]), toThem, "them") : toPerson(theirs, toThem, peer)]
+    const took = () => rounds.at(-1).first.then(() => true, () => false)
+    const results = () => Promise.all(rounds.map(r => r.all)).then(a => a.flat())
+    let delivered = await took()
+    if (!delivered && !self) {
+      const more = await untried(peer)
+      if (more.length) { rounds.push(toPerson(more, toThem, peer)); delivered = await took() }
     }
-    toThemAll = toThemSend.all
+    if (!delivered) return fail(sendError(notDeliveredText(await results())), content, again)
+    toThemAll = results()
     theirWrapIds = [toThem.id]
   }
   const mineUrls = uniq([...dmSendRelays(mine, { keepLocal: true }), ...extraRelays()])
