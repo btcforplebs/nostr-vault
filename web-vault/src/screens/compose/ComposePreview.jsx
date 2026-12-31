@@ -1,8 +1,8 @@
 // The note as it will be posted, drawn by the feed's own renderer (NoteCard's NoteBody: link cards, live stream cards,
 // quoted notes, hashtags, mentions), so what you see is what readers get. Built by the same buildPost the Post button
-// uses, from the photos that are up; one still uploading shows here once it is. Redrawn at most every
-// PREVIEW_THROTTLE_MS while you type (a throttle, not a debounce: it keeps up during a burst instead of waiting for
-// typing to stop), so a link half typed isn't looked up at every key.
+// uses, from the photos that are up; one still uploading shows here once it is. Drawn only while Preview is on
+// (ComposeScreen). Redrawn at most every PREVIEW_THROTTLE_MS when what it is built from changes (a throttle, not a
+// debounce), so a burst of changes isn't looked up at every one.
 import { Component } from "preact"
 import { useEffect, useRef, useState } from "preact/hooks"
 import { getEventHash } from "nostr-tools/pure"

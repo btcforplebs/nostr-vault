@@ -5,8 +5,9 @@
 // added and into the note as links with imeta tags, in the order the strip shows (compose/ComposeAttachments.jsx, drag
 // or Alt+arrows to reorder); "@" suggests people and tags them;
 // what isn't posted yet is kept as a draft. A photo picked while there's text goes in at the cursor
-// (compose/draft-model.js), and a live preview draws the note as the feed will (side by side on a wide screen, a
-// Write / Preview switch on a phone, where the keyboard owns the bottom half).
+// (compose/draft-model.js). One composer at every width: Preview (beside Post) swaps the editor for the note drawn as
+// the feed will draw it, and pressing it again (now Edit) goes back. A reply or quote keeps the note it answers above
+// both (Logen, 2026-12-31).
 import { useCallback, useEffect, useRef, useState } from "preact/hooks"
 import { publishNote, republish, sameUnsent } from "../net/sync.js"
 import { markPickedOnly, publishOnly, republishOnly } from "../net/publish-only.js"
@@ -186,7 +187,7 @@ function NoteCompose({ ctx, fixed = null, inline = false }) {
   const clearDraft = () => setDraft(EMPTY_DRAFT)
   // Emptied after a send: the attachments' local previews go with them.
   const clearSent = () => setDraft(d => { for (const p of d.photos) if (p.preview?.startsWith("blob:")) URL.revokeObjectURL(p.preview); return EMPTY_DRAFT })
-  const [view, setView] = useState("write") // phone: "write" | "preview"; wide screens show both
+  const [view, setView] = useState("write") // "write" | "preview": Preview / Edit in the top bar swaps them
   const [waitPost, setWaitPost] = useState(false) // Post tapped while photos are still going up; "send": its countdown is over too
   const [mention, setMention] = useState(null) // the "@query" at the caret
   const [dragging, setDragging] = useState(false)
@@ -488,7 +489,15 @@ function NoteCompose({ ctx, fixed = null, inline = false }) {
   const postLabel = busy ? (ctx.signer.method === "nip46" ? "Waiting for your signer…" : `${SEND_ACTIONS[sendAction(target)].label}…`) : waitPost ? "Waiting for uploads…" : target?.mode === "reply" ? "Reply" : "Post"
   const keyboard = useKeyboardFrame(!inline)
   const postButton = cls => <button class={cls} disabled={!canPost} onClick={post} aria-busy={busy || waitPost || undefined}>{postLabel}</button>
-  const preview = !inline && <ComposePreview pubkey={ctx.session.pubkey} uploading={goingUp} deps={[text, mentions, emojis, ready.map(p => p.url).join("\u0000"), parent?.id]}
+  // Built only while it shows: the editor alone is drawn as you type.
+  const previewing = !inline && view === "preview"
+  const flipView = () => {
+    const next = previewing ? "write" : "preview"
+    setView(next)
+    if (next === "write") requestAnimationFrame(() => box.current?.focus())
+    else { setMention(null); box.current?.blur?.() } // the keyboard goes down so the preview has the screen
+  }
+  const preview = previewing && <ComposePreview pubkey={ctx.session.pubkey} uploading={goingUp} deps={[text, mentions, emojis, ready.map(p => p.url).join("\u0000"), parent?.id]}
     build={() => buildPost({ text, mentions, photos: ready, target, parent, drop: notReady, emojis })} />
   return (
     <main class={`screen ${inline ? "compose-inline" : `compose-sheet${keyboard ? " keyboard" : ""} view-${view}`}`}
@@ -499,18 +508,16 @@ function NoteCompose({ ctx, fixed = null, inline = false }) {
       {!inline && <header class="compose-bar">
         <button type="button" class="compose-cancel" onClick={cancel}>Cancel</button>
         <h2 class="sr-only">{title}</h2>
-        {postButton("compose-post")}
+        <div class="compose-bar-end">
+          <button type="button" class="compose-preview-toggle" aria-pressed={previewing} onClick={flipView}>{previewing ? "Edit" : "Preview"}</button>
+          {postButton("compose-post")}
+        </div>
       </header>}
       {!target && !inline && <ComposeKinds type="note" />}
       {onlyTo && <RelaysOnlyLine relays={onlyTo} />}
       {waiting && !inline && <p class="status-line">Finding the note…</p>}
       {target && note?.id === target.id && !parent && <p class="error status-line">That note couldn't be found, so there's nothing to {target.mode} to.</p>}
       {parent && !inline && <ComposeTarget mode={target.mode} note={parent} />}
-      {/* Phone: the keyboard owns the bottom half, so the preview takes the editor's place instead of squeezing it. */}
-      {!inline && <div class="compose-view-switch" role="tablist" aria-label="Write or preview">
-        {["write", "preview"].map(v => <button key={v} type="button" role="tab" aria-selected={view === v} class={view === v ? "on" : ""}
-          onClick={() => { setView(v); if (v === "write") requestAnimationFrame(() => box.current?.focus()) }}>{v === "write" ? "Write" : "Preview"}</button>)}
-      </div>}
       <div class={inline ? "compose-split-off" : "compose-split"}>
       <div class={dragging ? "compose-area dragging" : "compose-area"}
         onDragOver={e => { if ([...(e.dataTransfer?.types ?? [])].includes("Files")) { e.preventDefault(); setDragging(true) } }}
