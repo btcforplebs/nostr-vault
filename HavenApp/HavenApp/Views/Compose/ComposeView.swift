@@ -200,7 +200,7 @@ struct ComposeView: View {
         Group {
             #if os(macOS)
             composeContent
-                .frame(minWidth: 820, idealWidth: 900, minHeight: 400, idealHeight: 480)
+                .frame(minWidth: 560, idealWidth: 640, minHeight: 440, idealHeight: 560)
             #else
             // NavigationStack, not NavigationView: on iPad (regular width) a
             // single-root NavigationView renders as a collapsed split view,
@@ -219,6 +219,7 @@ struct ComposeView: View {
         VStack(spacing: 0) {
             #if os(macOS)
             header
+            answeredNoteBar
             #endif
 
             if showsPreviewBeside {
@@ -423,7 +424,7 @@ struct ComposeView: View {
     private var editorScroll: some View {
             ScrollView {
                 VStack(spacing: 16) {
-                    if let parent = effectiveReplyTo {
+                    if !pinsAnsweredNote, let parent = effectiveReplyTo {
                         replyHeader(parent: parent)
                     }
 
@@ -492,7 +493,7 @@ struct ComposeView: View {
                         }
                     }
 
-                    if let quoted = effectiveQuoteTo {
+                    if !pinsAnsweredNote, let quoted = effectiveQuoteTo {
                         QuotedNoteView(note: quoted)
                             .environmentObject(nostrService)
                     }
