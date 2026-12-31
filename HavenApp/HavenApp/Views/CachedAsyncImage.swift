@@ -60,7 +60,7 @@ struct CachedAsyncImage<Content: View, Placeholder: View>: View {
         let operation = BlockOperation { [url, loader] in
             // Try disk cache first (now off main thread)
             if let data = MediaCacheService.shared.loadFromCache(url: url),
-               let image = PlatformImage(data: data) {
+               let image = ImageDownsampler.decodedNow(data: data) {
                 MediaCacheService.shared.cacheImage(image, for: url)
                 DispatchQueue.main.async {
                     self.cachedImage = image
@@ -78,7 +78,7 @@ struct CachedAsyncImage<Content: View, Placeholder: View>: View {
             if let loader {
                 Task.detached(priority: .utility) {
                     let data = await loader(url)
-                    let image = data.flatMap(PlatformImage.init(data:))
+                    let image = data.flatMap(ImageDownsampler.decodedNow(data:))
                     if let data, let image {
                         MediaCacheService.shared.saveToCache(url: url, data: data)
                         MediaCacheService.shared.cacheImage(image, for: url)
@@ -98,7 +98,7 @@ struct CachedAsyncImage<Content: View, Placeholder: View>: View {
                 }
 
                 guard let data = data, error == nil,
-                      let image = PlatformImage(data: data) else {
+                      let image = ImageDownsampler.decodedNow(data: data) else {
                     return
                 }
 

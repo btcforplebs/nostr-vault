@@ -26,7 +26,7 @@ extension MediaCacheService {
         let diskPath = thumbnailDiskPath(for: key)
         guard FileManager.default.fileExists(atPath: diskPath.path),
               let data = try? Data(contentsOf: diskPath),
-              let image = PlatformImage(data: data) else {
+              let image = ImageDownsampler.decodedNow(data: data) else {
             return nil
         }
 

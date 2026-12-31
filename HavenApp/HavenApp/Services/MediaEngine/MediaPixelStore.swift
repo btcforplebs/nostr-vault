@@ -56,7 +56,7 @@ final class MediaPixelStore: @unchecked Sendable {
             // Keep the file young for the trim.
             try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: file.path)
             let image = size == bucket
-                ? await Task.detached(priority: .userInitiated) { PlatformImage(data: data) }.value
+                ? await Task.detached(priority: .userInitiated) { ImageDownsampler.decodedNow(data: data) }.value
                 : await ImageDownsampler.downsample(data: data, maxPixels: bucket)
             if let image {
                 remember(image, key: key, bucket: bucket)

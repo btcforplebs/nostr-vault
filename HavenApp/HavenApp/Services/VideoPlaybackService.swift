@@ -81,8 +81,10 @@ final class VideoPlaybackFailures: ObservableObject {
 
     private init() {}
 
-    func mark(_ url: URL) { exhausted.insert(url) }
-    func clear(_ url: URL) { exhausted.remove(url) }
+    // Write only on a real change: every write redraws every video on screen,
+    // and `clear` runs on each new player.
+    func mark(_ url: URL) { guard !exhausted.contains(url) else { return }; exhausted.insert(url) }
+    func clear(_ url: URL) { guard exhausted.contains(url) else { return }; exhausted.remove(url) }
     func hasFailed(_ url: URL) -> Bool { exhausted.contains(url) }
 }
 
