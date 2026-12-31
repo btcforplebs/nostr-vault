@@ -15,6 +15,7 @@ struct FeedDashboardView: View {
     @State private var showingProfile: IdentifiableString?
     @State private var showingNote: IdentifiableString?
     @State private var showingTag: IdentifiableString?
+    @State private var showingZaps: DashboardZapsSideChoice?
 
     private var isWide: Bool { sizeClass == .regular }
 
@@ -35,6 +36,19 @@ struct FeedDashboardView: View {
                 .frame(maxWidth: .infinity)
             }
             .refreshable { store.refresh() }
+            .navigationDestination(item: $showingZaps) { side in
+                DashboardZapsPage(side: side,
+                                  onOpenNote: { showingNote = IdentifiableString(id: $0) },
+                                  onOpenProfile: { showingProfile = IdentifiableString(id: $0) },
+                                  onSeeAll: { side in
+                                      openVault {
+                                          NotificationCenter.default.post(
+                                              name: .havenOpenRelayZaps,
+                                              object: side == .received ? ZapsFilter.onMyNotes : ZapsFilter.myZaps)
+                                      }
+                                  },
+                                  onRetry: { store.refresh() })
+            }
             .navigationTitle("Dashboard")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
@@ -82,6 +96,9 @@ struct FeedDashboardView: View {
     @ViewBuilder
     private func content(_ s: FeedDashboardSnapshot) -> some View {
         statsGrid(s)
+        DashboardZapsCard(onOpen: { showingZaps = $0 }, onRetry: { store.refresh() })
+            .padding(14)
+            .background(cardBackground)
         if !s.live.isEmpty { liveCard(s.live) }
         if !s.mostActive.isEmpty { mostActiveCard(s.mostActive) }
         if !s.popular.isEmpty { popularCard(s.popular) }
@@ -91,16 +108,14 @@ struct FeedDashboardView: View {
     }
 
     private func statsGrid(_ s: FeedDashboardSnapshot) -> some View {
-        // Four across only where it fits; a phone gets 2×2 so nothing is cut off.
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: isWide ? 4 : 2), spacing: 10) {
+        // Three in a row; one per line at the largest text sizes, so nothing is cut off.
+        let large = ConfigService.shared.config.textSizeScale >= 1.4 && !isWide
+        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: large ? 1 : 3), spacing: 10) {
             statTile(value: s.posts, label: s.posts == 1 ? "post" : "posts", icon: "text.bubble", color: .blue) {
                 onOpenFeed(.following)
             }
             statTile(value: s.activePeople, label: "people posted", icon: "person.2", color: .green) {
                 onOpenFeed(.following)
-            }
-            statTile(value: s.satsReceived, label: "sats to you", icon: "bolt.fill", color: Color.havenZapGold) {
-                openVault { NotificationCenter.default.post(name: .havenOpenRelayZaps, object: nil) }
             }
             statTile(value: s.newFollowers, label: s.newFollowers == 1 ? "new follower" : "new followers",
                      icon: "person.badge.plus", color: .purple, prefix: s.newFollowers > 0 ? "+" : "") {

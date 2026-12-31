@@ -214,10 +214,12 @@ class ZapService: ObservableObject {
                 RelayProcessManager.shared.addLog("Zap: Successfully paid! Preimage: \(preimage)", level: "INFO")
                 pending.end(pendingKey, zapId)
                 ZapNotificationManager.shared.markSuccess(id: notifId)
+                SentZapLog.record(account: account, sats: amountSats, invoice: invoice)
             case .receipt:
                 RelayProcessManager.shared.addLog("Zap: paid (receipt seen before the wallet answered)", level: "INFO")
                 pending.end(pendingKey, zapId)
                 ZapNotificationManager.shared.markSuccess(id: notifId)
+                SentZapLog.record(account: account, sats: amountSats, invoice: invoice)
             case .mayStillSettle(let error, let watch):
                 RelayProcessManager.shared.addLog("Zap: \(error.localizedDescription) Waiting for the receipt.", level: "WARN")
                 ZapNotificationManager.shared.markPending(id: notifId, invoice: invoice)
@@ -229,6 +231,7 @@ class ZapService: ObservableObject {
                 Task { @MainActor [weak self] in
                     let found = await watch.value
                     self?.settlePending(found: found, key: pendingKey, zapId: zapId, notifId: notifId, noteId: noteId, amountSats: amountSats,
+                                        account: account, invoice: invoice,
                                         end: WalletAppRules.unansweredZapEnd(walletReplied: walletReplied, app: app))
                 }
                 throw ZapError.pending
@@ -316,6 +319,7 @@ class ZapService: ObservableObject {
     /// A Zeus or Minibits zap with no reply and no receipt was never received (its request is lost
     /// once the wake push misses): say so, and let the next zap go without asking.
     private func settlePending(found: Bool, key: String, zapId: UUID, notifId: UUID, noteId: String, amountSats: Int,
+                               account: String, invoice: String,
                                end: WalletAppRules.UnansweredZapEnd) {
         guard found else {
             if case .neverReceived(let app) = end {
@@ -330,6 +334,7 @@ class ZapService: ObservableObject {
         }
         pending.end(key, zapId)
         ZapNotificationManager.shared.markSuccess(id: notifId)
+        SentZapLog.record(account: account, sats: amountSats, invoice: invoice)
         guard !noteId.isEmpty else { return }
         FeedService.shared.zappedEventIds[noteId] = amountSats
         FeedService.shared.saveInteractionState()

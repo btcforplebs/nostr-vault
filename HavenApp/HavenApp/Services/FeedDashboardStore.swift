@@ -32,7 +32,10 @@ final class FeedDashboardStore: ObservableObject {
         if isLoading { return }
         let account = FeedService.shared.currentSnapshotKey()
         if let loadedAt, loadedAccount == account, snapshot != nil,
-           Date().timeIntervalSince(loadedAt) < Self.staleAfter { return }
+           Date().timeIntervalSince(loadedAt) < Self.staleAfter {
+            DashboardZapsStore.shared.rereadLog(owner: ConfigService.shared.activeAccountHexPubkey)
+            return
+        }
         refresh()
     }
 
@@ -46,6 +49,8 @@ final class FeedDashboardStore: ObservableObject {
         let owner = ConfigService.shared.activeAccountHexPubkey
         guard !follows.isEmpty || !owner.isEmpty else { return }
         isLoading = true
+        // The zaps pill loads beside the cards and never holds them up.
+        DashboardZapsStore.shared.refresh(owner: owner)
         // +N counts followers in your web only, the Followers page's rule.
         let trusted = FeedService.shared.trustedPubkeys(for: owner)
         let whitelist = ConfigService.shared.whitelistedHexPubkeys
@@ -56,7 +61,6 @@ final class FeedDashboardStore: ObservableObject {
         let since = Int(Date().timeIntervalSince1970 - Self.window)
         let config = ConfigService.shared.config
         let feedRelays = Self.urls(config.accountFeedRelays, cap: 6) // the active account's (#3939)
-        let ownRelays = Self.urls([config.nostrURL] + config.readRelays, cap: 6)
         let marketRelays = Self.urls(MarketplaceFeedService.relayStrings, cap: 6)
         let liveRelays = RelayRequestBudget.dashboardLiveRelays(readRelays: config.readRelays,
                                                                 askStreamRelay: LiveStreamRelayTurn.take())
@@ -80,20 +84,15 @@ final class FeedDashboardStore: ObservableObject {
                 filters: byFollows([FeedDashboardSnapshot.liveKind], limit: 100)
                     + chunks.map { ["kinds": [FeedDashboardSnapshot.liveKind], "#p": $0, "since": since, "limit": 100] },
                 relays: liveRelays, timeout: 8)
-            async let zaps = owner.isEmpty ? [] : ZapHistoryService.query(
-                filters: [["kinds": [9735], "#p": [owner], "since": since, "limit": 500]],
-                relays: ownRelays, timeout: 8)
             let followers = await Task.detached(priority: .utility) {
                 FollowerSnapshot.load(owner: owner)
             }.value
 
             let events = await notes + listings + live
-            let zapEvents = await zaps
             guard gen == self.generation else { return }
 
             let built = FeedDashboardSnapshot.build(
                 events: events,
-                zapReceipts: zapEvents,
                 followers: followers,
                 followerIsOutside: followerIsOutside,
                 follows: Set(follows),
@@ -181,7 +180,6 @@ struct FeedDashboardSnapshot: Equatable {
     // Stats
     var posts = 0
     var activePeople = 0
-    var satsReceived = 0
     var newFollowers = 0
 
     var live: [LiveStream] = []
@@ -201,7 +199,7 @@ struct FeedDashboardSnapshot: Equatable {
     }
 
     var isEmpty: Bool {
-        posts == 0 && satsReceived == 0 && newFollowers == 0 && live.isEmpty && tiles.isEmpty && popular.isEmpty
+        posts == 0 && newFollowers == 0 && live.isEmpty && tiles.isEmpty && popular.isEmpty
     }
 
     mutating func attachPopularNotes(_ events: [[String: Any]]) {
@@ -212,7 +210,7 @@ struct FeedDashboardSnapshot: Equatable {
         popular.removeAll { $0.note == nil }
     }
 
-    static func build(events: [[String: Any]], zapReceipts: [[String: Any]], followers: FollowerSnapshot?,
+    static func build(events: [[String: Any]], followers: FollowerSnapshot?,
                       followerIsOutside: (String) -> Bool, follows: Set<String>, owner: String, blocked: Set<String>,
                       since: Int64, now: Int64) -> FeedDashboardSnapshot {
         var s = FeedDashboardSnapshot()
@@ -319,17 +317,6 @@ struct FeedDashboardSnapshot: Equatable {
             tile(.recipes, recipes, title),
             tile(.music, music) { _ in nil },
         ].compactMap { $0 }
-
-        // Sats: each receipt counted once; an unreadable invoice counts nothing.
-        for receipt in zapReceipts {
-            guard (receipt["kind"] as? Int) == 9735,
-                  let created = (receipt["created_at"] as? NSNumber)?.int64Value, created >= since,
-                  let tags = receipt["tags"] as? [[String]],
-                  tags.contains(where: { $0.count >= 2 && $0[0] == "p" && $0[1] == owner }),
-                  let bolt11 = firstTag("bolt11", in: tags),
-                  case .sats(let sats) = Bolt11.amount(bolt11) else { continue }
-            s.satsReceived += sats
-        }
 
         // The relay's ledger, not raw kind 3s: a refollow bot republishing
         // its list is not a new follower (#393).
