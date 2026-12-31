@@ -2,15 +2,15 @@ import SwiftUI
 
 /// The live preview of the note. On a phone the keyboard owns the bottom
 /// half, so writing and the preview take turns (one button beside Post) rather
-/// than sharing the screen; on the Mac, and an iPad sheet wide enough, the
-/// preview sits beside the editor.
+/// than sharing the screen; an iPad sheet wide enough shows the preview beside
+/// the editor. The Mac takes turns too (ComposeView+MacPreview).
 extension ComposeView {
     /// Wide enough for the editor and the preview side by side.
     static let sideBySideWidth: CGFloat = 700
 
     var showsPreviewBeside: Bool {
         #if os(macOS)
-        return true
+        return false
         #else
         return composerWidth >= Self.sideBySideWidth
         #endif
@@ -83,6 +83,8 @@ extension ComposeView {
     var previewPane: some View {
         ComposeNotePreview(
             note: previewNote,
+            // The pinned note above already shows the parent.
+            showParent: !pinsAnsweredNote,
             uploadingCount: attachments.filter { !$0.upload.isFinished || $0.upload == .savedOnDevice }.count
         )
         .environmentObject(nostrService)

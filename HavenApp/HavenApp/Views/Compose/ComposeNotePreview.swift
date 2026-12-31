@@ -6,6 +6,9 @@ import SwiftUI
 /// buttons do nothing here.
 struct ComposeNotePreview: View {
     let note: FeedNote?
+    /// Draw a reply's parent above it. Off where the composer pins the
+    /// parent itself (the Mac), so it is not shown twice.
+    var showParent: Bool = true
     /// Attachments still going up; they join the preview when they land.
     let uploadingCount: Int
 
@@ -32,7 +35,7 @@ struct ComposeNotePreview: View {
                         note: note,
                         profile: nostrService.profiles[note.pubkey],
                         rowData: FeedNoteRowData.resolve(for: note, feedService: FeedService.shared, nostrService: nostrService),
-                        showParent: true
+                        showParent: showParent
                     )
                     .environment(\.feedActions, actions)
                     .id(arrivedQuotes)

@@ -34,7 +34,9 @@ extension ComposeView {
                 .font(.appHeadline)
             
             Spacer()
-            
+
+            macPreviewButton
+
             Button("Post") { postNote() }
                 .buttonStyle(.borderedProminent)
                 .tint(Color.havenPurple)
