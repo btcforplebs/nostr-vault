@@ -73,29 +73,7 @@ class ZapHistoryService @Inject constructor(
         }
 
         // 3. The zapped posts, for the "on: …" line and tap-to-open.
-        val posts = HashMap<String, FeedNote>()
-        val postIds = details.values.mapNotNull { it.postId }.distinct()
-            .filter { it.length == 64 && it.all { c -> c in '0'..'9' || c in 'a'..'f' } }
-        if (postIds.isNotEmpty()) {
-            val ids = postIds.joinToString(",") { "\"$it\"" }
-            val wanted = postIds.toSet()
-            for (e in nostrService.queryRawEvents(listOf("""{"ids":[$ids],"limit":${postIds.size}}"""), relays)) {
-                val id = e["id"].string() ?: continue
-                // Shown as that author's post, and cached for the note screen.
-                if (id !in wanted || !HavenBridge.verifyEvent(e.toString())) continue
-                val pubkey = e["pubkey"].string() ?: continue
-                val kind = (e["kind"] as? JsonPrimitive)?.intOrNull ?: continue
-                val createdAt = (e["created_at"] as? JsonPrimitive)?.longOrNull ?: continue
-                val note = FeedNote.fromEvent(id, pubkey, e["content"].string() ?: "", parseTags(e["tags"]), createdAt, kind)
-                posts[id] = note
-                // So the note-detail screen opens it from memory instead of
-                // fetching it again.
-                if (kind == 1) {
-                    feedService.cacheNote(note)
-                    feedService.cacheRawEvent(id, e.toString())
-                }
-            }
-        }
+        val posts = zappedPosts(details.values.mapNotNull { it.postId }, me)
 
         // 4. Names and pictures for everyone involved.
         val people = transactions.mapNotNull { tx -> details[tx.id]?.counterparty(me, tx.direction) }
@@ -104,6 +82,32 @@ class ZapHistoryService @Inject constructor(
         if (missing.isNotEmpty()) nostrService.fetchMissingProfiles(missing)
 
         return Result(details, posts)
+    }
+
+    /** The posts [ids] names, each signature-checked and cached for the note screen. */
+    suspend fun zappedPosts(ids: List<String>, me: String): Map<String, FeedNote> {
+        val posts = HashMap<String, FeedNote>()
+        val postIds = ids.distinct().filter { it.length == 64 && it.all { c -> c in '0'..'9' || c in 'a'..'f' } }
+        if (postIds.isEmpty()) return posts
+        val list = postIds.joinToString(",") { "\"$it\"" }
+        val wanted = postIds.toSet()
+        for (e in nostrService.queryRawEvents(listOf("""{"ids":[$list],"limit":${postIds.size}}"""), relayUrls(me))) {
+            val id = e["id"].string() ?: continue
+            // Shown as that author's post, and cached for the note screen.
+            if (id !in wanted || !HavenBridge.verifyEvent(e.toString())) continue
+            val pubkey = e["pubkey"].string() ?: continue
+            val kind = (e["kind"] as? JsonPrimitive)?.intOrNull ?: continue
+            val createdAt = (e["created_at"] as? JsonPrimitive)?.longOrNull ?: continue
+            val note = FeedNote.fromEvent(id, pubkey, e["content"].string() ?: "", parseTags(e["tags"]), createdAt, kind)
+            posts[id] = note
+            // So the note-detail screen opens it from memory instead of
+            // fetching it again.
+            if (kind == 1) {
+                feedService.cacheNote(note)
+                feedService.cacheRawEvent(id, e.toString())
+            }
+        }
+        return posts
     }
 
     /**
