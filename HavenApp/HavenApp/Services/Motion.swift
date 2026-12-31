@@ -247,6 +247,12 @@ enum Motion {
         withAnimation(snapBack) { offset.wrappedValue = 0 }
     }
 
+    /// A region folding or opening in place (the composer's replied-to or
+    /// quoted post), on `panel`.
+    static func unfold(_ change: () -> Void) {
+        withAnimation(panel, change)
+    }
+
     // MARK: - Overlays
 
     /// A notification banner arriving.

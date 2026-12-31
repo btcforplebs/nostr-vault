@@ -229,11 +229,18 @@ extension ComposeTextView: NSViewRepresentable {
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSTextView, context: Context) -> CGSize? {
-        let width = proposal.width ?? 460
+        // A measuring pass may propose no width or an endless one (a box
+        // above the editor that opens or folds): measure at 460 then.
+        let width = proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? 460
         guard let container = nsView.textContainer, let layout = nsView.layoutManager else { return nil }
+        // Measured, then put back: the width the text wraps at is the view's
+        // own (widthTracksTextView). Left at a measured width, a pass with an
+        // endless width kept the text on one line past the edge.
+        let kept = container.containerSize
         container.containerSize = NSSize(width: width - nsView.textContainerInset.width * 2, height: .greatestFiniteMagnitude)
         layout.ensureLayout(for: container)
         let height = layout.usedRect(for: container).height + nsView.textContainerInset.height * 2
+        container.containerSize = kept
         return CGSize(width: width, height: max(minHeight, ceil(height)))
     }
 }
