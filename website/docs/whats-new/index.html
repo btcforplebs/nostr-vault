@@ -150,10 +150,13 @@
 
             <article class="docs-article">
                 <section id="v3-5-4">
-                <p class="eyebrow">Android only &middot; 3.5.4 (184)</p>
+                <p class="eyebrow">Android 3.5.4 (184) &middot; Linux 3.5.4 &middot; iPhone, iPad and Mac in TestFlight</p>
                 <h2 id="3-5-4">3.5.4</h2>
                 <p>Out now on Android, version 3.5.4 (184): on <a href="https://zapstore.dev/apps/com.nostrvault.app">Zapstore</a> and
-                    <a href="https://github.com/btcforplebs/nostr-vault/releases/tag/v3.5.4-b184">GitHub</a>. iPhone, iPad and Mac have <a class="inline" href="#v3-5-3">3.5.3</a>.</p>
+                    <a href="https://github.com/btcforplebs/nostr-vault/releases/tag/v3.5.4-b184">GitHub</a>, and on Linux, on
+                    <a href="https://github.com/btcforplebs/nostr-vault/releases/tag/v3.5.4-linux">GitHub</a>. iPhone, iPad and Mac have
+                    <a class="inline" href="#v3-5-3">3.5.3</a> in the App Store, and 3.5.4 in the <a class="inline" href="/docs/beta/">TestFlight beta</a>.</p>
+                <h3 id="v3-5-4-android">Android</h3>
                 <ul>
                     <li><strong>Zapathon mode</strong> (new in 184). Every zap you send plays the full zap storm, even many in a row.
                         A zap whose post scrolled away still gets its storm, and so does one confirmed later by its receipt. Stacked
@@ -214,6 +217,72 @@
                         posts.</li>
                     <li><strong>And more:</strong> relay cards in the river have buttons and a + to add a relay, two relay Saves in a row
                         both go through, and threads hidden by a muted word fold into one row.</li>
+                </ul>
+                <h3 id="v3-5-4-linux">Linux</h3>
+                <p>Install it over your old one: your vault, notes, settings and sign-ins stay. See
+                    <a class="inline" href="/docs/start/linux/">Linux</a>.</p>
+                <ul>
+                    <li><strong>Zaps on the Dashboard.</strong> A lightning pill shows the sats zapped to you and the sats you zapped in
+                        the last 24 hours. See <a class="inline" href="/docs/feeds/#dashboard">Dashboard</a>.</li>
+                    <li><strong>Tray alerts.</strong> With the window closed, the tray tells you when a mention, a reply or a message
+                        comes in. Turn it on in <span class="path">Settings &rarr; Notifications</span>. The alert never shows names or
+                        text. The unread count shows in the window's title and beside the tray icon, and the tray opens Messages,
+                        Profile and Web of Trust.</li>
+                    <li><strong>Pair a phone from the terminal</strong>, for a computer with no screen:
+                        <code>sudo nostr-vault-setup --pair</code>. <code>--devices</code> lists your devices and <code>--unpair</code>
+                        removes one.</li>
+                    <li><strong>Hops 3 to 5</strong> and Follow Distance past 2 use the ranking your vault works out by itself.</li>
+                    <li><strong>Links that start with <code>nostr:</code></strong> open in the app.</li>
+                    <li><strong>Send feedback.</strong> <span class="path">Settings &rarr; About &rarr; Send feedback</span> writes to the
+                        Nostr Vault team as an encrypted direct message.</li>
+                    <li><strong>Messages go to the newest relays.</strong> See
+                        <a class="inline" href="/docs/messages/#sending">Sending, Not sent, Try again</a>.</li>
+                    <li><strong>Blocked starts folded</strong>, threads with muted words take one row, and a plain nevent stays a
+                        link.</li>
+                    <li><strong>Well-known relays.</strong> A switch in Settings also checks them for your messages. See
+                        <a class="inline" href="/docs/relays/#well-known">Look for messages on well-known relays</a>.</li>
+                    <li><strong>Nothing lost by surprise.</strong> Closing the window or quitting asks before a filled-in form is
+                        lost.</li>
+                    <li><strong>Setup.</strong> A new vault listens on port 23355; a vault you already have keeps its port. Setup can be
+                        run again, picks a free port and says plainly when a drive is full.</li>
+                    <li><strong>Fixed:</strong> the welcome tour survives a reload and closes with Escape, Join on a voice room always
+                        opens your browser, a second saved file no longer replaces the first, and videos with H.264 and AAC play on
+                        Arch.</li>
+                </ul>
+                <h3 id="v3-5-4-apple">iPhone, iPad and Mac, in TestFlight</h3>
+                <p>3.5.4 for iPhone, iPad and Mac is in the <a class="inline" href="/docs/beta/">TestFlight beta</a>, on its way to the
+                    App Store. It has most of what Android 3.5.4 has:</p>
+                <ul>
+                    <li><strong>Groups feed</strong>, and your posts stay on the relays you picked. See
+                        <a class="inline" href="/docs/feeds/#groups">The Groups feed</a>.</li>
+                    <li><strong>Messages opens with your group relays</strong> in a row on top. See
+                        <a class="inline" href="/docs/messages/#group-relays">Your group relays</a>.</li>
+                    <li><strong>See your relays as a river.</strong> Tap WoT three times; on the Mac, WoT and WoR are two buttons in
+                        the side rail. Relay cards have buttons, + adds a relay, purple lines lead to message relays and a green circle
+                        is a group relay. See <a class="inline" href="/docs/web-of-trust/#river">Web of Relays</a>.</li>
+                    <li><strong>Muted Words has its own page</strong> in Settings, and threads with muted words fold into one row. See
+                        <a class="inline" href="/docs/feeds/#spam">Muted words</a>.</li>
+                    <li><strong>Send feedback.</strong> <span class="path">Settings &rarr; About &rarr; Send feedback</span> writes to the
+                        Nostr Vault team as an encrypted direct message.</li>
+                    <li><strong>Tutorials</strong> fit the screen, follow the page and can all be closed. Your Web of Trust ends with a
+                        card for Web of Relays, and the Web of trust bar goes away once you follow five.</li>
+                    <li><strong>Blocked starts folded</strong>, and <strong>Show the post</strong> or <strong>Keep as a link</strong>
+                        appears while you write a code without <code>nostr:</code>.</li>
+                    <li><strong>An open post stays put</strong> when its thread changes around it, and My Web says what live rings
+                        check.</li>
+                </ul>
+                <h3 id="v3-5-4-next-apple">Coming with the next Apple build</h3>
+                <ul>
+                    <li><strong>Zaps on the Dashboard</strong>, in a lightning pill. See
+                        <a class="inline" href="/docs/feeds/#dashboard">Dashboard</a>.</li>
+                    <li><strong>Zap pills.</strong> A pending pill can be hidden, and a wallet error shows the wallet's own words. See
+                        <a class="inline" href="/docs/wallet/#pending">When the wallet is slow</a>.</li>
+                    <li><strong>Messages go to the newest relays.</strong> See
+                        <a class="inline" href="/docs/messages/#sending">Sending, Not sent, Try again</a>.</li>
+                    <li><strong>Smoother scrolling.</strong> Photos, GIFs and videos that scroll away and back come back faster, with
+                        less work for the phone.</li>
+                    <li><strong>YouTube live chat</strong> loads in the built-in browser on iPad. See
+                        <a class="inline" href="/docs/mesh/fips-node/#browser">Mesh sites</a>.</li>
                 </ul>
                 </section>
 
