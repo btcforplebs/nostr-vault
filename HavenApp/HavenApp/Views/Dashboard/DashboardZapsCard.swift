@@ -24,7 +24,6 @@ struct DashboardZapsCard: View {
     let onRetry: () -> Void
 
     @ObservedObject private var store = DashboardZapsStore.shared
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
     /// The sides fill and the bolt slides from the middle once, when the numbers first show.
     @State private var settled = false
@@ -138,8 +137,6 @@ struct DashboardZapsCard: View {
 
     private func settle() {
         guard !isLoading, !settled else { return }
-        if reduceMotion { settled = true } else {
-            withAnimation(.timingCurve(0.3, 0.9, 0.3, 1, duration: 0.55).delay(0.1)) { settled = true }
-        }
+        Motion.fill($settled)
     }
 }

@@ -182,6 +182,17 @@ enum Motion {
         }
     }
 
+    /// The Dashboard's zaps pill, once, when its numbers first show: the sides
+    /// fill and the bolt slides from the middle, about half a second.
+    static var pillFill: Animation { .timingCurve(0.3, 0.9, 0.3, 1, duration: 0.55).delay(0.1) }
+
+    /// Sets `flag` on `pillFill`; under Reduce Motion it is set at once, so the
+    /// pill is already drawn.
+    static func fill(_ flag: Binding<Bool>) {
+        guard !isReduced else { flag.wrappedValue = true; return }
+        withAnimation(pillFill) { flag.wrappedValue = true }
+    }
+
     // MARK: - Structure
 
     /// Expanding or collapsing a region: a thread, a details panel, a sheet's
