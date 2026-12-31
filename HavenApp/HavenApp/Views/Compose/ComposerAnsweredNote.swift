@@ -139,6 +139,6 @@ struct ComposerAnsweredNote: View {
     }
 
     private func toggle() {
-        withAnimation(.easeInOut(duration: 0.2)) { isOpen.toggle() }
+        Motion.unfold { isOpen.toggle() }
     }
 }
