@@ -7,7 +7,7 @@
 // what isn't posted yet is kept as a draft. A photo picked while there's text goes in at the cursor
 // (compose/draft-model.js). One composer at every width: Preview (beside Post) swaps the editor for the note drawn as
 // the feed will draw it, and pressing it again (now Edit) goes back. A reply or quote keeps the note it answers above
-// both (Logen, 2026-12-31).
+// both, folded to two lines until clicked open (compose/ComposeTarget.jsx; Logen, 2026-12-31).
 import { useCallback, useEffect, useRef, useState } from "preact/hooks"
 import { publishNote, republish, sameUnsent } from "../net/sync.js"
 import { markPickedOnly, publishOnly, republishOnly } from "../net/publish-only.js"
@@ -19,8 +19,6 @@ import { MAX_UPLOAD_BYTES, VIDEO_TOO_BIG } from "../net/upload-limit.js"
 import { compressImage } from "../net/image-compress.js"
 import { previewOf } from "../net/upload-preview.js" // a photo's thumb / a video's poster for Media grids
 import { uploadQuality } from "../net/upload-quality.js"
-import { AuthorName } from "../components/NoteCard.jsx"
-import { NoteText } from "../components/NoteText.jsx"
 import { MentionPicker, mentionAt, mentionedPubkeys, toNostr, uniqueToken } from "../components/MentionPicker.jsx"
 import { getProfile } from "../net/profiles.js"
 import { hashtagTags } from "../net/hashtags.js"
@@ -55,6 +53,7 @@ import { ComposeAttachments } from "./compose/ComposeAttachments.jsx"
 import { ComposeToolbar } from "./compose/ComposeToolbar.jsx"
 import { attachmentOf } from "./compose/vault-attachment.js"
 import { ComposePreview } from "./compose/ComposePreview.jsx"
+import { ComposeTarget } from "./compose/ComposeTarget.jsx"
 import { isMedia, isVideo, withType } from "./compose/media-kind.js"
 import { pastedFiles } from "./compose/pasted-files.js"
 import { useKeyboardFrame } from "../components/keyboard-frame.js"
@@ -75,34 +74,9 @@ function SendPill({ pending, onUndo }) {
   )
 }
 
-// The note being replied to or quoted, under a label saying which.
-function ComposeTarget({ mode, note }) {
-  // A reply gets the iPhone's compact strip (ComposeView+Chrome): their picture, "Replying to Name", a few lines of
-  // the text and no media. A quote keeps the whole note, since it is part of what you post.
-  if (mode === "reply") {
-    const snippet = replySnippet(note.content)
-    return (
-      <div class="compose-target compose-replying">
-        <Avatar pubkey={note.pubkey} size={32} />
-        <div class="compose-replying-text">
-          <div class="compose-label">Replying to <AuthorName pubkey={note.pubkey} /></div>
-          {snippet && <p class="compose-replying-snippet">{snippet}</p>}
-        </div>
-      </div>
-    )
-  }
-  return (
-    <div class="compose-target">
-      <div class="compose-label">{mode === "reply" ? "Replying to" : "Quoting"} <AuthorName pubkey={note.pubkey} /></div>
-      <NoteText content={note.content} />
-    </div>
-  )
-}
-
-/** The text of the note being replied to, without its media links and nostr: references, on one line. */
 /** The people in the note being replied to or quoted: its author and every p tag (mentions offer them first). */
 export const threadPeople = parent => (parent ? [...new Set([parent.pubkey, ...(parent.tags ?? []).filter(t => t[0] === "p" && /^[0-9a-f]{64}$/.test(t[1] ?? "")).map(t => t[1])])] : [])
-export const replySnippet = content => content.replace(/https?:\/\/\S+|nostr:\S+/g, " ").replace(/\s+/g, " ").trim()
+export { replySnippet } from "./compose/ComposeTarget.jsx"
 
 export { draftKey, idbDrafts } from "./compose/drafts.js"
 

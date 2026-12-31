@@ -173,3 +173,18 @@ body:has(.compose-sheet) .tabbar { display: none; }
 .compose-vault-check { position: absolute; right: 5px; top: 5px; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center;
   border: 2px solid #fff; background: rgb(0 0 0 / .3); color: var(--on-accent, #fff); font: 700 12px var(--font); box-sizing: border-box; }
 .picked .compose-vault-check { background: var(--accent); border-color: var(--accent); }
+
+/* The answered note folds (compose/ComposeTarget.jsx): two lines, a click opens the whole note, the arrow at the top
+   right folds it. The fold's height moves on the motion engine, so nothing here animates. */
+.compose-target.compose-answered { position: relative; box-sizing: border-box; }
+.compose-answered:has(.compose-answered-fold) .compose-replying-text { padding-right: 28px; }
+.compose-answered .compose-replying-snippet { -webkit-line-clamp: 2; }
+.compose-answered.can-open { cursor: pointer; }
+.compose-answered.can-open:hover { border-color: var(--accent-line); }
+.compose-answered .compose-answered-fold { position: absolute; top: 8px; right: 8px; width: 28px; height: 28px; min-height: 0; padding: 0;
+  display: grid; place-items: center; border: 0; border-radius: 50%; background: var(--s2); color: var(--text-2); cursor: pointer; }
+/* A 44 px target for the small arrow. */
+.compose-answered .compose-answered-fold::before { content: ""; position: absolute; inset: -8px; }
+.compose-answered-full .note-text { margin-top: 4px; max-height: none; overflow: visible; color: var(--text-2); font: var(--t-foot); }
+/* Open, the note's photos and videos stay small: the editor is the point. */
+.compose-answered-full .media-box { max-width: min(240px, 100%); margin-top: 8px; }
