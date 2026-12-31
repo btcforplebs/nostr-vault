@@ -47,7 +47,7 @@ import com.nostrvault.service.NostrService.Companion.TAG
                 return
             }
             10050 -> {
-                parseDmRelayListEvent(pubkey, tags)
+                parseDmRelayListEvent(pubkey, tags, createdAt)
                 return
             }
             10063 -> {

@@ -103,7 +103,8 @@ private suspend fun DMService.sendSealed(roomId: String, rumor: DMRumor, content
         if (switchGeneration != generation) return@withContext "You switched accounts."
         wrapId(self)?.let { seenGiftWrapIds.add(it) }
         val relays = roomRelays(members)
-        val missed = members.filterNot { m -> firstAccepted(wraps.getValue(m), relays[m].orEmpty(), me) }
+        if (switchGeneration != generation) return@withContext "You switched accounts."
+        val missed = members.filterNot { m -> reach(wraps.getValue(m), m, relays[m].orEmpty(), me).taken }
         if (missed.isNotEmpty()) return@withContext "It didn't reach them."
         if (configStore.config.value.localRelayURL("chat") != null) inboxClient?.send("[\"EVENT\",$self]")
         for (url in ownDMInboxRelays(me)) scope.launch { publishDM(self, url, me) }

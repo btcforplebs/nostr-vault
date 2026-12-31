@@ -1,5 +1,6 @@
 package com.nostrvault.service.relayloading
 
+import com.nostrvault.service.DMRelayBook
 import com.nostrvault.service.NostrService
 import kotlinx.coroutines.flow.update
 
@@ -41,12 +42,14 @@ internal object EngineRelayLists {
      * answer replaces what we hold, refreshing lists saved on disk long ago.
      * Except a 10002 that came in on a socket this session: that one carries
      * its created_at ([NostrService.relayListCreatedAt]) and stays.
+     * A 10050 goes by its own date ([DMRelayBook]): the directory can hold an
+     * older one than we do, and its answer is no check of the relays.
      */
     fun apply(service: NostrService, lists: Map<String, RelayLists>) {
         val dated = { pk: String -> service.relayListCreatedAt[pk] != null }
         service._relayLists.update { merge(it, lists, dated) { l -> l.read } }
         service._outboxRelays.update { merge(it, lists, dated) { l -> l.write } }
-        service._dmRelayLists.update { merge(it, lists, { false }) { l -> l.dm } }
+        service.dmRelayBook.offer(lists.mapValues { (_, l) -> DMRelayBook.Found(l.dm.orEmpty(), l.dmAt) })
     }
 
     /**

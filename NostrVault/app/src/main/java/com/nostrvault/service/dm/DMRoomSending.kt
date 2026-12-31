@@ -148,19 +148,18 @@ internal suspend fun DMService.deliverRoom(
     ownHex: String,
 ) {
     val took = coroutineScope {
-        members.map { m -> async { m to firstAccepted(wraps.getValue(m), relays[m].orEmpty(), ownHex) } }.awaitAll().toMap()
+        members.map { m -> async { m to reach(wraps.getValue(m), m, relays[m].orEmpty(), ownHex) } }.awaitAll().toMap()
     }
-    val missed = DMRoomDelivery.missed(members, took)
+    val missed = DMRoomDelivery.missed(members, took.mapValues { it.value.taken })
     if (missed.isNotEmpty()) {
-        sendRetries[id] = {
-            // Their relay lists again (one may have been fixed), the same wraps: the same rumor.
-            val again = missed.associateWith { fetchRecipientDMRelays(it) }
-            deliverRoom(cacheKey, roomId, id, missed, wraps, again, selfEvent, ownHex)
-        }
-        val first = relays[missed[0]].orEmpty()
+        val first = took.getValue(missed[0]).tried
         val why = if (first.isEmpty()) "Couldn't find a relay to reach them." else notDeliveredReason(first.size)
         val names = missed.map { nostrService.profiles.value[it]?.bestName ?: (it.take(8) + "…") }
-        setSendState(cacheKey, roomId, id, DMSendState.FAILED, DMRoomDelivery.text(names, why))
+        retryLater(cacheKey, roomId, id, ownHex, DMRoomDelivery.text(names, why)) {
+            // Their relay lists again (one may have been fixed), the same wraps: the same rumor.
+            val again = roomRelays(missed);
+            { deliverRoom(cacheKey, roomId, id, missed, wraps, again, selfEvent, ownHex) }
+        }
         return
     }
     sendRetries.remove(id)

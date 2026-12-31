@@ -2,12 +2,16 @@ package com.nostrvault.data.local
 
 import android.content.Context
 import com.nostrvault.data.model.FeedProfile
+import com.nostrvault.data.model.SavedDMRelays
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
 
@@ -49,7 +53,14 @@ object ProfileRepository {
 
     fun loadOutboxRelays(): Map<String, List<String>> = outboxRelaysFile?.let { loadStringListMap(it) } ?: emptyMap()
 
-    fun loadDMRelayLists(): Map<String, List<String>> = dmRelayListsFile?.let { loadStringListMap(it) } ?: emptyMap()
+    /** Files from 3.5.4 and older hold only each person's relays, with no dates; one entry that can't be read is left out. */
+    fun loadDMRelayLists(): Map<String, SavedDMRelays> = dmRelayListsFile?.let { loadMap<JsonElement>(it) }.orEmpty()
+        .mapNotNull { (pubkey, saved) ->
+            runCatching {
+                if (saved is JsonArray) SavedDMRelays(json.decodeFromJsonElement<List<String>>(saved))
+                else json.decodeFromJsonElement<SavedDMRelays>(saved)
+            }.getOrNull()?.let { pubkey to it }
+        }.toMap()
 
     fun loadServerLists(): Map<String, List<String>> = serverListsFile?.let { loadStringListMap(it) } ?: emptyMap()
 
@@ -74,7 +85,7 @@ object ProfileRepository {
         saveToFile(outboxRelaysFile ?: return@withContext, json.encodeToString(lists))
     }
 
-    suspend fun saveDMRelayLists(lists: Map<String, List<String>>) = withContext(Dispatchers.IO) {
+    suspend fun saveDMRelayLists(lists: Map<String, SavedDMRelays>) = withContext(Dispatchers.IO) {
         saveToFile(dmRelayListsFile ?: return@withContext, json.encodeToString(lists))
     }
 

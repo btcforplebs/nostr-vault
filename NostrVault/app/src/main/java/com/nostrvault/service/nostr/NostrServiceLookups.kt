@@ -58,12 +58,10 @@ internal const val RELAY_LIST_BATCH_MS = 50L
         if (adopt(current) !== current) configStore.update(adopt)
     }
 
-    internal fun NostrService.parseDmRelayListEvent(pubkey: String, tags: List<List<String>>) {
+    internal fun NostrService.parseDmRelayListEvent(pubkey: String, tags: List<List<String>>, createdAt: Long) {
         val dmRelays = profileRepository.parseDMRelayListTags(tags)
         if (dmRelays.isNotEmpty()) {
-            scope.launch(Dispatchers.Main.immediate) {
-                _dmRelayLists.value = _dmRelayLists.value + (pubkey to dmRelays)
-            }
+            scope.launch(Dispatchers.Main.immediate) { dmRelayBook.offer(pubkey, dmRelays, createdAt) }
         }
     }
 
