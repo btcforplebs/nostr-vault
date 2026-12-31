@@ -37,7 +37,9 @@ struct ImageDownsampler {
             let downsampleOptions = [
                 kCGImageSourceCreateThumbnailFromImageAlways: kCFBooleanTrue,
                 kCGImageSourceCreateThumbnailWithTransform: kCFBooleanTrue, 
-                kCGImageSourceThumbnailMaxPixelSize: maxPixelSize as NSNumber
+                kCGImageSourceThumbnailMaxPixelSize: maxPixelSize as NSNumber,
+                // Decode here, off main, not when Core Animation first draws it.
+                kCGImageSourceShouldCacheImmediately: kCFBooleanTrue
             ] as CFDictionary
             
             if CGImageSourceGetCount(source) < 1 {
@@ -54,6 +56,18 @@ struct ImageDownsampler {
             return UIImage(cgImage: cgImage)
             #endif
         }.value
+    }
+
+    /// `PlatformImage(data:)`, but decoded now on the calling thread. A plain
+    /// `UIImage(data:)` only reads the header; its pixels are then decoded on
+    /// the main thread when Core Animation first draws it. Call off main.
+    static func decodedNow(data: Data) -> PlatformImage? {
+        #if os(macOS)
+        return NSImage(data: data)
+        #else
+        guard let image = UIImage(data: data) else { return nil }
+        return image.preparingForDisplay() ?? image
+        #endif
     }
 
     /// Downsamples to the main screen's larger dimension — the most a
@@ -544,6 +558,15 @@ struct AnimatedImage: UIViewRepresentable {
             onLoad?(cached.size)
             return
         }
+        // A GIF played a moment ago (scrolled away and back): its kept frames.
+        let gifPixels = plays ? Self.gifPixelSize(targetSize) : 0
+        let gifKey = AnimatedGIFCache.key(url, maxPixelSize: gifPixels)
+        if plays, let kept = AnimatedGIFCache.shared.image(for: gifKey) {
+            view.cancelLoad()
+            view.show(kept)
+            onLoad?(kept.size)
+            return
+        }
 
         let phase = MeshPhaseBox()
         view.cancelLoad()
@@ -575,15 +598,7 @@ struct AnimatedImage: UIViewRepresentable {
 
             if isGIF {
                 if plays {
-                    // A target size bounds every frame's decode, so a small
-                    // animated thumbnail doesn't hold full-size frames.
-                    // No target: cap at the screen's longest side, so frames
-                    // are never decoded above what the screen can show.
-                    let (scale, screenPixels) = await MainActor.run {
-                        (UIScreen.main.scale, max(UIScreen.main.nativeBounds.width, UIScreen.main.nativeBounds.height))
-                    }
-                    let maxPixelSize = self.targetSize.map { Int(max($0.width, $0.height) * scale) } ?? Int(screenPixels)
-                    image = Self.makeAnimatedGIF(data: data, maxPixelSize: maxPixelSize)
+                    image = Self.makeAnimatedGIF(data: data, maxPixelSize: gifPixels)
                 } else {
                     image = UIImage(data: data)
                 }
@@ -610,10 +625,22 @@ struct AnimatedImage: UIViewRepresentable {
 
             await MainActor.run {
                 guard !Task.isCancelled else { return }
+                if isGIF, plays, (image.images?.count ?? 0) > 1 {
+                    AnimatedGIFCache.shared.store(image, for: gifKey)
+                }
                 view.show(image)
                 self.onLoad?(image.size)
             }
         }
+    }
+
+    /// A GIF's frame size: a target size bounds every frame's decode, so a
+    /// small animated thumbnail doesn't hold full-size frames. No target: cap
+    /// at the screen's longest side, never above what the screen can show.
+    private static func gifPixelSize(_ targetSize: CGSize?) -> Int {
+        let screen = UIScreen.main
+        return targetSize.map { Int(max($0.width, $0.height) * screen.scale) }
+            ?? Int(max(screen.nativeBounds.width, screen.nativeBounds.height))
     }
 
     private func loadFallback(into view: UIImageView) async {

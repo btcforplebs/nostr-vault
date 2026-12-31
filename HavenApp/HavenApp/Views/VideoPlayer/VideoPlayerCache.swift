@@ -11,7 +11,9 @@ class VideoPlayerCache: ObservableObject {
     static let shared = VideoPlayerCache()
     private var cache: [URL: AVPlayer] = [:]
     private var accessOrder: [URL] = []
-    private let limit = 3
+    /// 6, not 3: a slow scroll past 4+ videos pushed the first out, so scrolling
+    /// back rebuilt its AVPlayer on main. Memory pressure still drops them all.
+    private let limit = 6
     private let lock = NSLock()
 
     /// Tracks which video URL is currently being viewed full-screen so we don't pause it when the feed cell goes off-screen

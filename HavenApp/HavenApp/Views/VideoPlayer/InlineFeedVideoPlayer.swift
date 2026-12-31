@@ -78,8 +78,9 @@ struct InlineFeedVideoPlayer: View {
     @Environment(\.meshMediaNote) private var meshNote
     @State private var meshPhase: MeshMediaPhase = .loading
     @State private var meshFile: URL? = nil
-    /// The inline layer, for the PiP button (PiPManager.startInline).
-    @State private var playerLayer: AVPlayerLayer? = nil
+    /// The inline layer, for the PiP button (PiPManager.startInline). A plain
+    /// box, not @State: storing it re-ran this whole body on every return.
+    @State private var layerHold = InlineLayerHold()
     /// The time pill, buttons and progress line. While the clip plays they
     /// fade out 3 s after play or the last touch; a tap on the clip brings
     /// them back. Paused, they stay up (Logen 63bd0950).
@@ -104,9 +105,8 @@ struct InlineFeedVideoPlayer: View {
                 } else if let player = player {
                     ZStack {
                         if cache.activeFullScreenURL != url {
-                            InlinePlayerLayer(player: player, onLayerReady: { layer in
-                                // Handed over from makeUIView: stored after the view update.
-                                DispatchQueue.main.async { playerLayer = layer }
+                            InlinePlayerLayer(player: player, onLayerReady: { [layerHold] layer in
+                                layerHold.layer = layer
                             }, onReadyForDisplay: { ready in
                                 if ready != frameShown { withAnimation(ready ? Motion.fade : nil) { frameShown = ready } }
                             })
@@ -163,7 +163,7 @@ struct InlineFeedVideoPlayer: View {
                                 .padding(8)
                         }
                         Spacer()
-                        if PiPRules.showsButton(supported: PiPManager.isSupported), player != nil, playerLayer != nil {
+                        if PiPRules.showsButton(supported: PiPManager.isSupported), player != nil {
                             Button(action: { touchedControls(); startPiP() }) {
                                 Image(systemName: "pip.enter")
                                     .font(.appSystem(size: 14, weight: .medium))
@@ -328,7 +328,7 @@ struct InlineFeedVideoPlayer: View {
 
     /// The PiP button: this video in picture-in-picture, with sound.
     private func startPiP() {
-        guard let player, let playerLayer else { return }
+        guard let player, let playerLayer = layerHold.layer else { return }
         isMuted = false
         PiPManager.shared.startInline(layer: playerLayer, url: url, player: player)
     }
@@ -479,4 +479,9 @@ private struct InlineTimeLeftPill: View {
         if let observer { observer.player.removeTimeObserver(observer.token) }
         observer = nil
     }
+}
+
+/// Holds the inline player's layer without redrawing the view when it changes.
+final class InlineLayerHold {
+    weak var layer: AVPlayerLayer?
 }
