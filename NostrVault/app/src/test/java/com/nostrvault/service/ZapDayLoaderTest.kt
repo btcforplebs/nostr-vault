@@ -57,7 +57,7 @@ class ZapDayLoaderTest {
                 (if ("#p" in filter) toMe else byMe).map(::json)
             }
         }
-        return ZapDayLoader(nostr, store, nwc, log, verify = z.signed, publisherOf = { publisher })
+        return ZapDayLoader(nostr, store, nwc, log, verify = z.signed, publisherOf = { publisher }, hasNWC = { !config.nwcURI.isNullOrBlank() })
     }
 
     private fun day(l: ZapDayLoader = loader()) = runBlocking { l.load(z.me, z.SINCE).day }
