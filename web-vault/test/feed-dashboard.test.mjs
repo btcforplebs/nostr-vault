@@ -11,6 +11,7 @@ import { generateSecretKey, getPublicKey, finalizeEvent } from "nostr-tools/pure
 import { AUTHORS_PER_FILTER, WINDOW_S, attachPopular, buildDashboard, compact, dashboardFilters, fetchDashboard, hasWavlakeTrack, newFollowersSince, oneLine, profilesOf } from "../src/net/feed-dashboard.js"
 import { LIVE_SERVICES } from "../src/readers/live-host.js"
 import { trustedReceipts } from "../src/net/zaps.js"
+import { sumSats } from "../src/net/dashboard-zaps.js"
 
 registerHooks({
   load(url, context, next) {
@@ -113,7 +114,7 @@ test("buildDashboard: sats from receipts p-tagged to you in the window, each onc
   const r1 = receipt([["p", me.pk], ["bolt11", "lnbc210n1pxyz"]])
   const zapReceipts = [r1, r1, receipt([["p", me.pk], ["bolt11", "lnbc1u1pxyz"]]), receipt([["p", a.pk], ["bolt11", "lnbc1u1p"]]),
     receipt([["p", me.pk], ["bolt11", "lnbc1u1p"]], since - 5), receipt([["p", me.pk], ["bolt11", "garbage"]])]
-  assert.equal(buildDashboard({ zapReceipts, follows, owner: me.pk, since, now }).satsReceived, 21 + 100)
+  assert.equal(sumSats(buildDashboard({ zapReceipts, follows, owner: me.pk, since, now }).zapsIn), 21 + 100)
 })
 
 test("new followers: the lists this browser keeps, followed within the day", () => {
@@ -151,11 +152,11 @@ test("fetchDashboard over mock relays: one answer per relay group, a dead relay 
   }
   const s = await fetchDashboard({ follows: [a.pk, b.pk], owner: me.pk, readRelays: ["wss://r1.example/", "wss://r2.example"], blocked: new Set(), now, query })
   assert.equal(s.posts, 1)
-  assert.equal(s.satsReceived, 0, "no ctx: the zap service can't be checked, so nothing counts")
+  assert.equal(sumSats(s.zapsIn), 0, "no ctx: the zap service can't be checked, so nothing counts")
   const service = async () => ({ ok: true, url: "https://zaps.example/x", json: async () => ({ tag: "payRequest", callback: "https://zaps.example/cb", allowsNostr: true, nostrPubkey: stranger.pk }) })
   const checked = await fetchDashboard({ follows: [a.pk, b.pk], owner: me.pk, readRelays: ["wss://r1.example/"], blocked: new Set(), now, query,
     trust: evs => trustedReceipts(evs, async () => ({ lud16: "me@zaps.example" }), service) })
-  assert.equal(checked.satsReceived, 1000)
+  assert.equal(sumSats(checked.zapsIn), 1000)
   assert.deepEqual(s.popular.map(p => [p.id, p.people, p.note?.content]), [[liked.id, 2, "an older banger"]])
   assert.deepEqual(asked.find(x => x.f.kinds?.includes(1)).relays, ["wss://r1.example", "wss://r2.example"])
   assert.equal(asked.find(x => x.f.kinds?.includes(30311)).relays[0], "wss://relay.zap.stream")

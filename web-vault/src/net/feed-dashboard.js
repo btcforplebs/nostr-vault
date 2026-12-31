@@ -3,8 +3,8 @@
 // usual relays once, all filtered to your follows and the last day, and every card is derived from that one answer by
 // buildDashboard, which is pure so the tests pin it. Nothing is saved: the dashboard only reads.
 import { pool, uniq } from "./pool.js"
-import { bolt11Sats } from "./notifications.js"
-import { receiptTrust } from "./zaps.js"
+import { fetchReceipts, receivedZaps } from "./dashboard-zaps.js"
+import { lightningAddressOf, receiptTrust, zapPublisherOf } from "./zaps.js"
 import { LIVE_KIND, STREAM_RELAY, isBlockedStream, isFollowedStream, isPlayableLive, liveStream } from "../readers/live.js"
 import { MARKET_KINDS, MARKET_RELAYS, parseListing } from "../readers/market.js"
 import { RECIPE_TOPICS } from "../readers/longform.js"
@@ -40,12 +40,13 @@ export const hasWavlakeTrack = content => String(content).includes("wavlake.com"
 
 /**
  * FeedDashboardSnapshot.build. `events`: everything the load brought (notes, reactions, polls, articles, diVines,
- * listings, live streams); `zapReceipts`: kind 9735s p-tagged to `owner`; `newFollowers`: how many followed since.
- * -> { posts, activePeople, satsReceived, newFollowers, live, mostActive, popular, trending, tiles }
+ * listings, live streams); `zapReceipts`: kind 9735s p-tagged to `owner`, null when nobody answered; `newFollowers`: how many followed since.
+ * -> { posts, activePeople, zapsIn, newFollowers, live, mostActive, popular, trending, tiles }; `zapsIn`: the
+ * zaps to you (dashboard-zaps.js receivedZaps), null when they couldn't be checked.
  */
 export function buildDashboard({ events = [], zapReceipts = [], follows, owner, blocked = new Set(), since, now, newFollowers = 0 }) {
   const followSet = follows instanceof Set ? follows : new Set(follows)
-  const s = { posts: 0, activePeople: 0, satsReceived: 0, newFollowers, live: [], mostActive: [], popular: [], trending: [], tiles: [] }
+  const s = { posts: 0, activePeople: 0, zapsIn: null, newFollowers, live: [], mostActive: [], popular: [], trending: [], tiles: [] }
   const seen = new Set(), postsBy = new Map(), tagPeople = new Map(), likedBy = new Map(), notesById = new Map()
   const polls = [], articles = [], recipes = [], diVines = [], listings = [], music = [], liveByAddress = new Map()
   const add = (map, key, pk) => { let set = map.get(key); if (!set) map.set(key, set = new Set()); set.add(pk) }
@@ -124,14 +125,8 @@ export function buildDashboard({ events = [], zapReceipts = [], follows, owner, 
     tile("music", music, () => null),
   ].filter(Boolean)
 
-  // Sats: each receipt once; an unreadable invoice counts nothing.
-  const counted = new Set()
-  for (const r of zapReceipts) {
-    if (r?.kind !== 9735 || counted.has(r.id) || !(r.created_at >= since) || !Array.isArray(r.tags)) continue
-    if (!r.tags.some(t => t[0] === "p" && t[1] === owner)) continue
-    counted.add(r.id)
-    s.satsReceived += bolt11Sats(firstTag("bolt11", r.tags))
-  }
+  // Each zap once; an unreadable invoice counts nothing.
+  if (zapReceipts) s.zapsIn = receivedZaps(zapReceipts, { owner, since })
   return s
 }
 
@@ -145,7 +140,7 @@ export function attachPopular(snapshot, found) {
 export const profilesOf = s => uniq([...s.mostActive.slice(0, 12).map(p => p.id), ...s.live.map(l => l.host), ...s.popular.map(p => p.note?.pubkey).filter(Boolean)])
 
 const chunks = list => Array.from({ length: Math.ceil(list.length / AUTHORS_PER_FILTER) }, (_, i) => list.slice(i * AUTHORS_PER_FILTER, (i + 1) * AUTHORS_PER_FILTER))
-const cap = relays => uniq(relays.map(u => String(u).trim().replace(/\/+$/, "")).filter(Boolean)).slice(0, RELAY_CAP)
+export const cap = relays => uniq(relays.map(u => String(u).trim().replace(/\/+$/, "")).filter(Boolean)).slice(0, RELAY_CAP)
 
 /** The filters one load asks, per relay group (FeedDashboardStore.refresh). Exported for the tests. */
 export function dashboardFilters({ follows, owner, since }) {
@@ -164,22 +159,28 @@ export function dashboardFilters({ follows, owner, since }) {
  * relays and zaps to you on your own, then the snapshot. The zap receipts are filtered first (`trust`, zaps.js
  * trustedReceipts: the payee's own zap service published it, and its request holds up), so no receipt anyone can
  * publish inflates the sats total; `ctx` is this account's and `trust` is for the tests. A relay that doesn't answer
- * gives nothing; it never fails the load. `query(relays, filter)` is for tests.
+ * gives nothing; it never fails the load. No relay answering about zaps, or your zap service not answering about the
+ * receipts found, leaves `zapsIn` null, never 0. `query(relays, filter)` is for tests.
  */
 export async function fetchDashboard({ follows, owner, readRelays, blocked, newFollowers = 0, now = Math.floor(Date.now() / 1000),
-  ctx, trust = receiptTrust(ctx), query = (r, f) => pool.querySync(r, f, { maxWait: 8000 }) }) {
+  ctx, trust = receiptTrust(ctx), query }) {
   const since = now - WINDOW_S
+  const askZaps = query && ((url, x) => query([url], x))
+  query ??= (r, x) => pool.querySync(r, x, { maxWait: 8000 })
   const f = dashboardFilters({ follows, owner, since })
   const ask = (relays, filters) => Promise.all(filters.map(x => query(relays, x).catch(() => []))).then(r => r.flat())
   const read = cap(readRelays)
   const [notes, listings, live, zaps] = await Promise.all([
-    ask(read, f.notes), ask(cap(MARKET_RELAYS), f.listings), ask(cap([STREAM_RELAY, ...readRelays]), f.live), ask(read, f.zaps)])
-  const zapReceipts = zaps.length ? await trust(zaps).catch(() => []) : zaps
+    ask(read, f.notes), ask(cap(MARKET_RELAYS), f.listings), ask(cap([STREAM_RELAY, ...readRelays]), f.live), f.zaps.length ? fetchReceipts(read, f.zaps[0], { trust, ...(askZaps ? { ask: askZaps } : {}) }) : null])
+  const zapReceipts = zaps?.asked && !zaps.length && await serviceSilent(ctx, owner) ? null : zaps
   const snapshot = buildDashboard({ events: [...notes, ...listings, ...live], zapReceipts, follows, owner, blocked, since, now, newFollowers })
   const missing = snapshot.popular.filter(p => !p.note).map(p => p.id)
   if (!missing.length) return snapshot
   return attachPopular(snapshot, await query(read, { ids: missing, limit: missing.length }).catch(() => []))
 }
+
+/** Receipts came and none passed: is that because your own zap service couldn't be asked who signs them? */
+const serviceSilent = async (ctx, owner) => !!ctx && !(await zapPublisherOf(ctx, owner)) && !!(await lightningAddressOf(ctx, owner).catch(() => true))
 
 /** New followers in the window, from the follower lists this browser keeps (vault-lists.js followersOf). */
 export const newFollowersSince = (followers, since) => followers.filter(f => f.at >= since).length

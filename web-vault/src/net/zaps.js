@@ -14,6 +14,7 @@ import { freshLightningAddress } from "./profile-reach.js"
 import { bolt11Sats, zapRequest } from "./notifications.js"
 import { WalletChanged, WalletTimeout, isMinibits, mayBePaid, payInvoice, stillLinked, walletApp, walletState } from "./wallet.js"
 import { invoiceMsat } from "./bolt11.js"
+import { logSentZap } from "./zaps-sent.js"
 import { untilCancelled } from "../signer/signer-retry.js"
 
 export { invoiceMsat }
@@ -222,17 +223,19 @@ export async function zap(ctx, { recipient, note, sats, address, comment, item }
   const { pr } = await getJson(cb.href, fetchImpl)
   if (invoiceMsat(pr) !== amountMsat) throw new Error("Their zap service sent an invoice for a different amount, so nothing was paid.")
   check()
+  // Paid, now or when a late receipt says so: the note's total, and the Dashboard's log of zaps sent.
+  const paid = () => { logSentZap(ctx.session.pubkey, sats, pr); if (note?.id) markZapped(note.id, sats) }
   let preimage
   try { preimage = await pay(wallet.conn, pr, { zapRequest: requestJson, check }) } catch (e) {
     // No answer in time, or an answer with no preimage yet (WalletPending): what the receipt watch needs (net/zap-receipt-watch.js), and what to do when it turns up.
     // An error that doesn't rule it out counts too, but then the wallet did get it: it isn't named as one that never did.
     if (mayBePaid(e)) e.zap = {
       request, invoice: pr, recipient, noteId, address, publisher: lnurl.nostrPubkey || null, relays: template.tags.find(t => t[0] === "relays").slice(1),
-      ...(e instanceof WalletTimeout ? { minibits: isMinibits(wallet.conn), app: walletApp(wallet.conn) } : { minibits: false, app: "other" }), found: () => { if (note?.id) markZapped(note.id, sats) },
+      ...(e instanceof WalletTimeout ? { minibits: isMinibits(wallet.conn), app: walletApp(wallet.conn) } : { minibits: false, app: "other" }), found: paid,
     }
     throw e
   }
-  if (note?.id) markZapped(note.id, sats)
+  paid()
   return { preimage }
 }
 

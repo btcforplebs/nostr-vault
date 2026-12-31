@@ -5,6 +5,7 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import { generateSecretKey, getPublicKey, finalizeEvent } from "nostr-tools/pure"
 import { buildDashboard, fetchDashboard, WINDOW_S } from "../src/net/feed-dashboard.js"
+import { sumSats } from "../src/net/dashboard-zaps.js"
 import { tally, targetOf } from "../src/net/popular.js"
 import { receiptOf } from "../src/net/wallet-zaps.js"
 import { trustedReceipts, resolvePay, MAX_REPLY_BYTES } from "../src/net/zaps.js"
@@ -38,7 +39,7 @@ test("dashboardSatsIgnoreAReceiptFromAnotherPublisher", async () => {
   const good = receipt({ payee: me.pk, sender: sender.sk, note, sats: 1_000, publisher: service.sk })
   const forged = receipt({ payee: me.pk, sender: sender.sk, note, sats: 5_000, publisher: forger.sk })
   // The dashboard's own fold counts whatever it is given: these two are 6,000 sats, which is the bug.
-  assert.equal(buildDashboard({ zapReceipts: [good, forged], follows: new Set(), owner: me.pk, since, now }).satsReceived, 6_000)
+  assert.equal(sumSats(buildDashboard({ zapReceipts: [good, forged], follows: new Set(), owner: me.pk, since, now }).zapsIn), 6_000)
 
   // The payee's LNURL names `service`; the fake host answers it, so nothing leaves the test.
   const { fetchImpl } = lnurlService(service.pk)
@@ -48,13 +49,13 @@ test("dashboardSatsIgnoreAReceiptFromAnotherPublisher", async () => {
     follows: [sender.pk], owner: me.pk, readRelays: ["wss://relay.example"], blocked: new Set(), now, query,
     trust: evs => trustedReceipts(evs, lnOf, fetchImpl),
   })
-  assert.equal(filtered.satsReceived, 1_000, "only the receipt the payee's own zap service published counts")
+  assert.equal(sumSats(filtered.zapsIn), 1_000, "only the receipt the payee's own zap service published counts")
 
   // With no ctx and no trust injected, the request check still drops a receipt that has none: never fails open.
   const silent = { ...good, tags: good.tags.filter(t => t[0] !== "description") }
   const bare = await fetchDashboard({ follows: [sender.pk], owner: me.pk, readRelays: ["wss://r"], blocked: new Set(), now,
     query: async (r, f) => f.kinds?.includes(9735) ? [silent] : [] })
-  assert.equal(bare.satsReceived, 0, "a receipt with no signed request inflates nothing")
+  assert.equal(sumSats(bare.zapsIn), 0, "a receipt with no signed request inflates nothing")
 })
 
 test("popularWeightIgnoresARequestForAnotherNote", () => {

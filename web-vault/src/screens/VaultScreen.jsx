@@ -62,6 +62,8 @@ const nowSec = () => Math.floor(Date.now() / 1000)
 const MEDIA_RECHECK_MS = 5 * 60_000 // and Media asks the media servers again this often
 const scroller = el => el?.closest(".desk-list") ?? null
 const modeOf = (hash = location.hash) => { const m = /^#\/?vault\/([a-z]+)/.exec(hash)?.[1]; return isMode(m) ? m : null }
+/** The filter a link names after its mode ("#/vault/zaps/given"), else that mode's default. */
+export const linkFilter = (mode, hash = location.hash) => validFilter(mode, /^#\/?vault\/[a-z]+\/([a-z]+)/.exec(hash)?.[1])
 
 /**
  * The Vault tab's data, as the screen draws it (and the desktop Reader's Vault, napplet/reader-vault.js): your own events
@@ -79,7 +81,7 @@ export function useVault(ctx, root) {
   // The phone opens on "Vault"; "#/vault/notes" opens a list straight from a link. The tab's dot goes to where the
   // news is, not to the list you left (BottomTabBar opensNewActivity).
   const [mode, setMode] = useState(() => link ?? (getVaultUnread() > 0 ? "activity" : k?.mode ?? "activity"))
-  const [filter, setFilter] = useState(() => k && mode === k.mode ? validFilter(mode, k.filter) : defaultFilter(mode))
+  const [filter, setFilter] = useState(() => link && /vault\/[a-z]+\/[a-z]/.test(location.hash) ? linkFilter(link) : k && mode === k.mode ? validFilter(mode, k.filter) : defaultFilter(mode))
   const [own, setOwn] = useState(() => k?.own ?? [])
   const [inboundAll, setInbound] = useState(() => k?.inbound ?? [])
   // Kind 3 lists naming the user, cut down (vault-lists.js compactLists) and kept in this browser between visits.
@@ -114,7 +116,7 @@ export function useVault(ctx, root) {
   const [older, setOlder] = useState(() => k?.older ?? { own: false, inbound: false })
   const [paging, setPaging] = useState(false)
 
-  useEffect(() => { const f = () => { const m = modeOf(); if (m) pick(m) }; addEventListener("hashchange", f); return () => removeEventListener("hashchange", f) }, [])
+  useEffect(() => { const f = () => { const m = modeOf(); if (m) pick(m, linkFilter(m)) }; addEventListener("hashchange", f); return () => removeEventListener("hashchange", f) }, [])
 
   // A network answer goes in now. Scrolled below the top, the row being read is held at its height as it draws.
   const stay = useRef(null)
@@ -218,7 +220,7 @@ export function useVault(ctx, root) {
   keep.current = { me, mode, filter, own, inbound: inboundAll, lists, given: givenAll, forged, notes, shown, older }
   useEffect(() => () => { const { me: who, ...state } = keep.current; keepVault(who, { ...state, scrollY: scrolled.current }) }, [])
 
-  const pick = m => { setMode(m); setFilter(defaultFilter(m)); setShown(FIRST_ROWS) }
+  const pick = (m, f = defaultFilter(m)) => { setMode(m); setFilter(f); setShown(FIRST_ROWS) }
   // Tapping the lit filter on a page whose filters can all be off turns it off: All (Logen 2026-11-04).
   const choose = id => { setFilter(nextFilter(mode, filter, id)); setShown(FIRST_ROWS) }
   // The end of the list nears: draw more rows, and once all are drawn read the page before them from Haven.
