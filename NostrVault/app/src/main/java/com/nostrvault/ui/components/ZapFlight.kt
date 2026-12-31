@@ -35,6 +35,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
+import com.nostrvault.service.ZapPaidSignal
 import com.nostrvault.ui.theme.Motion
 import java.util.UUID
 import kotlin.math.cos
@@ -73,8 +74,9 @@ object ZapFlight {
          */
         val channels: List<List<ZapBolt.Point>>,
         val branches: List<ZapBolt.Branch>,
+        /** Where it lands while the post is off screen; follows the bolt while it is on. */
+        var end: Offset,
     ) {
-        var charged = false
         var struck = false
     }
 
@@ -105,14 +107,8 @@ object ZapFlight {
         if (latestOrigin == key) latestOrigin = origins.keys.firstOrNull()
     }
 
-    private fun originFrame(): Rect {
-        latestOrigin?.let { origins[it] }?.takeIf { it.width > 0f }?.let { return it }
-        if (stageBounds.isEmpty) return Rect.Zero
-        // Where the bottom bar's avatar sits, give or take.
-        val half = 12f * density
-        val cy = stageBounds.bottom - 64f * density
-        return Rect(stageBounds.center.x - half, cy - half, stageBounds.center.x + half, cy + half)
-    }
+    private fun originFrame(): Rect =
+        ZapStorm.origin(latestOrigin?.let { origins[it] }, stageBounds, 12f * density, 64f * density)
 
     /**
      * The custom-amount sheet calls this as its Zap button confirms, so a
@@ -125,36 +121,37 @@ object ZapFlight {
 
     /**
      * Strikes the bolt on [noteId]. Call it only once the wallet has paid: a
-     * failed zap must not play a success animation. Returns false, drawing
-     * nothing, under Reduce Motion (animator duration scale off) or when the
-     * bolt isn't on screen.
+     * failed zap must not play a success animation. Every paid zap gets the
+     * whole storm (Zapathon mode, [ZapStorm]): one already playing never
+     * holds back or cuts short the next, and a post that scrolled away is
+     * struck mid-screen. Returns false, drawing nothing, only under Reduce
+     * Motion (animator duration scale off) or before the stage is laid out.
      */
     fun launch(noteId: String): Boolean {
-        if (!canLaunch(noteId)) return false
+        if (!canLaunch()) return false
         val wait = ZapBolt.sheetWaitMs(SystemClock.uptimeMillis(), sheetConfirmedAtMs)
         if (wait > 0) {
-            main.postDelayed({ if (canLaunch(noteId)) start(noteId) }, wait)
+            main.postDelayed({ if (canLaunch()) start(noteId) }, wait)
         } else {
             start(noteId)
         }
         return true
     }
 
-    private fun canLaunch(noteId: String): Boolean {
-        val target = targets[noteId]
-        return !Motion.isReduced && !originFrame().isEmpty && target != null && !target.isEmpty
-    }
+    private fun canLaunch(): Boolean = !Motion.isReduced && !originFrame().isEmpty
 
     private fun start(noteId: String) {
         val origin = originFrame()
-        val target = targets[noteId] ?: return
-        val lengthDp = (target.center - origin.center).getDistance() / density
+        if (origin.isEmpty) return
+        val end = ZapStorm.end(targets[noteId], null, stageBounds)
+        val lengthDp = (end - origin.center).getDistance() / density
         val flight = Flight(
             launchedAtNanos = System.nanoTime(),
             origin = origin,
             noteId = noteId,
             channels = List(ZapBolt.STROBES.size) { ZapBolt.channel(lengthDp) },
             branches = ZapBolt.branches(lengthDp),
+            end = end,
         )
         flights.add(flight)
         main.postDelayed({ flights.removeAll { it.id == flight.id } }, (ZapBolt.TOTAL * 1000).toLong())
@@ -195,6 +192,8 @@ fun ZapFlightStage(modifier: Modifier = Modifier) {
     val density = LocalDensity.current.density
     SideEffect { ZapFlight.density = density }
     val active = ZapFlight.flights.isNotEmpty()
+    // A zap whose receipt came in after the wallet went quiet gets its storm too.
+    LaunchedEffect(Unit) { ZapPaidSignal.events.collect { ZapFlight.launch(it) } }
 
     Box(
         modifier
@@ -210,13 +209,10 @@ fun ZapFlightStage(modifier: Modifier = Modifier) {
                         frameNanos = now
                         for (f in ZapFlight.flights) {
                             val elapsed = (now - f.launchedAtNanos) / 1e9
-                            if (!f.charged) {
-                                f.charged = true
-                                ZapHaptics.charge(view)
-                            }
+                            // One light tick as the bolt lands, nothing more (Zapathon mode).
                             if (!f.struck && elapsed >= ZapBolt.STRIKE_AT) {
                                 f.struck = true
-                                ZapHaptics.strike(view)
+                                ZapHaptics.tick(view)
                             }
                         }
                     }
@@ -226,17 +222,35 @@ fun ZapFlightStage(modifier: Modifier = Modifier) {
                 val stage = ZapFlight.stageBounds
                 translate(-stage.left, -stage.top) {
                     for (flight in ZapFlight.flights) drawStrike(flight, frameNanos, stage)
+                    drawScreen(ZapStorm.screen(ZapFlight.flights.map { (frameNanos - it.launchedAtNanos) / 1e9 }), stage)
                 }
             }
         }
     }
 }
 
+/**
+ * The part of every storm that covers the whole screen, drawn once for all of
+ * them ([ZapStorm.screen]): the white flash as a bolt strikes, and the amber
+ * glow running all the way around the screen's edges.
+ */
+private fun DrawScope.drawScreen(screen: ZapStorm.Screen, stage: Rect) {
+    if (screen.flash) drawRect(Color.White.copy(alpha = 0.22f), stage.topLeft, stage.size)
+    if (screen.edge <= 0.01f) return
+    val edge = 36.dp.toPx()
+    val glow = Amber.copy(alpha = 0.6f * screen.edge)
+    drawRect(Brush.verticalGradient(listOf(glow, Color.Transparent), stage.top, stage.top + edge), stage.topLeft, Size(stage.width, edge), blendMode = BlendMode.Plus)
+    drawRect(Brush.verticalGradient(listOf(Color.Transparent, glow), stage.bottom - edge, stage.bottom), Offset(stage.left, stage.bottom - edge), Size(stage.width, edge), blendMode = BlendMode.Plus)
+    drawRect(Brush.horizontalGradient(listOf(glow, Color.Transparent), stage.left, stage.left + edge), stage.topLeft, Size(edge, stage.height), blendMode = BlendMode.Plus)
+    drawRect(Brush.horizontalGradient(listOf(Color.Transparent, glow), stage.right - edge, stage.right), Offset(stage.right - edge, stage.top), Size(edge, stage.height), blendMode = BlendMode.Plus)
+}
+
 private fun DrawScope.drawStrike(flight: ZapFlight.Flight, nowNanos: Long, stage: Rect) {
     val elapsed = (nowNanos - flight.launchedAtNanos) / 1e9
     val frame = ZapBolt.frame(elapsed)
     val start = flight.origin.center
-    val end = ZapFlight.targets[flight.noteId]?.takeIf { !it.isEmpty }?.center ?: start
+    val end = ZapStorm.end(ZapFlight.targets[flight.noteId], flight.end, stage)
+    flight.end = end
     val place = { p: ZapBolt.Point -> ZapBolt.place(p, start, end, density) }
 
     // Charge: the avatar crackles while the leader sets off.
@@ -268,8 +282,6 @@ private fun DrawScope.drawStrike(flight: ZapFlight.Flight, nowNanos: Long, stage
     frame.strobe?.let { index ->
         val brightness = frame.strobeBrightness.toFloat()
         val channel = flight.channels[index % flight.channels.size].map(place)
-        // The flash: the screen goes white for an instant.
-        if (frame.flash) drawRect(Color.White.copy(alpha = 0.22f), stage.topLeft, stage.size)
         strokeBolt(channel, 6f, brightness)
         for (branch in flight.branches) {
             val base = channel[min(branch.fromIndex, channel.size - 1)]
@@ -277,8 +289,8 @@ private fun DrawScope.drawStrike(flight: ZapFlight.Flight, nowNanos: Long, stage
         }
     }
 
-    // Afterglow: warm light floods out from the button and the screen's edges
-    // glow for a beat, then it all falls away.
+    // Afterglow: warm light floods out from the button for a beat, then falls
+    // away (the screen's edges glow in [drawScreen]).
     frame.glow?.let { g ->
         val strength = ZapBolt.glowStrength(g).toFloat()
         val landed = g.toFloat()
@@ -294,12 +306,6 @@ private fun DrawScope.drawStrike(flight: ZapFlight.Flight, nowNanos: Long, stage
             size = stage.size,
             blendMode = BlendMode.Plus,
         )
-        val edge = 36.dp.toPx()
-        val glow = Amber.copy(alpha = 0.6f * strength)
-        drawRect(Brush.verticalGradient(listOf(glow, Color.Transparent), stage.top, stage.top + edge), stage.topLeft, Size(stage.width, edge), blendMode = BlendMode.Plus)
-        drawRect(Brush.verticalGradient(listOf(Color.Transparent, glow), stage.bottom - edge, stage.bottom), Offset(stage.left, stage.bottom - edge), Size(stage.width, edge), blendMode = BlendMode.Plus)
-        drawRect(Brush.horizontalGradient(listOf(glow, Color.Transparent), stage.left, stage.left + edge), stage.topLeft, Size(edge, stage.height), blendMode = BlendMode.Plus)
-        drawRect(Brush.horizontalGradient(listOf(Color.Transparent, glow), stage.right - edge, stage.right), Offset(stage.right - edge, stage.top), Size(edge, stage.height), blendMode = BlendMode.Plus)
 
         // Burst on the bolt — the stand-in for iOS's ZapBurstView, which the
         // strike sets off there: an expanding ring and a scatter of sparks.
