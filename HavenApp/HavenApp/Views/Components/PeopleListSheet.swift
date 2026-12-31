@@ -54,14 +54,21 @@ struct PeopleListSheet<Item, Row: View>: View {
                 Text(title)
                     .font(.appSystem(size: 15, weight: .semibold))
                 Text("\(items.count)")
-                    .font(.appSystem(size: 12, weight: .semibold, design: .monospaced))
+                    .font(.appSystem(size: 13, weight: .medium, design: .monospaced))
                     .foregroundColor(.secondary)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(Capsule().fill(Color.ink.opacity(0.07)))
                 Spacer()
-                Button("Close", action: close)
-                    .keyboardShortcut(.cancelAction)
+                Button(action: close) {
+                    Text("Close")
+                        .font(.appSystem(size: 13, weight: .medium))
+                        .foregroundColor(.primary)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 5)
+                        .background(RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(0.1)))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                // A macOS sheet can't be swiped away; Esc closes it from here.
+                .keyboardShortcut(.cancelAction)
             }
             .padding(.horizontal, 16)
             .frame(height: Self.headerHeight)
@@ -88,7 +95,7 @@ struct PeopleListSheet<Item, Row: View>: View {
                 }
             }
         }
-        .frame(width: 380, height: sheetHeight)
+        .frame(width: 420, height: sheetHeight)
     }
     #else
     private var content: some View {
@@ -141,7 +148,7 @@ private struct MacPersonRow<Label: View>: View {
                 .frame(minHeight: height)
                 .background(
                     RoundedRectangle(cornerRadius: 8)
-                        .fill(Color.ink.opacity(hovering ? 0.06 : 0))
+                        .fill(Color.primary.opacity(hovering ? 0.07 : 0))
                 )
                 .contentShape(Rectangle())
         }

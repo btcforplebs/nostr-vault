@@ -19,11 +19,15 @@ struct ZappersListView: View {
                         .lineLimit(2)
                 }
             } trailing: {
-                HStack(spacing: 6) {
-                    ZapNotCheckedLabel(receipts: [zap.receipt], recipients: recipients, size: 12)
+                // The amount on one line, and the receipt note under it, so
+                // a narrow Mac sheet doesn't wrap "sats" onto a second line.
+                VStack(alignment: .trailing, spacing: 2) {
                     Text("\(zap.amountSats) sats")
                         .font(.appSystem(size: 13, weight: .bold, design: .monospaced))
                         .foregroundColor(Color.havenZapGold)
+                        .lineLimit(1)
+                        .fixedSize()
+                    ZapNotCheckedLabel(receipts: [zap.receipt], recipients: recipients, size: 11)
                 }
             }
         }
