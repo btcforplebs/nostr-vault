@@ -177,6 +177,10 @@
                         archive (since 3.3.4).</li>
                     <li><strong>Relays</strong> (since 3.3.4): posts from relays you pick.</li>
                     <li><strong>Groups</strong> <span class="tag tag-test">Android 3.5.4</span>: one of your group relays at a time (<a class="inline" href="#groups">more</a>).</li>
+                    <li id="dashboard"><strong>Dashboard</strong> (Android): your network over the last 24 hours. <span class="tag tag-test">Android 3.5.4</span> A
+                        lightning pill shows the <strong>sats zapped to you</strong> and the <strong>sats you zapped</strong> in the
+                        last 24 hours; tap it for the day's zaps. A zap counts only when its receipt checks out, and the pill says
+                        <strong>Couldn’t check</strong> when nothing answered.</li>
                     <li><strong>Articles</strong>: long-form posts. An edited article shows once.</li>
                     <li><strong>Recipes</strong>: recipes posted for zap.cooking.</li>
                     <li><strong>Marketplace</strong>: things for sale.</li>
@@ -329,6 +333,9 @@
                     <span class="path">Settings &rarr; Privacy &rarr; Open Links in Nostr Vault</span>. Signer apps,
                     <code>lightning:</code> and email links still open their own apps. (iPhone, iPad, Mac and Android.)</p>
                 <p>A note, nevent or naddr in an article shows as a quote card in place.</p>
+                <p id="plain-codes"><span class="tag tag-test">Android 3.5.4</span> While you write a post, a note, nevent or naddr code typed or pasted without
+                    <code>nostr:</code> in front gets a bar: <strong>Show the post</strong> turns it into a quoted post,
+                    <strong>Keep as a link</strong> leaves it as text. Only codes with <code>nostr:</code> become quoted posts.</p>
                 </section>
 
                 <section id="highlights">
@@ -407,7 +414,8 @@
                         <span class="tag tag-test">3.5</span> A post hidden only by a muted word leaves a slim
                         <strong>Hidden: muted word</strong> line with <strong>Show</strong>, which shows that one post until the
                         app restarts (web: until you reload). Posts from people you muted, and muted threads and hashtags, stay
-                        fully hidden. Every app.</li>
+                        fully hidden. Every app. <span class="tag tag-test">Android 3.5.4</span> A thread hidden by a muted word folds into one
+                        <strong>Thread contains muted words</strong> row.</li>
                     <li><strong>Clean mode</strong> (since 3.3.1, next to Muted words) shows swear words as first letter plus
                         asterisks, like <code>f***</code>, in notes, names, bios and messages. Off by default, set per device, never
                         published.</li>
@@ -432,6 +440,8 @@
                     <li>At five follows your web of trust is built, and Following, Discover and Global fill in.</li>
                 </ol>
                 <p>You won't see it if you already follow five or more people.</p>
+                <p><span class="tag tag-test">Android 3.5.4</span> From five follows on, the bar and the pill have a close button. Every other tutorial can be
+                    closed too.</p>
                 <p class="note">Replay it: <span class="path">Settings &rarr; Help &rarr; Tutorials &rarr; Fill Your Feed</span>
                     or <span class="path">Your Feeds</span>.</p>
                 </section>

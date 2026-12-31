@@ -194,6 +194,9 @@
     the mesh first when it can, else over the web. Drafts, private notes and chats never go over the web.</p>
 <p>When you send, Nostr Vault uses up to 3 of the other person's message relays, or their Mentions relays if they
     have none.</p>
+<p><span class="tag tag-test">Android 3.5.4</span> Messages go to the contact's newest message relays. An old relay list is looked up again
+    before sending, and if every relay refuses, the app tries the newest list once before it says
+    <strong>Not sent</strong>. <strong>Try again</strong> does the same.</p>
 <p>To deliver straight to your vault's own inbox, a sender must be in your
     <a class="inline" href="/docs/web-of-trust/">web of trust</a>. Set how far out with <strong>Follow Distance</strong> under <span class="path">Settings &rarr; Your Vault &rarr; Who Can Reach You</span>
     (<a class="inline" href="/docs/vault/who-can-reach-you/">more</a>).</p>
