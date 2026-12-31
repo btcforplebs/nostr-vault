@@ -14,6 +14,18 @@ extension ComposeView {
         #endif
     }
 
+    /// The replied-to or quoted note: folded to two lines, opened by a tap
+    /// (ComposerAnsweredNote). A quoted stream, song or listing keeps its card.
+    @ViewBuilder
+    func answeredCard(_ note: FeedNote, role: ComposerAnsweredNote.Role) -> some View {
+        if role == .reply || ComposerAnsweredNote.folds(note) {
+            ComposerAnsweredNote(note: note, role: role, isOpen: $answeredNoteOpen)
+        } else {
+            QuotedNoteView(note: note)
+                .environmentObject(nostrService)
+        }
+    }
+
     #if os(macOS)
     /// The note being answered, pinned above the editor and the preview. A tall
     /// quote scrolls inside its own box so the editor keeps its room.
@@ -25,8 +37,8 @@ extension ComposeView {
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { answeredNoteHeight = $0 }
             }
             .scrollBounceBehavior(.basedOnSize)
-            // Its own height, up to 220 pt; past that it scrolls.
-            .frame(height: min(max(answeredNoteHeight, 1), 220))
+            // Its own height, up to 220 pt (420 pt open); past that it scrolls.
+            .frame(height: min(max(answeredNoteHeight, 1), answeredNoteOpen ? 420 : 220))
             .padding(.horizontal, 20)
             .padding(.top, 16)
         }
@@ -35,10 +47,9 @@ extension ComposeView {
     @ViewBuilder
     private var answeredNote: some View {
         if let parent = effectiveReplyTo {
-            replyHeader(parent: parent)
+            answeredCard(parent, role: .reply)
         } else if let quoted = effectiveQuoteTo {
-            QuotedNoteView(note: quoted)
-                .environmentObject(nostrService)
+            answeredCard(quoted, role: .quote)
         }
     }
 

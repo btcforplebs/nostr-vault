@@ -219,52 +219,6 @@ extension ComposeView {
         .frame(minHeight: 44)
     }
     
-    func replyHeader(parent: FeedNote) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            VStack(spacing: 0) {
-                AvatarView(url: nostrService.profiles[parent.pubkey]?.pictureURL, pubkey: parent.pubkey, size: 32)
-                
-                Rectangle()
-                    .fill(Color.havenPurple.opacity(0.3))
-                    .frame(width: 2)
-                    .frame(maxHeight: .infinity)
-            }
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Replying to \(nostrService.profiles[parent.pubkey]?.bestName ?? String(parent.pubkey.prefix(8)))...")
-                    .font(.appSystem(size: 13, weight: .bold))
-                    .foregroundColor(.secondary)
-                
-                // Same treatment the note gets everywhere else it is shown —
-                // FeedView, QuotedNoteView. Raw `parent.content` printed the
-                // `nostr:nevent1…` of a quoted note, bare media URLs and raw
-                // npubs into the preview, so replying to a quote-post buried
-                // the actual words under a wall of bech32.
-                // Blank lines squeezed out, or they use up the three lines.
-                let parentPreview = NostrContentFormatter.format(CondensedText.squeezeBlankLines(parent.content),
-                                                                 mediaURLs: parent.mediaURLs)
-                // A note that is nothing but a quote strips to empty; the
-                // "Replying to …" line above already carries the context, so
-                // an empty row with padding is worse than no row.
-                if !parentPreview.characters.isEmpty {
-                    Text(parentPreview)
-                        .font(.appSystem(size: 13, weight: .regular))
-                        .foregroundColor(.secondary.opacity(0.7))
-                        .lineLimit(3)
-                        .padding(.bottom, 4)
-                }
-
-            }
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.havenPurple.opacity(0.05))
-        .cornerRadius(12)
-        .overlay(
-            RoundedRectangle(cornerRadius: 12)
-                .stroke(Color.havenPurple.opacity(0.15), lineWidth: 1)
-        )
-    }
     
     var attachmentGrid: some View {
         // Up to 112 so a video can play in its tile, but never so big that

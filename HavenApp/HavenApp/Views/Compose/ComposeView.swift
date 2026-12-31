@@ -66,6 +66,8 @@ struct ComposeView: View {
     @State var composerWidth: CGFloat = 0
     /// Mac: the pinned replied-to or quoted note's height (answeredNoteBar).
     @State var answeredNoteHeight: CGFloat = 0
+    /// The replied-to or quoted note shown whole (ComposerAnsweredNote).
+    @State var answeredNoteOpen = false
     /// What the preview draws, rebuilt a moment after each edit.
     @State var previewNote: FeedNote?
     /// When the preview was last built (PreviewThrottle).
@@ -427,7 +429,7 @@ struct ComposeView: View {
             ScrollView {
                 VStack(spacing: 16) {
                     if !pinsAnsweredNote, let parent = effectiveReplyTo {
-                        replyHeader(parent: parent)
+                        answeredCard(parent, role: .reply)
                     }
 
                     HStack(alignment: .top, spacing: 12) {
@@ -496,8 +498,7 @@ struct ComposeView: View {
                     }
 
                     if !pinsAnsweredNote, let quoted = effectiveQuoteTo {
-                        QuotedNoteView(note: quoted)
-                            .environmentObject(nostrService)
+                        answeredCard(quoted, role: .quote)
                     }
                 }
                 .padding(20)
