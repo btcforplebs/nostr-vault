@@ -11,7 +11,7 @@
   "checked": "3.5.0",
   "labels": {
     "ios": ["Report", "Following", "Catch Up", "Underrated", "Collapse Menu on Scroll", "Discover", "Global", "Hashtags", "Popular", "Media", "diVines", "Articles", "Recipes", "Marketplace", "Live", "Polls", "Music", "More feeds", "Edit Feeds", "Reset to Default", "Web of Trust", "Everyone", "Everyone is locked", "All languages", "Auto-load", "Reposts", "Replies", "Threaded View", "By person", "Classic vines", "Also look on public relays (Primal, Snort, btcforplebs)", "Build your wider network", "Back to your web", "Open Links in Nostr Vault", "Feed & Display", "Show Reposts", "Show Replies", "Auto-Load New Posts", "Send Delay", "Reload Feed", "New Posts Pill", "Zaps Only", "Show ranks", "Report Post", "Block User", "Let's fill it", "Your Feeds", "Fill Your Feed", "Reach", "Your web", "Your web + a few one hop out", "Outside your web", "Appearance", "Mode", "Dark", "Light", "Match Phone", "Match iPad", "Match Mac", "Accent", "Any Colour", "Icon follows accent", "Photos, videos and the trust globe stay dark in every mode.", "Private block", "Highlight", "Highlighted", "Article unavailable", "Quoted note unavailable", "Buttons", "Solid Buttons", "Hidden: muted word"],
-    "android": ["Report", "Following", "By person", "Classic vines", "Also look on public relays (Primal, Snort, btcforplebs)", "Threaded View", "Catch Up", "Underrated", "Discover", "Global", "Hashtags", "Popular", "Media", "diVines", "Articles", "Recipes", "Marketplace", "Live", "Polls", "Music", "More feeds", "Reset to Default", "Everyone", "Sensitive Content Warning", "All languages", "Build your wider network", "Open Links in Nostr Vault", "Show Reposts", "Show Replies", "Auto-Load New Posts", "Send Delay", "Reload Feed", "New Posts Pill", "Zaps Only", "Appearance", "Dark", "Light", "Match Phone", "Custom colour", "Icon Follows Accent", "Keep Tab Bar Full Size", "Buttons", "Solid Buttons", "Reach", "Your web", "Your web + a few one hop out", "Photos, videos and the trust globe stay dark in every mode.", "Private block", "Highlight", "Highlighted", "Article unavailable", "Quoted note unavailable", "Hidden: muted word"],
+    "android": ["Dashboard", "sats zapped to you", "sats you zapped", "Couldn\u2019t check", "Thread contains muted words", "Show the post", "Keep as a link", "Relays", "Notes", "Voice", "Chats", "Start talking", "Only group chats here", "Report", "Following", "By person", "Classic vines", "Also look on public relays (Primal, Snort, btcforplebs)", "Threaded View", "Catch Up", "Underrated", "Discover", "Global", "Hashtags", "Popular", "Media", "diVines", "Articles", "Recipes", "Marketplace", "Live", "Polls", "Music", "More feeds", "Reset to Default", "Everyone", "Sensitive Content Warning", "All languages", "Build your wider network", "Open Links in Nostr Vault", "Show Reposts", "Show Replies", "Auto-Load New Posts", "Send Delay", "Reload Feed", "New Posts Pill", "Zaps Only", "Appearance", "Dark", "Light", "Match Phone", "Custom colour", "Icon Follows Accent", "Keep Tab Bar Full Size", "Buttons", "Solid Buttons", "Reach", "Your web", "Your web + a few one hop out", "Photos, videos and the trust globe stay dark in every mode.", "Private block", "Highlight", "Highlighted", "Article unavailable", "Quoted note unavailable", "Hidden: muted word"],
     "web": ["Following", "By person", "Threaded View", "Classic vines", "Also look on public relays (Primal, Snort, btcforplebs)", "Discover", "Global", "Popular", "Catch Up", "Underrated", "Media", "diVines", "Polls", "Articles", "Recipes", "Marketplace", "Live", "Audio", "Music", "Podcasts", "Post style", "Carded", "Uncarded", "More feeds", "Reset to Default", "Back to your web", "Reach", "+ a few one hop out", "Outside your web", "Appearance", "Accent", "Dark", "Light", "Auto", "Private block", "Highlight", "Highlighted", "Article unavailable", "Article not found", "Quoted note unavailable", "Hidden: muted word"]
   }
 }
@@ -44,6 +44,11 @@
     <li><strong>diVines</strong>: short looping videos, with <strong>Classic vines</strong> from the old Vine
         archive (since 3.3.4).</li>
     <li><strong>Relays</strong> (since 3.3.4): posts from relays you pick.</li>
+    <li><strong>Groups</strong> <span class="tag tag-test">Android 3.5.4</span>: one of your group relays at a time (<a class="inline" href="#groups">more</a>).</li>
+    <li id="dashboard"><strong>Dashboard</strong> (Android): your network over the last 24 hours. <span class="tag tag-test">Android 3.5.4</span> A
+        lightning pill shows the <strong>sats zapped to you</strong> and the <strong>sats you zapped</strong> in the
+        last 24 hours; tap it for the day's zaps. A zap counts only when its receipt checks out, and the pill says
+        <strong>Couldn’t check</strong> when nothing answered.</li>
     <li><strong>Articles</strong>: long-form posts. An edited article shows once.</li>
     <li><strong>Recipes</strong>: recipes posted for zap.cooking.</li>
     <li><strong>Marketplace</strong>: things for sale.</li>
@@ -58,7 +63,7 @@
 <section id="edit">
 <p class="eyebrow">Pick yours</p>
 <h2>More feeds: star the feeds you want</h2>
-<p>The feed menu lists your starred feeds, up to six, and a last row, <strong>More feeds</strong>, with every
+<p>The feed menu lists your starred feeds (up to ten on Android), and a last row, <strong>More feeds</strong>, with every
     other feed. Following is always starred.</p>
 <p>On Android and the web, tap <strong>More feeds</strong>:</p>
 <ol>
@@ -72,6 +77,35 @@
     submenu and <strong>Edit Feeds</strong>. In Edit Feeds, star a feed or drag it, or tap
     <strong>Reset to Default</strong> to start over.</p>
 <p>Taking the star off the feed you're on leaves you on it; it's still under More feeds.</p>
+</section>
+
+<section id="groups">
+<p class="eyebrow">Android only</p>
+<h2>The Groups feed <span class="tag tag-test">Android 3.5.4</span></h2>
+<p>Groups shows one of your group relays at a time, and only what that relay has. It joins your starred feeds by itself
+    when you have a group and there is room; otherwise it's under <strong>More feeds</strong>.</p>
+<ul>
+    <li><strong>Pick the relay</strong> with the button at the top right. Your relays are in the same order as in
+        Messages. The feed opens again on the last one you used.</li>
+    <li><span class="ui">Chats</span>, next to it, opens that relay's chats in Messages. <span class="ui">Feed</span>
+        there brings you back.</li>
+    <li><span class="ui">Notes</span>, <span class="ui">Media</span>, <span class="ui">Live</span> and
+        <span class="ui">Voice</span> show only when the relay has them. Voice lists its rooms with who is talking; join
+        from there, or tap <span class="ui">Start talking</span> on an empty one.</li>
+    <li><strong>The &middot;&middot;&middot; menu</strong> has the relay's special feeds,
+        <span class="ui">Web of Trust</span> or <span class="ui">Everyone</span>, and a page about the relay.</li>
+    <li>If a relay keeps no other posts, the feed says <strong>Only group chats here</strong> and offers to open them.
+        A relay on your Never Connect list isn't read.</li>
+</ul>
+<h3 id="groups-post">Where your post goes</h3>
+<p>A post you start in Groups goes only to the relay on screen. A post you start in the Relays feed goes only to the
+    relays you picked there. Your vault keeps its copy and doesn't pass it on.</p>
+<ul>
+    <li><strong>It's still a normal post.</strong> Anyone who can read that relay can read it and copy it elsewhere.</li>
+    <li><strong>Your other devices.</strong> If you also run Nostr Vault on another device, its vault can still pass the
+        post on until that device gets its own update.</li>
+    <li>Posts you made before 3.5.4 aren't covered.</li>
+</ul>
 </section>
 
 <section id="shield">
@@ -143,6 +177,8 @@
 <p>With <strong>Auto-load</strong> on and the feed at the top, new posts land at the top with no pill (since
     3.3.1, all apps). Scroll down and the pill returns, so your post doesn't move. With Auto-load off the pill
     always shows.</p>
+<p><span class="tag tag-test">Android 3.5.4</span> The pill counts what a tap adds to the feed and view you're in. With nothing to add, there is no
+    pill.</p>
 <p>A repost shows "<em>name</em> reposted" above the post.</p>
 <p>Popular, Catch Up and Underrated end with a line saying the list is done. Pull down for a new one (Mac: click
     Refresh Feed).</p>
@@ -165,6 +201,9 @@
     <span class="path">Settings &rarr; Privacy &rarr; Open Links in Nostr Vault</span>. Signer apps,
     <code>lightning:</code> and email links still open their own apps. (iPhone, iPad, Mac and Android.)</p>
 <p>A note, nevent or naddr in an article shows as a quote card in place.</p>
+<p id="plain-codes"><span class="tag tag-test">Android 3.5.4</span> While you write a post, a note, nevent or naddr code typed or pasted without
+    <code>nostr:</code> in front gets a bar: <strong>Show the post</strong> turns it into a quoted post,
+    <strong>Keep as a link</strong> leaves it as text. Only codes with <code>nostr:</code> become quoted posts.</p>
 </section>
 
 <section id="highlights">
@@ -243,7 +282,8 @@
         <span class="tag tag-test">3.5</span> A post hidden only by a muted word leaves a slim
         <strong>Hidden: muted word</strong> line with <strong>Show</strong>, which shows that one post until the
         app restarts (web: until you reload). Posts from people you muted, and muted threads and hashtags, stay
-        fully hidden. Every app.</li>
+        fully hidden. Every app. <span class="tag tag-test">Android 3.5.4</span> A thread hidden by a muted word folds into one
+        <strong>Thread contains muted words</strong> row.</li>
     <li><strong>Clean mode</strong> (since 3.3.1, next to Muted words) shows swear words as first letter plus
         asterisks, like <code>f***</code>, in notes, names, bios and messages. Off by default, set per device, never
         published.</li>
@@ -268,6 +308,8 @@
     <li>At five follows your web of trust is built, and Following, Discover and Global fill in.</li>
 </ol>
 <p>You won't see it if you already follow five or more people.</p>
+<p><span class="tag tag-test">Android 3.5.4</span> From five follows on, the bar and the pill have a close button. Every other tutorial can be
+    closed too.</p>
 <p class="note">Replay it: <span class="path">Settings &rarr; Help &rarr; Tutorials &rarr; Fill Your Feed</span>
     or <span class="path">Your Feeds</span>.</p>
 </section>
@@ -275,7 +317,7 @@
 <section id="platforms">
 <h2>On each device</h2>
 <ul>
-    <li><strong>iPhone, iPad and Android</strong> have everything here. Android puts Live before Marketplace and
+    <li><strong>iPhone, iPad and Android</strong> have everything here, except Groups, which only Android has. Android puts Live before Marketplace and
         Send Delay under Appearance.</li>
     <li><strong>Mac</strong> has the same feeds, with More Feeds and Edit Feeds in the feed menu.</li>
     <li><strong>Catch Up and Underrated</strong> are built by the vault on your device on iPhone, iPad, Mac and

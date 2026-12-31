@@ -10,7 +10,7 @@
   "description": "How to send encrypted messages, photos and videos in Nostr Vault, set your message relays and who can reach you, and choose which notifications you get.",
   "labels": {
     "ios": ["Messages", "Add photos or videos", "Photos & videos", "From your Vault", "No relay for messages", "Only one relay for messages", "Direct", "Groups", "Join a group", "Create a group", "Join with code", "Request to join", "Requested · waiting for an admin", "Cancel request", "Share group", "Group info", "Active recently", "Message Requests", "Trust out to", "New Message", "Mark all as read", "Paste Photo", "Message", "Message seller", "NIP-17 (encrypted)", "NIP-04 (legacy)", "Switch", "Retry", "DMs", "Follow Distance", "Mentions", "All", "Notifications", "New Notes in Your Feed", "Sound", "Replies", "Direct Messages", "Zaps", "Reactions", "Reposts", "New Followers", "Requests", "Show message text", "Sending…", "Not sent", "Try again", "Live · ", "Invites", "Invite a friend", "You've used all your invites", "It works once and expires", "Remove", "Loading messages…", "Your message relays aren't answering yet.", "PDF document", "Photo not found", "Tap to load", "Look on the author's relays", "Copy", "Pay"],
-    "android": ["Tap to load", "Look on the author's relays", "Messages", "No relay for messages", "Only one relay for messages", "Direct", "Groups", "Join a group", "Create a group", "Join with code", "Request to join", "Requested · waiting for an admin", "Cancel request", "Share group", "Group info", "Active recently", "Message requests", "New Message", "Mark all read", "Photos & videos", "From your Vault", "Paste Photo", "Paste Photo", "NIP-17 (encrypted)", "NIP-04 (legacy)", "DMs", "Mentions", "Notifications", "New Notes in Your Feed", "Direct Messages", "New Followers", "Missed while open", "Show message text", "Sending…", "Not sent", "Try again", "Live · ", "Copy", "Pay"],
+    "android": ["More chats here", "Feed", "Search messages", "Sign in", "Retry", "Decrypt events", "Decrypt text messages", "Sign Client authentication", "Tap to load", "Look on the author's relays", "Messages", "No relay for messages", "Only one relay for messages", "Direct", "Groups", "Join a group", "Create a group", "Join with code", "Request to join", "Requested · waiting for an admin", "Cancel request", "Share group", "Group page", "Active recently", "Message requests", "New Message", "Mark all read", "Photos & videos", "From your Vault", "Paste Photo", "Paste Photo", "NIP-17 (encrypted)", "NIP-04 (legacy)", "DMs", "Mentions", "Notifications", "New Notes in Your Feed", "Direct Messages", "New Followers", "Missed while open", "Show message text", "Sending…", "Not sent", "Try again", "Live · ", "Copy", "Pay"],
     "web": ["Tap to load", "Look on the author's relays", "Show image", "Show who invited whom", "Messages", "Direct", "Groups", "Join a group", "New group", "Join with code", "Request to join", "Requested · waiting for an admin", "Cancel request", "Share group", "Active recently", "Follow Distance", "Notifications", "Photo", "Open", "Mark all read", "No relay for messages", "Only one relay for messages", "Mentions", "Turn on", "Message seller", "Requests", "You blocked this person, so their messages are hidden here and you can't message them.", "Not sent", "Try again", "Live · ", "Copy", "Pay"]
   }
 }
@@ -29,7 +29,27 @@
 <p>The picker at the top left switches between <strong>Direct</strong> (one-to-one and small group messages) and
     <strong>Groups</strong> (group chats on a relay, <a href="#groups">below</a>). Hold the Messages tab, or slide up
     from it, to jump straight to your DMs or to one group; a red dot marks any with something new.</p>
+<p><span class="tag tag-test">Android 3.5.4</span> Android has no such picker any more: groups and people are
+    <a class="inline" href="#group-relays">on one page</a>.</p>
 <p>Before 3.3.2, iPhone, iPad and Mac kept Messages under the Vault tab.</p>
+</section>
+
+<section id="group-relays">
+<p class="eyebrow">Android only</p>
+<h2>Your group relays, on top of Messages <span class="tag tag-test">Android 3.5.4</span></h2>
+<p>Messages opens with your group relays in a row, the newest activity first, each with its unread count. People are
+    below.</p>
+<ul>
+    <li><strong>Tap a relay</strong> for its chats. The name at the top left switches to another chat there, on the list
+        and inside each chat. <strong>More chats here</strong> lists the relay's other groups.</li>
+    <li><span class="ui">Feed</span> at the top right opens the relay in the
+        <a class="inline" href="/docs/feeds/#groups">Groups feed</a>. The &#9432; button opens the relay's own page: who is
+        streaming, your groups there and what else it offers.</li>
+    <li><span class="ui">Join</span> in the row has <strong>Join a group</strong> and <strong>Create a group</strong>.</li>
+    <li><strong>Hold the Messages tab</strong>, or slide up from it, for Messages and your relays.</li>
+    <li><strong>Search</strong> (the magnifier) finds people, messages, your groups by name, and the group messages
+        already on your phone. Your words stay on the phone.</li>
+</ul>
 </section>
 
 <section id="new">
@@ -124,6 +144,8 @@
         Android<!--endif-->).</li>
     <li>The inbox and conversation header show names, not short keys.</li>
     <li>A new message doesn't pull you to the bottom while you read older ones.</li>
+    <li><span class="tag tag-test">Android 3.5.4</span> Chats open at the newest message and load older ones as you scroll up. A message
+        that reaches you more than once shows once. Older private messages that were missed now load.</li>
 </ul>
 </section>
 
@@ -145,6 +167,15 @@
     time you open it. The web app sends NIP-17 only.</p>
 <p>With a signer app, some messages may wait for it ("N messages are waiting for your signer to open them"). Open
     the signer, approve, and tap <strong>Retry</strong>.</p>
+<h3 id="amber">Messages and Amber <span class="tag tag-test">Android 3.5.4</span></h3>
+<p>If Amber isn't allowed to open your messages yet, they wait, and Messages says what to change:</p>
+<ol>
+    <li>In Amber, open Nostr Vault and set <strong>Decrypt events</strong> and <strong>Decrypt text messages</strong> to
+        Allow, Always.</li>
+    <li>Back in Messages, tap <span class="ui">Retry</span>.</li>
+</ol>
+<p>If a message relay needs you to sign in first, tap <span class="ui">Sign in</span>. If Amber refuses, set every
+    <strong>Sign Client authentication</strong> there to Allow, Always, then tap <span class="ui">Sign in</span> again.</p>
 </section>
 
 <section id="relays">
@@ -163,6 +194,9 @@
     the mesh first when it can, else over the web. Drafts, private notes and chats never go over the web.</p>
 <p>When you send, Nostr Vault uses up to 3 of the other person's message relays, or their Mentions relays if they
     have none.</p>
+<p><span class="tag tag-test">Android 3.5.4</span> Messages go to the contact's newest message relays. An old relay list is looked up again
+    before sending, and if every relay refuses, the app tries the newest list once before it says
+    <strong>Not sent</strong>. <strong>Try again</strong> does the same.</p>
 <p>To deliver straight to your vault's own inbox, a sender must be in your
     <a class="inline" href="/docs/web-of-trust/">web of trust</a>. Set how far out with <strong>Follow Distance</strong> under <span class="path">Settings &rarr; Your Vault &rarr; Who Can Reach You</span>
     (<a class="inline" href="/docs/vault/who-can-reach-you/">more</a>).</p>
@@ -181,7 +215,7 @@
 <p class="eyebrow">Group chats</p>
 <h2>Groups</h2>
 <p>Groups are chats that live on a relay (NIP-29), so they work with other Nostr apps such as Flotilla. Open
-    <strong>Messages</strong> and pick <strong>Groups</strong>.</p>
+    <strong>Messages</strong> and pick <strong>Groups</strong> (Android 3.5.4: tap a relay in the row on top).</p>
 <ul>
     <li><strong>Join with one tap.</strong> Open a group link and you see a preview first: name, photo, about, how
         many members, whether it's open or closed, and people you follow who are in it. Opening a link never joins
@@ -190,9 +224,9 @@
         <strong>Requested &middot; waiting for an admin</strong>, with <strong>Cancel request</strong>. Nostr Vault
         can't approve requests yet, so for a closed group ask an admin for an invite code (since 3.3.3 the apps say
         so).</li>
-    <li><strong>Join a group</strong> at the top of Groups takes a pasted link, an <code>naddr</code>, a
+    <li><strong>Join a group</strong> at the top of Groups (Android 3.5.4: under <strong>Join</strong> in the row) takes a pasted link, an <code>naddr</code>, a
         <code>host'group-id</code> or a whole invite.</li>
-    <li><strong>Share a group.</strong> Any member can tap <strong>Share group</strong> in Group info. It shares a
+    <li><strong>Share a group.</strong> Any member can tap <strong>Share group</strong> in Group info (Android 3.5.4: the group's page). It shares a
         <code>nostrvault.app/g/&hellip;</code> link, which anyone can open in a browser to see the group and join on
         the web, plus the <code>nostr:naddr</code> for other apps. It never includes an invite code.</li>
     <li><strong>Create a group</strong> (web: <strong>New group</strong>): name, about, photo and invite only, on

@@ -205,6 +205,7 @@
                 <p>On Android a site stays up in the background too, while your vault runs. If you use another relay app in place of
                     the vault, it's up only while Nostr Vault is open on screen. Hosting keeps the phone awake, so keep it on a charger.
                     The link is the phone's own, not your Mac's.</p>
+                <p><span class="tag tag-test">Android 3.5.4</span> A site you delete comes down on the phone and leaves its list.</p>
 
                 <h2 id="address">Which npub is in the link</h2>
                 <p>The address is the <strong>FIPS Node npub</strong> of the device that hosts the site: the node's own key. It is never your account npub.
@@ -213,7 +214,8 @@
                     content is signed by your account; the node only carries it.</p>
 
                 <h2 id="open">Opening a mesh site</h2>
-                <p>Anyone with FIPS Node running can open the link. In Nostr Vault on iPhone, iPad, Mac and Android (from 3.5.3), a link to any
+                <p>Anyone with FIPS Node running can open the link. Nostr Vault 3.5.4 on Android opens it without FIPS Node, with Vault
+                    Mesh on. In Nostr Vault on iPhone, iPad, Mac and Android (from 3.5.3), a link to any
                     <code>npub1&hellip;.fips</code> address on any port, such as <code>:8080</code>, opens in the app's own browser
                     over the mesh. See <a class="inline" href="/docs/mesh/fips-node/#browser">Mesh sites on any port</a>.</p>
 
