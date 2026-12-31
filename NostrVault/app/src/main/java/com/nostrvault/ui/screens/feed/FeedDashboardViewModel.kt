@@ -14,6 +14,7 @@ import com.nostrvault.data.model.MarketListing
 import com.nostrvault.data.model.Reel
 import com.nostrvault.data.model.ReelsScope
 import com.nostrvault.relay.HavenBridge
+import com.nostrvault.relay.RelayForegroundService
 import com.nostrvault.service.FeedService
 import com.nostrvault.service.LiveFeedService
 import com.nostrvault.service.MarketplaceFeedService
@@ -23,6 +24,7 @@ import com.nostrvault.service.StatsService
 import com.nostrvault.service.ZapDayLoader
 import com.nostrvault.service.ZapHistoryService
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -49,7 +51,7 @@ class FeedDashboardViewModel @Inject constructor(
     private val reelsFeedService: ReelsFeedService,
     private val zapDays: ZapDayLoader,
     private val zapHistory: ZapHistoryService,
-    statsService: StatsService,
+    private val statsService: StatsService,
 ) : ViewModel() {
 
     private val _snapshot = MutableStateFlow(cached)
@@ -69,6 +71,38 @@ class FeedDashboardViewModel @Inject constructor(
 
     private var generation = 0
 
+    /** A vault count is running (main thread). */
+    private var counting = false
+
+    init {
+        // Nothing else counts the vault before its tab opens: after an update (no setup run)
+        // "Your vault" stayed at 0 events. Count when the relay is up, and each time it comes back.
+        viewModelScope.launch {
+            var previous: RelayForegroundService.RelayStatus? = null
+            RelayForegroundService.relayStatus.collect { status ->
+                if (status == RelayForegroundService.RelayStatus.RUNNING && previous != status) countVault()
+                previous = status
+            }
+        }
+    }
+
+    /** The "Your vault" total: COUNTs on the vault's own relay, only while it runs. A failed count keeps the last number. */
+    private fun countVault() {
+        if (counting || RelayForegroundService.relayStatus.value != RelayForegroundService.RelayStatus.RUNNING) return
+        counting = true
+        viewModelScope.launch {
+            try {
+                statsService.fetchCountsByKind()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // The last number stays; the next refresh or relay start counts again.
+            } finally {
+                counting = false
+            }
+        }
+    }
+
     /** Called each time the screen shows: a zap you sent since then makes the numbers old. */
     fun loadIfNeeded() {
         if (_isLoading.value) return
@@ -78,6 +112,7 @@ class FeedDashboardViewModel @Inject constructor(
     }
 
     fun refresh() {
+        countVault()
         val gen = ++generation
         val owner = nostrService.activeHexPubkey
         val zapVersion = zapDays.version

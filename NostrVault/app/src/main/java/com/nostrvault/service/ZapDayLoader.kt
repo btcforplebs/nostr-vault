@@ -36,11 +36,20 @@ class ZapDayLoader internal constructor(
     private val verify: (String) -> Boolean,
     /** Who may publish receipts for a person. A test hands in its own. */
     private val publisherOf: suspend (pubkey: String) -> ZapValidationService.Publisher,
+    /** Whether the account has an NWC wallet: WalletStatus's answer. A test hands in its own. */
+    private val hasNWC: () -> Boolean,
 ) {
-    @Inject constructor(nostrService: NostrService, configStore: ConfigStore, nwcService: NWCService, sentZaps: SentZapLog) : this(
+    @Inject constructor(
+        nostrService: NostrService,
+        configStore: ConfigStore,
+        nwcService: NWCService,
+        sentZaps: SentZapLog,
+        walletStatus: WalletStatus,
+    ) : this(
         nostrService, configStore, nwcService, sentZaps,
         verify = HavenBridge::verifyEvent,
         publisherOf = { ZapValidationService.publisherOf(it, nostrService.profiles.value) },
+        hasNWC = { walletStatus.current().hasNWC },
     )
 
     /** What the relays and this phone's log say, kept so the wallet's history can be added ([withWallet]). */
@@ -99,7 +108,7 @@ class ZapDayLoader internal constructor(
      * take 15 s, so the card is drawn without waiting for this.
      */
     suspend fun withWallet(found: Found): ZapDay? {
-        if (found.me.isEmpty() || configStore.config.value.nwcURI.isNullOrBlank()) return null
+        if (found.me.isEmpty() || !hasNWC()) return null
         val history = history(found.since) ?: return null
         val rows = withContext(Dispatchers.Default) { ZapDay.sent(found.log, found.receipts, history, found.me, found.since, verify) }
         return found.day.copy(sent = rows).takeIf { it != found.day }
