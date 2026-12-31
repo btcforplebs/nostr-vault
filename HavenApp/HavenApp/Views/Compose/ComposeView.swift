@@ -64,6 +64,8 @@ struct ComposeView: View {
     @State var showingPreview = false
     /// The composer's width, which decides whether the preview fits beside the editor.
     @State var composerWidth: CGFloat = 0
+    /// Mac: the pinned replied-to or quoted note's height (answeredNoteBar).
+    @State var answeredNoteHeight: CGFloat = 0
     /// What the preview draws, rebuilt a moment after each edit.
     @State var previewNote: FeedNote?
     /// When the preview was last built (PreviewThrottle).

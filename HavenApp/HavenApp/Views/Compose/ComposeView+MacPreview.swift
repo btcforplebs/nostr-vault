@@ -20,12 +20,13 @@ extension ComposeView {
     @ViewBuilder
     var answeredNoteBar: some View {
         if effectiveReplyTo != nil || effectiveQuoteTo != nil {
-            ViewThatFits(in: .vertical) {
+            ScrollView {
                 answeredNote
-                ScrollView { answeredNote }
-                    .frame(height: 220)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { answeredNoteHeight = $0 }
             }
-            .frame(maxHeight: 220)
+            .scrollBounceBehavior(.basedOnSize)
+            // Its own height, up to 220 pt; past that it scrolls.
+            .frame(height: min(max(answeredNoteHeight, 1), 220))
             .padding(.horizontal, 20)
             .padding(.top, 16)
         }
