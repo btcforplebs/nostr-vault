@@ -29,6 +29,12 @@ object DMSendRelays {
     fun listed(relays: List<String>?, own: Boolean): List<String> =
         if (own) reachable(relays.orEmpty()) else theirs(relays.orEmpty())
 
+    /** As [listed], without the relays already [tried] for this message. */
+    fun untried(relays: List<String>, own: Boolean, tried: List<String>): List<String> {
+        val done = tried.mapTo(HashSet()) { DMInbox.normalizedRelayURL(it).lowercase() }
+        return listed(relays.filterNot { DMInbox.normalizedRelayURL(it).lowercase() in done }, own)
+    }
+
     /** Someone else's [relays]: the public ones, then as [reachable]. */
     fun theirs(relays: List<String>): List<String> = reachable(relays.filter(::isPublic))
 

@@ -2,7 +2,9 @@ package com.nostrvault.service
 
 import com.nostrvault.data.local.ConfigStore
 import com.nostrvault.data.local.CredentialStore
+import com.nostrvault.data.remote.LookupSocketPool
 import com.nostrvault.relay.HavenConfig
+import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
@@ -68,7 +70,17 @@ class DMDeliveryTest {
             configStore = configStore,
             credentialStore = CredentialStore,
             // The sender is the owner: an added account's DM relays are its own (#3939), not this device list.
-            nostrService = mockk<NostrService>(relaxed = true).also { every { it.ownerHexPubkey } returns me },
+            // Their relays are known and checked today, and a fresh lookup finds nothing (its own rules: DMRelayRefreshTest).
+            nostrService = mockk<NostrService>(relaxed = true).also {
+                every { it.ownerHexPubkey } returns me
+                every { it.activeHexPubkey } returns me
+                every { it.configStore } returns configStore
+                every { it.dmRelayLists } returns MutableStateFlow(mapOf(them to theirRelays))
+                every { it.outboxRelays } returns MutableStateFlow(emptyMap())
+                every { it.dmRelayBook.needsCheck(any(), any()) } returns false
+                every { it.dmRelayBook.before(any()) } returns emptyList()
+                coEvery { it.lookupPool.queryPastCooldown(any(), any(), any(), any(), any()) } returns LookupSocketPool.Outcome.SKIPPED
+            },
             amberSignerService = mockk(relaxed = true),
             feedService = stubFeedService(),
         )

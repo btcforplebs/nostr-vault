@@ -1,5 +1,6 @@
 package com.nostrvault.service
 
+import com.nostrvault.service.relayloading.EngineRelayLists
 import kotlinx.coroutines.*
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -42,6 +43,28 @@ internal suspend fun DMService.firstAccepted(eventJson: String, urls: List<Strin
         }
     }
     return delivered.await()
+}
+
+/** Whether a message got to someone, and every relay it was sent to on the way. */
+internal class DMReach(val taken: Boolean, val tried: List<String>)
+
+/**
+ * [firstAccepted] for [pubkey]'s copy. When every one of [relays] refuses, their list is looked up fresh, once, and the
+ * same signed [eventJson] goes to the relays on it not tried yet, then to those of a list without a date it replaced
+ * (issue 4529). Nothing more is sent once [ownHex] is no longer the active account.
+ */
+internal suspend fun DMService.reach(
+    eventJson: String, pubkey: String, relays: List<String>, ownHex: String, signsIn: Boolean = true,
+): DMReach {
+    val sender = if (signsIn) ownHex else null
+    if (firstAccepted(eventJson, relays, sender)) return DMReach(true, relays)
+    if (relays.isEmpty() || nostrService.activeHexPubkey != ownHex) return DMReach(false, relays)
+    nostrService.refreshDMRelayList(pubkey, DM_LIST_RETRY_MS, pastCooldown = true)
+    if (nostrService.activeHexPubkey != ownHex) return DMReach(false, relays)
+    val own = EngineRelayLists.others(nostrService, listOf(pubkey)).isEmpty()
+    val listed = nostrService.dmRelayLists.value[pubkey].orEmpty() + nostrService.dmRelayBook.before(pubkey)
+    val more = DMSendRelays.untried(listed, own, relays)
+    return DMReach(firstAccepted(eventJson, more, sender), relays + more)
 }
 
 /** The bubble's words for a send none of [relays] took. */
@@ -88,9 +111,12 @@ internal suspend fun DMService.deliverNIP17(
     recipientRelays: List<String>,
     ownHex: String,
 ) {
-    if (!firstAccepted(recipientEvent, recipientRelays, ownHex)) {
-        sendRetries[id] = { deliverNIP17(cacheKey, counterparty, id, recipientEvent, selfEvent, recipientRelays, ownHex) }
-        setSendState(cacheKey, counterparty, id, DMSendState.FAILED, notDeliveredReason(recipientRelays.size))
+    val sent = reach(recipientEvent, counterparty, recipientRelays, ownHex)
+    if (!sent.taken) {
+        retryLater(cacheKey, counterparty, id, ownHex, notDeliveredReason(sent.tried.size)) {
+            val again = fetchRecipientDMRelays(counterparty).ifEmpty { recipientRelays };
+            { deliverNIP17(cacheKey, counterparty, id, recipientEvent, selfEvent, again, ownHex) }
+        }
         return
     }
     sendRetries.remove(id)
@@ -110,17 +136,35 @@ internal suspend fun DMService.deliverNIP04(
     eventJson: String,
     recipientRelays: List<String>,
     ownRelays: List<String>,
+    ownHex: String,
 ) {
-    if (!firstAccepted(eventJson, recipientRelays, null)) {
-        sendRetries[id] = { deliverNIP04(cacheKey, counterparty, id, eventJson, recipientRelays, ownRelays) }
-        setSendState(cacheKey, counterparty, id, DMSendState.FAILED, notDeliveredReason(recipientRelays.size))
+    val sent = reach(eventJson, counterparty, recipientRelays, ownHex, signsIn = false)
+    if (!sent.taken) {
+        retryLater(cacheKey, counterparty, id, ownHex, notDeliveredReason(sent.tried.size)) {
+            val again = fetchRecipientDMRelays(counterparty, nip17 = false).ifEmpty { recipientRelays };
+            { deliverNIP04(cacheKey, counterparty, id, eventJson, again, ownRelays, ownHex) }
+        }
         return
     }
     sendRetries.remove(id)
     setSendState(cacheKey, counterparty, id, null)
     if (configStore.config.value.localInboxURL != null) nip04Client?.send("[\"EVENT\",$eventJson]")
     // A kind 4 has no self-copy: your other devices find it on your own relays.
-    for (relayUrl in ownRelays) if (relayUrl !in recipientRelays) scope.launch { publishDM(eventJson, relayUrl, null) }
+    for (relayUrl in ownRelays) if (relayUrl !in sent.tried) scope.launch { publishDM(eventJson, relayUrl, null) }
+}
+
+/**
+ * Not sent, with [why]. Try again finds their relays afresh ([prepare]) and then sends the same signed message, unless
+ * the account changed while it looked: then nothing goes out, and it can be tried again back on [ownHex].
+ */
+internal suspend fun DMService.retryLater(
+    cacheKey: String?, counterparty: String, id: String, ownHex: String, why: String, prepare: suspend () -> (suspend () -> Unit),
+) {
+    sendRetries[id] = {
+        val send = prepare()
+        if (nostrService.activeHexPubkey == ownHex) send() else retryLater(cacheKey, counterparty, id, ownHex, why, prepare)
+    }
+    setSendState(cacheKey, counterparty, id, DMSendState.FAILED, why)
 }
 
 /**

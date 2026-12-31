@@ -45,7 +45,7 @@ import com.nostrvault.service.NostrService.Companion.TRIM_CACHED_PROFILES
                 // update, not assign: batched relay lists publish from Default.
                 _relayLists.update { relays + it }
                 _outboxRelays.update { outbox + it }
-                _dmRelayLists.value = dmRelays + _dmRelayLists.value
+                dmRelayBook.load(dmRelays)
                 _serverLists.value = servers + _serverLists.value
             }
         }
@@ -371,7 +371,7 @@ import com.nostrvault.service.NostrService.Companion.TRIM_CACHED_PROFILES
             profileRepository.saveRelayLists(_relayLists.value)
             profileRepository.saveOutboxRelays(_outboxRelays.value)
             profileRepository.saveRelayListChecks(relayListChecks.snapshot(System.currentTimeMillis() / 1000))
-            profileRepository.saveDMRelayLists(_dmRelayLists.value)
+            profileRepository.saveDMRelayLists(dmRelayBook.snapshot())
             profileRepository.saveServerLists(_serverLists.value)
             replaceableNewest.snapshot { it.substringBefore(':').toIntOrNull() in PERSISTED_LIST_KINDS }
                 ?.let { profileRepository.saveListStamps(it) }

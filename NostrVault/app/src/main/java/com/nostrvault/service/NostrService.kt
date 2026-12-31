@@ -306,6 +306,9 @@ class NostrService @Inject constructor(
      *  seeded lazily from disk. Declared above init. */
     internal val replaceableNewest = ReplaceableLedger { profileRepository.loadListStampsIfReady() }
 
+    /** Writes [dmRelayLists], with each list's date. Declared above init: the disk load it starts fills it. */
+    internal val dmRelayBook = DMRelayBook(_dmRelayLists)
+
     /** Whose profiles a trim never drops. Declared above init: the disk load it starts trims. */
     internal val profileKeepers = ProfileKeepers()
 

@@ -220,9 +220,10 @@ import com.nostrvault.service.DMService.Companion.TAG
                 // theirs took it (dm/DMDelivery.kt).
                 val eventJson = serializeEvent(event)
                 val recipientRelays = fetchRecipientDMRelays(recipientHexPubkey, nip17 = false)
-                val ownRelays = fetchRecipientDMRelays(nostrService.activeHexPubkey)
+                val ownRelays = fetchRecipientDMRelays(account, check = false)
+                requireStillSending(generation, account)
                 scope.launch {
-                    deliverNIP04(cacheKey, recipientHexPubkey, event.id, eventJson, recipientRelays, ownRelays)
+                    deliverNIP04(cacheKey, recipientHexPubkey, event.id, eventJson, recipientRelays, ownRelays, account)
                 }
             } catch (e: CancellationException) {
                 throw e

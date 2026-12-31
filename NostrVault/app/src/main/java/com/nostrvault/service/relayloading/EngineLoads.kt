@@ -114,7 +114,7 @@ object EngineLoads {
         return EngineCursor(relay, until = (c["until"] as? JsonPrimitive)?.longOrNull?.takeIf { it > 0 } ?: Long.MAX_VALUE, done = done)
     }
 
-    /** RelayListsForC's {pubkey: {write, read, dm}}; null for an error answer. */
+    /** RelayListsForC's {pubkey: {write, read, dm, dm_created_at}}; null for an error answer. */
     internal fun parseLists(text: String): Map<String, RelayLists>? {
         val o = runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull() ?: return null
         if (o["error"] is JsonPrimitive) {
@@ -123,7 +123,8 @@ object EngineLoads {
         }
         return o.mapNotNull { (pk, v) ->
             val l = v as? JsonObject ?: return@mapNotNull null
-            pk to RelayLists(write = l["write"].listOrNull(), read = l["read"].listOrNull(), dm = l["dm"].listOrNull())
+            pk to RelayLists(write = l["write"].listOrNull(), read = l["read"].listOrNull(), dm = l["dm"].listOrNull(),
+                dmAt = (l["dm_created_at"] as? JsonPrimitive)?.longOrNull?.takeIf { it > 0 })
         }.toMap()
     }
 
@@ -160,4 +161,8 @@ data class LoadResult(
 data class EngineCursor(val relay: String, val until: Long, val done: Boolean)
 
 /** One person's lists from the engine's directory; null = they published no event of that kind. */
-data class RelayLists(val write: List<String>?, val read: List<String>?, val dm: List<String>?)
+data class RelayLists(
+    val write: List<String>?, val read: List<String>?, val dm: List<String>?,
+    /** The 10050's own date. */
+    val dmAt: Long? = null,
+)

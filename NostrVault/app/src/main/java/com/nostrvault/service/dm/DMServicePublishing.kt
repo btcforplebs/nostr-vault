@@ -36,8 +36,12 @@ import com.nostrvault.relay.relayListsFor
         return nostrService.resolveSecretKey(forceOwner = false)
     }
 
-    /** [nip17] false: a kind 4, read from their general list, keeps that fallback. */
-    internal suspend fun DMService.fetchRecipientDMRelays(pubkey: String, nip17: Boolean = true): List<String> {
+    /**
+     * [nip17] false: a kind 4, read from their general list, keeps that fallback.
+     * A list last checked over a day ago (or never) is looked up first, for
+     * [DM_LIST_CHECK_MS] at most; [check] false takes the one held as it is.
+     */
+    internal suspend fun DMService.fetchRecipientDMRelays(pubkey: String, nip17: Boolean = true, check: Boolean = true): List<String> {
         // Someone else's advertised 127.0.0.1 is OUR machine, so publishing
         // there drops their DM into our own relay — the write succeeds and the
         // message is lost. Older builds advertised exactly that, so such entries
@@ -48,11 +52,22 @@ import com.nostrvault.relay.relayListsFor
         // keep their home relays (DMSendRelays.listed). At most
         // DMSendRelays.MAX of each source.
         val own = EngineRelayLists.others(nostrService, listOf(pubkey)).isEmpty()
-        DMSendRelays.listed(nostrService.dmRelayLists.value[pubkey], own).let { if (it.isNotEmpty()) return it }
+        val held = { DMSendRelays.listed(nostrService.dmRelayLists.value[pubkey], own) }
+        var stale = check && nostrService.dmRelayBook.needsCheck(pubkey, System.currentTimeMillis() / 1000)
+        if (held().isNotEmpty()) {
+            if (stale) nostrService.refreshDMRelayList(pubkey, DM_LIST_CHECK_MS)
+            stale = false
+            held().let { if (it.isNotEmpty()) return it }
+        }
 
         // Not known yet: ask for it and wait, the engine's directory first
-        // (lane D-L), instead of a fixed 4 s.
-        nostrService.lookupRelayList(pubkey)
+        // (lane D-L), instead of a fixed 4 s. The directory's copy can be a
+        // day old, so the relays are asked beside it.
+        coroutineScope {
+            val directory = launch { nostrService.lookupRelayList(pubkey) }
+            if (stale) nostrService.refreshDMRelayList(pubkey, DM_LIST_CHECK_MS)
+            if (held().isNotEmpty()) directory.cancel()
+        }
         val dm = nostrService.dmRelayLists.value[pubkey]
         // Someone else gets their DM relays (kind 10050) only, never their
         // general list or ours: a DM sent where they don't read it is lost
