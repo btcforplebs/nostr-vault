@@ -45,10 +45,10 @@
         archive (since 3.3.4).</li>
     <li><strong>Relays</strong> (since 3.3.4): posts from relays you pick.</li>
     <li><strong>Groups</strong> <span class="tag tag-test">Android 3.5.4</span>: one of your group relays at a time (<a class="inline" href="#groups">more</a>).</li>
-    <li id="dashboard"><strong>Dashboard</strong> (Android): your network over the last 24 hours. <span class="tag tag-test">Android 3.5.4</span> A
+    <li id="dashboard"><strong>Dashboard</strong>: your network over the last 24 hours. <span class="tag tag-test">Android 3.5.4</span> <span class="tag tag-test">Linux 3.5.4</span> <span class="tag tag-next">Next Apple build</span> A
         lightning pill shows the <strong>sats zapped to you</strong> and the <strong>sats you zapped</strong> in the
         last 24 hours; tap it for the day's zaps. A zap counts only when its receipt checks out, and the pill says
-        <strong>Couldn’t check</strong> when nothing answered. <strong>Your vault</strong> counts your vault's events
+        <strong>Couldn’t check</strong> when nothing answered. On Android, <strong>Your vault</strong> counts your vault's events
         when its relay starts, each time it comes back, and on refresh, so it no longer shows 0 after an update.</li>
     <li><strong>Articles</strong>: long-form posts. An edited article shows once.</li>
     <li><strong>Recipes</strong>: recipes posted for zap.cooking.</li>
@@ -280,10 +280,12 @@
         <span class="path">Settings &rarr; Blocked</span> (iPhone, iPad, Mac),
         <span class="path">Settings &rarr; Muted words</span> (Android) or
         <span class="path">Settings &rarr; Muted Words</span> (web).
+        <span class="tag tag-test">TestFlight</span> On iPhone, iPad and Mac, Muted Words has its own page:
+        <span class="path">Settings &rarr; Muted Words</span>.
         <span class="tag tag-test">3.5</span> A post hidden only by a muted word leaves a slim
         <strong>Hidden: muted word</strong> line with <strong>Show</strong>, which shows that one post until the
         app restarts (web: until you reload). Posts from people you muted, and muted threads and hashtags, stay
-        fully hidden. Every app. <span class="tag tag-test">Android 3.5.4</span> A thread hidden by a muted word folds into one
+        fully hidden. Every app. <span class="tag tag-test">Android 3.5.4</span> <span class="tag tag-test">Linux 3.5.4</span> <span class="tag tag-test">TestFlight</span> A thread hidden by a muted word folds into one
         <strong>Thread contains muted words</strong> row.</li>
     <li><strong>Clean mode</strong> (since 3.3.1, next to Muted words) shows swear words as first letter plus
         asterisks, like <code>f***</code>, in notes, names, bios and messages. Off by default, set per device, never
@@ -309,8 +311,10 @@
     <li>At five follows your web of trust is built, and Following, Discover and Global fill in.</li>
 </ol>
 <p>You won't see it if you already follow five or more people.</p>
-<p><span class="tag tag-test">Android 3.5.4</span> From five follows on, the bar and the pill have a close button. Every other tutorial can be
-    closed too.</p>
+<p><span class="tag tag-test">Android 3.5.4</span> From five follows on, the bar and the pill have a close button. <span class="tag tag-test">TestFlight</span> On iPhone, iPad and Mac
+    the <strong>Web of trust</strong> bar goes away by itself once you follow five. On both, every other tutorial can be
+    closed too, and tutorials fit the screen.</p>
+<p><span class="tag tag-test">Linux 3.5.4</span> The welcome tour closes with Escape, and a reload before your first notes no longer loses it.</p>
 <p class="note">Replay it: <span class="path">Settings &rarr; Help &rarr; Tutorials &rarr; Fill Your Feed</span>
     or <span class="path">Your Feeds</span>.</p>
 </section>

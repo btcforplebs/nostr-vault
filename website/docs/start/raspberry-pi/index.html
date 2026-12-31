@@ -172,14 +172,15 @@
                         on a Pi with no desktop so it skips the window.</li>
                     <li>Run <code>sudo nostr-vault-setup --owner npub1… --data /media/you/ssd/nostr-vault</code> with your account's
                         npub and a folder on your SSD.</li>
-                    <li>Open <code>http://raspberrypi.local:8080/</code> (or the address it printed) on your phone or
+                    <li>Open the address it printed (for example <code>http://raspberrypi.local:23355/</code>) on your phone or
                         computer, sign in, and pair the box with your phone: see
                         <a href="/docs/mesh/linux-box/#pair">A Linux box in My Devices</a>.</li>
                 </ol>
 
                 <h2 id="ports">Ports and your router</h2>
                 <ul>
-                    <li>The vault answers on port <strong>8080</strong> on your network. Pick another with
+                    <li>A new vault answers on port <strong>23355</strong> on your network (one set up before 3.5.4 keeps
+                        <strong>8080</strong>). Pick another with
                         <code>sudo nostr-vault-setup --port …</code>.</li>
                     <li>The engine (3355) and the mesh door (8081) listen only on the Pi itself.</li>
                     <li>Nothing opens a port on your router. Away from home, your own devices reach the Pi over the mesh, and it

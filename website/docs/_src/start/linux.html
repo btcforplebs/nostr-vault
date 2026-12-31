@@ -16,8 +16,9 @@
     machine itself, with no Docker, and starts on boot. On a desktop it also has a window and a tray icon, like the
     Mac app. Your phones and computers reach it on your home network and over the <a href="/docs/mesh/">mesh</a>.</p>
 <div class="note">
-    <p><strong>3.5.3 is the current Linux release.</strong> Every package is on the GitHub release
-        <a href="https://github.com/btcforplebs/nostr-vault/releases/tag/v3.5.3-linux">v3.5.3-linux</a>. See also
+    <p><strong>3.5.4 is the current Linux release.</strong> Every package is on the GitHub release
+        <a href="https://github.com/btcforplebs/nostr-vault/releases/tag/v3.5.4-linux">v3.5.4-linux</a>. See
+        <a class="inline" href="/docs/whats-new/#v3-5-4-linux">what's new</a>. See also
         <a href="#beta">what's not there yet</a>.</p>
 </div>
 
@@ -44,31 +45,32 @@
 
 <h2 id="install">Install the .deb (Debian, Ubuntu, Raspberry Pi OS)</h2>
 <p>In a terminal on the machine (or over ssh), download the file for your machine from the
-    <a href="https://github.com/btcforplebs/nostr-vault/releases/tag/v3.5.3-linux">3.5.3 release</a>:
+    <a href="https://github.com/btcforplebs/nostr-vault/releases/tag/v3.5.4-linux">3.5.4 release</a>:
     <code>…_arm64.deb</code> for a Raspberry Pi or other ARM board, <code>…_amd64.deb</code> for a normal PC. Check it
     against <code>SHA256SUMS</code> in the release: <code>sha256sum -c --ignore-missing SHA256SUMS</code>. Then:</p>
-<pre style="overflow-x:auto;white-space:pre-wrap;word-break:break-all"><code>sudo apt install ./nostr-vault_3.5.3+9993_arm64.deb
+<pre style="overflow-x:auto;white-space:pre-wrap;word-break:break-all"><code>sudo apt install ./nostr-vault_3.5.4+10938_arm64.deb
 sudo nostr-vault-setup --owner npub1…</code></pre>
 <ul>
-    <li>Use the file name you downloaded: the number after <code>3.5.3+</code> is the build.</li>
+    <li>Use the file name you downloaded: the number after <code>3.5.4+</code> is the build.</li>
     <li>No screen? Add <code>--no-install-recommends</code> to the first line so apt skips the window's
         libraries.</li>
     <li><code>nostr-vault-setup</code> also takes <code>--data /path</code> for where the vault lives and
-        <code>--port</code> (8080 to start).</li>
+        <code>--port</code> (23355 for a new vault, or the next free one; a vault you already have keeps its
+        port).</li>
 </ul>
-<p>It starts the vault and prints the address to open, for example <code>http://192.168.1.20:8080/</code>.</p>
+<p>It starts the vault and prints the address to open, for example <code>http://192.168.1.20:23355/</code>.</p>
 
 <h2 id="other">Fedora, Arch and Alpine</h2>
 <p>Download the package for your system and machine from the
-    <a href="https://github.com/btcforplebs/nostr-vault/releases/tag/v3.5.3-linux">3.5.3 release</a>
+    <a href="https://github.com/btcforplebs/nostr-vault/releases/tag/v3.5.4-linux">3.5.4 release</a>
     (<code>x86_64</code> for a normal PC, <code>aarch64</code> for ARM) and check it against <code>SHA256SUMS</code>.
     Then install it and set the owner:</p>
 <pre style="overflow-x:auto;white-space:pre-wrap;word-break:break-all"><code># Fedora
-sudo dnf install ./nostr-vault-3.5.3+9993-1.x86_64.rpm
+sudo dnf install ./nostr-vault-3.5.4+10938-1.x86_64.rpm
 # Arch Linux
-sudo pacman -U ./nostr-vault-3.5.3+9993-1-x86_64.pkg.tar.zst
+sudo pacman -U ./nostr-vault-3.5.4+10938-1-x86_64.pkg.tar.zst
 # Alpine (as root)
-apk add --allow-untrusted ./nostr-vault-3.5.3_p9993-r0.x86_64.apk
+apk add --allow-untrusted ./nostr-vault-3.5.4_p10938-r0.x86_64.apk
 
 sudo nostr-vault-setup --owner npub1…   # on Alpine, as root: nostr-vault-setup --owner npub1…</code></pre>
 <ul>
