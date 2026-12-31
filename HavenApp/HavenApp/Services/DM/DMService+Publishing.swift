@@ -13,9 +13,16 @@ extension DMService {
     /// whatever the engine does: a room send asks for every member at once
     /// (`askRecipientRelayLists`) and hands each lookup its answer and the
     /// one shared deadline.
+    ///
+    /// A saved list is used at once only if it was checked within 24 hours;
+    /// an older or undated one is looked up first, 3 s at most (DMRelayRefresh
+    /// rule 1, issue 4529). `refreshed`: the caller already did that for
+    /// every member at once.
     func fetchRecipientDMRelays(_ pubkey: String, asked: Bool? = nil,
-                                deadline: Date = Date().addingTimeInterval(DMRelayWait.cap)) async -> [String] {
+                                deadline: Date = Date().addingTimeInterval(DMRelayWait.cap),
+                                refreshed: Bool = false) async -> [String] {
         let nostr = NostrService.shared
+        if !refreshed { await DMRelayListDates.shared.refreshStale([pubkey]) }
         let known = DMSendRelays.theirs(nostr.dmRelayLists[pubkey] ?? [])
         if !known.isEmpty { return known }
 

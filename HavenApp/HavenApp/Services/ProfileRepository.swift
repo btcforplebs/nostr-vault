@@ -24,6 +24,10 @@ enum ProfileRepository {
     static var outboxRelaysURL: URL { havenSupportDir().appendingPathComponent("outbox_relays.json") }
     static var relayListCheckedURL: URL { havenSupportDir().appendingPathComponent("relay_list_checked.json") }
     static var dmRelayListsURL: URL { havenSupportDir().appendingPathComponent("dm_relay_lists.json") }
+    /// Beside `dm_relay_lists.json`, which keeps its shape so an older build
+    /// and an older saved file still load: each list's own date and when it
+    /// was last checked (DMRelayListStamp).
+    static var dmRelayListDatesURL: URL { havenSupportDir().appendingPathComponent("dm_relay_list_dates.json") }
     static var serverListsURL: URL { havenSupportDir().appendingPathComponent("server_lists.json") }
 
     // MARK: - Load from Disk
@@ -73,6 +77,13 @@ enum ProfileRepository {
     static func loadDMRelayLists() -> [String: [String]] {
         guard let data = try? Data(contentsOf: dmRelayListsURL),
               let loaded = try? JSONDecoder().decode([String: [String]].self, from: data) else { return [:] }
+        return loaded
+    }
+
+    /// Empty when the file is missing (saved before dates were kept) or unreadable.
+    static func loadDMRelayListDates() -> [String: DMRelayListStamp] {
+        guard let data = try? Data(contentsOf: dmRelayListDatesURL),
+              let loaded = try? JSONDecoder().decode([String: DMRelayListStamp].self, from: data) else { return [:] }
         return loaded
     }
 
@@ -127,6 +138,7 @@ enum ProfileRepository {
     private static let outboxRelaysSaver: LatestOnlySave<[String: [String]]> = saver { outboxRelaysURL }
     private static let relayListCheckedSaver: LatestOnlySave<[String: TimeInterval]> = saver { relayListCheckedURL }
     private static let dmRelayListsSaver: LatestOnlySave<[String: [String]]> = saver { dmRelayListsURL }
+    private static let dmRelayListDatesSaver: LatestOnlySave<[String: DMRelayListStamp]> = saver { dmRelayListDatesURL }
     private static let serverListsSaver: LatestOnlySave<[String: [String]]> = saver { serverListsURL }
 
     /// Saves the profiles that changed since the last save. `keep` is never
@@ -136,6 +148,7 @@ enum ProfileRepository {
     static func saveOutboxRelays(_ lists: [String: [String]]) { outboxRelaysSaver.save(lists) }
     static func saveRelayListCheckedAt(_ checked: [String: TimeInterval]) { relayListCheckedSaver.save(checked) }
     static func saveDMRelayLists(_ lists: [String: [String]]) { dmRelayListsSaver.save(lists) }
+    static func saveDMRelayListDates(_ dates: [String: DMRelayListStamp]) { dmRelayListDatesSaver.save(dates) }
     static func saveServerLists(_ lists: [String: [String]]) { serverListsSaver.save(lists) }
 
     // MARK: - Event Parsing (pure functions)

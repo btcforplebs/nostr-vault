@@ -113,6 +113,7 @@ enum LeaveNostrService {
         nostr.outboxRelays = [:]
         nostr.dmRelayLists = [:]
         nostr.dmRelayListCreatedAt = [:]
+        DMRelayListDates.shared.forgetAll()
         nostr.serverLists = [:]
         FeedService.shared.notes = []
         MediaShapes.shared.forget()

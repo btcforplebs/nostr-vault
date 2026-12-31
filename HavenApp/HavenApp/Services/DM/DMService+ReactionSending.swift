@@ -68,11 +68,13 @@ extension DMService {
         Task { [weak self] in
             guard let self else { return }
             // One relay-list call for every member, one 4 s wait in all.
+            // Saved lists not checked for a day are looked up first (DMRelayRefresh rule 1).
+            await DMRelayListDates.shared.refreshStale(Array(members))
             let deadline = Date().addingTimeInterval(DMRelayWait.cap)
             let asked = await self.askRecipientRelayLists(Array(members), deadline: deadline)
             for member in members {
                 guard let event = wraps[member] else { continue }
-                for relayURL in await self.fetchRecipientDMRelays(member, asked: asked, deadline: deadline) {
+                for relayURL in await self.fetchRecipientDMRelays(member, asked: asked, deadline: deadline, refreshed: true) {
                     self.publishAuthenticated(event, url: relayURL, sender: me)
                 }
             }

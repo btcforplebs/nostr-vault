@@ -80,7 +80,9 @@ extension NostrService {
                 if let read = l.read, !read.isEmpty, relayLists[pk] != read { relayLists[pk] = read; changed = true }
                 if let write = l.write, !write.isEmpty, outboxRelays[pk] != write { outboxRelays[pk] = write; changed = true }
             }
-            if dmRelayListCreatedAt[pk] == nil, let dm = l.dm, !dm.isEmpty, dmRelayLists[pk] != dm {
+            // The directory hands back no date, so it never replaces a list
+            // saved with one: its copy may be the older (DMRelayRefresh rule 4).
+            if dmRelayListCreatedAt[pk] == nil, DMRelayListDates.shared.listDate(pk) == nil, let dm = l.dm, !dm.isEmpty, dmRelayLists[pk] != dm {
                 dmRelayLists[pk] = dm
                 changed = true
             }

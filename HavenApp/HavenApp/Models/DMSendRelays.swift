@@ -22,23 +22,32 @@ enum DMSendRelays {
     }
 
     /// Someone else's `relays`: public ones only (`PublicRelayPolicy`), then as `reachable`.
-    static func theirs(_ relays: [String]) -> [String] {
-        reachable(relays.filter(PublicRelayPolicy.allows))
+    /// `tried` are left out: the second round of a send that every relay
+    /// refused goes only to relays it has not been to (DMRelayRefresh).
+    static func theirs(_ relays: [String], besides tried: [String] = []) -> [String] {
+        reachable(relays.filter(PublicRelayPolicy.allows), besides: tried)
     }
 
-    /// `relays` without loopback, blanks and repeats, at most `max`.
-    static func reachable(_ relays: [String]) -> [String] {
-        var seen = Set<String>()
+    /// `relays` without loopback, blanks, repeats and `tried`, at most `max`.
+    static func reachable(_ relays: [String], besides tried: [String] = []) -> [String] {
+        var seen = Set(tried.map { key($0) })
         var out: [String] = []
         for raw in relays {
-            var url = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-            while url.hasSuffix("/") { url.removeLast() }
+            let url = trimmed(raw)
             guard !url.isEmpty, !isLoopback(url), seen.insert(url.lowercased()).inserted else { continue }
             out.append(url)
             if out.count == max { break }
         }
         return out
     }
+
+    private static func trimmed(_ raw: String) -> String {
+        var url = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        while url.hasSuffix("/") { url.removeLast() }
+        return url
+    }
+
+    private static func key(_ raw: String) -> String { trimmed(raw).lowercased() }
 
     private static func isLoopback(_ url: String) -> Bool {
         let u = url.lowercased()
