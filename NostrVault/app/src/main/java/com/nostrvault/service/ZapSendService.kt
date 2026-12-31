@@ -396,6 +396,7 @@ class ZapSendService @Inject constructor(
             sentZaps?.paid(lock.hex, watch.invoice, amountSats.toLong())
             feedService.zapNote(noteId, amountSats.toLong())
             notificationManager.zapConfirmedLater(name, amountSats)
+            ZapPaidSignal.paidLater(noteId)
         }
     }
 

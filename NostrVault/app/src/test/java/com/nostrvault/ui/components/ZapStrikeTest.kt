@@ -142,57 +142,10 @@ class ZapStrikeTest {
 
     // ── Haptics ─────────────────────────────────────────────────
 
-    @Test fun `charge is three rising ticks 90 ms apart`() {
-        val w = ZapHapticPattern.render(ZapHapticPattern.CHARGE)
-        val on = onsets(w)
-        assertEquals(listOf(0L, 90L, 180L), on.map { it.first })
-        assertEquals(listOf(89, 115, 140), on.map { it.second })
-        assertEquals(190L, w.totalMs)
-    }
-
-    @Test fun `strike cracks at full strength, rumbles, and fades out with the strobes`() {
-        val w = ZapHapticPattern.render(ZapHapticPattern.STRIKE)
-        assertEquals(255, w.amplitudes[0])
-        assertEquals(10L, w.timings[0])
-        // The rumble starts 20 ms in and has died by 340 ms.
-        assertEquals(340L, w.totalMs)
-        val at = amplitudeAt(w)
-        assertTrue(at(25) in 190..210)
-        // Aftershocks on the 2nd and 4th strobe stand out from the rumble around them.
-        assertTrue(at(95) > at(85) && at(95) > at(105))
-        assertTrue(at(185) > at(175) && at(185) > at(195))
-        // And the tail decays.
-        assertTrue(at(300) < at(200))
-        assertTrue(w.amplitudes.all { it in 0..255 })
-    }
-
-    @Test fun `on-off fallback mirrors iOS's impact generators`() {
-        assertEquals(listOf(0L, 12L), ZapHapticPattern.CHARGE_ON_OFF.toList())
-        // Heavy hit, then a rigid one 60 ms after the first began.
-        val s = ZapHapticPattern.STRIKE_ON_OFF
-        assertEquals(60L, s[0] + s[1] + s[2])
-    }
-
-    /** (start ms, amplitude) of each step where the vibrator turns on. */
-    private fun onsets(w: ZapHapticPattern.Waveform): List<Pair<Long, Int>> {
-        val out = ArrayList<Pair<Long, Int>>()
-        var t = 0L
-        var prev = 0
-        for (i in w.timings.indices) {
-            if (w.amplitudes[i] > 0 && prev == 0) out.add(t to w.amplitudes[i])
-            prev = w.amplitudes[i]
-            t += w.timings[i]
-        }
-        return out
-    }
-
-    private fun amplitudeAt(w: ZapHapticPattern.Waveform): (Long) -> Int = { ms ->
-        var t = 0L
-        var amp = 0
-        for (i in w.timings.indices) {
-            if (ms >= t && ms < t + w.timings[i]) { amp = w.amplitudes[i]; break }
-            t += w.timings[i]
-        }
-        amp
+    @Test fun `each strike is one short light tick, never a rumble`() {
+        // Zapathon mode: ten zaps in a row stay ten soft taps.
+        assertTrue(ZapHapticPattern.TICK_MS <= 20L)
+        assertTrue(ZapHapticPattern.TICK_STRENGTH in 0.1f..0.5f)
+        assertEquals(102, ZapHapticPattern.TICK_AMPLITUDE)
     }
 }

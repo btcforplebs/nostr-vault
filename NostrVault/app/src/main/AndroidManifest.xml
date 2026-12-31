@@ -20,7 +20,7 @@
     <!-- Battery optimization exemption -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
-    <!-- Haptics: the zap strike's crack and rumble (ZapHaptics). Normal
+    <!-- Haptics: the zap strike's one light tick (ZapHaptics). Normal
          permission, granted at install. -->
     <uses-permission android:name="android.permission.VIBRATE" />
 
