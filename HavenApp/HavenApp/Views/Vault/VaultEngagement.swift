@@ -51,74 +51,14 @@ struct ReactorsListView: View {
     let reactors: [(pubkey: String, emoji: String)]
     var onDismiss: (() -> Void)? = nil
     @EnvironmentObject var nostrService: NostrService
-    @Environment(\.presentationMode) var presentationMode
-    @State private var selectedProfilePubkey: String?
 
     var body: some View {
-        NavigationView {
-            List(Array(reactors.enumerated()), id: \.offset) { _, reactor in
-                let profile = nostrService.profiles[reactor.pubkey]
-                Button {
-                    selectedProfilePubkey = reactor.pubkey
-                } label: {
-                    HStack(spacing: 12) {
-                        AvatarView(url: profile?.pictureURL, pubkey: reactor.pubkey, size: 40)
-                            .overlay(Circle().stroke(Color.platformSecondaryGroupedBackground, lineWidth: 2))
-                            .shadow(color: Color.shade.opacity(0.1), radius: 3)
-
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(profile?.shownName ?? "npub…" + String(reactor.pubkey.suffix(6)))
-                                .font(.appSystem(size: 16, weight: .semibold))
-                                .foregroundColor(.primary)
-                            if let nip05 = profile?.nip05, !nip05.isEmpty {
-                                Text(nip05)
-                                    .font(.appSystem(size: 13))
-                                    .foregroundColor(Color.accentText)
-                            }
-                        }
-
-                        Spacer()
-
-                        Text(reactionDisplayEmoji(reactor.emoji))
-                            .font(.appSystem(size: 20))
-
-                        Image(systemName: "chevron.right")
-                            .font(.appSystem(size: 12, weight: .semibold))
-                            .foregroundColor(.secondary.opacity(0.5))
-                    }
-                    // Inside the label: a plain button on macOS only takes clicks on
-                    // drawn pixels, so the gap at the Spacer and the padding were dead.
-                    .padding(.vertical, 4)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
-            .listStyle(.plain)
-            .navigationTitle("Reactions")
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Close") {
-                        if let onDismiss = onDismiss {
-                            onDismiss()
-                        } else {
-                            presentationMode.wrappedValue.dismiss()
-                        }
-                    }
-                }
-            }
-            .sheet(item: Binding<IdentifiableString?>(
-                get: { selectedProfilePubkey.map { IdentifiableString(id: $0) } },
-                set: { selectedProfilePubkey = $0?.id }
-            )) { p in
-                ProfileView(pubkey: p.id, onDismiss: { selectedProfilePubkey = nil })
+        PeopleListSheet(title: "Reactions", items: reactors, pubkey: { $0.pubkey }, onDismiss: onDismiss) { reactor in
+            PeopleListPerson(pubkey: reactor.pubkey, profile: nostrService.profiles[reactor.pubkey]) {
+                Text(reactionDisplayEmoji(reactor.emoji))
+                    .font(.appSystem(size: 20))
             }
         }
-        #if os(macOS)
-        .frame(minWidth: 300, minHeight: 400)
-        #endif
     }
 }
 
@@ -128,69 +68,9 @@ struct RepostersListView: View {
     let pubkeys: [String]
     var onDismiss: (() -> Void)? = nil
     @EnvironmentObject var nostrService: NostrService
-    @Environment(\.presentationMode) var presentationMode
-    @State private var selectedProfilePubkey: String?
 
     var body: some View {
-        NavigationView {
-            List(pubkeys, id: \.self) { pubkey in
-                let profile = nostrService.profiles[pubkey]
-                Button {
-                    selectedProfilePubkey = pubkey
-                } label: {
-                    HStack(spacing: 12) {
-                        AvatarView(url: profile?.pictureURL, pubkey: pubkey, size: 40)
-                            .overlay(Circle().stroke(Color.platformSecondaryGroupedBackground, lineWidth: 2))
-                            .shadow(color: Color.shade.opacity(0.1), radius: 3)
-
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(profile?.shownName ?? "npub\u{2026}" + String(pubkey.suffix(6)))
-                                .font(.appSystem(size: 16, weight: .semibold))
-                                .foregroundColor(.primary)
-                            if let nip05 = profile?.nip05, !nip05.isEmpty {
-                                Text(nip05)
-                                    .font(.appSystem(size: 13))
-                                    .foregroundColor(Color.accentText)
-                            }
-                        }
-
-                        Spacer()
-
-                        Image(systemName: "chevron.right")
-                            .font(.appSystem(size: 12, weight: .semibold))
-                            .foregroundColor(.secondary.opacity(0.5))
-                    }
-                    .padding(.vertical, 4)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
-            .listStyle(.plain)
-            .navigationTitle("Reposted By")
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Close") {
-                        if let onDismiss = onDismiss {
-                            onDismiss()
-                        } else {
-                            presentationMode.wrappedValue.dismiss()
-                        }
-                    }
-                }
-            }
-            .sheet(item: Binding<IdentifiableString?>(
-                get: { selectedProfilePubkey.map { IdentifiableString(id: $0) } },
-                set: { selectedProfilePubkey = $0?.id }
-            )) { p in
-                ProfileView(pubkey: p.id, onDismiss: { selectedProfilePubkey = nil })
-            }
-        }
-        #if os(macOS)
-        .frame(minWidth: 300, minHeight: 400)
-        #endif
+        PeopleList(title: "Reposted By", pubkeys: pubkeys, onDismiss: onDismiss)
     }
 }
 
@@ -200,68 +80,22 @@ struct QuotersListView: View {
     let pubkeys: [String]
     var onDismiss: (() -> Void)? = nil
     @EnvironmentObject var nostrService: NostrService
-    @Environment(\.presentationMode) var presentationMode
-    @State private var selectedProfilePubkey: String?
 
     var body: some View {
-        NavigationView {
-            List(pubkeys, id: \.self) { pubkey in
-                let profile = nostrService.profiles[pubkey]
-                Button {
-                    selectedProfilePubkey = pubkey
-                } label: {
-                    HStack(spacing: 12) {
-                        AvatarView(url: profile?.pictureURL, pubkey: pubkey, size: 40)
-                            .overlay(Circle().stroke(Color.platformSecondaryGroupedBackground, lineWidth: 2))
-                            .shadow(color: Color.shade.opacity(0.1), radius: 3)
+        PeopleList(title: "Quoted By", pubkeys: pubkeys, onDismiss: onDismiss)
+    }
+}
 
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(profile?.shownName ?? "npub\u{2026}" + String(pubkey.suffix(6)))
-                                .font(.appSystem(size: 16, weight: .semibold))
-                                .foregroundColor(.primary)
-                            if let nip05 = profile?.nip05, !nip05.isEmpty {
-                                Text(nip05)
-                                    .font(.appSystem(size: 13))
-                                    .foregroundColor(Color.accentText)
-                            }
-                        }
+/// Reposts and quotes: only who, nothing at the end of the row.
+private struct PeopleList: View {
+    let title: String
+    let pubkeys: [String]
+    let onDismiss: (() -> Void)?
+    @EnvironmentObject var nostrService: NostrService
 
-                        Spacer()
-
-                        Image(systemName: "chevron.right")
-                            .font(.appSystem(size: 12, weight: .semibold))
-                            .foregroundColor(.secondary.opacity(0.5))
-                    }
-                    .padding(.vertical, 4)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
-            .listStyle(.plain)
-            .navigationTitle("Quoted By")
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Close") {
-                        if let onDismiss = onDismiss {
-                            onDismiss()
-                        } else {
-                            presentationMode.wrappedValue.dismiss()
-                        }
-                    }
-                }
-            }
-            .sheet(item: Binding<IdentifiableString?>(
-                get: { selectedProfilePubkey.map { IdentifiableString(id: $0) } },
-                set: { selectedProfilePubkey = $0?.id }
-            )) { p in
-                ProfileView(pubkey: p.id, onDismiss: { selectedProfilePubkey = nil })
-            }
+    var body: some View {
+        PeopleListSheet(title: title, items: pubkeys, pubkey: { $0 }, onDismiss: onDismiss) { pubkey in
+            PeopleListPerson(pubkey: pubkey, profile: nostrService.profiles[pubkey]) { EmptyView() }
         }
-        #if os(macOS)
-        .frame(minWidth: 300, minHeight: 400)
-        #endif
     }
 }
