@@ -9,6 +9,9 @@ struct ZapNotification: Identifiable {
     var status: ZapStatus
     /// The bolt11 sent over NWC, kept while pending so "Pay in wallet app" can open the same one.
     var invoice: String?
+    /// The wallet's own error words while pending ("Zeus said: Rate limit exceeded"), nil when it
+    /// sent none or never answered.
+    var walletWords: String?
 
     enum ZapStatus: Equatable {
         case sending
@@ -57,10 +60,24 @@ class ZapNotificationManager: ObservableObject {
     }
 
     /// Stays up until the receipt comes (markSuccess) or the wait ends (markUnconfirmed).
-    func markPending(id: UUID, invoice: String) {
+    /// With `walletWords` (the wallet answered with an error) the pill shows them and goes to
+    /// "not confirmed" after `ZapWalletWords.pillWait`; the receipt watch keeps its own time.
+    func markPending(id: UUID, invoice: String, walletWords: String? = nil) {
         guard let idx = notifications.firstIndex(where: { $0.id == id }) else { return }
         notifications[idx].invoice = invoice
+        notifications[idx].walletWords = walletWords
         withAnimation(Motion.fade) { notifications[idx].status = .pending }
+        guard walletWords != nil else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + ZapWalletWords.pillWait) { [weak self] in
+            guard let self, self.notifications.first(where: { $0.id == id })?.status == .pending else { return }
+            self.markUnconfirmed(id: id)
+        }
+    }
+
+    /// × or swipe up on a pending pill: takes the pill down only. The zap's receipt watch and
+    /// the "Zap again?" guard keep running, and a late receipt still marks the note zapped.
+    func hide(id: UUID) {
+        Motion.hide { notifications.removeAll { $0.id == id } }
     }
 
     /// Replaces the pending pill with "Zeus never got this zap" (WalletAppRules).
@@ -115,7 +132,9 @@ struct ZapNotificationBanner: View {
             }
             ForEach(zapManager.notifications) { notification in
                 PillSlot("zap-\(notification.id)", level: notification.pillLevel) {
-                    ZapPill(notification: notification)
+                    ZapPill(notification: notification) {
+                        zapManager.hide(id: notification.id)
+                    }
                 }
             }
             ZeusWaitPill()
@@ -135,7 +154,12 @@ extension ZapNotification {
 
 struct ZapPill: View {
     let notification: ZapNotification
+    /// Takes a pending pill down (ZapNotificationManager.hide); other pills go by themselves.
+    var onHide: (() -> Void)? = nil
     @State private var pulseOpacity: Double = 1.0
+    /// Follows the finger up, as PostActionPill.
+    @State private var dragOffset: CGFloat = 0
+    private static let hideThreshold: CGFloat = -32
     @Environment(\.openURL) private var openURL
 
     var body: some View {
@@ -153,12 +177,45 @@ struct ZapPill: View {
             if let payURL {
                 PillButton("Pay in wallet app") { openURL(payURL) }
             }
+
+            if let hide = hideAction {
+                Button(action: hide) {
+                    Image(systemName: "xmark")
+                        .font(PillSize.regular.iconFont)
+                        .frame(width: 32, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
         }
-        // With the button, its 44 pt sets the height (as UnlikePill).
-        .pillCapsule(tone, vertical: payURL == nil ? nil : 0)
+        // With a button, its 44 pt sets the height (as UnlikePill).
+        .pillCapsule(tone, vertical: (payURL == nil && hideAction == nil) ? nil : 0,
+                     // With the × a pending pill can run to two lines on an iPhone.
+                     wraps: notification.status == .pending)
+        .offset(y: dragOffset)
+        .opacity(1 - Double(min(1, abs(dragOffset) / 80)) * 0.6)
+        // .gesture, not high priority, so the buttons' taps still win.
+        .gesture(
+            DragGesture(minimumDistance: 8)
+                .onChanged { value in
+                    guard hideAction != nil else { return }
+                    dragOffset = min(0, value.translation.height)
+                }
+                .onEnded { value in
+                    if let hide = hideAction, value.translation.height < Self.hideThreshold { hide() }
+                    Motion.rest($dragOffset)
+                }
+        )
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityText)
+        .accessibilityHint(hideAction == nil ? "" : "Swipe up to hide. The zap is still watched for.")
         .modifier(PayInWalletAction(url: payURL, open: openURL))
+        .modifier(HideZapPillAction(hide: hideAction))
+    }
+
+    /// Only a pending pill can be hidden: it may sit there for minutes.
+    private var hideAction: (() -> Void)? {
+        notification.status == .pending ? onHide : nil
     }
 
     /// The same invoice we sent over NWC, never a new one: an invoice pays once, so if the NWC
@@ -207,7 +264,7 @@ struct ZapPill: View {
     private var pillLabel: String {
         switch notification.status {
         case .sending: return "Zapping \(notification.recipientName)"
-        case .pending: return "Sent, waiting for your wallet"
+        case .pending: return notification.walletWords ?? "Sent, waiting for your wallet"
         case .success: return "Zapped \(notification.recipientName)"
         case .unconfirmed: return "Zap not confirmed yet"
         case .neverReceived(let app): return WalletAppRules.neverReceivedTitle(app)
@@ -235,6 +292,19 @@ private struct PayInWalletAction: ViewModifier {
     func body(content: Content) -> some View {
         if let url {
             content.accessibilityAction(named: "Pay in wallet app") { open(url) }
+        } else {
+            content
+        }
+    }
+}
+
+/// VoiceOver reaches the × as "Hide".
+private struct HideZapPillAction: ViewModifier {
+    let hide: (() -> Void)?
+
+    func body(content: Content) -> some View {
+        if let hide {
+            content.accessibilityAction(named: "Hide", hide)
         } else {
             content
         }
