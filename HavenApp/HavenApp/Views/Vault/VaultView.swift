@@ -580,8 +580,10 @@ struct VaultView: View {
         .onReceive(NotificationCenter.default.publisher(for: .havenOpenRelayNotes)) { note in
             openNotes(note)
         }
-        .onReceive(NotificationCenter.default.publisher(for: .havenOpenRelayZaps)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: .havenOpenRelayZaps)) { open in
             withAnimation(Motion.toggle) { viewMode = .zaps }
+            // The Dashboard's zaps page asks for Received or Given.
+            if let side = open.object as? ZapsFilter { zapsFilter = side }
         }
         .modifier(OpensBookmarksMode(viewMode: $viewMode))
         .onReceive(NotificationCenter.default.publisher(for: .havenOpenRelayFollowers)) { _ in
