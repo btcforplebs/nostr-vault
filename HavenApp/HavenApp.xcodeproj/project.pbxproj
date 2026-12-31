@@ -3060,6 +3060,7 @@
 		B13776688F9EE2460B0A5FDB /* VaultTypes.swift in Sources */ = {isa = PBXBuildFile; fileRef = E465CC24BD21C2812171299B /* VaultTypes.swift */; };
 		B139C60064CD42C867B118AA /* VaultFollowers.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1A58EA5A96FF1042528234F /* VaultFollowers.swift */; };
 		B1652559DCB0259E5E7CC4AF /* NotePushLanding.swift in Sources */ = {isa = PBXBuildFile; fileRef = 94054AF395C39BAEE638AD61 /* NotePushLanding.swift */; };
+		B16681FCFF8925A3C1A64F35 /* ZapWalletWords.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EAC8F8F990CA991EBDFB9BE /* ZapWalletWords.swift */; };
 		B17B750BF9262026B22FA47E /* BookmarkShareHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E99782528D592E9CE48E330 /* BookmarkShareHandler.swift */; };
 		B1B790EA826AFAA926ADC444 /* BlossomService+Delete.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FBEF0271AE2E33206E9750E /* BlossomService+Delete.swift */; };
 		B1D354490E477F58BAC8F6A2 /* DMSearch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 981FAE57C3F293056913DDA7 /* DMSearch.swift */; };
@@ -3853,6 +3854,7 @@
 		E0B0B7229805AE34DE01C716 /* LocalRelaySearchSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4CE7BC31C983DC50BC5885B2 /* LocalRelaySearchSession.swift */; };
 		E0B46272B9BB4804B879F2FF /* WotNewcomersView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62A3D186CE8979899BC73398 /* WotNewcomersView.swift */; };
 		E0B56059E6F73F34C83D91D2 /* BringItOverStep.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2CE6DCB37E979F242074190A /* BringItOverStep.swift */; };
+		E0C0BAAE9CA7269A102236C5 /* ZapWalletWords.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EAC8F8F990CA991EBDFB9BE /* ZapWalletWords.swift */; };
 		E0D882CB85829D6B7D8940E5 /* NostrContentFormatter.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF76B5373E734C5934402DBD /* NostrContentFormatter.swift */; };
 		E0DB1B155E0792C5547BFBFF /* UseNostrKeyStep.swift in Sources */ = {isa = PBXBuildFile; fileRef = E662ABBCA6DC83B396C0F5CE /* UseNostrKeyStep.swift */; };
 		E0F1E7C9450B284D7F6D2B66 /* MessagesPeekPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = E31A009324B274DC7F79D378 /* MessagesPeekPanel.swift */; };
@@ -5269,6 +5271,7 @@
 		5E687B37FB00F4ED20723DBB /* HavenApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HavenApp.swift; sourceTree = "<group>"; };
 		5E86551C962F13A9A41AB343 /* LockScreenWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LockScreenWidget.swift; sourceTree = "<group>"; };
 		5E92B1A5515696BD49768E57 /* WalletState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WalletState.swift; sourceTree = "<group>"; };
+		5EAC8F8F990CA991EBDFB9BE /* ZapWalletWords.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZapWalletWords.swift; sourceTree = "<group>"; };
 		5EB3090634EEA4DEA983797F /* BoostPlan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BoostPlan.swift; sourceTree = "<group>"; };
 		5EB78225860CF736D83F6479 /* VideoWarmup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoWarmup.swift; sourceTree = "<group>"; };
 		5EC9C059085BF6331158E5F1 /* GroupPresenceStrip.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroupPresenceStrip.swift; sourceTree = "<group>"; };
@@ -8893,6 +8896,7 @@
 				D5D2CE6DFCDE4E46DC7C6BB3 /* ZapInvoiceCheck.swift */,
 				06657D09FD1DD91D9D5087A6 /* ZapPending.swift */,
 				B06BB0EA5B851B38BF063DFB /* ZapReceiptCheck.swift */,
+				5EAC8F8F990CA991EBDFB9BE /* ZapWalletWords.swift */,
 				4A9331CA4EA838E2E644C0DC /* ZeusWakeRules.swift */,
 			);
 			name = Models;
@@ -12230,6 +12234,7 @@
 				1F3F8F1188446F6C510FE994 /* ZapRepeatPrompt.swift in Sources */,
 				30D8A68AB9D5370D2047AD1D /* ZapService.swift in Sources */,
 				27FA2D5AA1F2368CB224F74F /* ZapValidationService.swift in Sources */,
+				E0C0BAAE9CA7269A102236C5 /* ZapWalletWords.swift in Sources */,
 				3678B78F62195F531E1C209A /* ZappersListView.swift in Sources */,
 				74D2765FC3876CA44E82A8A8 /* ZeusWaitPill.swift in Sources */,
 				41EE6F9B5188E720FEE5054F /* ZeusWake.swift in Sources */,
@@ -14398,6 +14403,7 @@
 				2930C4A87D63BFD1C4815CE8 /* ZapRepeatPrompt.swift in Sources */,
 				4E9D41F92A23243785F106A0 /* ZapService.swift in Sources */,
 				60DEA99DD39DD7237F900AB0 /* ZapValidationService.swift in Sources */,
+				B16681FCFF8925A3C1A64F35 /* ZapWalletWords.swift in Sources */,
 				4C01A0C02F7DB9B62F71CDBD /* ZappersListView.swift in Sources */,
 				9779D9EE9E0F95BAFAF61BF0 /* ZeusWaitPill.swift in Sources */,
 				1B2677C2C575457FC446BABF /* ZeusWake.swift in Sources */,

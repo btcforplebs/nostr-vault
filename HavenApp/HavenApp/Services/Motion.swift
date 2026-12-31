@@ -237,6 +237,16 @@ enum Motion {
     /// rather than to start one of its own.
     static var dismiss: Animation { .easeOut(duration: 0.2) }
 
+    /// A pill the finger hid (its × or a swipe up) leaving, on `dismiss`.
+    static func hide(_ change: () -> Void) {
+        withAnimation(dismiss, change)
+    }
+
+    /// A dragged pill that was not hidden going back to rest, on `snapBack`.
+    static func rest(_ offset: Binding<CGFloat>) {
+        withAnimation(snapBack) { offset.wrappedValue = 0 }
+    }
+
     // MARK: - Overlays
 
     /// A notification banner arriving.

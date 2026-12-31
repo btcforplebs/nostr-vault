@@ -222,7 +222,12 @@ class ZapService: ObservableObject {
                 SentZapLog.record(account: account, sats: amountSats, invoice: invoice)
             case .mayStillSettle(let error, let watch):
                 RelayProcessManager.shared.addLog("Zap: \(error.localizedDescription) Waiting for the receipt.", level: "WARN")
-                ZapNotificationManager.shared.markPending(id: notifId, invoice: invoice)
+                // The wallet's own error words, when it answered with one (Zeus's mint at 429).
+                var walletWords: String?
+                if case NWCService.NWCError.walletError(_, let message)? = error as? NWCService.NWCError {
+                    walletWords = ZapWalletWords.line(app: wallet.app, message: message)
+                }
+                ZapNotificationManager.shared.markPending(id: notifId, invoice: invoice, walletWords: walletWords)
                 // Only "sent, no reply" means the wallet may never have seen it.
                 let walletReplied: Bool
                 if case NWCService.NWCError.sentNoReply? = error as? NWCService.NWCError { walletReplied = false } else { walletReplied = true }
