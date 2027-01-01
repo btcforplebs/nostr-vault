@@ -622,21 +622,21 @@
    "role": "mac",
    "name": "Logen's Mac",
    "setup": false,
-   "expect": "Add Logen's Mac as your Mac: your vault syncs to it and it keeps a full copy."
+   "expect": "Add Logen's Mac as your computer: your vault syncs to it and it keeps a full copy."
   },
   {
    "kind": "confirm",
    "role": "mac",
    "name": "  ",
    "setup": false,
-   "expect": "Add this device as your Mac: your vault syncs to it and it keeps a full copy."
+   "expect": "Add this device as your computer: your vault syncs to it and it keeps a full copy."
   },
   {
    "kind": "confirm",
    "role": "mac",
    "name": "",
    "setup": false,
-   "expect": "Add this device as your Mac: your vault syncs to it and it keeps a full copy."
+   "expect": "Add this device as your computer: your vault syncs to it and it keeps a full copy."
   },
   {
    "kind": "confirm",
@@ -781,7 +781,7 @@
    "kind": "refusal",
    "code": "refuseOtherRole",
    "role": "mac",
-   "expect": "This device is already added as your Mac. Remove it in Mesh settings first."
+   "expect": "This device is already added as your computer. Remove it in Mesh settings first."
   },
   {
    "kind": "refusal",
