@@ -72,6 +72,12 @@ class WebSocketClient(
      * sign-in gives up ([heldClosed]).
      */
     answersAuth: Boolean = false,
+    /**
+     * A wallet (NWC) socket: it dials on [walletClient], so it never waits
+     * behind the relay sockets' call limit, and a dial dropped before it
+     * opened is cancelled without holding the wallet relay's host.
+     */
+    private val forWallet: Boolean = false,
 ) : RelayConnection {
     companion object {
         private const val TAG = "WebSocketClient"
@@ -192,14 +198,41 @@ class WebSocketClient(
         internal fun abandonedDialIsTimeout(dialStartedMs: Long, nowMs: Long): Boolean =
             dialStartedMs > 0 && nowMs - dialStartedMs >= ABANDONED_DIAL_HOLD_MS
 
+        /**
+         * Calls [sharedClient] runs at once. In OkHttp 4.12 an open websocket holds
+         * one of these for its whole life, so OkHttp's default of 64 meant the 65th
+         * socket (a wallet request, 01-01) sat queued and never dialled.
+         */
+        internal const val SHARED_MAX_REQUESTS = 256
+
         /** Shared OkHttpClient for all normal (non-localhost) connections. */
         val sharedClient: OkHttpClient by lazy {
             OkHttpClient.Builder()
+                .dispatcher(okhttp3.Dispatcher().apply {
+                    maxRequests = SHARED_MAX_REQUESTS
+                    maxRequestsPerHost = SHARED_MAX_REQUESTS
+                })
                 .minWebSocketMessageToCompress(NEVER_COMPRESS)
                 .pingInterval(0, TimeUnit.SECONDS) // see WATCHDOG_IDLE_MS
                 .connectTimeout(10, TimeUnit.SECONDS)
                 .readTimeout(0, TimeUnit.SECONDS)
                 .build()
+        }
+
+        /**
+         * The wallet's (NWC) client: [sharedClient]'s settings and connection
+         * pool with its own call limit, so relay sockets can't use up the wallet's.
+         */
+        val walletClient: OkHttpClient by lazy {
+            sharedClient.newBuilder().dispatcher(okhttp3.Dispatcher()).build()
+        }
+
+        /** Running and queued calls on the relay and wallet clients, for a wallet timeout's warning. */
+        fun callCounts(): String {
+            val relays = sharedClient.dispatcher
+            val wallet = walletClient.dispatcher
+            return "relays running=${relays.runningCallsCount()} queued=${relays.queuedCallsCount()}, " +
+                "wallet running=${wallet.runningCallsCount()} queued=${wallet.queuedCallsCount()}"
         }
 
         /**
@@ -360,7 +393,10 @@ class WebSocketClient(
         // The trust-everything client only ever talks to this phone or the LAN,
         // even when a caller asked for it: the external-relay setting can point
         // a "local" socket at a public relay, which must get real TLS checks.
-        get() = clientFor(trustLocalhost && isLocalOrLanHost(url))
+        get() {
+            val local = trustLocalhost && isLocalOrLanHost(url)
+            return if (forWallet && !local) walletClient else clientFor(local)
+        }
 
     /** A dial handed off main and not run yet; later connect()s join it. */
     private val dialQueued = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -415,13 +451,17 @@ class WebSocketClient(
         watchdogJob?.cancel()
         unlend()
         auth?.release()
+        // Still dialling: the socket never opened (it may not even have left OkHttp's queue).
+        val dialling = statusDialing.get()
         synchronized(socketLock) {
             val open = webSocket
             webSocket = null
-            open?.close(1000, "Client disconnect")
+            // A wallet dial that never opened is cancelled: a close() would stay queued and dial later.
+            if (forWallet && dialling) open?.cancel() else open?.close(1000, "Client disconnect")
         }
         // The caller gave up on a dial that was still going: as slow as a timeout, so the host waits out the same hold.
-        if (statusDialing.get() && abandonedDialIsTimeout(dialStartedMs, System.currentTimeMillis())) {
+        // Not a wallet's: its dial may never have started, and the next zap must not wait out a hold for it.
+        if (!forWallet && dialling && abandonedDialIsTimeout(dialStartedMs, System.currentTimeMillis())) {
             RateLimitBackoff.unreachable(url, down = false)
         }
         reportGone(null)
