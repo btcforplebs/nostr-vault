@@ -4,6 +4,8 @@ import android.util.Log
 import com.nostrvault.data.local.ConfigStore
 import com.nostrvault.data.remote.WebSocketClient
 import com.nostrvault.relay.HavenBridge
+import com.nostrvault.relay.LogStore
+import com.nostrvault.relay.RelayLogParser
 import com.nostrvault.util.Bolt11
 import com.nostrvault.util.WalletTransaction
 import kotlinx.coroutines.*
@@ -25,6 +27,8 @@ import javax.inject.Singleton
 @Singleton
 class NWCService @Inject constructor(
     private val configStore: ConfigStore,
+    /** The in-app log (Settings > Logs), for a wallet timeout's warning. */
+    private val logStore: LogStore = LogStore(),
 ) {
     companion object {
         /**
@@ -97,6 +101,10 @@ class NWCService @Inject constructor(
         }
 
         private const val TAG = "NWCService"
+
+        /** The wallet-timeout warning's text: no link, keys or note text, only counts and states. */
+        internal fun timeoutWarning(sent: Boolean, state: WebSocketClient.ConnectionState, counts: String): String =
+            "Wallet request timed out (sent=$sent, socket=${state.name.lowercase()}); $counts"
         private const val REQUEST_KIND = 23194
         private const val RESPONSE_KIND = 23195
         /** Reads wait for a phone wallet's push wake (Minibits, [MinibitsNwc.READ_MS]); was 15 s. */
@@ -275,6 +283,17 @@ class NWCService @Inject constructor(
     // Core NWC request/response
     // ══════════════════════════════════════════════════════════════════
 
+    /**
+     * One warning when a wallet request times out, to logcat and the in-app log:
+     * whether it went out, the socket's state and the OkHttp call counts (a queued
+     * wallet call is the 01-01 cause). Never the link, keys or the request itself.
+     */
+    internal fun warnTimeout(sent: Boolean, state: WebSocketClient.ConnectionState) {
+        val line = timeoutWarning(sent, state, WebSocketClient.callCounts())
+        Log.w(TAG, line)
+        runCatching { logStore.addEntry(RelayLogParser.LogEntry(level = "WARN", message = line)) }
+    }
+
     private suspend fun sendNWCRequest(request: NWCRequest, timeoutMs: Long = TIMEOUT_MS): NWCResponse =
         sendNWCRequest(json.encodeToString(NWCRequest.serializer(), request), timeoutMs)
 
@@ -325,7 +344,7 @@ class NWCService @Inject constructor(
             val completed = java.util.concurrent.atomic.AtomicBoolean(false)
 
             val nwcScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
-            val client = WebSocketClient(url = connection.relayURL, scope = nwcScope)
+            val client = WebSocketClient(url = connection.relayURL, scope = nwcScope, forWallet = true)
             val subId = "nwc-${eventId.take(8)}"
             val filter = """{"kinds":[$RESPONSE_KIND],"authors":["${connection.pubkey}"],"#e":["$eventId"],"limit":1}"""
             val req = "[\"REQ\",\"$subId\",$filter]"
@@ -348,6 +367,7 @@ class NWCService @Inject constructor(
 
             fun timeoutAfter(ms: Long): Job = nwcScope.launch {
                 delay(ms)
+                if (!completed.get()) warnTimeout(sent, client.connectionState.value)
                 end { Result.failure(NWCTimeoutException(sent)) }
             }
 
