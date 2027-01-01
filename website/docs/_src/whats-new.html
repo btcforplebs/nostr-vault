@@ -18,14 +18,17 @@
 -->
 
 <section id="v3-5-4">
-<p class="eyebrow">Android 3.5.4 (184) &middot; Linux 3.5.4 &middot; iPhone, iPad and Mac in TestFlight</p>
+<p class="eyebrow">Android 3.5.4 (185) &middot; Linux 3.5.4 &middot; iPhone, iPad and Mac in TestFlight</p>
 <h2>3.5.4</h2>
-<p>Out now on Android, version 3.5.4 (184): on <a href="https://zapstore.dev/apps/com.nostrvault.app">Zapstore</a> and
-    <a href="https://github.com/btcforplebs/nostr-vault/releases/tag/v3.5.4-b184">GitHub</a>, and on Linux, on
+<p>Out now on Android, version 3.5.4 (185): on <a href="https://zapstore.dev/apps/com.nostrvault.app">Zapstore</a> and
+    <a href="https://github.com/btcforplebs/nostr-vault/releases/tag/v3.5.4-b185">GitHub</a>, and on Linux, on
     <a href="https://github.com/btcforplebs/nostr-vault/releases/tag/v3.5.4-linux">GitHub</a>. iPhone, iPad and Mac have
     <a class="inline" href="#v3-5-3">3.5.3</a> in the App Store, and 3.5.4 in the <a class="inline" href="/docs/beta/">TestFlight beta</a>.</p>
 <h3 id="v3-5-4-android">Android</h3>
 <ul>
+    <li><strong>Zaps</strong> (new in 185). Fixed &ldquo;Couldn&rsquo;t reach your wallet&rdquo; appearing after the app
+        had been open a while, which stayed until you restarted. The wallet now has its own connection, so other traffic
+        can&rsquo;t block it. If it still happens, tell us.</li>
     <li><strong>Zapathon mode</strong> (new in 184). Every zap you send plays the full zap storm, even many in a row.
         A zap whose post scrolled away still gets its storm, and so does one confirmed later by its receipt. Stacked
         storms share one flash, so the screen never whites out, and each bolt lands with one light tick. See
