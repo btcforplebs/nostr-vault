@@ -35,6 +35,10 @@ final class GroupVoiceService: ObservableObject {
 
     private var room: Room?
     private var account = ""
+    /// Your voice and your music on the microphone track (RoomVoiceMix), as
+    /// last applied; changes run one at a time through `mixQueue`.
+    private var mix = RoomVoiceMix()
+    private var mixQueue: Task<Void, Never>?
     private var adapter: Adapter?
     private var lifecycle = Set<AnyCancellable>()
 
@@ -67,11 +71,29 @@ final class GroupVoiceService: ObservableObject {
             }
             .store(in: &lifecycle)
         music.publish = { [weak self] data, to in await self?.publishNowPlaying(data, to: to) ?? false }
-        music.micOn = { [weak self] in
-            guard let self else { return false }
-            if self.session.muted { await self.setMuted(false) }
-            return self.session.phase == .live && !self.session.muted
+        // Your music needs the microphone track live, not your voice: the
+        // voice stays as the mic button has it (RoomVoiceMix).
+        music.trackOn = { [weak self] in
+            guard let self, self.session.canToggleMute else { return false }
+            if !self.mix.trackOn, !(await Self.microphoneAllowed()) { return false }
+            return await self.changeMix { $0.musicOn = true }.trackOn
         }
+        music.trackDone = { [weak self] in
+            guard let self else { return }
+            // A new song may have started meanwhile: it keeps the track.
+            _ = await self.changeMix { [music = self.music] in if !music.isBusy { $0.musicOn = false } }
+            self.refreshRoster()
+        }
+        #if os(iOS)
+        // A headphone/AirPods change or a phone call can rebuild the audio
+        // engine: a silent voice stays silent.
+        for name in [AVAudioSession.routeChangeNotification, AVAudioSession.interruptionNotification] {
+            NotificationCenter.default.publisher(for: name)
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] _ in self?.keepVoiceSilent() }
+                .store(in: &lifecycle)
+        }
+        #endif
     }
 
     // MARK: - Join and leave
@@ -137,9 +159,10 @@ final class GroupVoiceService: ObservableObject {
 
     // MARK: - Microphone
 
-    /// Turns the microphone on or off. Does nothing on a listen-only pass.
+    /// Turns your voice on or off. Does nothing on a listen-only pass. Your
+    /// music keeps playing either way: only Stop or its end stops it.
     func setMuted(_ muted: Bool) async {
-        guard let room, session.phase == .live else { return }
+        guard room != nil, session.phase == .live else { return }
         if !muted {
             guard session.canToggleMute else { return }
             guard await Self.microphoneAllowed() else {
@@ -147,15 +170,7 @@ final class GroupVoiceService: ObservableObject {
                 return
             }
         }
-        // Music rides the microphone track: muting stops it.
-        if muted { await music.stop() }
-        let before = session.muted
-        guard session.setMuted(muted) else { return }
-        do {
-            try await room.localParticipant.setMicrophone(enabled: !muted)
-        } catch {
-            session.setMuted(before)
-        }
+        _ = await changeMix { $0.voiceOn = !muted }
         refreshRoster()
     }
 
@@ -228,6 +243,7 @@ final class GroupVoiceService: ObservableObject {
 
     fileprivate func roomChanged(attempt: Int) {
         guard attempt == session.attempt, let room else { return }
+        keepVoiceSilent()
         Task { await subscribeAudio(in: room) }
         refreshRoster()
     }
@@ -264,6 +280,59 @@ final class GroupVoiceService: ObservableObject {
         music.roster(Set(session.others), me: account)
     }
 
+    // MARK: - Voice and music mix
+
+    /// Changes the mix after any change still running, applies it, and
+    /// moves the mic button to match; returns the mix now in force.
+    private func changeMix(_ edit: @escaping @MainActor (inout RoomVoiceMix) -> Void) async -> RoomVoiceMix {
+        let previous = mixQueue
+        let task = Task { @MainActor [weak self] in
+            await previous?.value
+            guard let self else { return }
+            var next = self.mix
+            edit(&next)
+            await self.apply(next)
+        }
+        mixQueue = task
+        await task.value
+        return mix
+    }
+
+    /// Runs RoomVoiceMix's steps. A track switch that fails leaves the track
+    /// as it was and never turns the voice up.
+    private func apply(_ next: RoomVoiceMix) async {
+        guard let room, session.phase == .live else { return }
+        let old = mix
+        var result = next
+        steps: for step in next.steps(from: old) {
+            switch step {
+            case .micVolume(let volume):
+                AudioManager.shared.mixer.micVolume = volume
+            case .track(let on):
+                do {
+                    _ = try await room.localParticipant.setMicrophone(enabled: on)
+                } catch {
+                    result = old
+                    result.voiceOn = old.voiceOn && next.voiceOn
+                    AudioManager.shared.mixer.micVolume = result.micVolume
+                    break steps
+                }
+            }
+        }
+        // Left the room meanwhile: drop() already reset the mix.
+        guard self.room === room else { return }
+        mix = result
+        session.setMuted(!result.voiceOn)
+    }
+
+    /// Sets the voice back to silent when it should be, after anything that
+    /// may have rebuilt LiveKit's audio engine (reconnect, route change, a
+    /// call). Only ever turns the voice down.
+    private func keepVoiceSilent() {
+        guard room != nil, mix.trackOn, mix.micVolume == 0 else { return }
+        AudioManager.shared.mixer.micVolume = 0
+    }
+
     /// Subscribes every audio track not yet subscribed; video stays off.
     private func subscribeAudio(in room: Room) async {
         for participant in room.remoteParticipants.values {
@@ -278,6 +347,7 @@ final class GroupVoiceService: ObservableObject {
         if self.room === room {
             self.room = nil
             adapter = nil
+            mix = RoomVoiceMix()
             faceReactions.clear()
             Task { await music.roomGone() }
             AudioSessionManager.shared.callIsActive = false
@@ -329,6 +399,8 @@ final class GroupVoiceService: ObservableObject {
             Task { @MainActor [weak service, attempt] in service?.arrived(attempt: attempt, identity: identity) }
         }
         func room(_ room: Room, participantDidDisconnect participant: RemoteParticipant) { changed() }
+        // A reconnect republishes the microphone: a silent voice stays silent.
+        func roomDidReconnect(_ room: Room) { changed() }
         func room(_ room: Room, didUpdateSpeakingParticipants participants: [Participant]) { changed() }
         func room(_ room: Room, participant: RemoteParticipant, didPublishTrack publication: RemoteTrackPublication) { changed() }
         // Someone else's microphone going off or on moves their muted mark.

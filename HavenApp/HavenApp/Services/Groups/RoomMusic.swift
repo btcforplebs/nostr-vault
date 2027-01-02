@@ -7,9 +7,11 @@ import LiveKit
 /// the room and everyone hears it as you, mixed
 /// into your microphone track by LiveKit's SoundPlayer (`.localAndRemote`:
 /// you hear it too), scaled by RoomMusicGain.roomMusicGain. No second track,
-/// no server change, no sliders. Your microphone stays live, so your face
-/// lights up while it plays; muting it, leaving, or the song ending stops the
-/// music. `nv.nowplaying`
+/// no server change, no sliders. The microphone track stays live while it
+/// plays, so your face lights up for the room, but your voice is its own
+/// switch (RoomVoiceMix): with the mic button off, only the song goes out.
+/// Talking or muting never stops the song; Stop, leaving, or the song ending
+/// does, and then a silent voice becomes a real mute. `nv.nowplaying`
 /// (RoomNowPlaying) says who plays what; a newcomer gets it resent.
 ///
 /// Its own object, so the now-playing row redraws without everything that
@@ -64,8 +66,11 @@ final class RoomMusic: ObservableObject {
 
     /// Sends `nv.nowplaying` bytes to everyone (nil) or these identities.
     var publish: (Data, [String]?) async -> Bool = { _, _ in false }
-    /// Turns your microphone on (false when it stays off); set by the room.
-    var micOn: () async -> Bool = { false }
+    /// Makes the microphone track live for the song, your voice left as the
+    /// mic button has it (false when it can't); set by the room.
+    var trackOn: () async -> Bool = { false }
+    /// Your song is over: the track goes off again if your voice is off.
+    var trackDone: () async -> Void = {}
 
     private static let soundName = "nv-room-music"
     private var handle: SoundHandle?
@@ -96,7 +101,9 @@ final class RoomMusic: ObservableObject {
         failure = nil
         mine = .loading(song)
 
-        guard await micOn() else { return fail(thisRun, "Music plays through your microphone. Turn it on to play.") }
+        guard await trackOn() else {
+            return fail(thisRun, "Music goes out through your microphone. Allow the microphone for Nostr Vault in Settings to play.")
+        }
         guard thisRun == run else { return }
         guard let local = await Self.fetch(song.urls) else { return fail(thisRun, "Couldn't get that song.") }
         guard thisRun == run else { try? FileManager.default.removeItem(at: local); return }
@@ -128,6 +135,7 @@ final class RoomMusic: ObservableObject {
         guard mine != .idle else { return }
         let announced = isPlayingMine
         await silence()
+        await trackDone()
         if announced { _ = await publish(Data(), nil) }
     }
 
@@ -166,7 +174,10 @@ final class RoomMusic: ObservableObject {
         guard thisRun == run else { return }
         mine = .idle
         failure = why
-        Task { await silence() }
+        Task {
+            await silence()
+            await trackDone()
+        }
     }
 
     private func silence() async {
