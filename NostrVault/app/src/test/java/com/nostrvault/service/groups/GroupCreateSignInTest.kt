@@ -89,7 +89,7 @@ class GroupCreateSignInTest {
         advanceTimeBy(1_000); runCurrent()
         ok(2); runCurrent()
         val made = result.await() as GroupAdmin.Created.Ok
-        assertEquals(id(1), made.ref.groupId)
+        assertEquals(listOf(made.ref), g.entries.value.map { it.ref })
         assertEquals("one 9007, one 9002: the resend is the socket's, not a new event", listOf(9007, 9002), signed)
         assertEquals(1, asks.size)
     }
