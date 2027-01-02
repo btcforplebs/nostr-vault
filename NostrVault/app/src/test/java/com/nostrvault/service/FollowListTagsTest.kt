@@ -11,6 +11,7 @@ class FollowListTagsTest {
     private val alice = "a".repeat(64)
     private val bob = "b".repeat(64)
     private val carol = "c".repeat(64)
+    private val own = listOf("client", EventPublisher.CLIENT_TAG)
 
     @Test fun onlyHexPTagsAreFollows() {
         val tags = listOf(
@@ -39,6 +40,7 @@ class FollowListTagsTest {
                 listOf("p", alice, "wss://relay.example", "alice"),
                 listOf("a", "30000:$bob:friends"),
                 listOf("p", carol),
+                own,
             ),
             ContactManager.contactListTags(listOf(alice, carol), loaded),
         )
@@ -46,19 +48,43 @@ class FollowListTagsTest {
 
     @Test fun publishDropsJunkPTagsAndDuplicates() {
         val loaded = listOf(listOf("p", "bitcoin"), listOf("p", alice), listOf("p", alice, "wss://x"))
-        assertEquals(listOf(listOf("p", alice)), ContactManager.contactListTags(listOf(alice), loaded))
+        assertEquals(listOf(listOf("p", alice), own), ContactManager.contactListTags(listOf(alice), loaded))
     }
 
     @Test fun publishDropsEmptyTags() {
         // Strict relays reject an event with an empty tag; never copy one forward.
         assertEquals(
-            listOf(listOf("t", "nostr"), listOf("p", alice)),
+            listOf(listOf("t", "nostr"), listOf("p", alice), own),
             ContactManager.contactListTags(listOf(alice), listOf(emptyList(), listOf("t", "nostr"), listOf("p", alice))),
         )
     }
 
     @Test fun noLoadedTagsIsPlainPTags() {
-        assertEquals(listOf(listOf("p", alice), listOf("p", bob)), ContactManager.contactListTags(listOf(alice, bob), emptyList()))
+        assertEquals(listOf(listOf("p", alice), listOf("p", bob), own), ContactManager.contactListTags(listOf(alice, bob), emptyList()))
+    }
+
+    // User report, 3.5.4 (185): a follow made here kept Amethyst's client tag, so it read as Amethyst's.
+    @Test fun anotherAppsClientTagBecomesOursInItsPlace() {
+        val loaded = listOf(listOf("client", "Amethyst"), listOf("t", "nostr"), listOf("p", alice, "wss://x"))
+        assertEquals(
+            listOf(own, listOf("t", "nostr"), listOf("p", alice, "wss://x"), listOf("p", bob)),
+            ContactManager.contactListTags(listOf(alice, bob), loaded),
+        )
+    }
+
+    @Test fun everyOldClientTagGoesOnlyOneOfOursStays() {
+        val tags = listOf(listOf("t", "a"), listOf("client", "Amethyst", "31990:x:y"), listOf("p", alice), listOf("client", EventPublisher.CLIENT_TAG))
+        assertEquals(listOf(listOf("t", "a"), own, listOf("p", alice)), ContactManager.withOwnClientTag(tags))
+        // Already ours: the same list back.
+        assertEquals(listOf(listOf("p", alice), own), ContactManager.withOwnClientTag(listOf(listOf("p", alice), own)))
+    }
+
+    @Test fun anUnfollowTakesOnlyTheFollowAndTheOldClientTag() {
+        val loaded = listOf(listOf("p", alice), listOf("client", "Amethyst"), listOf("p", bob, "", "bobby"), listOf("a", "30000:$bob:x"))
+        assertEquals(
+            listOf(listOf("p", alice), own, listOf("a", "30000:$bob:x")),
+            ContactManager.contactListTags(listOf(alice), loaded),
+        )
     }
 
 }

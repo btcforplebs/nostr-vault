@@ -52,6 +52,12 @@ internal class FeedScrollBackState {
     val sentScope = ConcurrentHashMap<String, String>()
 
     /**
+     * Relay → the follows its last primary REQ was built from ([FollowRollbackResend]): a failed follow's rollback
+     * re-sends only when a relay's REQ was built without someone the rollback brings back.
+     */
+    val sentFollows = ConcurrentHashMap<String, Set<String>>()
+
+    /**
      * Fill page subIds in flight → the mode they page. A feed-fill EVENT whose
      * subId isn't here for the current mode is dropped by the accumulator: a
      * page still landing after Following → Global would pour follows' notes
@@ -66,6 +72,7 @@ internal class FeedScrollBackState {
         primaryPages.clear()
         activeFillSubs.clear()
         sentScope.clear()
+        sentFollows.clear()
         windowBottom = null
         stepSec = STEP_START_SEC
     }

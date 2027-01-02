@@ -82,8 +82,11 @@ object EventPublisher {
     fun appendClientTag(tags: List<List<String>>, kind: Int): List<List<String>> {
         if (kind != 1 && kind != NIP10Thread.COMMENT_KIND) return tags
         if (tags.any { it.firstOrNull() == "client" }) return tags
-        return tags + listOf(listOf("client", "Nostr Vault on Android"))
+        return tags + listOf(listOf("client", CLIENT_TAG))
     }
+
+    /** This app's name in a "client" tag: posts ([appendClientTag]) and follow lists ([ContactManager.withOwnClientTag]). */
+    const val CLIENT_TAG = "Nostr Vault on Android"
 
     /**
      * Sign an event via the Go backend (HavenBridge.signEvent).

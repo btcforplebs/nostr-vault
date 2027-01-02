@@ -87,6 +87,8 @@ fun FollowListScreen(
     val queued by viewModel.queued.collectAsState()
     val profiles by viewModel.profiles.collectAsState()
     val followed = remember(followedList) { followedList.toHashSet() }
+    // Groups use the set held since the page opened, so a tap changes only its button ([FollowListPlacement]).
+    val grouping by viewModel.grouping.collectAsState()
     val accountChanged by viewModel.accountChanged.collectAsState()
     LaunchedEffect(accountChanged) { if (accountChanged) onBack() }
 
@@ -115,8 +117,8 @@ fun FollowListScreen(
         }
     }
     val dropped = remember(hidden, blocked) { FollowListLogic.dropped(hidden, blocked) }
-    val sections = remember(people, followed, webOfTrust, trustRank, dropped, sort, query) {
-        FollowListLogic.sections(people, followed, webOfTrust, trustRank, dropped, sort, query)
+    val sections = remember(people, grouping, webOfTrust, trustRank, dropped, sort, query) {
+        FollowListLogic.sections(people, grouping, webOfTrust, trustRank, dropped, sort, query)
     }
     val subjectName = profiles[viewModel.subject]?.bestName ?: FollowListLogic.shortPubkey(viewModel.subject)
     // The counts count what the lists show, so a blocked person is gone from

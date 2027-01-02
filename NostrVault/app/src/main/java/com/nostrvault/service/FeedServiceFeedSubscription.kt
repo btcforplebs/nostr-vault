@@ -465,6 +465,8 @@ import com.nostrvault.service.relayloading.refreshFollowingFromEngine
             listOfNotNull(filter, distantPostsFilter(filter, relayUrl))
         }.let(FeedAuthorChunks::splitAll)
         val scope = FeedScrollBack.scopeKey(subId, filters)
+        // Built from these follows, whether sent now or the same as last time (FollowRollbackResend).
+        scrollBack.sentFollows[relayUrl] = followedPubkeySet()
         if (scrollBack.sentScope.put(relayUrl, scope) == scope && onlyIfChanged) return
         // Each slice of the follow list on this relay keeps its own
         // scroll-back point; a slice the relay cut is paged down to sinceSec.

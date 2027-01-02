@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -93,6 +94,14 @@ class FollowListViewModel @Inject constructor(
     val profiles: StateFlow<Map<String, FeedProfile>> = nostrService.profiles
     val followed: StateFlow<List<String>> = feedService.followedPubkeys
 
+    /** Rows stay where they are while the page is open ([FollowListPlacement]). */
+    private val placement = FollowListPlacement()
+
+    /** The follows the rows are grouped by: held from when the list is known, unlike the buttons' [followed]. */
+    val grouping: StateFlow<Set<String>> = combine(feedService.followedPubkeys, feedService.followListIsKnown) { list, known ->
+        placement.groups(list, known)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, placement.groups(feedService.followedPubkeys.value, feedService.followListIsKnown.value))
+
     private val _following = MutableStateFlow<List<String>>(emptyList())
     /** Whether [following] is known: an empty list isn't "no one" before that. */
     private val _followingRead = MutableStateFlow(FollowingRead.LOADING)
@@ -105,9 +114,13 @@ class FollowListViewModel @Inject constructor(
 
     /** Contact-list order. */
     val following: StateFlow<List<String>> = if (isOwn) {
-        feedService.followedPubkeys
-            .map { list -> list.filter { it != subject } }
-            .stateIn(viewModelScope, SharingStarted.Eagerly, feedService.followedPubkeys.value.filter { it != subject })
+        // An unfollow here keeps its row ([FollowListPlacement.rows]).
+        combine(feedService.followedPubkeys, feedService.followListIsKnown) { list, known ->
+            placement.rows(list.filter { it != subject }, known)
+        }.stateIn(
+            viewModelScope, SharingStarted.Eagerly,
+            placement.rows(feedService.followedPubkeys.value.filter { it != subject }, feedService.followListIsKnown.value),
+        )
     } else {
         _following.asStateFlow()
     }

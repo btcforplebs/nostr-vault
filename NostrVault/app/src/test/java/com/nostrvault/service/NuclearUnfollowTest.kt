@@ -48,7 +48,7 @@ class NuclearUnfollowTest {
     @Test
     fun `only the picked follows go, every other tag stays in order`() {
         val out = NuclearUnfollow.tagsWithout(tags, setOf(x, f1, f2))
-        assertEquals(listOf(listOf("t", "nostr"), listOf("p", keep, "", "pal"), listOf("client", "x")), out)
+        assertEquals(listOf(listOf("t", "nostr"), listOf("p", keep, "", "pal"), listOf("client", EventPublisher.CLIENT_TAG)), out)
     }
 
     @Test
@@ -84,7 +84,7 @@ class NuclearUnfollowTest {
         assertTrue(out is ListVersionSave.Outcome.Saved)
         assertEquals(listOf("backup", "backed up", "sign", "store", "send"), steps.log)
         assertEquals("cur", backedUp!!.id)
-        assertEquals(listOf(listOf("t", "nostr"), listOf("p", keep, "", "pal"), listOf("client", "x")), steps.signedTags)
+        assertEquals(listOf(listOf("t", "nostr"), listOf("p", keep, "", "pal"), listOf("client", EventPublisher.CLIENT_TAG)), steps.signedTags)
         assertEquals(current.content, steps.signedContent)
     }
 

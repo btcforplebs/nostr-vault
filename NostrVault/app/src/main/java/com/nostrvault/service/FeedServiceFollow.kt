@@ -63,7 +63,13 @@ import com.nostrvault.ui.notification.FollowKind
                 if (restore != null) {
                     _followedPubkeys.value = restore
                     recomputeFilteredNotes()
-                    resubscribePrimaryToConnected()
+                    // A failed follow's REQ still holds everyone in [restore] (the tap only added its author), and
+                    // sending it again reloaded the feed a second time for every failed tap (user report, 3.5.4
+                    // (185), 2027-01-02). Re-sent only when a relay's last REQ was built without someone [restore]
+                    // brings back: a relay that reconnected after an unfollow, or a later tap's re-send (Tod, #4557).
+                    if (FollowRollbackResend.needed(restore, scrollBack.sentFollows, connectedFeedRelays())) {
+                        resubscribePrimaryToConnected()
+                    }
                 }
                 onFailed?.invoke(refusal)
             }
@@ -325,9 +331,9 @@ import com.nostrvault.ui.notification.FollowKind
                 // Re-filter so the unfollowed author's notes disappear from the
                 // Following feed immediately (the filter excludes non-follows).
                 recomputeFilteredNotes()
-                // Re-issue the live primary REQ so the relay stops streaming the
-                // unfollowed author's future notes.
-                resubscribePrimaryToConnected()
+                // The live REQ is left as it is: the filter hides their new notes, and a rollback then finds them
+                // still in it, with no second REQ (user report, 3.5.4 (185)). It drops them the next time the
+                // follow set is sent for another reason; a rollback after such a send re-sends (FollowRollbackResend).
                 notificationManager.showFollow(displayName, FollowKind.UNFOLLOWED, undo, pubkey = pubkey)
                 Result.success(Unit)
             },
@@ -365,3 +371,7 @@ import com.nostrvault.ui.notification.FollowKind
         configStore.unblockProfile(npub)
         publishActiveMuteList(remove = listOf(npub), privateBefore = privateBefore)
     }
+
+    /** The feed relays connected now: the ones [resubscribePrimaryToConnected] sends to. */
+    internal fun FeedService.connectedFeedRelays(): List<String> =
+        feedClients.filterValues { it.connectionState.value == com.nostrvault.data.remote.WebSocketClient.ConnectionState.CONNECTED }.keys.toList()
