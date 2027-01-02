@@ -42,6 +42,7 @@ class BackupExportTest {
     private val relay = mockk<RelayImportService>()
     private val history = mockk<VaultHistoryStore>(relaxed = true)
     private val deletes = AtomicInteger()
+    private val mirroredHere = com.nostrvault.service.AutoMirrorSaved(dir = null)
 
     @Before fun setUp() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
@@ -60,7 +61,7 @@ class BackupExportTest {
             every { filesDir } returns tmp.root
             every { contentResolver } returns resolver
         }
-        return BackupSettingsViewModel(context, mockk(relaxed = true), relay, history, mockk(relaxed = true), CoroutineScope(SupervisorJob()), job)
+        return BackupSettingsViewModel(context, mockk(relaxed = true), relay, history, mockk(relaxed = true), mirroredHere, CoroutineScope(SupervisorJob()), job)
     }
 
     private fun holds(bytes: ByteArray) = every { resolver.openInputStream(any()) } answers { ByteArrayInputStream(bytes) }
@@ -159,5 +160,23 @@ class BackupExportTest {
         vm.saveHeld(dest)
         waitFor { vm.status.value.startsWith("Error") && !vm.busy.value }
         assertEquals(zip, vm.held.value?.zip)
+    }
+
+    @Test fun `restoring a media backup takes its files off Auto-Mirror's list`() {
+        val bytes = "restored photo".toByteArray()
+        val sha = java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+        val zip = ByteArrayOutputStream().also { out ->
+            java.util.zip.ZipOutputStream(out).use { z -> z.putNextEntry(java.util.zip.ZipEntry("$sha.jpg")); z.write(bytes); z.closeEntry() }
+        }.toByteArray()
+        holds(zip)
+        mirroredHere.record(sha)
+        val vm = viewModel()
+        vm.importMedia(dest)
+        waitFor { !vm.busy.value }
+        assertEquals("Media restored", vm.status.value)
+        assertEquals(false, mirroredHere.contains(sha))
+        // And a run still storing it can't list it again.
+        mirroredHere.record(sha)
+        assertEquals(false, mirroredHere.contains(sha))
     }
 }

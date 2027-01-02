@@ -21,6 +21,7 @@ sealed class DeleteHereResult {
 internal const val DELETE_HERE_NO_COPY =
     "Kept on this device: none of your media servers has a copy right now."
 internal const val DELETE_HERE_NO_SAVE = "Kept on this device: couldn't save the change. Try again."
+internal const val DELETE_HERE_SAVED_BY_HAND = "Kept on this device: it was just saved here."
 
 /**
  * Removes this device's vault copy of [sha256] and keeps it on the media
@@ -36,8 +37,14 @@ internal const val DELETE_HERE_NO_SAVE = "Kept on this device: couldn't save the
  *   length (some keep answering for a blob they dropped), not from a cache;
  * - the hash goes on the "removed here" list ([DeviceRemovedHashes]) before
  *   the file is deleted, so Auto-Mirror cannot pull it back; no save, no delete.
+ * [stillWanted] (Auto-Mirror off's Remove): asked again once the servers have
+ * answered and before anything is deleted; false puts the file back, because
+ * it was saved by hand while it was being checked (Tron, #4553 M1).
  */
-suspend fun BlossomService.deleteFromThisDevice(sha256: String): DeleteHereResult = withContext(Dispatchers.IO) {
+suspend fun BlossomService.deleteFromThisDevice(
+    sha256: String,
+    stillWanted: (() -> Boolean)? = null,
+): DeleteHereResult = withContext(Dispatchers.IO) {
     val hash = sha256.lowercase()
     if (!AutoMirrorRules.isHash(hash)) return@withContext DeleteHereResult.NotHere
     val files = vaultFiles(hash)
@@ -99,12 +106,22 @@ suspend fun BlossomService.deleteFromThisDevice(sha256: String): DeleteHereResul
             Log.i(BlossomService.TAG, "Delete here ${hash.take(8)}: kept, 0 of ${servers.size} servers hold it (back=$back)")
             return@withContext DeleteHereResult.Kept(DELETE_HERE_NO_COPY)
         }
+        if (stillWanted?.invoke() == false) {
+            val back = putBack()
+            Log.i(BlossomService.TAG, "Delete here ${hash.take(8)}: kept, saved by hand meanwhile (back=$back)")
+            return@withContext DeleteHereResult.Kept(DELETE_HERE_SAVED_BY_HAND)
+        }
         homeVault.forgetBlob(hash)
         if (!moved.all { (_, to) -> to.delete() || !to.exists() }) {
             putBack()
             return@withContext DeleteHereResult.Kept("Couldn't remove the file from this device.")
         }
         mark.delete()
+        // Saved by hand in the moment since: that copy stays, and so does the file's place off the list.
+        if (stillWanted?.invoke() == false) {
+            if (!wasListed) removedHere.unmark(owner, hash)
+            return@withContext DeleteHereResult.Kept(DELETE_HERE_SAVED_BY_HAND)
+        }
         // Anything that landed in the vault meanwhile.
         deleteFromLocal(hash)
         Log.i(BlossomService.TAG, "Delete here ${hash.take(8)}: removed, $heldBy server(s) hold it")
@@ -182,14 +199,23 @@ internal fun BlossomService.vaultFiles(hash: String): List<File> {
     return listOfNotNull(exact) + others
 }
 
+/**
+ * The most one server's answer may take, start to end: connect (every address it
+ * has), TLS and reply together. The client's 10 s limits are per step, so a
+ * server with several dead addresses, or one that trickles, held a check (and
+ * its file, set aside) far longer (Tron, #4553 M3).
+ */
+internal const val DELETE_HERE_LIMIT_MS = 10_000L
+
 /** One server's answer for "Delete from this device": a 1-byte GET, its headers only. */
-internal fun BlossomService.askServerHolds(server: String, hash: String, length: Long): Boolean = try {
+internal fun BlossomService.askServerHolds(server: String, hash: String, length: Long, limitMs: Long = DELETE_HERE_LIMIT_MS): Boolean = try {
     // A fresh query and no-cache: a CDN edge (Cloudflare keeps blobs 7 days) must not answer
     // for a blob the server already dropped (Tron, #2649).
     val bust = java.util.UUID.randomUUID().toString().take(12)
     val request = Request.Builder().url("${server.trimEnd('/')}/$hash?nvcheck=$bust").get()
         .header("Range", "bytes=0-0").header("Cache-Control", "no-cache").header("Pragma", "no-cache").build()
-    presenceClient.newCall(request).execute().use { r ->
+    presenceClient.newBuilder().callTimeout(limitMs, java.util.concurrent.TimeUnit.MILLISECONDS).build()
+        .newCall(request).execute().use { r ->
         deleteHereHolds(
             blobPresence(r.code, r.header("Content-Type"), r.header("Content-Length"), sha256 = hash, finalUrl = r.request.url.toString()),
             r.code, r.header("Content-Range"), r.header("Content-Length"), length,

@@ -41,6 +41,8 @@ class BackupSettingsViewModel @Inject constructor(
     private val vaultHistory: com.nostrvault.data.local.VaultHistoryStore,
     /** A restored file is wanted here again: it comes off "Delete from this device"'s list. */
     private val removedHere: com.nostrvault.service.DeviceRemovedHashes,
+    /** And a restore is a hand save: off Auto-Mirror's list, so turning it off never offers it (Tron, #4553). */
+    private val mirroredHere: com.nostrvault.service.AutoMirrorSaved,
     /** Runs the export or import, so leaving the page doesn't cut it short (a half-made export, a stopped vault). */
     @ApplicationScope private val appScope: CoroutineScope,
     private val job: BackupJob,
@@ -111,7 +113,7 @@ class BackupSettingsViewModel @Inject constructor(
     }
 
     fun importMedia(src: Uri) = run("Restoring media…", "Media restored", src = src) { tmp ->
-        val result = BlossomArchive.import(tmp, File(blossomDir), onImported = removedHere::allow)
+        val result = BlossomArchive.import(tmp, File(blossomDir), onImported = { removedHere.allow(it); mirroredHere.savedByHand(it) })
         result.failure()?.let { error(it) }
         0
     }

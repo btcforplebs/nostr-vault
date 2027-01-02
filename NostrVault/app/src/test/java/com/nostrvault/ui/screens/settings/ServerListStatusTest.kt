@@ -40,7 +40,7 @@ class ServerListStatusTest {
             every { serverLists } returns MutableStateFlow(emptyMap())
             every { publishServerList(any(), any(), any(), any(), any()) } answers { refused = secondArg(); posted = thirdArg() }
         }
-        val vm = BlossomSettingsViewModel(store, nostr, mockk(relaxed = true))
+        val vm = BlossomSettingsViewModel(store, nostr, mockk(relaxed = true), mockk(relaxed = true))
         vm.addSuggested("https://two.example")
         vm.save()
         assertEquals("Publishing your server list…", vm.publishStatus.value)
@@ -56,7 +56,7 @@ class ServerListStatusTest {
             every { serverLists } returns MutableStateFlow(emptyMap())
             every { publishServerList(any(), any(), any(), any(), any()) } answers { asked += arg<Collection<String>>(3) to arg<Boolean>(4) }
         }
-        val vm = BlossomSettingsViewModel(store, nostr, mockk(relaxed = true))
+        val vm = BlossomSettingsViewModel(store, nostr, mockk(relaxed = true), mockk(relaxed = true))
         vm.addSuggested("https://two.example"); vm.save()
         vm.removeMirror("https://one.example"); vm.save()
         vm.removeMirror("https://two.example"); vm.save()
