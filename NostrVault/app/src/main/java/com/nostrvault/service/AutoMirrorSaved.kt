@@ -71,8 +71,8 @@ class AutoMirrorSaved(private val dir: File?) {
         if (synchronized(lock) { dirty }) save()
     }
 
-    private fun save() {
-        val d = dir ?: return synchronized(lock) { dirty = false }
+    private fun save(): Unit = synchronized(lock) {
+        val d = dir ?: run { dirty = false; return }
         val text = synchronized(lock) {
             dirty = false
             loaded().joinToString("\n")
@@ -84,6 +84,7 @@ class AutoMirrorSaved(private val dir: File?) {
             if (!tmp.renameTo(target)) error("rename failed")
         }.onFailure {
             synchronized(lock) { dirty = true }
+            File(d, FILE_NAME).delete() // better forget the list than keep offering a hand-saved file
             Log.w(TAG, "Couldn't save $FILE_NAME: ${it.message}")
         }
     }

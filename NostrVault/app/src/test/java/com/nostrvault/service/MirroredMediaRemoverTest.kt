@@ -157,4 +157,44 @@ class MirroredMediaRemoverTest {
         assertTrue("back in the vault", File(vaultDir, mirrored).isFile)
         assertEquals(MirroredMediaRemover.OnPhone(1, 10), r.onPhone())
     }
+
+    // ── Tron's recheck of #4554: AutoMirrorSaved.save ───────────────────
+
+    @Test fun `a failed write forgets the list rather than keep offering a hand-saved file`() {
+        val d = Files.createTempDirectory("mirrorsaved").toFile()
+        try {
+            AutoMirrorSaved(d).apply { record(mirrored); record(unproven); saveIfChanged() }
+            assertEquals(listOf(mirrored, unproven), AutoMirrorSaved(d).all())
+            // The next write can't happen: a folder where its temp file goes.
+            File(d, "auto_mirror_saved.txt.tmp").mkdirs()
+            AutoMirrorSaved(d).savedByHand(mirrored)
+            assertFalse("after a restart the hand-saved file is not offered", AutoMirrorSaved(d).contains(mirrored))
+        } finally {
+            d.deleteRecursively()
+        }
+    }
+
+    @Test fun `saves at the same time never leave a hand-saved file on disk`() {
+        val d = Files.createTempDirectory("mirrorsaved").toFile()
+        try {
+            val saved = AutoMirrorSaved(d)
+            val hashes = (0 until 400).map { "%064x".format(it) }
+            val threads = (0 until 8).map { t ->
+                Thread {
+                    for ((i, h) in hashes.withIndex()) {
+                        if (i % 8 != t) continue
+                        saved.record(h)
+                        saved.saveIfChanged()
+                        // Every other one saved by hand right after, racing the other threads' saves.
+                        if (i % 2 == 0) saved.savedByHand(h)
+                    }
+                }.apply { start() }
+            }
+            threads.forEach { it.join() }
+            val onDisk = AutoMirrorSaved(d).all().toSet()
+            assertEquals(hashes.filterIndexed { i, _ -> i % 2 == 1 }.toSet(), onDisk)
+        } finally {
+            d.deleteRecursively()
+        }
+    }
 }
