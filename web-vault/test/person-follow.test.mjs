@@ -7,6 +7,7 @@ import { editedTags, wipeGuard, setFollow, followsOf, newestList, relation, askR
 import { pool, PROFILE_RELAYS } from "../src/net/pool.js"
 import { readPersonNotes, syncPersonNotes, fetchPersonLists, openPersonNotes, forgetLists } from "../src/net/person.js"
 import { DEFAULT_RELAYS } from "../src/net/pool.js"
+import { CLIENT_NAME } from "../src/net/client-tag.js"
 
 const me = generateSecretKey(), mePk = getPublicKey(me)
 const pk = () => getPublicKey(generateSecretKey())
@@ -61,7 +62,7 @@ test("guard: no list anywhere -> a first list of one follow once every relay ans
   const t = pk()
   const { event, follows } = await run({ target: t, follow: true })
   assert.deepEqual(follows, [t])
-  assert.deepEqual(event.tags, [["p", t]])
+  assert.deepEqual(event.tags, [["p", t], ["client", CLIENT_NAME]], "a first list says it was made here too")
   assert.equal(event.content, "")
 })
 

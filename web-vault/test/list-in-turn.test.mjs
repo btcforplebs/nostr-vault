@@ -29,7 +29,8 @@ function account(first, sign = async t => finalizeEvent(t, sk)) {
   }
 }
 const list = (kind, tags) => finalizeEvent({ kind, created_at: now() - 60, tags, content: "" }, sk)
-const values = ev => ev.tags.map(t => t[1])
+// Follows and list items only: a saved follow list also carries this app's client tag (client-tag.js withOwnClientTag).
+const values = ev => ev.tags.filter(t => t[0] !== "client").map(t => t[1])
 /** A signer that says no the first time. */
 const refusesOnce = () => { let n = 0; return async t => { if (!n++) throw new Error("not this one"); return finalizeEvent(t, sk) } }
 
