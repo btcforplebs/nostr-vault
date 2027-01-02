@@ -157,4 +157,42 @@ class GroupCreateSignInTest {
         assertTrue(invite.await().isFailure)
         assertTrue(asks.isEmpty())
     }
+
+    @Test fun tronScreenClosedWhileAskedThenApprovedMustNotCreate() = runTest(scheduler) {
+        val result = startCreate()
+        result.cancel(); runCurrent()
+        answer!!(RelayAuthResponder.SignInFor.Resent); runCurrent()
+        ok(1); runCurrent(); advanceTimeBy(1_000); runCurrent(); ok(2); runCurrent()
+        println("TRONCANCEL signed=$signed forgotten=${relay().forgotten.size} groups=${g.entries.value.size}")
+        assertTrue("no group after Cancel", g.entries.value.isEmpty())
+    }
+
+    @Test fun tronSwitchWhileAskedSendsNothing() = runTest(scheduler) {
+        val result = startCreate()
+        val old = relay()
+        account.value = "c".repeat(64); runCurrent()
+        assertTrue(result.await() is GroupAdmin.Created.Failed)
+        answer!!(RelayAuthResponder.SignInFor.Resent); runCurrent()
+        assertEquals(listOf(9007), signed)
+        assertTrue("old socket closed", old.disconnects > 0)
+        assertTrue(g.entries.value.isEmpty())
+    }
+
+    @Test fun cancelAfterTheResendLetsTheCreateFinish() = runTest(scheduler) {
+        val result = startCreate()
+        answer!!(RelayAuthResponder.SignInFor.Resent); runCurrent()
+        result.cancel(); runCurrent()
+        ok(1); runCurrent(); advanceTimeBy(1_000); runCurrent(); ok(2); runCurrent()
+        assertEquals("the relay may have made it: 9002 and the row follow", listOf(9007, 9002), signed)
+        assertEquals(1, g.entries.value.size)
+    }
+
+    @Test fun cancelWhileAskedWithdrawsTheCreate() = runTest(scheduler) {
+        val result = startCreate()
+        result.cancel(); runCurrent()
+        assertEquals("withdrawn from the socket", listOf(id(1)), relay().forgotten)
+        advanceTimeBy(GroupAdmin.SIGN_IN_WAIT_MS + 1); runCurrent()
+        assertEquals(listOf(9007), signed)
+        assertTrue(g.entries.value.isEmpty())
+    }
 }

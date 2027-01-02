@@ -8,6 +8,7 @@ import com.nostrvault.data.model.groups.GroupRef
 import com.nostrvault.data.model.groups.GroupSend
 import com.nostrvault.service.RelayAuthResponder
 import kotlinx.coroutines.CancellableContinuation
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -41,6 +42,15 @@ class GroupAdmin internal constructor(private val g: GroupService) {
         var timer: Job? = null
         /** This tap already asked the signer: never a second time. */
         var signInAsked = false
+        /** The signer approved and the socket sent it again: it may be made now, so a Cancel lets it finish. */
+        var resent = false
+    }
+
+    /** One tap on Create, so Cancel (the screen closing) can stop it. */
+    private class CreateTicket {
+        var cancelled = false
+        /** Its 9007, once sent. */
+        var pendingId: String? = null
     }
 
     /**
@@ -78,9 +88,39 @@ class GroupAdmin internal constructor(private val g: GroupService) {
         relayUrl: String,
         details: GroupAdminFrames.Details,
         onAskingSigner: () -> Unit = {},
-    ): Created = g.scope.async(g.main) { createNow(relayUrl, details, onAskingSigner) }.await()
+    ): Created {
+        val ticket = CreateTicket()
+        val work = g.scope.async(g.main) { createNow(relayUrl, details, onAskingSigner, ticket) }
+        try {
+            return work.await()
+        } catch (e: CancellationException) {
+            // Cancel or Back: the create goes on in the service only if it may already be made.
+            g.scope.launch(g.main) { abandon(ticket) }
+            throw e
+        }
+    }
 
-    private suspend fun createNow(relayUrl: String, details: GroupAdminFrames.Details, onAskingSigner: () -> Unit): Created {
+    /**
+     * The screen that tapped Create closed. Before its 9007 is sent, nothing
+     * goes out. While the signer is asked, the 9007 is withdrawn, so a later
+     * approval sends neither it nor the 9002 and adds no group. Once the 9007
+     * was sent without a sign-in, or resent after one, the relay may have made
+     * the group, so the create finishes and the row is added.
+     */
+    private fun abandon(t: CreateTicket) {
+        t.cancelled = true
+        val id = t.pendingId ?: return
+        val p = pending[id] ?: return
+        if (!p.signInAsked || p.resent) return
+        finish(id) { GroupSend.State.Failed(CANCELLED) }
+    }
+
+    private suspend fun createNow(
+        relayUrl: String,
+        details: GroupAdminFrames.Details,
+        onAskingSigner: () -> Unit,
+        ticket: CreateTicket,
+    ): Created {
         if (!g.sending.canSign) return Created.Failed(GroupSending.READ_ONLY)
         if (details.name.isBlank()) return Created.Failed(NEEDS_NAME)
         val ref = when (val parsed = GroupRef.make(relayUrl, GroupAdminFrames.newGroupId(), g.allowLoopback)) {
@@ -93,7 +133,7 @@ class GroupAdmin internal constructor(private val g: GroupService) {
         g.updateRelayKeys()
         try {
             // Only this tap may ask a bunker or Amber to sign in, and only to this relay.
-            val made = submit(ref, GroupAdminFrames.CREATE_GROUP, GroupAdminFrames.createTags(ref), onAskingSigner)
+            val made = submit(ref, GroupAdminFrames.CREATE_GROUP, GroupAdminFrames.createTags(ref), onAskingSigner, ticket)
             if (gen != g.generation) return Created.Failed(GroupService.ACCOUNT_CHANGED)
             if (made is GroupSend.State.Failed) return Created.Failed(made.reason)
             val edited = submit(ref, GroupAdminFrames.EDIT_METADATA, GroupAdminFrames.metadataTags(ref, details))
@@ -178,6 +218,7 @@ class GroupAdmin internal constructor(private val g: GroupService) {
         kind: Int,
         tags: List<List<String>>,
         onAskingSigner: (() -> Unit)? = null,
+        ticket: CreateTicket? = null,
     ): GroupSend.State {
         val gen = g.generation
         lastSignedAt[ref]?.let { last ->
@@ -185,13 +226,17 @@ class GroupAdmin internal constructor(private val g: GroupService) {
             if (wait > 0) delay(wait)
         }
         if (gen != g.generation) return GroupSend.State.Failed(GroupService.ACCOUNT_CHANGED)
+        if (ticket?.cancelled == true) return GroupSend.State.Failed(CANCELLED)
         val signed = g.sending.sign(kind, "", tags) ?: return GroupSend.State.Failed(GroupSending.NOT_SIGNED)
         if (gen != g.generation) return GroupSend.State.Failed(GroupService.ACCOUNT_CHANGED)
+        // Closed before it went out (the signer may have been slow to sign it): it never does.
+        if (ticket?.cancelled == true) return GroupSend.State.Failed(CANCELLED)
         lastSignedAt[ref] = maxOf(lastSignedAt[ref] ?: 0, signed.event.createdAt)
         return suspendCancellableCoroutine { cont ->
             val id = signed.event.id
             val p = Pending(ref, kind, GroupSend(id), signed.frame, cont, onAskingSigner)
             pending[id] = p
+            ticket?.pendingId = id
             if (!g.socket(ref.relayUrl).publish(signed.frame)) {
                 finish(id) { it.disconnected() }
                 return@suspendCancellableCoroutine
@@ -227,7 +272,10 @@ class GroupAdmin internal constructor(private val g: GroupService) {
                 if (gen != g.generation || pending[id] !== p) return@launch
                 when (how) {
                     // Sent again: the relay's answer to it decides, on the normal timer.
-                    RelayAuthResponder.SignInFor.Resent -> arm(p, GroupSend.DEADLINE_MS) { it.expire() }
+                    RelayAuthResponder.SignInFor.Resent -> {
+                        p.resent = true
+                        arm(p, GroupSend.DEADLINE_MS) { it.expire() }
+                    }
                     RelayAuthResponder.SignInFor.NotSigned -> finish(id) { GroupSend.State.Failed(SIGN_IN_FIRST) }
                     is RelayAuthResponder.SignInFor.Refused -> finish(id) { GroupSend.State.Failed(SIGN_IN_REFUSED) }
                 }
@@ -283,6 +331,7 @@ class GroupAdmin internal constructor(private val g: GroupService) {
         const val ASKING_SIGNER = "Approve the sign-in in your signer app."
         const val SIGN_IN_FIRST = "This relay needs you to sign in first. Approve it in your signer app, then tap Create again."
         const val SIGN_IN_REFUSED = "The relay turned down the sign-in."
+        const val CANCELLED = "Cancelled."
         /** How long a Create waits for the signer to approve the sign-in. */
         const val SIGN_IN_WAIT_MS = 60_000L
     }

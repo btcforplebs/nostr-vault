@@ -520,7 +520,8 @@ class RelayAuthState(private val keep: Int = KEEP) {
                 phase = Phase.Done(refused = true)
                 Step.GiveUp("still refused after sign-in: $reason")
             }
-            is Phase.Done -> Step.None
+            // Not signed: held like Idle, so the next tap on Create can ask again.
+            is Phase.Done -> { if (phase == Phase.Done(refused = false)) waiting.add(id); Step.None }
             else -> {
                 waiting.add(id)
                 startIfAllowed(auto)

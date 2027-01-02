@@ -153,4 +153,27 @@ class RelayAuthSignInForTest {
         assertTrue(policy.signedFor.isEmpty())
         assertTrue(outcomes.isEmpty())
     }
+
+    @Test fun `TRON second tap after a decline asks again on the same socket`() {
+        policy.decline = true
+        val s = Socket(relay)
+        refusedCreate(s)
+        assertTrue(ask())
+        s.link.forget("c9007")
+        policy.decline = false
+        s.send("""["EVENT",{"id":"c2","kind":9007}]""")
+        s.relay("""["AUTH","chal"]""")
+        s.relay("""["OK","c2",false,"auth-required: must authenticate before creating a group"]""")
+        assertTrue("second tap must ask", RelayAuthResponder.signInFor(relay, "c2") { outcomes += it })
+        assertEquals(2, policy.signedFor.size)
+    }
+
+    @Test fun `TRON a withdrawn create is not sent by a later approval`() {
+        val s = Socket(relay)
+        refusedCreate(s)
+        assertTrue(ask())
+        s.link.forget("c9007")
+        s.relay("""["OK","auth1",true,""]""")
+        assertEquals(1, s.wire.count { it == create })
+    }
 }
