@@ -121,6 +121,10 @@ async function open({ sk = generateSecretKey(), saved = [], current, readOnly = 
 }
 const row = (p, ev) => p.root.all(n => n.localName === "label" && n.textContent.includes(new Date(ev.created_at * 1000).toLocaleString(undefined, { year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })))[0]
 
+// What a follow saved here carries (client-tag.js CLIENT_NAME). Written out: importing client-tag.js at the top loads
+// its modules before the fake page below is set up, and every page test here then timed out.
+const CLIENT_NAME = "Nostr Vault on Web"
+
 test("every copy saved before this page existed is listed with Restore, one dated ahead too; the newest list is saved on opening", async () => {
   const sk = generateSecretKey(), list = listBy(sk)
   const saved = [list([1, 2, 3], now() - 9 * 86400), list([1, 2], now() - 5 * 86400), list([1, 2, 3, 4], now() + 40 * 86400)]
@@ -186,7 +190,7 @@ test("Re-follow: one person is followed, the row stays with a tick, and the app 
   const p = await open({ sk, saved: [old], current })
   await p.press("Restore"); await p.press("Re-follow")
   await until("the tick", () => p.root.all(n => n.localName === "span" && n.textContent === "✓").length === 1 && p.reloads() === 1)
-  assert.deepEqual(p.signed[0].tags, [["p", P(1)], ["p", P(9)], ["p", P(2)]])
+  assert.deepEqual(p.signed[0].tags, [["p", P(1)], ["p", P(9)], ["p", P(2)], ["client", CLIENT_NAME]])
   assert.match(p.text(), /Will follow again \(2\)/)
   await p.press("Restore This List") // against the list the re-follow made
   await until("the restore", () => /Restored: 3 follows/.test(p.text()))
@@ -206,7 +210,7 @@ test("another app's newer list, found by a Re-follow: everyone Restore would unf
   assert.match(p.text(), /Will follow again \(2\)/, "the followed row stays")
   await p.press("Restore This List")
   await until("the restore", () => /Restored: 3 follows/.test(p.text()))
-  assert.equal(p.signed[0].tags.filter(t => !p.signed[1].tags.some(x => x[1] === t[1])).length, 3, "as many as it said")
+  assert.equal(p.signed[0].tags.filter(t => t[0] === "p" && !p.signed[1].tags.some(x => x[1] === t[1])).length, 3, "as many as it said")
   p.unmount()
 })
 
@@ -218,7 +222,7 @@ test("with 2 live and 2 dead relays Restore stays blocked, Re-follow works, and 
   await until("the refusal", () => /Not enough of your relays answered/.test(p.text()))
   await p.press("Re-follow")
   await until("the tick", () => p.root.all(n => n.localName === "span" && n.textContent === "✓").length === 1)
-  assert.deepEqual(p.signed[0].tags, [["p", P(1)], ["p", P(9)], ["p", P(2)]])
+  assert.deepEqual(p.signed[0].tags, [["p", P(1)], ["p", P(9)], ["p", P(2)], ["client", CLIENT_NAME]])
   assert.equal(p.buttons("Restore This List").length, 0, "the follow didn't open Restore")
   await p.press("Check again") // clears the ticks; Back must still look again
   await until("the refusal again", () => /Not enough of your relays answered/.test(p.text()) && p.buttons("Check again").length)
