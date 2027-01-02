@@ -130,7 +130,7 @@ internal fun mirrorFreeQuestion(bytes: Long) = "Remove ${mirrorFreeSize(bytes)} 
 /** The line after a removal. */
 internal fun mirrorFreeResult(run: MirroredMediaRemover.Run): String {
     val freed = "Freed ${mirrorFreeSize(run.freedBytes)} (${run.removed} file${if (run.removed == 1) "" else "s"})."
-    val kept = if (run.kept > 0) " Kept ${run.kept} file${if (run.kept == 1) "" else "s"}: no media server proved it has a copy right now." else ""
+    val kept = if (run.kept > 0) " Kept ${run.kept}: no other copy could be confirmed right now." else ""
     val stopped = if (run.stopped) " Stopped: Auto-Mirror is on again." else ""
     return freed + kept + stopped
 }

@@ -66,5 +66,6 @@ internal fun AutoMirrorOffPrompt(
     }
 }
 
-internal const val AUTO_MIRROR_OFF_SAFETY = "Only files Auto-Mirror saved, and only ones a media server has a copy of " +
-    "right now. Nothing is deleted from your servers or other devices."
+/** Same words as iOS (AutoMirrorFreeUp). */
+internal const val AUTO_MIRROR_OFF_SAFETY = "Only files Auto-Mirror saved. Each one is removed only if your media servers " +
+    "or another device has it right now; the rest stay. Nothing is deleted anywhere else."

@@ -68,7 +68,7 @@ class MirroredMediaRemoverTest {
         assertTrue("not Auto-Mirror's: never asked about", c.exists())
         assertFalse(byHand in probed)
         assertEquals("the kept one stays on the list for next time", listOf(unproven), listed.all())
-        assertEquals("Freed 700 bytes (1 file). Kept 1 file: no media server proved it has a copy right now.", mirrorFreeResult(run))
+        assertEquals("Freed 700 bytes (1 file). Kept 1: no other copy could be confirmed right now.", mirrorFreeResult(run))
     }
 
     @Test fun `nothing listed on this phone, nothing offered`() = runBlocking {
