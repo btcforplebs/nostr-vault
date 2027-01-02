@@ -190,7 +190,9 @@ struct FollowListView: View {
     private var currentSections: [FollowListSection] {
         FollowListLogic.sections(
             people: people(for: tab),
-            follows: Set(follows.followed),
+            // Held since the page opened, so a tap changes only its button
+            // (FollowListPlacement).
+            follows: follows.grouping,
             webOfTrust: webOfTrust,
             trustRank: trustRank,
             hidden: dropped,
@@ -202,12 +204,18 @@ struct FollowListView: View {
     private func people(for tab: FollowListTab) -> [FollowListPerson] {
         switch tab {
         case .following:
-            return following.enumerated().map { index, key in
+            return followingRows.enumerated().map { index, key in
                 person(key, recency: Int64(index))
             }
         case .followers:
             return followers.map { key, at in person(key, recency: at) }
         }
+    }
+
+    /// Your own Following tab keeps an unfollowed row while the page is open
+    /// (FollowListPlacement.rows); anyone else's list is as it was loaded.
+    private var followingRows: [String] {
+        subject == configService.activeAccountHexPubkey ? follows.rows(following) : following
     }
 
     private func person(_ key: String, recency: Int64) -> FollowListPerson {
@@ -534,22 +542,48 @@ struct FollowListButton: View {
 @MainActor
 final class FollowListFollowWatch: ObservableObject {
     @Published private(set) var followed: [String] = FeedService.shared.followedPubkeys
+    /// The follows the rows are grouped by: held from when the list is
+    /// known, unlike the buttons' `followed` (FollowListPlacement).
+    @Published private(set) var grouping: Set<String> = []
     /// Taps queued until the follow list loads: pubkey → follow?
     @Published private var queued: [String: Bool] = [:]
+    private let placement = FollowListPlacement()
+    private var known = FeedService.shared.followListIsKnown
     private var cancellable: AnyCancellable?
+    private var knownWatch: AnyCancellable?
     private var profileBatch = Set<String>()
     private var profileFlush: DispatchWorkItem?
 
     init() {
-        cancellable = FeedService.shared.$followedPubkeys
+        let feed = FeedService.shared
+        grouping = placement.groups(feed.followedPubkeys, known: known)
+        cancellable = feed.$followedPubkeys
             .receive(on: RunLoop.main)
             .sink { [weak self] list in
                 guard let self else { return }
                 self.followed = list
+                self.known = feed.followListIsKnown
+                let groups = self.placement.groups(list, known: self.known)
+                if groups != self.grouping { self.grouping = groups }
                 // A queued tap has landed once the list agrees with it.
                 let set = Set(list)
                 self.queued = self.queued.filter { key, follow in set.contains(key) != follow }
             }
+        // The list becoming known without changing (a confirmed load of the
+        // same follows) fixes the groups from then on.
+        knownWatch = Publishers.CombineLatest3(feed.$hasAttemptedContactLoad, feed.$isLoadingContacts, feed.$contactListConfirmed)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                guard let self else { return }
+                self.known = feed.followListIsKnown
+                let groups = self.placement.groups(feed.followedPubkeys, known: self.known)
+                if groups != self.grouping { self.grouping = groups }
+            }
+    }
+
+    /// Your own Following tab's rows, held like the groups.
+    func rows(_ following: [String]) -> [String] {
+        placement.rows(following, known: known)
     }
 
     func state(for pubkey: String) -> FollowButtonState {

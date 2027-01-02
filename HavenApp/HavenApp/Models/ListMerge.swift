@@ -382,6 +382,22 @@ enum ListMerge {
         return out
     }
 
+    /// `tags` with this app's client tag (`name`, as on posts) in place of
+    /// any other app's: a follow list edited here kept the "client" tag of
+    /// the app that made the one before, so a follow from the vault read as
+    /// Amethyst's (user report, 3.5.4, 2027-01-02; Android #4557). Put where
+    /// the first old one was, else at the end; every other tag is kept as it
+    /// is, in order.
+    static func withClientTag(_ tags: [[String]], name: String) -> [[String]] {
+        let isClient: ([String]) -> Bool = { $0.first == "client" }
+        let own = ["client", name]
+        guard let at = tags.firstIndex(where: isClient) else { return tags + [own] }
+        // The first old one is at `at`, so nothing before it is dropped.
+        var out = tags.filter { !isClient($0) }
+        out.insert(own, at: at)
+        return out
+    }
+
     static func relayKey(_ url: String) -> String {
         var key = url.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         while key.hasSuffix("/") { key.removeLast() }

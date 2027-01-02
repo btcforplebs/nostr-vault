@@ -154,6 +154,19 @@ extension FeedService {
         }
     }
 
+    /// After a failed follow edit is put back: re-send the primary REQ only
+    /// to a connected relay whose last one would miss someone the rollback
+    /// brings back (FollowRollbackResend), not to every relay that differs.
+    func resubscribePrimaryAfterRollback() {
+        for (key, client) in feedClients {
+            guard !key.hasPrefix("page-"), client.connectionState == .connected else { continue }
+            guard let desired = desiredPrimaryAuthors(forRelayKey: key) else { continue }
+            guard FollowRollbackResend.needed(desired: desired, desiredDistant: desiredDistantAuthors(forRelayKey: key),
+                                              sent: subscribedFeeds[key]) else { continue }
+            sendPrimaryFeedSubscription(client: client, label: key)
+        }
+    }
+
     /// Background refresh against an already-rendered snapshot. Re-subscribes
     /// to relays so newer notes stream in on top of the cached feed, and
     /// kicks off a contact-list re-fetch in parallel so a stale follow set
