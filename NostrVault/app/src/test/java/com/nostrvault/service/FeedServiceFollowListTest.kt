@@ -161,7 +161,7 @@ class FeedServiceFollowListTest {
         feed.publishContactList(listOf(alice, bob), ContactManager.FollowEdit(add = listOf(bob)))
         coVerify(timeout = 5_000) { nostr.postEvent(any(), any()) }
         assertEquals(
-            listOf(listOf("t", "bitcoin"), listOf("p", alice, "wss://r.example"), listOf("p", bob)),
+            listOf(listOf("t", "bitcoin"), listOf("p", alice, "wss://r.example"), listOf("p", bob), listOf("client", EventPublisher.CLIENT_TAG)),
             signed.single().tags,
         )
     }
@@ -186,7 +186,8 @@ class FeedServiceFollowListTest {
         val times = signed.map { it.createdAt }
         assertTrue("created_at must increase, got $times", times[1] > times[0])
         // The second edit went onto the first one's signed copy, not the empty one fetched.
-        assertEquals(listOf(listOf("p", alice), listOf("p", bob)), signed[1].tags)
+        // The first one's client tag stays in its place; bob goes at the end.
+        assertEquals(listOf(listOf("p", alice), listOf("client", EventPublisher.CLIENT_TAG), listOf("p", bob)), signed[1].tags)
     }
 
     @Test
@@ -197,7 +198,7 @@ class FeedServiceFollowListTest {
         onRelays = relayCopy(200, listOf(listOf("p", bob), listOf("p", carol)))
         feed.publishContactList(listOf(bob, alice), ContactManager.FollowEdit(add = listOf(alice)), rollback = listOf(bob))
         coVerify(timeout = 5_000) { nostr.postEvent(any(), any()) }
-        assertEquals(listOf(listOf("p", bob), listOf("p", carol), listOf("p", alice)), signed.single().tags)
+        assertEquals(listOf(listOf("p", bob), listOf("p", carol), listOf("p", alice), listOf("client", EventPublisher.CLIENT_TAG)), signed.single().tags)
         assertTrue("signed in a later second than the copy it edits", signed.single().createdAt > 200)
     }
 
