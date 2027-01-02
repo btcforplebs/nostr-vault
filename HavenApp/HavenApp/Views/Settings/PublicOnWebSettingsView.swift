@@ -51,7 +51,7 @@ struct PublicOnWebSettingsView: View {
                 }
                 // Off, the old address still names this vault on its card and
                 // in media links: it stays here to change or clear.
-                if !isOn {
+                if !isOn, !configService.config.sanitizedRelayURL.isEmpty {
                     Section {
                         MacRelayAddressField()
                             .disabled(isSwitching)
