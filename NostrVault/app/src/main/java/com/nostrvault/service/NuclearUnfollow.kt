@@ -23,9 +23,12 @@ object NuclearUnfollow {
             .filter { it != me }
             .distinct()
 
-    /** [tags] with every follow of [remove] taken out; all other tags kept as they are, in order. */
+    /**
+     * [tags] with every follow of [remove] taken out; all other tags kept as they are, in order, except another app's
+     * "client" tag, which becomes this app's ([ContactManager.withOwnClientTag]).
+     */
     fun tagsWithout(tags: List<List<String>>, remove: Set<String>): List<List<String>> =
-        tags.filterNot { it.size >= 2 && it[0] == "p" && it[1] in remove }
+        ContactManager.withOwnClientTag(tags.filterNot { it.size >= 2 && it[0] == "p" && it[1] in remove })
 
     /** Why the save stops once the newest list is known, or null to go on. */
     fun refusal(current: NostrEvent?, remove: Set<String>): String? {

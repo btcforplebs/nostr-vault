@@ -71,6 +71,7 @@ object ContactManager {
      * where it was, a follow that stays keeps its own tag (relay hint,
      * petname), and new follows go at the end. A `p` tag without a 64-hex
      * value is dropped: it is not a follow, and an older build wrote those.
+     * The list says it was made here ([withOwnClientTag]).
      */
     fun contactListTags(pubkeys: List<String>, loadedTags: List<List<String>>): List<List<String>> {
         val wanted = pubkeys.toSet()
@@ -84,7 +85,22 @@ object ContactManager {
             }
         }
         for (pk in pubkeys) if (placed.add(pk)) tags.add(listOf("p", pk))
-        return tags
+        return withOwnClientTag(tags)
+    }
+
+    /**
+     * [tags] with this app's client tag ([EventPublisher.CLIENT_TAG], as on posts) in place of any other app's:
+     * a list edited here used to keep the "client" tag of the app that made the one before, so a follow from the vault
+     * read as Amethyst's (user report, 3.5.4 (185), 2027-01-02). Put where the first old one was, else at the end;
+     * every other tag is kept as it is, in order.
+     */
+    fun withOwnClientTag(tags: List<List<String>>): List<List<String>> {
+        val at = tags.indexOfFirst { it.firstOrNull() == "client" }
+        val others = tags.filterNot { it.firstOrNull() == "client" }
+        val own = listOf("client", EventPublisher.CLIENT_TAG)
+        if (at < 0) return others + listOf(own)
+        // Old client tags before [at] can't exist (it is the first), so [at] is still its place among [others].
+        return others.subList(0, at) + listOf(own) + others.subList(at, others.size)
     }
 
     /**

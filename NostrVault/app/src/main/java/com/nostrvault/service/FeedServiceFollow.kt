@@ -62,8 +62,10 @@ import com.nostrvault.ui.notification.FollowKind
                 val restore = if (kept != null) withoutCancelledTap(kept, owner) else rollbackWithoutCancelled(refused, shown, rollback, owner)
                 if (restore != null) {
                     _followedPubkeys.value = restore
+                    // Only the filter: the live REQ already covers everyone in [restore] (a follow's tap added its
+                    // author, an unfollow's tap never took one out), so sending it again only reloaded the feed a
+                    // second time for every failed tap (user report, 3.5.4 (185), 2027-01-02).
                     recomputeFilteredNotes()
-                    resubscribePrimaryToConnected()
                 }
                 onFailed?.invoke(refusal)
             }
@@ -325,9 +327,9 @@ import com.nostrvault.ui.notification.FollowKind
                 // Re-filter so the unfollowed author's notes disappear from the
                 // Following feed immediately (the filter excludes non-follows).
                 recomputeFilteredNotes()
-                // Re-issue the live primary REQ so the relay stops streaming the
-                // unfollowed author's future notes.
-                resubscribePrimaryToConnected()
+                // The live REQ is left as it is: the filter hides their new notes, and if the list can't be
+                // published the rollback needs them in it, with no second REQ (user report, 3.5.4 (185)). It drops
+                // them the next time the follow set is sent for another reason.
                 notificationManager.showFollow(displayName, FollowKind.UNFOLLOWED, undo, pubkey = pubkey)
                 Result.success(Unit)
             },
