@@ -13,7 +13,7 @@ extension BlossomService {
         #if os(iOS)
         guard !AutoMirrorSavedStore.automaticRun else { return }
         let dir = await MainActor.run { configService.relayDataDir }
-        AutoMirrorSavedStore.shared.forget([sha256], relayDataDir: dir)
+        AutoMirrorSavedStore.shared.savedByHand([sha256], relayDataDir: dir)
         #endif
     }
 
@@ -35,6 +35,8 @@ extension BlossomService {
         let (dir, vault) = await MainActor.run {
             (configService.relayDataDir, configService.relayDataDir.appendingPathComponent(configService.config.blossomPath))
         }
+        // A file a delete left aside when the app quit comes back first (Tron, #4553 must-fix 2).
+        DeviceRemovedStore.shared.recoverSetAside(relayDataDir: dir, vault: vault)
         let names = (try? FileManager.default.contentsOfDirectory(atPath: vault.path)) ?? []
         let hashes = AutoMirrorSavedStore.shared.record(relayDataDir: dir).removable(vaultFileNames: names)
         var bytes: Int64 = 0
@@ -51,7 +53,14 @@ extension BlossomService {
         var out = AutoMirrorFreed()
         for (i, hash) in hashes.enumerated() {
             let bytes = Self.vaultBytes(of: hash, in: vault)
-            switch await deleteHere(sha256: hash) {
+            // Saved by hand since the prompt opened: off the record, so it stays.
+            let stillAutoMirrors = { AutoMirrorSavedStore.shared.contains(hash, relayDataDir: dir) }
+            guard stillAutoMirrors() else {
+                out.kept += 1
+                await progress(i + 1, hashes.count)
+                continue
+            }
+            switch await deleteHere(sha256: hash, stillWanted: stillAutoMirrors) {
             case .deleted:
                 out.removed += 1
                 out.bytes += bytes

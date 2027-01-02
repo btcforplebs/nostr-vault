@@ -54,6 +54,11 @@ final class AutoMirrorSavedStore: @unchecked Sendable {
 
     private let lock = NSLock()
     private let now: () -> Date
+    /// Saved by hand since this app started: an automatic run that ends
+    /// later never records these, even when its group downloaded the file
+    /// before the hand save (Tron, #4553 must-fix 1). An automatic run only
+    /// stores files not already here, so a hand save before it needs no entry.
+    private var savedByHand = Set<String>()
 
     init(now: @escaping () -> Date = Date.init) { self.now = now }
 
@@ -71,9 +76,21 @@ final class AutoMirrorSavedStore: @unchecked Sendable {
         guard !hashes.isEmpty else { return }
         lock.withLock {
             var record = loadLocked(relayDataDir)
-            hashes.forEach { record.add($0) }
+            hashes.filter { !savedByHand.contains($0.lowercased()) }.forEach { record.add($0) }
             saveLocked(record, relayDataDir)
         }
+    }
+
+    /// A file saved by hand (upload, Save to Vault, paste, backup restore):
+    /// off the record, and kept off by a run still going.
+    func savedByHand(_ hashes: [String], relayDataDir: URL) {
+        lock.withLock { hashes.forEach { savedByHand.insert($0.lowercased()) } }
+        forget(hashes, relayDataDir: relayDataDir)
+    }
+
+    /// Whether `sha256` is still Auto-Mirror's: read again from the file.
+    func contains(_ sha256: String, relayDataDir: URL) -> Bool {
+        record(relayDataDir: relayDataDir).hashes.contains(sha256.lowercased())
     }
 
     /// Takes files off: saved some other way, or removed from this device.

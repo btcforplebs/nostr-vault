@@ -13,7 +13,10 @@ extension BlossomService {
         case failed(String)
     }
 
-    func deleteHere(sha256: String) async -> DeleteHereResult {
+    /// `stillWanted`: asked again after the check, just before the file goes;
+    /// false puts it back (Remove on turning Auto-Mirror off: a file saved
+    /// by hand meanwhile stays). A plain "Delete from this device" asks nothing.
+    func deleteHere(sha256: String, stillWanted: @Sendable () -> Bool = { true }) async -> DeleteHereResult {
         let hash = sha256.lowercased()
         guard MediaSizeCache.isHash(hash) else { return .refused("This isn't a vault file.") }
         let (relayDataDir, blossomPath, owner, servers, ownHosts) = await MainActor.run { () -> (URL, String, String, [String], Set<String>) in
@@ -80,6 +83,10 @@ extension BlossomService {
             if case .refused(let why) = decision { return .refused(why) }
             return .refused("Not deleted.")
         }
+        guard stillWanted() else {
+            putBack()
+            return .refused("Saved on purpose meanwhile, so it stays.")
+        }
         do {
             try store.discardSetAside(hash, relayDataDir: relayDataDir)
         } catch {
@@ -114,7 +121,9 @@ extension BlossomService {
         request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
         request.timeoutInterval = 10
         do {
-            let (bytes, response) = try await remoteSession.bytes(for: request)
+            // Not remoteSession: it waits for a connection, and while it waits the
+            // 10 s limit doesn't count (Tron, #4553 must-fix 3).
+            let (bytes, response) = try await BlossomPromptSession.shared.bytes(for: request)
             bytes.task.cancel()
             guard let http = response as? HTTPURLResponse else { return nil }
             return DeleteHereGate.Answer(status: http.statusCode,
@@ -139,6 +148,18 @@ extension BlossomService {
         return dir
     }
 
+    /// At every launch, whatever Auto-Mirror's switch says: a file a delete
+    /// left aside when the app quit mid-check comes back to the vault (Tron,
+    /// #4553 must-fix 2). A delete running now keeps its file (`inFlight`).
+    @MainActor
+    static func recoverDeleteHereLeftovers() {
+        let dir = ConfigService.shared.relayDataDir
+        let vault = dir.appendingPathComponent(ConfigService.shared.config.blossomPath)
+        Task.detached(priority: .utility) {
+            DeviceRemovedStore.shared.recoverSetAside(relayDataDir: dir, vault: vault)
+        }
+    }
+
     /// `hashes` without the ones removed from this device (every pass that
     /// fills the vault on its own calls this).
     func withoutRemovedHere(_ hashes: [String]) async -> [String] {
@@ -151,7 +172,7 @@ extension BlossomService {
         DeviceRemovedStore.shared.remove(sha256, relayDataDir: dir)
         #if os(iOS)
         // Saved on purpose: never offered when Auto-Mirror is turned off.
-        AutoMirrorSavedStore.shared.forget([sha256], relayDataDir: dir)
+        AutoMirrorSavedStore.shared.savedByHand([sha256], relayDataDir: dir)
         #endif
     }
 }

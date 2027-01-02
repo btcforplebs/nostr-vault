@@ -46,6 +46,19 @@ final class AutoMirrorSavedRecordTests: XCTestCase {
         XCTAssertEqual(AutoMirrorSavedStore().record(relayDataDir: dir).hashes, [a])
     }
 
+    /// Tron #4553 must-fix 1: a hand save while an automatic run is going is
+    /// not put back on the record when the run's group ends.
+    func testHandSaveDuringARunStaysOff() throws {
+        let dir = try tempDir()
+        let store = AutoMirrorSavedStore()
+        store.add([a], relayDataDir: dir)
+        store.savedByHand([a, b], relayDataDir: dir)
+        store.add([a, b, c], relayDataDir: dir) // the run's group ends
+        XCTAssertEqual(store.record(relayDataDir: dir).hashes, [c])
+        XCTAssertFalse(store.contains(a, relayDataDir: dir))
+        XCTAssertTrue(store.contains(c.uppercased(), relayDataDir: dir))
+    }
+
     func testUnreadableRecordStartsOverEmpty() throws {
         let dir = try tempDir()
         try Data("not json".utf8).write(to: AutoMirrorSavedStore.fileURL(relayDataDir: dir))
@@ -74,10 +87,28 @@ final class AutoMirrorSavedRecordTests: XCTestCase {
         let open = try read("Services/AutoMirrorOnOpen.swift")
         XCTAssertTrue(upload.contains("forgetAutoMirrorSavedUnlessAutomatic(sha256)"))
         XCTAssertTrue(owner.contains("forgetAutoMirrorSavedUnlessAutomatic(sha256)"))
-        XCTAssertTrue(clear.contains("AutoMirrorSavedStore.shared.forget([sha256]"))
+        XCTAssertTrue(clear.contains("AutoMirrorSavedStore.shared.savedByHand([sha256]"))
         XCTAssertTrue(save.contains("AutoMirrorSavedStore.automaticRun, !stored.isEmpty"))
         XCTAssertTrue(open.contains("automatic: true"))
-        XCTAssertTrue(free.contains("await deleteHere(sha256: hash)"))
+        // Tron #4553 must-fix 1: Remove asks the record again right before the file goes;
+        // a plain "Delete from this device" asks nothing.
+        XCTAssertTrue(free.contains("deleteHere(sha256: hash, stillWanted: stillAutoMirrors)"))
+        let stillWanted = try XCTUnwrap(clear.range(of: "guard stillWanted() else {\n            putBack()"))
+        let discard = try XCTUnwrap(clear.range(of: "try store.discardSetAside(hash"))
+        XCTAssertLessThan(stillWanted.lowerBound, discard.lowerBound)
+        XCTAssertTrue(clear.contains("stillWanted: @Sendable () -> Bool = { true }"))
+        // must-fix 2: leftovers come back at every launch, and before the prompt's list.
+        XCTAssertTrue(open.contains("guard observers.isEmpty else { return }\n        BlossomService.recoverDeleteHereLeftovers()"))
+        let recover = try XCTUnwrap(free.range(of: "DeviceRemovedStore.shared.recoverSetAside(relayDataDir: dir, vault: vault)"))
+        let list = try XCTUnwrap(free.range(of: "removable(vaultFileNames: names)"))
+        XCTAssertLessThan(recover.lowerBound, list.lowerBound)
+        // must-fix 3: the probe's 10 s limit holds (no waiting for connectivity).
+        XCTAssertTrue(clear.contains("try await BlossomPromptSession.shared.bytes(for: request)"))
+        XCTAssertFalse(clear.contains("remoteSession.bytes(for: request)"))
+        XCTAssertFalse(BlossomPromptSession.configuration.waitsForConnectivity)
+        // extra: a restored backup is saved by hand.
+        let restore = try read("Services/Relay/RelayProcessManager+BlossomTransfer.swift")
+        XCTAssertTrue(restore.contains("AutoMirrorSavedStore.shared.savedByHand(restored.hashes"))
         XCTAssertFalse(free.contains("removeItem"), "files leave only through deleteHere")
     }
 }
