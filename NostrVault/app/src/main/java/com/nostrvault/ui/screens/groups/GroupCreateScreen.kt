@@ -62,6 +62,8 @@ fun GroupCreateScreen(
     var creating by remember { mutableStateOf(false) }
     var uploading by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<String?>(null) }
+    /** The relay asked for a sign-in and the signer app is being asked (bunker or Amber). */
+    var askingSigner by remember { mutableStateOf(false) }
     var photoError by remember { mutableStateOf<String?>(null) }
     /** Made, but the details didn't save: say so before opening it. */
     var madeWithWarning by remember { mutableStateOf<Pair<GroupRef, String>?>(null) }
@@ -73,8 +75,11 @@ fun GroupCreateScreen(
     fun create() {
         creating = true
         failure = null
+        askingSigner = false
         scope.launch {
-            when (val result = viewModel.groups.admin.create(relay.trim(), details)) {
+            val result = viewModel.groups.admin.create(relay.trim(), details, onAskingSigner = { askingSigner = true })
+            askingSigner = false
+            when (result) {
                 is GroupAdmin.Created.Ok ->
                     if (result.warning == null) onCreated(result.ref) else madeWithWarning = result.ref to result.warning
                 is GroupAdmin.Created.Failed -> failure = result.reason
@@ -118,6 +123,10 @@ fun GroupCreateScreen(
                 onError = { photoError = it },
             )
             photoError?.let { Text(it, color = ErrorRed, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp)) }
+            if (askingSigner) {
+                Spacer(Modifier.size(16.dp))
+                Text(GroupAdmin.ASKING_SIGNER, color = PrimaryText, fontSize = 14.sp)
+            }
             failure?.let { Problem("Not created", it, ErrorRed) }
             madeWithWarning?.let { (ref, why) ->
                 Problem("Group made, but its details didn't save", why, WarningYellow)

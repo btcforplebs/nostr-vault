@@ -121,6 +121,34 @@ object RelayAuthResponder {
         return !p.signsSilently() || giveUpKey(account, url) in givenUp
     }
 
+    /** How one [signInFor] ended. */
+    sealed class SignInFor {
+        /** Signed in: the refused event went out again; its answer comes as an OK. */
+        data object Resent : SignInFor()
+        /** The signer declined, didn't sign, or the socket went away first. */
+        data object NotSigned : SignInFor()
+        /** The relay turned the sign-in down. */
+        data class Refused(val why: String) : SignInFor()
+    }
+
+    /**
+     * Create a group (GroupAdmin): the relay refused event [eventId] with
+     * `auth-required:` and this account doesn't sign in by itself (a bunker or
+     * Amber). Asks the signer once, on the one socket that refused that event
+     * and nowhere else, and sends the event again once the relay accepts the
+     * sign-in. [done] is told once how it ended, off the main thread. False
+     * when nothing was asked: not a group or own relay, a Never connect relay,
+     * an account that signs silently (it already signed in or gave up), or no
+     * socket holds [eventId].
+     */
+    fun signInFor(url: String, eventId: String, done: (SignInFor) -> Unit): Boolean {
+        val p = policy ?: return false
+        if (p.account.isEmpty() || !p.canSign() || p.signsSilently() || !p.isOwnRelay(url)) return false
+        if (com.nostrvault.relay.RelayBlocklist.isBlocked(url)) return false
+        val link = links[RelayStatusBook.key(url)].orEmpty().firstOrNull { it.holds(eventId) } ?: return false
+        return link.signInFor(eventId, done)
+    }
+
     /** Whether this account signs in to [url] without anyone asking. */
     internal fun signsAutomatically(url: String): Boolean {
         val p = policy ?: return false
@@ -162,7 +190,13 @@ class RelayAuthLink internal constructor(val url: String, private val send: (Str
      */
     @Volatile var onSettled: ((resent: Boolean) -> Unit)? = null
 
+    /** The one [RelayAuthResponder.signInFor] in progress on this socket, told once how it ended. */
+    private var signInForDone: ((RelayAuthResponder.SignInFor) -> Unit)? = null
+    /** [signInForDone] came before the relay's challenge: ask the signer when it arrives. */
+    private var signInOnChallenge = false
+
     @Synchronized fun newSocket() {
+        settleSignInFor(RelayAuthResponder.SignInFor.NotSigned)
         state = RelayAuthState()
         connection++
         account = RelayAuthResponder.policy()?.account.orEmpty()
@@ -180,14 +214,21 @@ class RelayAuthLink internal constructor(val url: String, private val send: (Str
         if (type == "NOTICE") return
         val frame = runCatching { Json.parseToJsonElement(text) as? JsonArray }.getOrNull() ?: return
         val auto = { RelayAuthResponder.signsAutomatically(url) }
+        var silent = true
         val (step, conn, arm) = synchronized(this) {
-            val step = state.receive(frame, auto)
+            var step = state.receive(frame, auto)
+            // A signInFor that came before the challenge: ask the signer now.
+            if (signInOnChallenge && step == RelayAuthState.Step.None && state.challenge != null) {
+                signInOnChallenge = false
+                step = state.signManually()
+                silent = false
+            }
             val arm = challengeWaitFor != connection && state.waitsForChallenge()
             if (arm) challengeWaitFor = connection
             Triple(step, connection, arm)
         }
         if (arm) armChallengeWait(conn)
-        apply(step, conn, silent = true)
+        apply(step, conn, silent)
     }
 
     /** No AUTH challenge in time after a refusal: stop holding this socket's refused frames. */
@@ -197,6 +238,7 @@ class RelayAuthLink internal constructor(val url: String, private val send: (Str
             val settled = synchronized(this@RelayAuthLink) { conn == connection && state.noChallenge() }
             if (settled) {
                 Log.d(TAG, "No sign-in challenge from $url: passing the refusals on")
+                settleSignInFor(RelayAuthResponder.SignInFor.NotSigned)
                 onSettled?.invoke(false)
             }
         }
@@ -224,6 +266,33 @@ class RelayAuthLink internal constructor(val url: String, private val send: (Str
     /** The socket is gone for good (our own disconnect). */
     fun release() = RelayAuthResponder.release(this)
 
+    /** The relay refused [id] for sign-in on this socket and it would be sent again after one. */
+    internal fun holds(id: String): Boolean = synchronized(this) { state.holds(id) }
+
+    /** See [RelayAuthResponder.signInFor]. One at a time per socket. */
+    internal fun signInFor(id: String, done: (RelayAuthResponder.SignInFor) -> Unit): Boolean {
+        val (step, conn) = synchronized(this) {
+            if (signInForDone != null || !state.holds(id)) return false
+            val step = state.signManually()
+            if (step !is RelayAuthState.Step.Sign) {
+                // No challenge yet (it may come just after the refusal): sign when it does.
+                if (state.challenge != null || !state.waitsForChallenge()) return false
+                signInOnChallenge = true
+            }
+            signInForDone = done
+            step to connection
+        }
+        if (step is RelayAuthState.Step.Sign) apply(step, conn, silent = false)
+        return true
+    }
+
+    private fun settleSignInFor(how: RelayAuthResponder.SignInFor) {
+        val done = synchronized(this) {
+            signInForDone.also { signInForDone = null; signInOnChallenge = false }
+        } ?: return
+        done(how)
+    }
+
     internal fun signInNow(): Boolean {
         val (step, conn) = synchronized(this) { state.signManually() to connection }
         if (step !is RelayAuthState.Step.Sign) return false
@@ -245,7 +314,7 @@ class RelayAuthLink internal constructor(val url: String, private val send: (Str
                             (conn == connection).also { if (it) state.signAborted() }
                         }
                         // A stale socket's abort must not release the new socket's held CLOSEDs.
-                        if (current) onSettled?.invoke(false)
+                        if (current) { settleSignInFor(RelayAuthResponder.SignInFor.NotSigned); onSettled?.invoke(false) }
                         return@launch
                     }
                     val signed = runCatching { p.sign(url, step.challenge, who, silent) }.getOrNull()
@@ -256,6 +325,7 @@ class RelayAuthLink internal constructor(val url: String, private val send: (Str
                     }
                     if (signed == null && next !is RelayAuthState.Step.GiveUp) {
                         // Aborted (the account changed): nothing more will come for a held CLOSED.
+                        settleSignInFor(RelayAuthResponder.SignInFor.NotSigned)
                         onSettled?.invoke(false)
                         return@launch
                     }
@@ -266,12 +336,14 @@ class RelayAuthLink internal constructor(val url: String, private val send: (Str
                 RelayStatusRecorder.signedIn(url)
                 Log.d(TAG, "Signed in to $url: sending ${step.frames.size} refused frame(s) again")
                 step.frames.forEach { send(it) }
+                settleSignInFor(RelayAuthResponder.SignInFor.Resent)
                 onSettled?.invoke(true)
             }
             is RelayAuthState.Step.GiveUp -> {
                 if (step.byRelay) RelayStatusRecorder.signInRefused(url, step.why)
                 Log.d(TAG, "Sign-in to $url given up: ${step.why}")
                 RelayAuthResponder.giveUp(synchronized(this) { account }, url)
+                settleSignInFor(if (step.byRelay) RelayAuthResponder.SignInFor.Refused(step.why) else RelayAuthResponder.SignInFor.NotSigned)
                 onSettled?.invoke(false)
             }
         }
@@ -395,6 +467,9 @@ class RelayAuthState(private val keep: Int = KEEP) {
         resent.remove(id)
     }
 
+    /** [id] was refused for sign-in and waits to be sent again once this socket signs in. */
+    fun holds(id: String): Boolean = id in waiting && id in frames
+
     /** Refused for sign-in with no challenge yet, and the wait for it isn't over. */
     fun waitsForChallenge(): Boolean = phase == Phase.Idle && challenge == null && !challengeLate && waiting.isNotEmpty()
 
@@ -445,7 +520,8 @@ class RelayAuthState(private val keep: Int = KEEP) {
                 phase = Phase.Done(refused = true)
                 Step.GiveUp("still refused after sign-in: $reason")
             }
-            is Phase.Done -> Step.None
+            // Not signed: held like Idle, so the next tap on Create can ask again.
+            is Phase.Done -> { if (phase == Phase.Done(refused = false)) waiting.add(id); Step.None }
             else -> {
                 waiting.add(id)
                 startIfAllowed(auto)
