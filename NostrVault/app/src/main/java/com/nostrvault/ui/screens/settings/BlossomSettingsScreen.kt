@@ -46,6 +46,7 @@ class BlossomSettingsViewModel @Inject constructor(
     private val configStore: ConfigStore,
     private val nostrService: NostrService,
     private val mediaPostQueue: MediaPostQueue,
+    private val remover: com.nostrvault.service.MirroredMediaRemover,
 ) : ViewModel() {
 
     private val _autoMirror = MutableStateFlow(configStore.config.value.autoMirrorMedia)
@@ -54,7 +55,21 @@ class BlossomSettingsViewModel @Inject constructor(
     fun setAutoMirror(enabled: Boolean) {
         _autoMirror.value = enabled
         configStore.update { it.copy(autoMirrorMedia = enabled) }
+        // Off: offer to free what it saved here (AutoMirrorOffPrompt). The switch is off either way.
+        _freeOffer.value = null
+        if (!enabled) viewModelScope.launch { _freeOffer.value = remover.onPhone().takeIf { it.files > 0 && !configStore.config.value.autoMirrorMedia } }
     }
+
+    private val _freeOffer = MutableStateFlow<com.nostrvault.service.MirroredMediaRemover.OnPhone?>(null)
+    val freeOffer = _freeOffer.asStateFlow()
+    val freeRun = remover.run
+
+    fun keepMirrored() { _freeOffer.value = null }
+    fun removeMirrored() {
+        _freeOffer.value = null
+        if (!configStore.config.value.autoMirrorMedia) remover.start()
+    }
+    fun dismissFreeResult() = remover.dismiss()
 
     /** Posts whose media is on this device but on no outside server yet. */
     val waitingPosts: StateFlow<List<QueuedMediaPost>> = mediaPostQueue.posts
@@ -169,6 +184,8 @@ fun BlossomSettingsScreen(
     val waitingPosts by viewModel.waitingPosts.collectAsState()
     val healthState by health.state.collectAsState()
     val autoMirror by viewModel.autoMirror.collectAsState()
+    val freeOffer by viewModel.freeOffer.collectAsState()
+    val freeRun by viewModel.freeRun.collectAsState()
     val vaults by viewModel.vaults.collectAsState()
     val colors = LocalNostrVaultColors.current
     var leaving by remember { mutableStateOf(false) }
@@ -369,6 +386,8 @@ fun BlossomSettingsScreen(
             }
         }
     }
+
+    AutoMirrorOffPrompt(freeOffer, freeRun, viewModel::keepMirrored, viewModel::removeMirrored, viewModel::dismissFreeResult)
 
     if (leaving) {
         AlertDialog(

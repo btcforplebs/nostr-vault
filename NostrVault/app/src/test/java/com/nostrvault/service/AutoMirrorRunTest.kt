@@ -149,6 +149,7 @@ class AutoMirrorRunTest {
         return BlossomService(
             configStore, nostr, cache, history, mockk(relaxed = true),
             autoMirrorState = AutoMirrorState(stateDir),
+            mirroredHere = AutoMirrorSaved(stateDir),
         )
     }
 
@@ -247,5 +248,33 @@ class AutoMirrorRunTest {
         launch().apply { assertTrue(runMirror()); awaitRun() }
 
         assertEquals(200, downloads())
+    }
+
+    // ── what Auto-Mirror saved, for "Remove mirrored media" ──────────────
+
+    @Test fun `an automatic run lists what it saved, Import media by hand does not`() {
+        val auto = serverBlob(1)
+        listed = listOf(auto)
+        val (url, noteSha) = noteLink("auto")
+        notes = listOf(note(1, url))
+        launch().apply { assertTrue(runAutoMirrorIfDue(now = System.currentTimeMillis())); awaitRun() }
+        assertEquals("kept across a relaunch", setOf(auto, noteSha), AutoMirrorSaved(stateDir).all().toSet())
+
+        val byHand = serverBlob(2)
+        listed = listOf(auto, byHand)
+        launch().apply { assertTrue(runMirror()); awaitRun() }
+        assertTrue(byHand in vault)
+        assertFalse("Import media is a hand save", AutoMirrorSaved(stateDir).contains(byHand))
+    }
+
+    @Test fun `saving a listed file by hand takes it off the list`() {
+        val hash = serverBlob(1)
+        listed = listOf(hash)
+        val svc = launch().apply { assertTrue(runAutoMirrorIfDue(now = System.currentTimeMillis())); awaitRun() }
+        assertTrue(AutoMirrorSaved(stateDir).contains(hash))
+
+        kotlinx.coroutines.runBlocking { assertTrue(svc.saveToLocalRelay(blobs.getValue(hash), hash, "image/jpeg", "auth")) }
+
+        assertFalse("off the list, on disk at once", AutoMirrorSaved(stateDir).contains(hash))
     }
 }

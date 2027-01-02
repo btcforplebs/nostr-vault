@@ -76,6 +76,7 @@ import com.nostrvault.service.BlossomService.UploadSource
 
     suspend fun BlossomService.saveToLocalRelay(data: ByteArray, sha256: String, contentType: String, authHeader: String? = null): Boolean {
         val url = localBlossomURL() ?: return false
+        mirroredHere.forget(sha256) // saved some other way than Auto-Mirror (AutoMirrorSaved)
         return try {
             val auth = authHeader ?: createAuthHeader("upload", sha256)
             val request = Request.Builder()
@@ -95,6 +96,7 @@ import com.nostrvault.service.BlossomService.UploadSource
 
     suspend fun BlossomService.saveToLocalRelay(fileURL: File, sha256: String, contentType: String, authHeader: String? = null): Boolean {
         val url = localBlossomURL() ?: return false
+        mirroredHere.forget(sha256) // saved some other way than Auto-Mirror (AutoMirrorSaved)
         return try {
             val auth = authHeader ?: createAuthHeader("upload", sha256)
             val request = Request.Builder()

@@ -19,6 +19,8 @@ internal suspend fun BlossomService.copyNoteMediaIn(
     onProgress: ((Float) -> Unit)?,
     onLogMessage: ((String) -> Unit)?,
     limits: RunLimits,
+    /** Told each hash this run stored that was not in the vault before (Auto-Mirror's list). */
+    onSavedNew: ((String) -> Unit)? = null,
 ): Int = withContext(Dispatchers.IO) {
     BlobStream.sweepLeftovers()
     val owner = nostrService.ownerHexPubkey
@@ -85,15 +87,20 @@ internal suspend fun BlossomService.copyNoteMediaIn(
                     // the link is remembered so later runs skip it before downloading. A copy
                     // already in the vault (brought back on purpose) is left alone (Tron, #2649).
                     var keptOut: String? = null
+                    var wasHere = true
                     val sha = mirrorUrlToLocal(
                         url,
                         ownVault = auth,
                         onSkip = { onLogMessage?.invoke("Skipped $url: $it") },
-                        keepOut = { hash -> removedHere.isRemoved(owner, hash).also { if (it) keptOut = hash } },
+                        keepOut = { hash ->
+                            wasHere = vaultFile(hash.lowercase()) != null
+                            removedHere.isRemoved(owner, hash).also { if (it) keptOut = hash }
+                        },
                     )
                     if (keptOut != null) {
                         autoMirrorState.remember(url, keptOut!!)
                     } else if (sha != null) {
+                        if (!wasHere) onSavedNew?.invoke(sha)
                         stampCopiedIn(sha, noteDates[url], startedAt)
                         autoMirrorState.remember(url, sha)
                         saved.incrementAndGet()

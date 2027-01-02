@@ -254,6 +254,8 @@ internal suspend fun BlossomService.storeStreamed(
 ): Boolean {
     val viaEngine = BlobStream.storesInProcess(auth == OwnVaultAuth.Keyless, configStore.config.value.useExternalRelay, blob.size)
     val sha = blob.sha256
+    // Any save, this one included, takes the hash off Auto-Mirror's list; an Auto-Mirror run adds it back after.
+    mirroredHere.forget(sha)
     return BlobStream.store(blob, contentType, viaEngine, inProcess) {
         saveToLocalRelay(blob.file, blob.sha256, contentType, (auth as? OwnVaultAuth.Signed)?.header ?: authHeader)
     }.also { if (!it) Log.w(TAG, "Vault store of ${sha.take(8)} (${blob.size} bytes) failed") }

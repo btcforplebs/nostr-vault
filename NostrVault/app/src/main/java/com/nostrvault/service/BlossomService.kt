@@ -46,6 +46,8 @@ class BlossomService @Inject constructor(
     internal val autoMirrorState: AutoMirrorState = AutoMirrorState(dir = null),
     /** Files taken off this device with "Delete from this device" (BlossomServiceDeleteHere.kt). */
     internal val removedHere: DeviceRemovedHashes = DeviceRemovedHashes(dir = null),
+    /** Files Auto-Mirror saved here, offered for removal when it is switched off (AutoMirrorSaved). */
+    internal val mirroredHere: AutoMirrorSaved = AutoMirrorSaved(dir = null),
 ) {
     companion object {
         internal const val TAG = "BlossomService"
@@ -120,7 +122,7 @@ class BlossomService @Inject constructor(
     fun runAutoMirrorIfDue(now: Long = System.currentTimeMillis()): Boolean {
         val lastImport = vaultHistory.state.value[com.nostrvault.data.local.VaultHistory.Entry.MEDIA_IMPORT]
         if (!autoMirrorDue(listOfNotNull(autoMirrorState.lastStart, lastImport).maxOrNull(), now)) return false
-        return runMirror(startedAt = now)
+        return runMirror(startedAt = now, auto = true)
     }
 
     /**
@@ -128,13 +130,14 @@ class BlossomService @Inject constructor(
      * One signature and at most [AutoMirrorRules.MAX_PER_RUN] downloads for
      * the whole run ([RunLimits]); the rest come next run.
      */
-    fun runMirror(startedAt: Long = System.currentTimeMillis()): Boolean {
+    fun runMirror(startedAt: Long = System.currentTimeMillis(), auto: Boolean = false): Boolean {
         synchronized(_mirrorRun) {
             if (_mirrorRun.value.running) return false
             _mirrorRun.value = MirrorRun(running = true, status = "Starting...")
         }
         autoMirrorState.recordStart(startedAt)
         val limits = RunLimits(RunSignature { ownVaultAuth(listOf("list", "upload")) })
+        val savedNew: ((String) -> Unit)? = if (auto) mirroredHere::record else null // Import media by hand: not listed
         scope.launch {
             val result = try {
                 var count = 0
@@ -146,6 +149,7 @@ class BlossomService @Inject constructor(
                         onLogMessage = { msg -> _mirrorRun.value = _mirrorRun.value.copy(status = msg) },
                         onUnreachable = { unreachable += it },
                         limits = limits,
+                        onSavedNew = savedNew,
                     )
                 }
                 // 2. From the media links in your notes, on any server (iOS MirrorService).
@@ -154,6 +158,7 @@ class BlossomService @Inject constructor(
                     onProgress = { pct -> _mirrorRun.value = _mirrorRun.value.copy(progress = pct) },
                     onLogMessage = { msg -> _mirrorRun.value = _mirrorRun.value.copy(status = msg) },
                     limits = limits,
+                    onSavedNew = savedNew,
                 )
                 vaultHistory.record(com.nostrvault.data.local.VaultHistory.Entry.MEDIA_IMPORT)
                 mirrorResultText(count, unreachable.map(::serverHost))
@@ -162,6 +167,7 @@ class BlossomService @Inject constructor(
                 "Mirror failed: ${e.message}"
             } finally {
                 autoMirrorState.saveIfChanged()
+                mirroredHere.saveIfChanged()
             }
             _mirrorRun.value = MirrorRun(lastResult = result)
         }
@@ -555,6 +561,8 @@ class BlossomService @Inject constructor(
         onUnreachable: ((String) -> Unit)? = null,
         /** The run's one signature and download cap; alone (setup), its own signature and no cap. */
         limits: RunLimits = RunLimits(RunSignature { ownVaultAuth(listOf("list", "upload")) }, cap = Int.MAX_VALUE),
+        /** Told each hash this run stored that was not in the vault before (Auto-Mirror's list). */
+        onSavedNew: ((String) -> Unit)? = null,
     ): Int = withContext(Dispatchers.IO) {
         BlobStream.sweepLeftovers()
         val mirrors = configStore.config.value.activeBlossomMirrors
@@ -627,7 +635,9 @@ class BlossomService @Inject constructor(
                     try {
                         val startedAt = System.currentTimeMillis()
                         val blob = downloadFromMirrors(hash) { onLogMessage?.invoke("Skipped ${hash.take(8)}: $it") }
+                        val wasHere = vaultFile(hash.lowercase()) != null
                         if (blob != null && storeStreamed(blob, "application/octet-stream", ownVault)) {
+                            if (!wasHere) onSavedNew?.invoke(hash)
                             stampCopiedIn(hash, uploadedDates[hash.lowercase()], startedAt)
                             saved.incrementAndGet()
                         }
@@ -646,7 +656,8 @@ class BlossomService @Inject constructor(
         onProgress: ((Float) -> Unit)? = null,
         onLogMessage: ((String) -> Unit)? = null,
         limits: RunLimits = RunLimits(RunSignature { ownVaultAuth(listOf("list", "upload")) }, cap = Int.MAX_VALUE),
-    ): Int = copyNoteMediaIn(onProgress, onLogMessage, limits)
+        onSavedNew: ((String) -> Unit)? = null,
+    ): Int = copyNoteMediaIn(onProgress, onLogMessage, limits, onSavedNew)
 
     // ══════════════════════════════════════════════════════════════════
     // Deletion
