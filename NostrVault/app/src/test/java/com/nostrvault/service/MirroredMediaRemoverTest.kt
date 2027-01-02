@@ -32,7 +32,7 @@ class MirroredMediaRemoverTest {
 
     private fun file(hash: String, size: Int) = File(vaultDir, hash).apply { writeBytes(ByteArray(size) { 1 }) }
 
-    private fun remover(): MirroredMediaRemover {
+    private fun remover(removed: DeviceRemovedHashes = DeviceRemovedHashes(dir = null), join: Boolean = true): MirroredMediaRemover {
         val configStore = mockk<ConfigStore>(relaxed = true)
         every { configStore.config } returns config
         val nostr = mockk<NostrService>(relaxed = true)
@@ -40,10 +40,11 @@ class MirroredMediaRemoverTest {
         every { nostr.serverLists } returns MutableStateFlow(mapOf(owner to emptyList()))
         val blossom = BlossomService(
             configStore, nostr, mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true),
+            removedHere = removed,
             mirroredHere = listed,
         ).apply {
             serverOwner = { _, _ -> BlossomService.ServerOwner.OTHER }
-            runBlocking { asideRestore.join() }
+            if (join) runBlocking { asideRestore.join() }
             // The server has every file but the unproven one.
             heldCopyProbe = { _, hash, _ -> probed += hash; hash != unproven }
         }
@@ -116,5 +117,44 @@ class MirroredMediaRemoverTest {
         } finally {
             d.deleteRecursively()
         }
+    }
+
+    // ── Tron's four, from the iPhone check of #4553 ──────────────────────
+
+    @Test fun `1a a hand save while a run stores the same file keeps it off the list`() {
+        val saved = AutoMirrorSaved(dir = null)
+        saved.savedByHand(mirrored) // the owner's save lands first
+        saved.record(mirrored)      // the run that was storing it finishes after
+        assertFalse(saved.contains(mirrored))
+        saved.record(unproven)
+        assertTrue("other files still list", saved.contains(unproven))
+    }
+
+    @Test fun `1b a hand save while Remove checks the file keeps it, unmarked`() = runBlocking {
+        val a = file(mirrored, 10)
+        listed.record(mirrored)
+        val removed = DeviceRemovedHashes(dir = null)
+        val r = remover(removed)
+        // The owner saves it while the servers are being asked.
+        r.blossom.heldCopyProbe = { _, hash, _ -> listed.savedByHand(hash); true }
+        r.removeAll()
+        assertTrue("still on the phone", a.exists())
+        assertFalse("not on removed-here: Auto-Mirror on again may keep it", removed.isRemoved(owner, mirrored))
+        assertEquals(MirroredMediaRemover.Run(done = 1, total = 1, finished = true), r.run.value)
+    }
+
+    @Test fun `2 a file a quit left aside comes back at launch with Auto-Mirror off, once the config is read`() = runBlocking {
+        val aside = File(dir, "removed_here_aside").apply { mkdirs() }
+        File(aside, mirrored).writeBytes(ByteArray(10) { 1 })
+        File(aside, "unlist").mkdirs()
+        listed.record(mirrored)
+        // The app starts with plain defaults: no data folder until MainActivity reads the config.
+        val loaded = config.value
+        config.value = HavenConfig()
+        val r = remover(join = false)
+        config.value = loaded
+        r.blossom.asideRestore.join()
+        assertTrue("back in the vault", File(vaultDir, mirrored).isFile)
+        assertEquals(MirroredMediaRemover.OnPhone(1, 10), r.onPhone())
     }
 }

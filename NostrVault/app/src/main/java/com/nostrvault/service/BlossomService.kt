@@ -9,6 +9,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.json.*
@@ -175,7 +176,10 @@ class BlossomService @Inject constructor(
     }
 
     /** Puts back files a quit left aside mid-check; tests join it before they touch the aside folder. */
-    internal val asideRestore = scope.launch { restoreDeleteHereAside() }
+    internal val asideRestore = scope.launch {
+        // Built at app start, before the config is read: with no data folder yet it found nothing to put back (#4553 M2).
+        runCatching { configStore.config.first { it.relayDataDir != null } }.onSuccess { restoreDeleteHereAside() }
+    }
 
     init {
         homeVault.hostPublicly = { sha256, contentType, server, auth ->
@@ -364,6 +368,7 @@ class BlossomService @Inject constructor(
          * the vault is touched.
          */
         keepOut: ((String) -> Boolean)? = null,
+        byAutoMirror: Boolean = false,
     ): String? = withContext(Dispatchers.IO) {
         try {
             val request = Request.Builder().url(url).get().build()
@@ -397,7 +402,7 @@ class BlossomService @Inject constructor(
                 blob.delete()
                 return@withContext null
             }
-            if (storeStreamed(blob, contentType, ownVault, authHeader)) sha256 else null
+            if (storeStreamed(blob, contentType, ownVault, authHeader, byAutoMirror = byAutoMirror)) sha256 else null
         } catch (e: Exception) {
             Log.w(TAG, "Mirror $url to local failed: ${e.message}")
             null
@@ -636,7 +641,7 @@ class BlossomService @Inject constructor(
                         val startedAt = System.currentTimeMillis()
                         val blob = downloadFromMirrors(hash) { onLogMessage?.invoke("Skipped ${hash.take(8)}: $it") }
                         val wasHere = vaultFile(hash.lowercase()) != null
-                        if (blob != null && storeStreamed(blob, "application/octet-stream", ownVault)) {
+                        if (blob != null && storeStreamed(blob, "application/octet-stream", ownVault, byAutoMirror = onSavedNew != null)) {
                             if (!wasHere) onSavedNew?.invoke(hash)
                             stampCopiedIn(hash, uploadedDates[hash.lowercase()], startedAt)
                             saved.incrementAndGet()

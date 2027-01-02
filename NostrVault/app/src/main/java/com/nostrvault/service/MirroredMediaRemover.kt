@@ -21,7 +21,7 @@ import javax.inject.Singleton
  */
 @Singleton
 class MirroredMediaRemover @Inject constructor(
-    private val blossom: BlossomService,
+    internal val blossom: BlossomService,
     private val configStore: ConfigStore,
 ) {
     /** What Auto-Mirror saved that is still on this phone. */
@@ -45,6 +45,8 @@ class MirroredMediaRemover @Inject constructor(
 
     /** Sizes every listed file still here; listed files already gone come off the list. */
     suspend fun onPhone(): OnPhone = withContext(Dispatchers.IO) {
+        // A file a quit left aside mid-check goes back in the vault first, whatever the switch says (#4553 M2).
+        blossom.restoreDeleteHereAside()
         var files = 0
         var bytes = 0L
         for (hash in blossom.mirroredHere.all()) {
@@ -90,7 +92,8 @@ class MirroredMediaRemover @Inject constructor(
                 _run.value = state
                 continue
             }
-            val result = runCatching { blossom.deleteFromThisDevice(hash) }
+            // Asked again after the servers answer: a hand save meanwhile keeps the file (Tron, #4553 M1).
+            val result = runCatching { blossom.deleteFromThisDevice(hash) { blossom.mirroredHere.contains(hash) } }
                 .onFailure { Log.w(TAG, "Remove ${hash.take(8)}: ${it.message}") }
                 .getOrElse { DeleteHereResult.Kept(it.message ?: "failed") }
             state = when (result) {
@@ -102,7 +105,8 @@ class MirroredMediaRemover @Inject constructor(
                     blossom.mirroredHere.forget(hash)
                     state
                 }
-                is DeleteHereResult.Kept -> state.copy(kept = state.kept + 1)
+                is DeleteHereResult.Kept ->
+                    if (result.reason == DELETE_HERE_SAVED_BY_HAND) state else state.copy(kept = state.kept + 1)
             }.let { it.copy(done = it.done + 1) }
             _run.value = state
         }

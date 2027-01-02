@@ -75,8 +75,8 @@ import com.nostrvault.service.BlossomService.UploadSource
     // ══════════════════════════════════════════════════════════════════
 
     suspend fun BlossomService.saveToLocalRelay(data: ByteArray, sha256: String, contentType: String, authHeader: String? = null): Boolean {
+        mirroredHere.savedByHand(sha256) // a save that isn't Auto-Mirror's (AutoMirrorSaved)
         val url = localBlossomURL() ?: return false
-        mirroredHere.forget(sha256) // saved some other way than Auto-Mirror (AutoMirrorSaved)
         return try {
             val auth = authHeader ?: createAuthHeader("upload", sha256)
             val request = Request.Builder()
@@ -94,9 +94,13 @@ import com.nostrvault.service.BlossomService.UploadSource
         }
     }
 
-    suspend fun BlossomService.saveToLocalRelay(fileURL: File, sha256: String, contentType: String, authHeader: String? = null): Boolean {
+    suspend fun BlossomService.saveToLocalRelay(
+        fileURL: File, sha256: String, contentType: String, authHeader: String? = null,
+        /** False only for an automatic Auto-Mirror run's store ([storeStreamed]). */
+        byHand: Boolean = true,
+    ): Boolean {
+        if (byHand) mirroredHere.savedByHand(sha256) // a save that isn't Auto-Mirror's (AutoMirrorSaved)
         val url = localBlossomURL() ?: return false
-        mirroredHere.forget(sha256) // saved some other way than Auto-Mirror (AutoMirrorSaved)
         return try {
             val auth = authHeader ?: createAuthHeader("upload", sha256)
             val request = Request.Builder()

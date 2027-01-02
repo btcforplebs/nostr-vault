@@ -13,8 +13,10 @@ import javax.inject.Singleton
  *
  * Only an automatic run adds to it, and only for a file that was not in the
  * vault before the run stored it. Any other save of the same hash (an upload,
- * Save to Vault, Import media by hand, a post) takes it off ([forget]), so a
- * file the owner saved on purpose is never offered. Files saved before this
+ * Save to Vault, Import media by hand, a post, a media backup restore) takes it
+ * off ([savedByHand]) and keeps it off for the rest of this launch, so a run
+ * that was storing the same file meanwhile can't put it back (Tron, #4553 M1).
+ * A later launch sees the file already in the vault and never lists it. Files saved before this
  * list existed are not on it: nothing on disk tells them apart, so they stay.
  *
  * Adds are written at the end of a run ([saveIfChanged]); a quit before that
@@ -36,15 +38,24 @@ class AutoMirrorSaved(private val dir: File?) {
     private val lock = Any()
     private var hashes: LinkedHashSet<String>? = null
     private var dirty = false
+    /** Saved by hand this launch: [record] skips them. */
+    private val byHand = HashSet<String>()
 
     /** Auto-Mirror stored [sha256] in the vault, new. Kept in memory until [saveIfChanged]. */
     fun record(sha256: String) {
         val hash = sha256.lowercase()
         if (!AutoMirrorRules.isHash(hash)) return
-        synchronized(lock) { if (loaded().add(hash)) dirty = true }
+        synchronized(lock) { if (hash !in byHand && loaded().add(hash)) dirty = true }
     }
 
-    /** [sha256] was saved some other way, or is gone from this device: off the list, on disk now. */
+    /** [sha256] was saved by hand: off the list, and no run puts it back this launch. */
+    fun savedByHand(sha256: String) {
+        val hash = sha256.lowercase()
+        synchronized(lock) { byHand += hash }
+        forget(hash)
+    }
+
+    /** [sha256] is gone from this device, or saved by hand ([savedByHand]): off the list, on disk now. */
     fun forget(sha256: String) {
         val hash = sha256.lowercase()
         val changed = synchronized(lock) { loaded().remove(hash) }

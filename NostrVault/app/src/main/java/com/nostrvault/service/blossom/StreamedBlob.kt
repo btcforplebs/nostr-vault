@@ -251,12 +251,13 @@ internal suspend fun BlossomService.storeStreamed(
     auth: OwnVaultAuth?,
     authHeader: String? = null,
     inProcess: (String, String, String) -> Boolean = HavenBridge::importOwnerBlob,
+    /** An automatic Auto-Mirror run: it lists the file itself; any other save takes it off the list. */
+    byAutoMirror: Boolean = false,
 ): Boolean {
     val viaEngine = BlobStream.storesInProcess(auth == OwnVaultAuth.Keyless, configStore.config.value.useExternalRelay, blob.size)
     val sha = blob.sha256
-    // Any save, this one included, takes the hash off Auto-Mirror's list; an Auto-Mirror run adds it back after.
-    mirroredHere.forget(sha)
+    if (!byAutoMirror) mirroredHere.savedByHand(sha)
     return BlobStream.store(blob, contentType, viaEngine, inProcess) {
-        saveToLocalRelay(blob.file, blob.sha256, contentType, (auth as? OwnVaultAuth.Signed)?.header ?: authHeader)
+        saveToLocalRelay(blob.file, blob.sha256, contentType, (auth as? OwnVaultAuth.Signed)?.header ?: authHeader, byHand = !byAutoMirror)
     }.also { if (!it) Log.w(TAG, "Vault store of ${sha.take(8)} (${blob.size} bytes) failed") }
 }

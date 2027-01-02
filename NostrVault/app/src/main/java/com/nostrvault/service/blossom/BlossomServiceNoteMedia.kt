@@ -92,6 +92,7 @@ internal suspend fun BlossomService.copyNoteMediaIn(
                         url,
                         ownVault = auth,
                         onSkip = { onLogMessage?.invoke("Skipped $url: $it") },
+                        byAutoMirror = onSavedNew != null,
                         keepOut = { hash ->
                             wasHere = vaultFile(hash.lowercase()) != null
                             removedHere.isRemoved(owner, hash).also { if (it) keptOut = hash }
