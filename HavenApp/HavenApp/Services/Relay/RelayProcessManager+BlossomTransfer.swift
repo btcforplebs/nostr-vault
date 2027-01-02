@@ -113,7 +113,8 @@ extension RelayProcessManager {
     }
     
     func runBlossomImportStrippingExtensions(config: HavenConfig, inputPath: String, completion: @escaping @Sendable (Bool) -> Void) {
-        let blossomDir = ConfigService.shared.relayDataDir.appendingPathComponent(config.blossomPath)
+        let relayDataDir = ConfigService.shared.relayDataDir
+        let blossomDir = relayDataDir.appendingPathComponent(config.blossomPath)
         
         // Ensure blossom directory exists
         try? FileManager.default.createDirectory(at: blossomDir, withIntermediateDirectories: true)
@@ -158,6 +159,12 @@ extension RelayProcessManager {
                 : nil
             try? FileManager.default.removeItem(at: tempZipURL)
             try? FileManager.default.removeItem(at: stagingDir)
+            #if os(iOS)
+            // Restored on purpose: never offered when Auto-Mirror is turned off.
+            if let restored {
+                AutoMirrorSavedStore.shared.savedByHand(restored.hashes, relayDataDir: relayDataDir)
+            }
+            #endif
 
             Task { @MainActor in
                 if let restored {

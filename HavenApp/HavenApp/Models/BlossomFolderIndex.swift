@@ -84,6 +84,8 @@ enum BlossomArchiveRestore {
         var mismatched = 0
         /// Not named like a blob, or not readable.
         var skipped = 0
+        /// The hashes brought in.
+        var hashes: [String] = []
     }
 
     /// Every file under `staging`, folders included (a zip of a folder puts
@@ -120,6 +122,7 @@ enum BlossomArchiveRestore {
                     try fm.moveItem(at: fileURL, to: dest)
                 }
                 result.imported += 1
+                result.hashes.append(name)
             } catch {
                 result.skipped += 1
             }

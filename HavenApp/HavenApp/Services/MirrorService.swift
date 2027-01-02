@@ -43,7 +43,9 @@ class MirrorService: ObservableObject {
     // MARK: - Public API
 
     /// Run mirror operation using provided services.
-    func runMirror(configService: ConfigService, nostrService: NostrService) {
+    /// `automatic`: Auto-Mirror started it on its own (not Import media), so
+    /// the files it saves are recorded as its own (AutoMirrorSavedRecord).
+    func runMirror(configService: ConfigService, nostrService: NostrService, automatic: Bool = false) {
         guard state != .mirroring else { return }
 
         state = .mirroring
@@ -53,6 +55,8 @@ class MirrorService: ObservableObject {
         log("Starting Blossom mirror operation...")
         VaultHistory.lastMediaImportStart = Date()
 
+        // The Task, and every task it starts, carries the flag (task-local).
+        AutoMirrorSavedStore.$automaticRun.withValue(automatic) {
         Task {
             // Request background execution time on iOS so the mirror completes
             // even if the user switches apps mid-operation.
@@ -157,6 +161,7 @@ class MirrorService: ObservableObject {
             log("Done — \(lastResult)")
 
             // Keep state as .complete so the user can review logs and dismiss manually
+        }
         }
     }
 

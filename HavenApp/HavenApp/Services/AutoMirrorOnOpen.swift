@@ -19,6 +19,7 @@ enum AutoMirrorOnOpen {
     /// Call once at launch.
     static func start() {
         guard observers.isEmpty else { return }
+        BlossomService.recoverDeleteHereLeftovers()
         let relay = RelayProcessManager.shared
         // The vault coming up (launch, or a restart) …
         relay.$isRunning.combineLatest(relay.$isBooting)
@@ -48,6 +49,6 @@ enum AutoMirrorOnOpen {
                                        lastRun: AutoMirrorSchedule.lastRun(started: VaultHistory.lastMediaImportStart,
                                                                            finished: VaultHistory.lastMediaImport),
                                        now: Date()) else { return }
-        MirrorService.shared.runMirror(configService: config, nostrService: .shared)
+        MirrorService.shared.runMirror(configService: config, nostrService: .shared, automatic: true)
     }
 }

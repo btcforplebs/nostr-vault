@@ -53,6 +53,8 @@ final class BlossomArchiveRestoreTests: XCTestCase {
         let result = BlossomArchiveRestore.restore(from: staging, into: blossom)
         XCTAssertEqual(result.imported, 2)
         XCTAssertEqual(result.skipped, 1)
+        // Restored on purpose: these come off the Auto-Mirror record (Tron, #4553).
+        XCTAssertEqual(Set(result.hashes), [hash(photo), hash(video)])
         XCTAssertEqual(try Data(contentsOf: blossom.appendingPathComponent(hash(photo))), photo)
         XCTAssertEqual(try Data(contentsOf: blossom.appendingPathComponent(hash(video))), video)
     }

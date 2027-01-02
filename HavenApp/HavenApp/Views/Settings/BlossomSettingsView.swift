@@ -24,6 +24,10 @@ struct BlossomSettingsView: View {
     @State private var publishOutcome: ServerListPublishOutcome?
     /// The plan a refused publish can try again with.
     @State private var retryPlan: MediaServersDraft.SavePlan?
+    #if os(iOS)
+    /// Switching Auto-Mirror off offers to free this phone (AutoMirrorFreeUpPrompt).
+    @StateObject private var freeUp = AutoMirrorFreeUp()
+    #endif
     @Environment(\.dismiss) private var dismiss
     
     var body: some View {
@@ -203,12 +207,18 @@ struct BlossomSettingsView: View {
                     set: { newValue in
                         configService.config.autoMirrorMedia = newValue
                         configService.save()
+                        #if os(iOS)
+                        if !newValue { freeUp.switchedOff() }
+                        #endif
                     }
                 )) {
                     Text("Auto-Mirror Media")
                         .font(.appBody)
                         .settingInfo(.shareAutoMirror)
                 }
+                #if os(iOS)
+                AutoMirrorFreeUpStatus(model: freeUp)
+                #endif
             } header: {
                 Text("Offline Copies")
             } footer: {
@@ -231,6 +241,9 @@ struct BlossomSettingsView: View {
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .safeAreaInset(edge: .bottom) { saveBar }
+        #if os(iOS)
+        .autoMirrorFreeUpPrompt(freeUp)
+        #endif
         // Leaving with unsaved changes asks first: nothing was stored or published.
         .navigationBarBackButtonHidden(pushed && draft.hasChanges)
         .interactiveDismissDisabled(draft.hasChanges)

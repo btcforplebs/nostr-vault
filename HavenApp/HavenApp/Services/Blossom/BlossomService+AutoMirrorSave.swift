@@ -86,6 +86,12 @@ extension BlossomService {
             await stampCopiedIn(sha256: sha, date: dates[sha.lowercased()])
             inVault.insert(sha.lowercased())
         }
+        #if os(iOS)
+        // Its own files, so turning it off can offer to remove them (AutoMirrorSavedRecord).
+        if AutoMirrorSavedStore.automaticRun, !stored.isEmpty {
+            AutoMirrorSavedStore.shared.add(stored, relayDataDir: await MainActor.run { configService.relayDataDir })
+        }
+        #endif
         if !stored.isEmpty { await announceStoredInVault() }
         appLog("Auto-Mirror: saved \(stored.count) of \(toStore.count) new file(s), \(files.count - toStore.count) already here (\(plan == .none ? "no signer" : "batch signed"))")
         return (inVault, stored.count)
