@@ -103,6 +103,9 @@ final class GroupService: ObservableObject {
         var machine: GroupSend
         let frame: String
         let continuation: CheckedContinuation<GroupSend.State, Never>
+        /// A Create tap's one signer ask (`GroupService+CreateSignIn`); nil for every other send.
+        var signIn: GroupCreateSignIn?
+        var onAskSigner: (() -> Void)?
     }
 
     /// ws:// to this device: only for the local test relay, in a debug

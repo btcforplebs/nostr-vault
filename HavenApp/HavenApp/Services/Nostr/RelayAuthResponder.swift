@@ -237,6 +237,8 @@ final class RelayAuthLink: @unchecked Sendable {
     private var url = ""
     /// The account this socket was dialled for.
     private var account = ""
+    /// Events a Create tap already asked the signer for on this socket: one ask each.
+    private var askedFor = Set<String>()
 
     init(responder: RelayAuthResponder = .shared, recorder: RelayStatusRecorder = .shared, send: @escaping (String) -> Void) {
         self.responder = responder
@@ -251,6 +253,7 @@ final class RelayAuthLink: @unchecked Sendable {
     func newSocket(url: String) {
         lock.lock()
         state = RelayAuthState()
+        askedFor = []
         connection += 1
         self.url = url
         account = responder.currentPolicy.account
@@ -337,6 +340,31 @@ final class RelayAuthLink: @unchecked Sendable {
         guard case .sign = step else { return false }
         apply(step, conn: conn)
         return true
+    }
+
+    /// A group Create tap (`GroupCreateSignIn`): the relay refused event `id`
+    /// until we sign in, so sign in on this socket alone, asking the signer
+    /// app once. Only for an account that signs through a signer (one with
+    /// its key in the app signed in by itself already), on a relay in its
+    /// lists, as the account this socket was dialled for. True when it started.
+    func signInForRefused(_ id: String) -> Bool {
+        let url = currentURL
+        let p = responder.currentPolicy
+        guard !p.account.isEmpty, p.canSign, !p.signsSilently, responder.isOwnRelay(url) else { return false }
+        lock.lock()
+        guard account == p.account, state.waitsForSignIn(id), askedFor.insert(id).inserted else { lock.unlock(); return false }
+        let step = state.signManually()
+        let conn = connection
+        lock.unlock()
+        guard case .sign = step else { return false }
+        apply(step, conn: conn)
+        return true
+    }
+
+    /// Where this socket's sign-in stands, for a wait on `signInForRefused`.
+    var signInProgress: RelayAuthState.SignInProgress {
+        lock.lock(); defer { lock.unlock() }
+        return state.signInProgress
     }
 
     private var currentURL: String {
@@ -469,6 +497,31 @@ struct RelayAuthState {
         challenge != nil && (phase == .idle || phase == .done(refused: false))
     }
 
+    /// Where the socket's sign-in stands, as a waiting caller reads it.
+    enum SignInProgress: Equatable {
+        /// Not signing and never signed.
+        case none
+        /// Waiting for the signer, or for the relay's OK to the AUTH.
+        case signing
+        case signedIn
+        /// The signer declined or gave up.
+        case notSigned
+        /// The relay said no to the AUTH, or refused again after accepting it.
+        case refused
+    }
+
+    var signInProgress: SignInProgress {
+        switch phase {
+        case .idle: return .none
+        case .signing, .sent: return .signing
+        case .accepted: return .signedIn
+        case .done(let refused): return refused ? .refused : .notSigned
+        }
+    }
+
+    /// The relay refused `id` with "auth-required" and it waits for a sign-in.
+    func waitsForSignIn(_ id: String) -> Bool { waiting.contains(id) }
+
     mutating func sent(_ text: String) {
         if text.hasPrefix("[\"EVENT\"") {
             guard let json = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [Any],
@@ -593,7 +646,11 @@ struct RelayAuthState {
         case .accepted:
             phase = .done(refused: true)
             return .giveUp("still refused after sign-in: \(reason)", byRelay: true)
-        case .done:
+        case .done(let refused):
+            // The signer didn't sign (the relay never said no): held as in
+            // Idle, so the next Create tap can ask again on this connection
+            // (Tron, #4561). A relay that refused the sign-in isn't asked again.
+            if !refused, !waiting.contains(id) { waiting.append(id); unread.insert(id) }
             return .none
         case .idle, .signing, .sent:
             if !waiting.contains(id) { waiting.append(id) }

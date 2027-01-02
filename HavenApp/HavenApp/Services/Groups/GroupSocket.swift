@@ -122,6 +122,11 @@ final class GroupSocket {
     /// The relay refused `id` with `auth-required:` and this socket is signing in to send it again.
     func awaitsAuthRetry(_ id: String) -> Bool { client.awaitsAuthRetry(id) }
 
+    /// A Create tap: sign in for refused `id`, asking the signer app once.
+    func signInForRefused(_ id: String) -> Bool { client.signInForRefused(id) }
+
+    var signInProgress: RelayAuthState.SignInProgress { client.signInProgress }
+
     // MARK: - Connection
 
     private func dial(_ target: URL) {

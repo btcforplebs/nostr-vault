@@ -15,6 +15,8 @@ struct GroupCreateSheet: View {
     @State private var uploading = false
     @State private var creating = false
     @State private var failure: String?
+    /// The relay wants a sign-in and the signer app is being asked (`GroupCreateSignIn`).
+    @State private var askingSigner = false
     /// The group was made but its details weren't taken.
     @State private var partial: (ref: GroupRef, why: String)?
 
@@ -58,6 +60,11 @@ struct GroupCreateSheet: View {
                     }
                 }
                 GroupDetailsFields(details: $details, uploading: $uploading)
+                if creating, askingSigner {
+                    Section {
+                        Label(GroupCreateSignIn.asking, systemImage: "signature")
+                    }
+                }
                 if let failure {
                     Section {
                         Label(failure, systemImage: "exclamationmark.circle.fill").foregroundColor(.red)
@@ -102,10 +109,14 @@ struct GroupCreateSheet: View {
 
     private func create() {
         creating = true
+        askingSigner = false
         failure = nil
         Task {
-            let result = await groups.createGroup(relay: relay, details: details)
+            // What was typed stays in the sheet whatever the outcome.
+            let result = await groups.createGroup(relay: relay, details: details,
+                                                  onAskSigner: { askingSigner = true })
             creating = false
+            askingSigner = false
             switch result {
             case .created(let ref): finish(ref)
             case .createdWithoutDetails(let ref, let why): partial = (ref, why)

@@ -276,6 +276,17 @@ class WebSocketClient: NSObject, ObservableObject, @unchecked Sendable {
         return closedAwaitsSignIn("CLOSED", RelayAuthState.subId(text, prefix: "[\"CLOSED\","))
     }
 
+    /// A group Create tap: sign in for refused event `id`, asking the signer
+    /// app once (`RelayAuthLink.signInForRefused`). True when it started.
+    func signInForRefused(_ id: String) -> Bool {
+        stateQueue.sync { auth }?.signInForRefused(id) ?? false
+    }
+
+    /// Where this socket's sign-in stands (`RelayAuthState.signInProgress`).
+    var signInProgress: RelayAuthState.SignInProgress {
+        stateQueue.sync { auth }?.signInProgress ?? .none
+    }
+
     /// The caller gave up on event `id`: a later accepted sign-in must not
     /// send it again (RelayAuthLink.forget).
     func forgetAuthRetry(_ id: String) {

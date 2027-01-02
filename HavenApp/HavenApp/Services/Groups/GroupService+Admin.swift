@@ -19,7 +19,9 @@ extension GroupService {
 
     /// Makes a group on `relay`: a 9007, then a full 9002 with `details`.
     /// The group joins the account's list only once the relay took the 9007.
-    func createGroup(relay: String, details: GroupAdmin.Details) async -> CreateResult {
+    /// `onAskSigner`: the relay wants a sign-in and the signer app is being
+    /// asked for it (`GroupService+CreateSignIn`); the sheet says so.
+    func createGroup(relay: String, details: GroupAdmin.Details, onAskSigner: (() -> Void)? = nil) async -> CreateResult {
         guard canSign else { return .failed(Self.readOnly) }
         let ref: GroupRef
         switch GroupRef.make(relay: relay, groupId: GroupAdmin.newGroupId(), allowLoopbackWS: Self.allowLoopback) {
@@ -39,7 +41,8 @@ extension GroupService {
                 closeIdleSockets()
             }
         }
-        let made = await publishAction(kind: GroupAdmin.createGroupKind, tags: GroupAdmin.createTags(ref), ref: ref)
+        let made = await publishAction(kind: GroupAdmin.createGroupKind, tags: GroupAdmin.createTags(ref), ref: ref,
+                                       onAskSigner: onAskSigner ?? {})
         guard gen == generation else { return .failed(Self.accountChanged) }
         guard made == .sent else { return .failed(Self.why(made)) }
 
