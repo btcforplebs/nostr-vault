@@ -32,6 +32,7 @@ extension BlossomService {
     /// system woke from sleep (gracefulRestart enforces coalescing, a
     /// cooldown, and the post-wake grace window).
     func uploadToLocalWithRecovery(source: UploadSource, sha256: String, contentType: String, authBase64: String? = nil) async -> URL? {
+        await forgetAutoMirrorSavedUnlessAutomatic(sha256)
         // Flags and a real HTTP answer: a relay that reads as running but
         // lost its socket in the background goes straight to the restart.
         var relayReady = await RelayProcessManager.shared.ensureRelayServing()

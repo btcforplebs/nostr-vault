@@ -48,6 +48,6 @@ enum AutoMirrorOnOpen {
                                        lastRun: AutoMirrorSchedule.lastRun(started: VaultHistory.lastMediaImportStart,
                                                                            finished: VaultHistory.lastMediaImport),
                                        now: Date()) else { return }
-        MirrorService.shared.runMirror(configService: config, nostrService: .shared)
+        MirrorService.shared.runMirror(configService: config, nostrService: .shared, automatic: true)
     }
 }

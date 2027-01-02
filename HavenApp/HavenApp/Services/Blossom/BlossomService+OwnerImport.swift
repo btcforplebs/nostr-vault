@@ -13,6 +13,7 @@ extension BlossomService {
     /// this app can call it (it is not an HTTP route). A `.data` source goes
     /// through a temp file, deleted afterwards.
     func importToOwnVaultInProcess(source: UploadSource, sha256: String, contentType: String) async -> Bool {
+        await forgetAutoMirrorSavedUnlessAutomatic(sha256)
         let relayReady = await RelayProcessManager.shared.ensureRelayServing()
         guard relayReady else {
             logger.error("importToOwnVaultInProcess: relay not serving")

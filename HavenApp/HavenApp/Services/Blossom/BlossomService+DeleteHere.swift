@@ -147,6 +147,11 @@ extension BlossomService {
 
     /// An explicit Save to Vault of `sha256`: it may come back.
     func clearRemovedHere(_ sha256: String) async {
-        DeviceRemovedStore.shared.remove(sha256, relayDataDir: await removedHereDir())
+        let dir = await removedHereDir()
+        DeviceRemovedStore.shared.remove(sha256, relayDataDir: dir)
+        #if os(iOS)
+        // Saved on purpose: never offered when Auto-Mirror is turned off.
+        AutoMirrorSavedStore.shared.forget([sha256], relayDataDir: dir)
+        #endif
     }
 }
