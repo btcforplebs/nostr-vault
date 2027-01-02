@@ -226,14 +226,16 @@ extension GroupService {
     /// Signs a moderation event (a leave, an admin's 9002) and waits for the
     /// relay's OK: sent, or failed with its reason, no connection, or no
     /// answer in time. A failed one is withdrawn so it can't go out later.
-    func publishAction(kind: Int, tags: [[String]], ref: GroupRef) async -> GroupSend.State {
-        await publishAction(kind: kind, ref: ref) { tags }
+    /// `onAskSigner`: only a Create tap passes it (`GroupService+CreateSignIn`).
+    func publishAction(kind: Int, tags: [[String]], ref: GroupRef, onAskSigner: (() -> Void)? = nil) async -> GroupSend.State {
+        await publishAction(kind: kind, ref: ref, onAskSigner: onAskSigner) { tags }
     }
 
     /// The same, with the tags built only once it is this event's turn
     /// (after the one-per-second wait), so a 9002 starts from the newest
     /// 39000 (`GroupService+Admin.publishEdit`). nil tags: not sent.
-    func publishAction(kind: Int, ref: GroupRef, tags build: () -> [[String]]?) async -> GroupSend.State {
+    func publishAction(kind: Int, ref: GroupRef, onAskSigner: (() -> Void)? = nil,
+                       tags build: () -> [[String]]?) async -> GroupSend.State {
         guard canSign else { return .failed(Self.readOnly) }
         let gen = generation
         let moderation = GroupAdmin.isModerationKind(kind)
@@ -263,7 +265,9 @@ extension GroupService {
             pendingLeaves[event.id] = PendingLeave(ref: ref, machine: GroupSend(eventId: event.id,
                                                                                 duplicateIsSent: kind != GroupAdmin.createGroupKind),
                                                    frame: frame,
-                                                   continuation: continuation)
+                                                   continuation: continuation,
+                                                   signIn: onAskSigner == nil ? nil : GroupCreateSignIn(),
+                                                   onAskSigner: onAskSigner)
             if !socket(for: ref.relayURL).publish(frame) {
                 finishLeave(event.id) { $0.disconnected() }
                 return
@@ -271,6 +275,8 @@ extension GroupService {
             Task { @MainActor [weak self] in
                 try? await Task.sleep(nanoseconds: UInt64(GroupSend.deadline * 1_000_000_000))
                 guard let self, gen == self.generation else { return }
+                // The signer was asked: `waitForSignIn` ends it instead.
+                if self.pendingLeaves[event.id]?.signIn?.asked == true { return }
                 self.finishLeave(event.id) { $0.expire() }
             }
         }
@@ -309,6 +315,7 @@ extension GroupService {
             finishJoin(id) { $0.record(answer, willResend: resend) }
         } else if let p = pendingLeaves[id] {
             guard GroupRouting.owns(p.ref, socket.url) else { return }
+            if askSignerForCreate(id, answer: answer, willResend: resend, on: socket) { return }
             finishLeave(id) { $0.record(answer, willResend: resend) }
         } else if var m = machines[id], let item = outgoing[id], GroupRouting.owns(item.ref, socket.url) {
             let next = m.record(answer, willResend: resend)

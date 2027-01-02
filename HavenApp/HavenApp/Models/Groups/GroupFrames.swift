@@ -245,6 +245,13 @@ struct GroupSend: Equatable {
         state = .failed(Self.timedOut)
         return state
     }
+
+    /// Ended by the caller with its own reason (a create's sign-in, `GroupCreateSignIn`).
+    mutating func fail(_ why: String) -> State? {
+        guard state == .sending else { return nil }
+        state = .failed(why)
+        return state
+    }
 }
 
 /// A join (kind 9021): joined only once the relay both took the request and
