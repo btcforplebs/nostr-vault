@@ -447,6 +447,10 @@ final class MeshCopyV2Service: ObservableObject {
         starting = true
         triedAt = Self.now
         defer { starting = false }
+        // Off on purpose: a copy never turns the vault back on.
+        if RelayProcessManager.shared.isOffByChoice {
+            return .relayNotRunning
+        }
         if !RelayProcessManager.shared.isRunning, RelayProcessManager.shared.state != .booting {
             RelayProcessManager.shared.startRelay(config: ConfigService.shared.config)
         }

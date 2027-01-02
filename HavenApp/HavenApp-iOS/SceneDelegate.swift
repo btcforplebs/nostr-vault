@@ -29,8 +29,10 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         // ensureRelayRunning) never does. Through RelayProcessManager, never
         // StartRelayC directly: it keeps isRunning/isBooting right.
         // ContentView.onAppear's start then finds it booting and does nothing.
+        // "Start Vault Automatically" off: it stays off (VaultOffChoice).
         if ConfigService.shared.config.hasCompletedSetup,
-           RelayProcessManager.shared.state == .idle {
+           RelayProcessManager.shared.state == .idle,
+           !RelayProcessManager.shared.isOffByChoice {
             RelayProcessManager.shared.startRelayAtLaunch(config: ConfigService.shared.config)
         }
 

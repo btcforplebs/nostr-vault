@@ -72,6 +72,13 @@ extension BlossomService {
         // which will fail the same way but keeps the failure local.
         let auth = await makeUploadAuth(sha256: sha256)
 
+        // The owner turned the vault off: no local step and no restart, the
+        // file goes straight to the outside servers.
+        if await MainActor.run(body: { RelayProcessManager.shared.isOffByChoice }) {
+            return await uploadWithVaultOff(source: source, sha256: sha256, contentType: contentType,
+                                            skipOutsideServers: skipOutsideServers, authBase64: auth, use: use, progress: progress)
+        }
+
         // Step 1: Upload to local Blossom first (with restart recovery)
         guard await uploadToLocalWithRecovery(source: source, sha256: sha256, contentType: contentType, authBase64: auth) != nil else {
             logger.error("uploadAndMirror: failed to upload to local relay after recovery attempt")

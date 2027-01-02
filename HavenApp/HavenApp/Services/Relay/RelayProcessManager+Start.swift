@@ -20,6 +20,7 @@ extension RelayProcessManager {
     }
 
     func startRelay(config: HavenConfig, isRetry: Bool = false) {
+        noteStarted()
         enqueueLifecycle { [weak self] in
             await self?.performStart(config: config, isRetry: isRetry)
         }
@@ -34,6 +35,7 @@ extension RelayProcessManager {
     /// (seconds), so that start stays queued; other mesh Vaults are dialed
     /// after the start (DesktopVaultsLogic.MeshDial).
     func startRelayAtLaunch(config: HavenConfig) {
+        noteStarted()
         guard LaunchStart.startsNow(chainBusy: lifecyclePending > 0,
                                     draining: RelayDrainingC() == 1,
                                     meshDial: Self.needsMeshDial(config)) else {

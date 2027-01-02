@@ -24,6 +24,10 @@ extension BlossomService {
         case vaultDidNotTake
         /// Never reached this device's relay.
         case notSavedOnDevice
+        /// The vault is off on purpose, so nothing was stored here, and no
+        /// outside server took it (`noServer`: none is set up). The file
+        /// stays in the post for another try.
+        case vaultOff(noServer: Bool)
 
         /// Whether an outside server may have the blob. One that never
         /// answered can still have taken it.
@@ -31,6 +35,7 @@ extension BlossomService {
             switch self {
             case .hosted: return true
             case .savedOnDevice(let tried): return !tried.isEmpty
+            case .vaultOff(let noServer): return !noServer
             case .noOutsideServer, .homeServersOnly, .vaultDidNotTake, .notSavedOnDevice: return false
             }
         }

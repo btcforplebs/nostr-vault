@@ -25,6 +25,11 @@ class RelayProcessManager: ObservableObject {
     @Published var state: RelayState = .idle
     @Published var isRunning = false
     @Published var isBooting = false
+    /// The owner pressed Stop; nothing starts the vault again on its own
+    /// until they (or a new launch with auto-start on) start it (VaultOffChoice).
+    var stoppedByOwner = false
+    /// Something started the vault in this process.
+    var startedThisSession = false
     @Published var isWotSyncing = false
     /// The relay has logged "subscribing to inbox" this run. With a warm WoT
     /// cache that line comes BEFORE "listening at" (boot done), so boot-done

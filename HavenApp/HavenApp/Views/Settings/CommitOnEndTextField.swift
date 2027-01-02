@@ -8,17 +8,20 @@ struct CommitOnEndTextField: View {
     @EnvironmentObject private var configService: ConfigService
     @EnvironmentObject private var relayManager: RelayProcessManager
     private let title: String
+    /// Shown inside the empty field; nil keeps the platform's default.
+    private let prompt: String?
     @Binding private var text: String
     @State private var draft = ""
     @FocusState private var isFocused: Bool
 
-    init(_ title: String, text: Binding<String>) {
+    init(_ title: String, text: Binding<String>, prompt: String? = nil) {
         self.title = title
+        self.prompt = prompt
         self._text = text
     }
 
     var body: some View {
-        TextField(title, text: $draft)
+        TextField(title, text: $draft, prompt: prompt.map { Text($0) })
             .focused($isFocused)
             .onSubmit { commit() }
             .onChange(of: isFocused) { _, focused in

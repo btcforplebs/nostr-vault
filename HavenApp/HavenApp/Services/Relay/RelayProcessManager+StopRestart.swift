@@ -20,6 +20,11 @@ extension RelayProcessManager {
         if let inflight = inFlightRestart {
             return await inflight.value
         }
+        // Off on purpose: no restart brings it back (uploads, mesh, FIPS).
+        if isOffByChoice {
+            logStore.append(LogEntry(timestamp: Date(), level: "INFO", message: "Restart skipped: the vault is off by choice"))
+            return false
+        }
         if let last = lastRestartFinished, Date().timeIntervalSince(last) < Self.restartCooldown {
             logStore.append(LogEntry(timestamp: Date(), level: "WARN", message: "Automatic restart suppressed (cooldown) — waiting for relay readiness instead"))
             return await ensureRelayServing(timeout: 10.0)
