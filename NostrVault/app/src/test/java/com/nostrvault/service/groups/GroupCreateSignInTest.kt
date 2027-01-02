@@ -195,4 +195,29 @@ class GroupCreateSignInTest {
         assertEquals(listOf(9007), signed)
         assertTrue(g.entries.value.isEmpty())
     }
+
+    @Test fun cancelAfterSendBeforeTheRefusalNeverAsks() = runTest(scheduler) {
+        g.start(); runCurrent()
+        val result = async { g.admin.create(relayUrl, details, onAskingSigner = { asked++ }) }
+        runCurrent()
+        assertEquals(listOf(9007), signed)
+        result.cancel(); runCurrent()
+        authRequired(1); runCurrent()
+        assertTrue("no signer ask", asks.isEmpty())
+        assertEquals(0, asked)
+        assertEquals("withdrawn: no resend", listOf(id(1)), relay().forgotten)
+        advanceTimeBy(GroupAdmin.SIGN_IN_WAIT_MS + 1); runCurrent()
+        assertEquals("no 9002", listOf(9007), signed)
+        assertTrue("no group", g.entries.value.isEmpty())
+    }
+
+    @Test fun cancelAfterSendThenAcceptedStillFinishes() = runTest(scheduler) {
+        g.start(); runCurrent()
+        val result = async { g.admin.create(relayUrl, details) }
+        runCurrent()
+        result.cancel(); runCurrent()
+        ok(1); runCurrent(); advanceTimeBy(1_000); runCurrent(); ok(2); runCurrent()
+        assertEquals(listOf(9007, 9002), signed)
+        assertEquals(1, g.entries.value.size)
+    }
 }

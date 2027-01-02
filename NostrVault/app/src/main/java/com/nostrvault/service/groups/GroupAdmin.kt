@@ -37,6 +37,8 @@ class GroupAdmin internal constructor(private val g: GroupService) {
         val continuation: CancellableContinuation<GroupSend.State>,
         /** Set only for a Create's 9007: told when the signer is asked to sign in (see [answered]). */
         val onAskingSigner: (() -> Unit)? = null,
+        /** The Create tap it belongs to, so a Cancel before the refusal still stops it. */
+        val ticket: CreateTicket? = null,
     ) {
         /** The relay's answer timer, or the signer's while it is asked. */
         var timer: Job? = null
@@ -47,7 +49,7 @@ class GroupAdmin internal constructor(private val g: GroupService) {
     }
 
     /** One tap on Create, so Cancel (the screen closing) can stop it. */
-    private class CreateTicket {
+    internal class CreateTicket {
         var cancelled = false
         /** Its 9007, once sent. */
         var pendingId: String? = null
@@ -234,7 +236,7 @@ class GroupAdmin internal constructor(private val g: GroupService) {
         lastSignedAt[ref] = maxOf(lastSignedAt[ref] ?: 0, signed.event.createdAt)
         return suspendCancellableCoroutine { cont ->
             val id = signed.event.id
-            val p = Pending(ref, kind, GroupSend(id), signed.frame, cont, onAskingSigner)
+            val p = Pending(ref, kind, GroupSend(id), signed.frame, cont, onAskingSigner, ticket)
             pending[id] = p
             ticket?.pendingId = id
             if (!g.socket(ref.relayUrl).publish(signed.frame)) {
@@ -264,6 +266,11 @@ class GroupAdmin internal constructor(private val g: GroupService) {
      */
     private fun askSignerOnce(p: Pending, answer: GroupFrames.Answer.Ok): Boolean {
         if (p.onAskingSigner == null || p.signInAsked || !GroupFrames.isAuthRequired(answer.message)) return false
+        // Cancelled before the relay asked for a sign-in: never ask the signer; withdrawn below.
+        if (p.ticket?.cancelled == true) {
+            finish(p.machine.eventId) { GroupSend.State.Failed(CANCELLED) }
+            return true
+        }
         p.signInAsked = true
         val id = p.machine.eventId
         val gen = g.generation
