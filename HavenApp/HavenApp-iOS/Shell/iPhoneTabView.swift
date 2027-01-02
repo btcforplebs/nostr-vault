@@ -367,7 +367,7 @@ struct iPhoneTabView: View {
         }
         .background(DockSafeAreaInset(bottom: rootDockInset))
         .onAppear {
-            if configService.config.hasCompletedSetup && relayManager.state == .idle {
+            if configService.config.hasCompletedSetup && relayManager.state == .idle && !relayManager.isOffByChoice {
                 relayManager.startRelay(config: configService.config)
             }
         }

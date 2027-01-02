@@ -71,6 +71,18 @@ extension HavenConfig {
         }
     }
 
+    /// The address the vault card shows and copies: the web address only
+    /// while Public on the web is on. Off, the domain is listed nowhere and
+    /// may be long dead, so the card shows the address this device serves on.
+    var vaultCardAddress: String {
+        guard !isLocal, publicOnWeb == false else { return nostrURL }
+        #if os(macOS)
+        return "ws://127.0.0.1:\(relayPort)"
+        #else
+        return "wss://127.0.0.1:\(relayPort)"
+        #endif
+    }
+
     /// The relay to name in a tag's relay hint for other clients: this relay
     /// when the world can reach it, otherwise none. A loopback or home-network
     /// address points every other client at itself, or at nothing.

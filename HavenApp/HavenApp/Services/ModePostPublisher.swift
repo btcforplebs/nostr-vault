@@ -88,6 +88,8 @@ enum ModePostPublisher {
             throw PublishError.upload(MediaUploadOutcomeMessage.vaultDidNotTake)
         case .notSavedOnDevice:
             throw PublishError.upload(MediaUploadOutcomeMessage.notSavedOnDevice)
+        case .vaultOff(let noServer):
+            throw PublishError.upload(MediaUploadOutcomeMessage.vaultOff(noServer: noServer))
         }
     }
 

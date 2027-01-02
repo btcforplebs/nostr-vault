@@ -130,6 +130,16 @@ enum MediaUploadOutcomeMessage {
     static let vaultDidNotTake =
         "Your post wasn't sent: your mobile or desktop vault didn't take the photo. Check that it is on and Nostr Vault is open on it, then post again."
 
+    /// The vault is off on purpose and no outside media server is set up.
+    static let vaultOffNoServer =
+        "Your post wasn't sent, but your photo is still here. Your vault is off and no outside media server is set up. Turn your vault on, or add a server in Settings → Media Servers, then post again."
+
+    /// The vault is off on purpose and no media server took the file.
+    static let vaultOffNotTaken =
+        "Your post wasn't sent, but your photo is still here. Your vault is off and no media server took the photo. Post again to retry, or turn your vault on so the post can wait for a server."
+
+    static func vaultOff(noServer: Bool) -> String { noServer ? vaultOffNoServer : vaultOffNotTaken }
+
     /// The blob never reached this device's own relay.
     static let notSavedOnDevice =
         "Your post wasn't sent: the photo couldn't be saved on this device. Try again in a moment."

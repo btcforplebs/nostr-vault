@@ -284,7 +284,7 @@ struct VaultDashboardView: View {
     private var addressButton: some View {
         Button(action: copyAddress) {
             HStack(spacing: 5) {
-                Text(config.nostrURL)
+                Text(config.vaultCardAddress)
                     .font(.appSystem(size: 11, design: .monospaced))
                     .lineLimit(1)
                     .truncationMode(.middle)
@@ -296,7 +296,7 @@ struct VaultDashboardView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Text("Vault address"))
-        .accessibilityValue(Text(config.nostrURL))
+        .accessibilityValue(Text(config.vaultCardAddress))
         .accessibilityHint(Text("Copies the address"))
         .tutorialAnchor(TutorialContent.relayAddress)
         .id(TutorialContent.relayAddress)
@@ -314,7 +314,7 @@ struct VaultDashboardView: View {
                     Label("Restart", systemImage: "arrow.clockwise")
                 }
                 Button(role: .destructive) {
-                    relayManager.stopRelay()
+                    relayManager.stopByOwner()
                 } label: {
                     Label("Stop", systemImage: "stop.fill")
                 }
@@ -349,9 +349,9 @@ struct VaultDashboardView: View {
     private func copyAddress() {
         #if os(macOS)
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(config.nostrURL, forType: .string)
+        NSPasteboard.general.setString(config.vaultCardAddress, forType: .string)
         #else
-        UIPasteboard.general.string = config.nostrURL
+        UIPasteboard.general.string = config.vaultCardAddress
         #endif
         withAnimation(Motion.control) { didCopyAddress = true }
         Task {

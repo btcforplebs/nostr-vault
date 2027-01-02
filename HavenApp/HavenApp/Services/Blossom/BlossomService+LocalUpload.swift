@@ -33,6 +33,11 @@ extension BlossomService {
     /// cooldown, and the post-wake grace window).
     func uploadToLocalWithRecovery(source: UploadSource, sha256: String, contentType: String, authBase64: String? = nil) async -> URL? {
         await forgetAutoMirrorSavedUnlessAutomatic(sha256)
+        // Off on purpose: not stored here, and the vault stays off.
+        if await MainActor.run(body: { RelayProcessManager.shared.isOffByChoice }) {
+            logger.info("uploadToLocalWithRecovery: vault is off by choice, not starting it")
+            return nil
+        }
         // Flags and a real HTTP answer: a relay that reads as running but
         // lost its socket in the background goes straight to the restart.
         var relayReady = await RelayProcessManager.shared.ensureRelayServing()

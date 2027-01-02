@@ -9,14 +9,7 @@ struct MacRelayDomainSettingsView: View {
         Form {
             // MARK: - Domain
             Section {
-                CommitOnEndTextField("relay.yourdomain.com", text: Binding(
-                    get: { configService.config.relayURL },
-                    // Listed: the public lists change with it (OwnDomainListing).
-                    set: { OwnDomainListing.shared.setAddress($0) }
-                ))
-                    .font(.system(.body, design: .monospaced))
-                    .autocorrectionDisabled()
-                    .textFieldStyle(.roundedBorder)
+                MacRelayAddressField()
                 OwnDomainNotice()
 
                 if !configService.config.sanitizedRelayURL.isEmpty {

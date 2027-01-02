@@ -232,7 +232,8 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     /// the catch-up request below reaches no relay for the entire background window
     /// whenever the app wasn't just backgrounded but fully quit.
     private static func ensureRelayRunning(maxBootWaitSeconds: Int) async {
-        if !RelayProcessManager.shared.isRunning {
+        // Off on purpose (Stop, or auto-start off): a wake never starts it.
+        if !RelayProcessManager.shared.isRunning, !RelayProcessManager.shared.isOffByChoice {
             RelayProcessManager.shared.startRelay(config: ConfigService.shared.config)
         }
         var waited = 0

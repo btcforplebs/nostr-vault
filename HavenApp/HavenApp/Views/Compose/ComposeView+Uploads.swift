@@ -205,6 +205,8 @@ extension ComposeView {
             fail(id, MediaUploadOutcomeMessage.vaultDidNotTake)
         case .notSavedOnDevice:
             fail(id, MediaUploadOutcomeMessage.notSavedOnDevice)
+        case .vaultOff(let noServer):
+            fail(id, MediaUploadOutcomeMessage.vaultOff(noServer: noServer))
         }
     }
 

@@ -49,6 +49,18 @@ struct PublicOnWebSettingsView: View {
                 } footer: {
                     Text("Needs your own domain and a tunnel. On: your domain goes in your relay list and DM inbox now, after your other Vaults, so other apps can reach this vault. Your other Macs can be public too. Turning it off takes it out of both now. A tunnel you started keeps running until you stop it.")
                 }
+                // Off, the old address still names this vault on its card and
+                // in media links: it stays here to change or clear.
+                if !isOn {
+                    Section {
+                        MacRelayAddressField()
+                            .disabled(isSwitching)
+                    } header: {
+                        Text("Relay address")
+                    } footer: {
+                        Text("Not listed while this is off. Clear it if you no longer use this domain.")
+                    }
+                }
             }
             .warmFormBackground()
             .groupedFormStyleCompat()
