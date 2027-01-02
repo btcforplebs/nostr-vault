@@ -17,9 +17,17 @@ final class GroupCreateSignInTests: XCTestCase {
         func add(_ s: String) { lock.lock(); _frames.append(s); lock.unlock() }
     }
 
-    /// `signs`: the signer's answer (nil declines); `hangs`: it never answers.
+    private final class Flag: @unchecked Sendable {
+        private let lock = NSLock()
+        private var on = false
+        var value: Bool { lock.lock(); defer { lock.unlock() }; return on }
+        func set(_ v: Bool) { lock.lock(); on = v; lock.unlock() }
+    }
+
+    /// `signs`: the signer's answer (nil declines); `signsWhen` overrides it
+    /// and can change between taps; `hangs`: it never answers.
     private func link(signsSilently: Bool = false, own isOwn: Bool = true, signs: Bool = true,
-                      hangs: Bool = false) -> (RelayAuthLink, Wire, Wire) {
+                      signsWhen: Flag? = nil, hangs: Bool = false) -> (RelayAuthLink, Wire, Wire) {
         let responder = RelayAuthResponder()
         responder.update(.init(account: me, ownKeys: isOwn ? [RelayStatusBook.key(own)] : [],
                                signsSilently: signsSilently, canSign: true))
@@ -27,7 +35,7 @@ final class GroupCreateSignInTests: XCTestCase {
         responder.install(signer: { _, challenge, _ in
             asked.add(challenge)
             if hangs { try? await Task.sleep(nanoseconds: 60_000_000_000) }
-            return signs ? ("auth-1", "[\"AUTH\",{\"id\":\"auth-1\"}]") : nil
+            return (signsWhen?.value ?? signs) ? ("auth-1", "[\"AUTH\",{\"id\":\"auth-1\"}]") : nil
         })
         let wire = Wire()
         let link = RelayAuthLink(responder: responder, recorder: RelayStatusRecorder()) { wire.add($0) }
@@ -87,6 +95,47 @@ final class GroupCreateSignInTests: XCTestCase {
         XCTAssertTrue(wire.frames.isEmpty, "no AUTH and no resend")
         XCTAssertEqual(GroupCreateSignIn.verdict(.notSigned, elapsed: 2, settled: 0), GroupCreateSignIn.needed)
         XCTAssertFalse(link.signInForRefused("c1"), "the same tap doesn't ask again")
+    }
+
+    /// The relay's connection stays open between taps (the account has
+    /// another group there). After a decline the next Create tap asks again,
+    /// and once approved its create goes out once more (Tron, #4561).
+    func testSecondTapAfterDeclineAsksAgainOnTheSameConnection() {
+        let signs = Flag()
+        let (link, wire, asked) = link(signsWhen: signs)
+        refused(link)
+        XCTAssertTrue(link.signInForRefused("c1"))
+        waitFor("declined") { link.signInProgress == .notSigned }
+        link.forget("c1") // the first tap failed: its create is withdrawn
+
+        signs.set(true)
+        let second = "[\"EVENT\",{\"id\":\"c2\",\"kind\":9007,\"content\":\"\"}]"
+        link.sent(second)
+        link.receive("[\"OK\",\"c2\",false,\"auth-required: must authenticate before creating a group\"]")
+        XCTAssertFalse(link.awaitsRetry("c2"), "nobody signs in by themselves")
+        XCTAssertTrue(link.signInForRefused("c2"), "the second tap asks the signer again")
+        waitFor("AUTH sent") { wire.frames.first?.hasPrefix("[\"AUTH\"") == true }
+        XCTAssertEqual(asked.frames.count, 2, "one ask per tap")
+        XCTAssertFalse(link.signInForRefused("c2"), "never twice on the same tap")
+        link.receive("[\"OK\",\"auth-1\",true,\"\"]")
+        XCTAssertEqual(wire.frames, ["[\"AUTH\",{\"id\":\"auth-1\"}]", second], "only the second create goes out, once")
+    }
+
+    /// A relay that turned the sign-in itself down isn't asked again on that connection.
+    func testRelayRefusedSignInIsNotAskedAgainOnThatConnection() {
+        let (link, wire, asked) = link()
+        refused(link)
+        XCTAssertTrue(link.signInForRefused("c1"))
+        waitFor("AUTH sent") { !wire.frames.isEmpty }
+        link.receive("[\"OK\",\"auth-1\",false,\"restricted: not today\"]")
+        XCTAssertEqual(link.signInProgress, .refused)
+        link.forget("c1")
+        link.sent("[\"EVENT\",{\"id\":\"c2\",\"kind\":9007,\"content\":\"\"}]")
+        link.receive("[\"OK\",\"c2\",false,\"auth-required: must authenticate before creating a group\"]")
+        XCTAssertFalse(link.signInForRefused("c2"))
+        Thread.sleep(forTimeInterval: 0.1)
+        XCTAssertEqual(asked.frames.count, 1)
+        XCTAssertEqual(wire.frames.count, 1, "only the first AUTH")
     }
 
     func testSignerNeverAnswers() {

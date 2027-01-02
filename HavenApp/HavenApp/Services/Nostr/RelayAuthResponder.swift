@@ -646,7 +646,11 @@ struct RelayAuthState {
         case .accepted:
             phase = .done(refused: true)
             return .giveUp("still refused after sign-in: \(reason)", byRelay: true)
-        case .done:
+        case .done(let refused):
+            // The signer didn't sign (the relay never said no): held as in
+            // Idle, so the next Create tap can ask again on this connection
+            // (Tron, #4561). A relay that refused the sign-in isn't asked again.
+            if !refused, !waiting.contains(id) { waiting.append(id); unread.insert(id) }
             return .none
         case .idle, .signing, .sent:
             if !waiting.contains(id) { waiting.append(id) }
