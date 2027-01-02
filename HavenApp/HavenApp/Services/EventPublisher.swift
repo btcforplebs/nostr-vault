@@ -34,19 +34,17 @@ enum EventPublisher {
     /// Returns the updated tags array.
     static func appendClientTag(to tags: [[String]], kind: Int) -> [[String]] {
         guard kind == 1 || kind == NIP10Thread.commentKind, !tags.contains(where: { $0.first == "client" }) else { return tags }
-        var result = tags
+        return tags + [["client", clientName]]
+    }
+
+    /// This app's name in a "client" tag: posts (`appendClientTag`) and
+    /// follow lists (`ListMerge.withClientTag`).
+    static var clientName: String {
         #if os(iOS)
-        let clientName: String
-        if UIDevice.current.userInterfaceIdiom == .pad {
-            clientName = "Nostr Vault on iPadOS"
-        } else {
-            clientName = "Nostr Vault on iOS"
-        }
+        return UIDevice.current.userInterfaceIdiom == .pad ? "Nostr Vault on iPadOS" : "Nostr Vault on iOS"
         #else
-        let clientName = "Nostr Vault on MacOS"
+        return "Nostr Vault on MacOS"
         #endif
-        result.append(["client", clientName])
-        return result
     }
 
     // MARK: - Go Backend Signing
