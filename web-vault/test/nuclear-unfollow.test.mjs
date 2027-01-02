@@ -6,6 +6,7 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import { generateSecretKey, getPublicKey, finalizeEvent } from "nostr-tools/pure"
 import { pool } from "../src/net/pool.js"
+import { CLIENT_NAME } from "../src/net/client-tag.js"
 import { followersOfAmong, warningsFor, pickedOf, cutTags, nuclearUnfollow, undoNuclear, DOUBLE_WARN_AT } from "../src/net/nuclear-unfollow.js"
 
 const SK = generateSecretKey(), ME = getPublicKey(SK)
@@ -61,7 +62,7 @@ test("nuclear unfollow: newest list as base, backup saved before signing, one li
   ctx.signer.signEvent = async t => { order.push("sign"); return signer(t) }
   const r = await nuclearUnfollow({ ctx, target: X, remove: new Set([P(2), P(4), X, P(77)]), store: s, ask, publish, onBackup: b => order.push(`backup:${b.id === newest.id}`) })
   assert.deepEqual(order, ["backup:true", "sign", "publish"], "backup saved first, then one signature, one publish")
-  assert.deepEqual(r.event.tags, [["p", P(1)], ["p", P(3)], ["t", "keep-me"]])
+  assert.deepEqual(r.event.tags, [["p", P(1)], ["p", P(3)], ["t", "keep-me"], ["client", CLIENT_NAME]], "and it says it was made here")
   assert.equal(r.event.content, CONTENT, "content exactly as it was")
   assert.equal(r.event.created_at >= newest.created_at + 1, true)
   assert.deepEqual(r.removed, [P(2), P(4), X], "P(77) isn't in the list: ignored, not invented")
@@ -109,7 +110,7 @@ test("a big cut the user checked is allowed: the size rule guards the base, not 
   const ctx = ctxWith({ follows: pks.map(P) })
   const remove = new Set(pks.slice(0, 30).map(P))
   const r = await nuclearUnfollow({ ctx, target: X, remove, store: memStore(), ask: async () => ({ events: [newest], answered: true }), publish: (u, ev) => sendOk(u) })
-  assert.equal(r.event.tags.length, 10)
+  assert.equal(r.event.tags.length, 11, "10 follows and the client tag")
 })
 
 test("undo: the backup goes back as your follow list, only while the cut is still your newest", async t => {

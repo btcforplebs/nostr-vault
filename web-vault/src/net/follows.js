@@ -10,6 +10,7 @@ import { firstTaken } from "./actions.js"
 import { followError } from "./follow-failure.js"
 import { refreshOwnRelays } from "./own-relay-refresh.js"
 import { inTurn, timedSigner } from "./in-turn.js"
+import { withOwnClientTag } from "./client-tag.js"
 
 /** The one index relay that may stand in as a one-relay account's second answer (followListKnown). */
 export const INDEX_RELAY = "wss://purplepag.es"
@@ -249,9 +250,11 @@ async function changeFollow({ vault, signer, pubkey, target, follow, readRelays,
 
 /**
  * Sign `template` (a kind 3), send it to the write relays, then store it in Haven's outbox. Throws when it can't be
- * signed, no network relay took it, or Haven refused it. -> { event, taken: the first network relay's URL, settled }
+ * signed, no network relay took it, or Haven refused it. The list goes out with this app's client tag in place of the
+ * last app's (withOwnClientTag). -> { event, taken: the first network relay's URL, settled }
  */
-export async function publishFollowList({ vault, signer, pubkey, template, writeRelays, publish = (urls, ev) => pool.publish(urls, ev) }) {
+export async function publishFollowList({ vault, signer, pubkey, template: given, writeRelays, publish = (urls, ev) => pool.publish(urls, ev) }) {
+  const template = { ...given, tags: withOwnClientTag(given.tags ?? []) }
   const tagged = (e, code) => Object.assign(e instanceof Error ? e : new Error(String(e)), { code })
   let signed
   try { signed = await signer.signEvent(template) } catch (e) { throw tagged(e, e?.cancelled ? "cancelled" : e?.appCode ? "app" : "signer") }
