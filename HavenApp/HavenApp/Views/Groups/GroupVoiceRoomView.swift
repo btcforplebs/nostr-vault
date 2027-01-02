@@ -12,6 +12,8 @@ struct GroupVoiceRoomView: View {
     #else
     static let joinedMutedLine = "You joined muted. Tap the microphone to talk."
     #endif
+    /// Your song plays into the room with your voice off (RoomVoiceMix).
+    static let musicMutedLine = "Your song is playing. Your mic is muted."
 
     let ref: GroupRef
     @ObservedObject private var groups = GroupService.shared
@@ -81,6 +83,12 @@ struct GroupVoiceRoomView: View {
         }
     }
 
+    /// The header line while nobody is talking.
+    private var idleLine: String {
+        guard session.muted && session.canToggleMute else { return "Nobody is talking" }
+        return music.isPlayingMine ? Self.musicMutedLine : Self.joinedMutedLine
+    }
+
     private var header: some View {
         VStack(spacing: 6) {
             Label("Voice room", systemImage: "waveform")
@@ -90,8 +98,7 @@ struct GroupVoiceRoomView: View {
                 // The same faces and line as the "in a room" bar.
                 HStack(spacing: 8) {
                     VoiceTalkingFaces(ref: ref, size: 28, line: $talkingLine)
-                    Text(talkingLine ?? (session.muted && session.canToggleMute
-                                         ? Self.joinedMutedLine : "Nobody is talking"))
+                    Text(talkingLine ?? idleLine)
                         .font(.appSystem(size: 13, weight: talkingLine == nil ? .regular : .semibold))
                         .foregroundColor(talkingLine == nil ? .secondary : .green)
                         .lineLimit(2)
