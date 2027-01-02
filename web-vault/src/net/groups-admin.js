@@ -4,6 +4,8 @@
 // once the relay's next 39000-39002 say so; a message delete also leaves the chat at once. Events: group-admin.js.
 // Apple twin: Services/Groups/GroupService+Admin.swift (Tory); Android: service/groups/GroupService+Admin.kt (Ted).
 import { groupAdminKit as K, groupRefOptions, ACCOUNT_CHANGED, NOT_SIGNED, READ_ONLY } from "./groups.js"
+import { allowSignerAsk } from "./relay-auth.js"
+import { AUTH_WAIT } from "./dm-read-auth.js"
 import { GROUP_REF_ERRORS, groupKey, groupRef } from "./group-ref.js"
 import {
   ADMIN_KINDS, createTags, deleteGroupTags, deleteMessageTags, detailsOf, editTags, inviteTags, newGroupId, newInviteCode, removeMemberTags,
@@ -16,8 +18,10 @@ const lastSent = new Map()
 /** group key -> { at, details }: the last details this page's 9002 set, until the relay's 39000 catches up. */
 const sentDetails = new Map()
 
-/** Signs and publishes one admin event -> null when the relay took it, else why not. `strict`: `duplicate:` is a no. */
-async function act(ref, kind, tags, { strict = false } = {}) {
+/** Signs and publishes one admin event -> null when the relay took it, else why not. `strict`: `duplicate:` is a no.
+ *  `onAsk`: only a tap on Create passes it: a bunker account's signer may be asked once for this relay's sign-in
+ *  (relay-auth.js allowSignerAsk), and onAsk() runs when it is. */
+async function act(ref, kind, tags, { strict = false, onAsk = null } = {}) {
   if (!K.canSign()) return READ_ONLY
   const gen = K.gen()
   // One admin event per group per second (pastSecond): the second of two in one second would be lost to the tie.
@@ -27,7 +31,9 @@ async function act(ref, kind, tags, { strict = false } = {}) {
   const ev = await K.sign(kind, "", tags, gen)
   if (!ev) return gen === K.gen() ? NOT_SIGNED : ACCOUNT_CHANGED
   lastSent.set(groupKey(ref), ev.created_at)
-  const r = await K.publish(ref, ev, { strict })
+  const forget = onAsk ? allowSignerAsk(ev.id, ref.relay, onAsk) : () => {}
+  let r
+  try { r = await K.publish(ref, ev, { strict, extra: onAsk ? AUTH_WAIT.nip46 : 0 }) } finally { forget() }
   if (gen !== K.gen()) return ACCOUNT_CHANGED
   return r.state === "sent" ? null : r.reason
 }
@@ -43,9 +49,10 @@ async function pastSecond(at, sleep = ms => new Promise(r => setTimeout(r, ms)))
  * Makes a group on `relay`: a 9007, then a full 9002 with `details` ({ name, about, picture, closed }). The group joins
  * the account's rows only once the relay took the 9007. -> { state: "created", ref } | { state: "createdWithoutDetails",
  * ref, reason } (the relay made it but refused its details: it's on the rows, named by its id until an admin edits it)
- * | { state: "failed", reason }. `id` is for tests.
+ * | { state: "failed", reason }. `onAsk()`: the signer is being asked to sign in to `relay` (a bunker account; once per
+ * call). `id` is for tests.
  */
-export async function createGroup(relay, details, { id = newGroupId() } = {}) {
+export async function createGroup(relay, details, { id = newGroupId(), onAsk = () => {} } = {}) {
   if (!K.canSign()) return { state: "failed", reason: READ_ONLY }
   const checked = groupRef(relay, id, groupRefOptions())
   if (!checked.ref) return { state: "failed", reason: GROUP_REF_ERRORS[checked.error] ?? GROUP_REF_ERRORS.badRelay }
@@ -53,7 +60,7 @@ export async function createGroup(relay, details, { id = newGroupId() } = {}) {
   const release = K.hold(ref.relay)
   try {
     // A `duplicate:` is the id being taken (or a deleted group's), never our group: not created.
-    const made = await act(ref, ADMIN_KINDS.createGroup, createTags(ref), { strict: true })
+    const made = await act(ref, ADMIN_KINDS.createGroup, createTags(ref), { strict: true, onAsk })
     if (made) return { state: "failed", reason: made }
     if (gen !== K.gen()) return { state: "failed", reason: ACCOUNT_CHANGED }
     // Closed or private as asked: into the 10009's encrypted part at once, not the public tags until its 39000 lands.

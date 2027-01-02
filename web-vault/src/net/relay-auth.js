@@ -4,7 +4,8 @@
 //   look-up relay, never someone else's relay: a relay outside both lists is never signed in to here;
 // - with a key in the app (a browser extension or a key kept here) it is automatic;
 // - with a bunker (NIP-46) every sign-in is a prompt on the user's other device, so nothing is asked automatically.
-//   The relay is marked "asked" in relay-status.js and the Relays page offers `Sign in now` (signInNow).
+//   The relay is marked "asked" in relay-status.js and the Relays page offers `Sign in now` (signInNow). One other
+//   tap asks too: Create on a new group, for its own relay only (allowSignerAsk).
 //
 // The rule from dm-read-auth.js: one sign-in per connection, never a loop. One AUTH is tried per connection, whatever
 // the challenge, and shared by every REQ and EVENT on it; a REQ or EVENT the relay refused is sent once more after the
@@ -72,7 +73,7 @@ export const signedByAccountNow = ev => ev?.pubkey === me || (!me && !leftAccoun
 /** main.jsx: the account signed in now and its signer (null when signed out). A new account starts afresh. */
 export function setRelayAuth({ session: s = null, signer: g = null } = {}) {
   const pk = s?.pubkey ?? "", changed = pk !== me
-  if (changed) { if (me) leftAccount = true; lists = blankLists(); declined.clear(); held.clear(); heldPosts.clear(); withdrawn.clear() }
+  if (changed) { if (me) leftAccount = true; lists = blankLists(); declined.clear(); held.clear(); heldPosts.clear(); withdrawn.clear(); signerAsks.clear() }
   me = pk; session = s; signer = g
   if (!changed) return
   const dropped = new Set()
@@ -238,6 +239,8 @@ export function publishSignedIn(relay, event, send) {
     // A message's own sign-in is nostr-tools' (dms.js onauth), which knows only the plain wording.
     if (DM_KINDS.has(event?.kind)) throw isOwnRelay(relay.url) ? new Error(plainReason(err.message)) : err
     const url = norm(relay.url), mode = signInMode(url)
+    const ask = mode === "button" ? takeSignerAsk(event?.id, url) : null
+    if (ask) return askThenResend(relay, url, event, send, ask)
     if (mode === "button") { holdPost(url, event); relaySignIn(url, "asked", "tap Sign in now") }
     if (mode !== "auto" || declined.has(url)) throw err
     if (!(await signOnce(relay))) throw err
@@ -245,6 +248,40 @@ export function publishSignedIn(relay, event, send) {
     if (withdrawn.has(event?.id)) throw new Error(WITHDRAWN)
     return send(event)
   })
+}
+
+// A tap on Create (Logen 2027-01-02): a bunker account's 9007 may ask its signer once, on the group's own relay only,
+// then the 9007 goes out once more on the same connection; the same rule as `Sign in now`, for this one event. Nothing
+// else ever asks: a mark is for one event id and one relay, and it is used up by the first refusal, signed or not.
+// Apple: GroupService+Admin.swift; Android: GroupAdmin.kt. RESEARCH/NV_GROUP_CREATE_SIGNIN_AND_PICTURE_2027_01_02.md §1.
+const signerAsks = new Map() // event id -> { url, onAsk }
+/** What a create says when its signer didn't sign the sign-in (declined, or no answer in time). */
+export const CREATE_SIGN_IN_NEEDED = "This relay needs you to sign in first. Approve it in your signer app, then tap Create again."
+/** groups-admin.js, for the 9007 of a tap on Create: if `url` refuses `id` with auth-required, the signer is asked once
+ *  (`onAsk()` says so) and the event sent once more. -> forget(), called once the create's send has ended. */
+export function allowSignerAsk(id, url, onAsk) {
+  const key = norm(url)
+  if (!id || !key) return () => {}
+  const mark = { url: key, onAsk }
+  signerAsks.set(id, mark)
+  return () => { if (signerAsks.get(id) === mark) signerAsks.delete(id) }
+}
+function takeSignerAsk(id, url) {
+  const mark = id ? signerAsks.get(id) : null
+  if (!mark || mark.url !== url) return null
+  signerAsks.delete(id)
+  return mark
+}
+async function askThenResend(relay, url, event, send, ask) {
+  declined.delete(url) // the tap is the user asking, as `Sign in now` is
+  // An earlier tap's ask on this connection that the signer didn't sign sent no AUTH (relay.authPromise is unset), so
+  // this tap may ask again on it; one whose AUTH the relay refused can't be tried again on this connection.
+  const t = tries.get(relay)
+  if (t?.conn === relay.connectionPromise && t.who === me && !relay.authPromise && !(await t.p) && tries.get(relay) === t) tries.delete(relay)
+  try { ask.onAsk?.() } catch {}
+  if (!(await signOnce(relay))) throw new Error(relay.authPromise ? SIGN_IN_FAILED : CREATE_SIGN_IN_NEEDED)
+  if (withdrawn.has(event?.id)) throw new Error(WITHDRAWN)
+  return send(event)
 }
 
 function holdPost(url, event) {
@@ -293,5 +330,5 @@ export const heldPostSends = () => Promise.all(lastHeldPostSends)
 
 /** Tests: forget everything. */
 export function resetRelayAuth() {
-  setRelayAuth({}); me = ""; leftAccount = false; lists = blankLists(); declined.clear(); held.clear(); heldPosts.clear(); withdrawn.clear(); lastHeldPostSends = []; groupRelays = { pk: "", urls: new Set() }
+  setRelayAuth({}); me = ""; leftAccount = false; lists = blankLists(); declined.clear(); held.clear(); heldPosts.clear(); withdrawn.clear(); signerAsks.clear(); lastHeldPostSends = []; groupRelays = { pk: "", urls: new Set() }
 }

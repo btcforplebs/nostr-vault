@@ -960,8 +960,9 @@ const dropMessages = (g, ids) => { const n = g.messages.length; if (ids.length) 
 export const groupAdminKit = {
   canSign, sign, gen: () => S.gen, me: () => S.me, state: ref => S.groups.get(groupKey(ref)) ?? null,
   /** Publishes a signed admin event to `ref`'s relay -> { state: "sent" } | { state: "failed", reason }. `strict`: a
-   *  `duplicate:` is a refusal (pyramid answers a 9007 for an id it has, or had, with "duplicate: group already exists"). */
-  publish: (ref, ev, { strict = false } = {}) => run(ref.relay, ev, groupTimings.send, {
+   *  `duplicate:` is a refusal (pyramid answers a 9007 for an id it has, or had, with "duplicate: group already exists").
+   *  `extra` ms: more time to answer (a create's signer ask). */
+  publish: (ref, ev, { strict = false, extra = 0 } = {}) => run(ref.relay, ev, groupTimings.send + extra, {
     answered: r => strict && !r.ok && isDuplicate(r.message) ? { state: "failed", reason: relayReason(r.message) } : sendOutcome(r, ref),
     expire: () => ({ state: "failed", reason: TIMED_OUT }),
   }),
