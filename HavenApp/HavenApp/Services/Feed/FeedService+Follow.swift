@@ -64,9 +64,11 @@ extension FeedService {
             // Re-filter so the unfollowed author's notes disappear from the
             // Following feed immediately (the filter now excludes non-follows).
             recomputeFilteredNotes()
-            // Re-issue the live primary REQ so the relay stops streaming the
-            // unfollowed author's future notes.
-            resubscribePrimaryIfNeeded()
+            // The live REQ is left as it is: the filter hides their new
+            // notes, and a rollback then finds them still in it, with no
+            // second REQ (user report, 3.5.4). It drops them the next time
+            // the follow set is sent for another reason; a rollback after
+            // such a send re-sends (FollowRollbackResend).
             return .success(())
         }
     }
@@ -91,7 +93,11 @@ extension FeedService {
                 self.contactListPTags = rollback.pTags
                 self.followedPubkeys = rollback.pubkeys
                 self.recomputeFilteredNotes()
-                self.resubscribePrimaryIfNeeded()
+                // Not resubscribePrimaryIfNeeded: a failed follow's REQ still
+                // asks for everyone put back, and re-sending it reloaded the
+                // feed a second time for every failed tap (user report,
+                // 3.5.4, 2027-01-02). Only a relay that would miss someone.
+                self.resubscribePrimaryAfterRollback()
             }
             onFailure?(reason)
         }
@@ -186,7 +192,9 @@ extension FeedService {
                 }
             }
             guard let base else { return }
-            let tags = ListMerge.contactEdit(base: base.tags, before: before, after: attempted)
+            // Says it was made here, in place of another app's client tag.
+            let tags = ListMerge.withClientTag(ListMerge.contactEdit(base: base.tags, before: before, after: attempted),
+                                               name: EventPublisher.clientName)
             let basePeople = base.tags.filter { $0.count >= 2 && $0[0] == "p" }.count
             let people = tags.filter { $0.count >= 2 && $0[0] == "p" }.count
             guard ContactManager.mayPublish(tagCount: people, lastFetchedCount: basePeople,

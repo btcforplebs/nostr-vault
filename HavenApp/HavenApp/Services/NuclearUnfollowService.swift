@@ -64,7 +64,7 @@ enum NuclearUnfollowService {
             switch NuclearUnfollowPlan.newTags(base: list, removing: removing) {
             case .ready(let tags):
                 removed = NuclearUnfollowPlan.removedCount(base: list ?? [], tags: tags)
-                return .ready(tags: tags, content: newest?.content ?? "")
+                return .ready(tags: ListMerge.withClientTag(tags, name: EventPublisher.clientName), content: newest?.content ?? "")
             case .unchanged: return .unchanged
             case .refuse(let why): return .refuse(why)
             }
@@ -84,7 +84,8 @@ enum NuclearUnfollowService {
             guard let tags = NuclearUnfollowPlan.undoTags(newest: newest.map { FeedService.withUnsentTaps($0, owner: me) }, backup: backup.tags, removed: cut) else {
                 return .refuse("Your follow list couldn't be found, so nothing was changed.")
             }
-            return tags == newest?.tags ? .unchanged : .ready(tags: tags, content: newest?.content ?? backup.content)
+            return tags == newest?.tags ? .unchanged
+                : .ready(tags: ListMerge.withClientTag(tags, name: EventPublisher.clientName), content: newest?.content ?? backup.content)
         }
         return finish(outcome, removed: 0, backup: nil, cut: [])
     }
