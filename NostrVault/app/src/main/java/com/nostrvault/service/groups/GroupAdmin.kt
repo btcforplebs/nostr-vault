@@ -6,7 +6,9 @@ import com.nostrvault.data.model.groups.GroupInfo
 import com.nostrvault.data.model.groups.GroupList10009
 import com.nostrvault.data.model.groups.GroupRef
 import com.nostrvault.data.model.groups.GroupSend
+import com.nostrvault.service.RelayAuthResponder
 import kotlinx.coroutines.CancellableContinuation
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -32,7 +34,21 @@ class GroupAdmin internal constructor(private val g: GroupService) {
         val machine: GroupSend,
         val frame: String,
         val continuation: CancellableContinuation<GroupSend.State>,
-    )
+        /** Set only for a Create's 9007: told when the signer is asked to sign in (see [answered]). */
+        val onAskingSigner: (() -> Unit)? = null,
+    ) {
+        /** The relay's answer timer, or the signer's while it is asked. */
+        var timer: Job? = null
+        /** This tap already asked the signer: never a second time. */
+        var signInAsked = false
+    }
+
+    /**
+     * Asks the signer to sign in on the socket that refused a Create's 9007
+     * (RelayAuthResponder.signInFor); a seam for tests.
+     */
+    internal var signInFor: (String, String, (RelayAuthResponder.SignInFor) -> Unit) -> Boolean =
+        RelayAuthResponder::signInFor
 
     internal val pending = HashMap<String, Pending>()
     /**
@@ -58,10 +74,13 @@ class GroupAdmin internal constructor(private val g: GroupService) {
      * the relay's reason and saves nothing. Runs on the service's scope like a
      * join, so a screen that closes can't skip the cleanup.
      */
-    suspend fun create(relayUrl: String, details: GroupAdminFrames.Details): Created =
-        g.scope.async(g.main) { createNow(relayUrl, details) }.await()
+    suspend fun create(
+        relayUrl: String,
+        details: GroupAdminFrames.Details,
+        onAskingSigner: () -> Unit = {},
+    ): Created = g.scope.async(g.main) { createNow(relayUrl, details, onAskingSigner) }.await()
 
-    private suspend fun createNow(relayUrl: String, details: GroupAdminFrames.Details): Created {
+    private suspend fun createNow(relayUrl: String, details: GroupAdminFrames.Details, onAskingSigner: () -> Unit): Created {
         if (!g.sending.canSign) return Created.Failed(GroupSending.READ_ONLY)
         if (details.name.isBlank()) return Created.Failed(NEEDS_NAME)
         val ref = when (val parsed = GroupRef.make(relayUrl, GroupAdminFrames.newGroupId(), g.allowLoopback)) {
@@ -73,7 +92,8 @@ class GroupAdmin internal constructor(private val g: GroupService) {
         g.joiningRelays[ref.relayUrl] = (g.joiningRelays[ref.relayUrl] ?: 0) + 1
         g.updateRelayKeys()
         try {
-            val made = submit(ref, GroupAdminFrames.CREATE_GROUP, GroupAdminFrames.createTags(ref))
+            // Only this tap may ask a bunker or Amber to sign in, and only to this relay.
+            val made = submit(ref, GroupAdminFrames.CREATE_GROUP, GroupAdminFrames.createTags(ref), onAskingSigner)
             if (gen != g.generation) return Created.Failed(GroupService.ACCOUNT_CHANGED)
             if (made is GroupSend.State.Failed) return Created.Failed(made.reason)
             val edited = submit(ref, GroupAdminFrames.EDIT_METADATA, GroupAdminFrames.metadataTags(ref, details))
@@ -153,7 +173,12 @@ class GroupAdmin internal constructor(private val g: GroupService) {
     // ── Sending and answers ──────────────────────────────────────────────
 
     /** Signs, sends and waits for the relay's answer. Ends Sent or Failed, never pending. */
-    private suspend fun submit(ref: GroupRef, kind: Int, tags: List<List<String>>): GroupSend.State {
+    private suspend fun submit(
+        ref: GroupRef,
+        kind: Int,
+        tags: List<List<String>>,
+        onAskingSigner: (() -> Unit)? = null,
+    ): GroupSend.State {
         val gen = g.generation
         lastSignedAt[ref]?.let { last ->
             val wait = (last + 1) * 1000 - g.now()
@@ -165,16 +190,55 @@ class GroupAdmin internal constructor(private val g: GroupService) {
         lastSignedAt[ref] = maxOf(lastSignedAt[ref] ?: 0, signed.event.createdAt)
         return suspendCancellableCoroutine { cont ->
             val id = signed.event.id
-            pending[id] = Pending(ref, kind, GroupSend(id), signed.frame, cont)
+            val p = Pending(ref, kind, GroupSend(id), signed.frame, cont, onAskingSigner)
+            pending[id] = p
             if (!g.socket(ref.relayUrl).publish(signed.frame)) {
                 finish(id) { it.disconnected() }
                 return@suspendCancellableCoroutine
             }
-            g.scope.launch {
-                delay(GroupSend.DEADLINE_MS)
-                if (gen == g.generation) finish(id) { it.expire() }
+            arm(p, GroupSend.DEADLINE_MS) { it.expire() }
+        }
+    }
+
+    /** (Re)starts [p]'s one timer: after [ms], [step] ends it if it is still waiting. */
+    private fun arm(p: Pending, ms: Long, step: (GroupSend) -> GroupSend.State?) {
+        val gen = g.generation
+        val id = p.machine.eventId
+        p.timer?.cancel()
+        p.timer = g.scope.launch(g.main) {
+            delay(ms)
+            if (gen == g.generation && pending[id] === p) finish(id, step)
+        }
+    }
+
+    /**
+     * A Create's 9007 refused with `auth-required:` and nobody signing in (a
+     * bunker or Amber account): the tap on Create is the user asking, so ask
+     * the signer once, on that socket, then the relay gets the 9007 once more.
+     * True when the signer was asked; the create then waits for it.
+     */
+    private fun askSignerOnce(p: Pending, answer: GroupFrames.Answer.Ok): Boolean {
+        if (p.onAskingSigner == null || p.signInAsked || !GroupFrames.isAuthRequired(answer.message)) return false
+        p.signInAsked = true
+        val id = p.machine.eventId
+        val gen = g.generation
+        val asked = signInFor(p.ref.relayUrl, id) { how ->
+            g.scope.launch(g.main) {
+                if (gen != g.generation || pending[id] !== p) return@launch
+                when (how) {
+                    // Sent again: the relay's answer to it decides, on the normal timer.
+                    RelayAuthResponder.SignInFor.Resent -> arm(p, GroupSend.DEADLINE_MS) { it.expire() }
+                    RelayAuthResponder.SignInFor.NotSigned -> finish(id) { GroupSend.State.Failed(SIGN_IN_FIRST) }
+                    is RelayAuthResponder.SignInFor.Refused -> finish(id) { GroupSend.State.Failed(SIGN_IN_REFUSED) }
+                }
             }
         }
+        if (!asked) return false
+        // The machine now takes the next answer (to the resend) as final.
+        p.machine.record(answer, willResend = true)
+        arm(p, SIGN_IN_WAIT_MS) { GroupSend.State.Failed(SIGN_IN_FIRST) }
+        p.onAskingSigner.invoke()
+        return true
     }
 
     /** An OK for one of ours, from the relay it went to. */
@@ -187,6 +251,7 @@ class GroupAdmin internal constructor(private val g: GroupService) {
             finish(answer.eventId) { GroupSend.State.Failed(GroupFrames.reason(answer.message)) }
             return
         }
+        if (!willResend && askSignerOnce(p, answer)) return
         finish(answer.eventId) { it.record(answer, willResend) }
     }
 
@@ -195,6 +260,7 @@ class GroupAdmin internal constructor(private val g: GroupService) {
         val next = step(p.machine) ?: return
         if (next == GroupSend.State.Sending) return
         pending.remove(id)
+        p.timer?.cancel()
         // Refused or unanswered: it must not reach the relay later.
         if (next is GroupSend.State.Failed) g.sockets[p.ref.relayUrl]?.withdraw(p.frame, id)
         if (p.continuation.isActive) p.continuation.resume(next)
@@ -202,7 +268,10 @@ class GroupAdmin internal constructor(private val g: GroupService) {
 
     /** Ends everything in progress (account switch). */
     internal fun cancelAll(why: String) {
-        pending.values.forEach { if (it.continuation.isActive) it.continuation.resume(GroupSend.State.Failed(why)) }
+        pending.values.forEach {
+            it.timer?.cancel()
+            if (it.continuation.isActive) it.continuation.resume(GroupSend.State.Failed(why))
+        }
         pending.clear()
         lastSignedAt.clear()
     }
@@ -211,5 +280,10 @@ class GroupAdmin internal constructor(private val g: GroupService) {
         const val NEEDS_NAME = "Give the group a name."
         const val BAD_RELAY = "That relay address doesn't look right. Group relays use wss://."
         const val NOT_LOADED = "The group's details haven't loaded yet."
+        const val ASKING_SIGNER = "Approve the sign-in in your signer app."
+        const val SIGN_IN_FIRST = "This relay needs you to sign in first. Approve it in your signer app, then tap Create again."
+        const val SIGN_IN_REFUSED = "The relay turned down the sign-in."
+        /** How long a Create waits for the signer to approve the sign-in. */
+        const val SIGN_IN_WAIT_MS = 60_000L
     }
 }
